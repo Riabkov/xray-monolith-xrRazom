@@ -1,0 +1,370 @@
+# Actor Avatar Pivot — CProxyStalker → CActor-derived peer avatar
+
+Branch: `actor-avatar-pivot` (off develop @ 9ef34e960).
+Status: **Stage 0 PASSED. Stage 1 in test-fix loop: round 1 fixed CrPr arming /
+HUD-attach wedge / team-UI (locomotion + HP verified working); round 2 fixes
+(yaw sign, per-update ActiveSlot) implemented, awaiting rebuild + retest.
+Session handoff: `xrr_actor_avatar_pivot_handoff.md` (same folder).**
+
+## Stage 1 implementation notes (2026-07-08)
+
+- `CActorMP::process_packet/postprocess_packet` made protected (was private) —
+  the avatar reuses the vanilla snapshot fan-out instead of copying it.
+- `CXrrPeerAvatar::apply_player_state`: PLAYER_STATE delta → `net_update`
+  (+ `net_update_A` when PLAYER_PHYS present, which is always paired with
+  AI_POS on the send side) → `process_packet`/`postprocess_packet` → the
+  engine's own NET/NET_A → CrPr → `make_Interpolation` → `g_sv_Orientate` →
+  `g_SetAnimation(mstate_real)` chain. mstate is applied DIRECTLY (the wire
+  already carries the sender actor's `mstate_real` bits — no mapping layer
+  needed; lean lookout bits ride along natively). Health owner-authoritative,
+  clamped >0 (death only via PLAYER_DIED). Phys-less AI_POS packets (join-seed
+  full state) hard-place via `movement()->SetPosition`.
+- `apply_equipped` (MVP slice): `ChangeVisual` full-body swap + weapon via the
+  class-agnostic `MirrorRegistry::ensure_weapon`.
+- `Hit` override: relay pair (`xrr_relay_npc_hit_to_peer` +
+  `xrr_send_peer_actor_hit`) then swallow — this IS the avatar's damage shield
+  (CActor has no invulnerable() gate).
+- `Die` override: **CActor::Die is a class-B trap** — under IsGameTypeSingle it
+  flips the death camera, hides game UI and `start_tutorial("game_over")` (the
+  HOST would game-over when a peer avatar dies). Route: `conditions().SetHealth(0)`
+  + `CEntityAlive::Die(who)` — ragdoll still fires (entity_alive.cpp:361
+  `in_Die()`), game-over path skipped.
+- RPC dispatch: `resolve_dummy_object` (object-level) + class dispatch in
+  PLAYER_STATE (common epilogue hoisted to `finish_player_state`),
+  PLAYER_EQUIPPED, PLAYER_DIED. Grenade-throw / PEER_ANIM / ACTOR_SHOTS remain
+  proxy-only (silent null for avatars).
+- Known Stage 1 gaps (accepted, later stages): no shot replay for avatars
+  (ACTOR_SHOTS proxy-only → no muzzle flash/fire sound from the avatar; hits
+  still land via the shooter's local hit detection + relay), no reload/strap/
+  grenade puppeting, no FDDA anims, no torch/detector, conditions tick locally
+  between health re-asserts (bounded drift).
+- Checkpoint 1 (plan §Stage 1) applies: walk/run/sprint/crouch/jump animation
+  from native g_SetAnimation, smooth interpolation, aim yaw/pitch torso twist,
+  weapon in hands, hits both directions, death ragdolls, save/load ignores
+  avatar, solo untouched.
+
+## Stage 1 debugging round (2026-07-09, after first in-game test)
+
+First test: torso tracked aim (proved state packets + bones flow) but position/
+legs frozen, weapon wedged mid-draw, team-heal HP UI empty. Three root causes,
+all fixed:
+
+1. **CrPr pipeline never armed** (position + body yaw + leg anims frozen).
+   `postprocess_packet` registers in `pObjects4CrPr` but the ONLY setter of
+   `m_bNeed_CrPr` is `Level().SetNumCrSteps()` — called in vanilla MP by the
+   M_CL_UPDATE message handler which our RPC path bypasses. Without it
+   `make_NetCorrectionPrediction` (Level.cpp:1033) never runs → PH_B/I/A_CrPr
+   never fire → `NET_Last` (feeds g_sv_Orientate yaw + mstate) and
+   `m_bInInterpolation` (feeds make_Interpolation → SetPosition) starve.
+   `CRemotePhysSync::on_net_physic` has a comment naming this exact trap.
+   Fix: arm it in `apply_player_state` after `postprocess_packet`
+   (CalcNumSteps(GNS lag), floor 1 on LAN, activation-step set) + per-frame
+   `make_Interpolation()` in `UpdateCL` override (native virtual — cadence fix,
+   not a port; scheduler-cadence-only reads as stepped motion).
+2. **Weapon wedged in eShowing + all switches blocked + local-player HUD
+   eviction.** `ParentIsActor()` is a CLASS test (HudItem.cpp:980) — true for
+   the avatar → its weapon attached into the single global `g_player_hud`
+   (evicting the real player's item!), then `PlayHUDMotion`'s HUD prologue
+   fails (no hands rig for a remote body) → `m_bStopAtEndAnimIsRunning` never
+   armed → `OnAnimationEnd(eShowing)` never fires → `CInventory::Update`
+   (Inventory.cpp:839) refuses every later slot switch (deactivate only starts
+   from eIdle). NPC weapons advance via the non-attached `motion_length` timer
+   path — the avatar must take that same path.
+   Fix: new `CHudItem::ParentIsLocalActor()` = ParentIsActor minus
+   `xrr_is_player_dummy(parent id)` (ID-based → vanilla byte-for-byte), used at
+   the 4 attach sites (WeaponMagazined/WeaponKnife/Missile/Artefact
+   switch2_Showing) + 3 local-singleton reachers found in the same sweep:
+   Weapon.cpp set_safemode (avatar draw cleared HOST safemode!),
+   WeaponFire.cpp StopSprint (avatar fire stopped HOST sprint),
+   Weapon.cpp UpdateSecondVP (avatar scope drove HOST's global second
+   viewport). Deferred to Stage 2 audit: NV block (Weapon.cpp:1407, drives
+   avatar's own NV — self-contained), PDA.cpp ParentIsActor sites (avatar
+   never carries PDA in MVP), CustomDevice/Flashlight/flare attach (behind
+   their own ParentIsActor gates; detector/torch are Stage 3).
+3. **Team-heal HP UI empty**: Lua HUD accessors resolved via
+   `smart_cast<CProxyStalker*>` (xrr_net_script.cpp) → null for avatars. Fix:
+   `resolve_dummy_at_index` at CEntityAlive level (nickname via CInventoryOwner,
+   health via GetfHealth — class-agnostic).
+
+Rule applied throughout (see guiding constraints): every fix arms/corrects the
+native path; nothing was ported from CRemotePhysSync/XrrProxyActorAnim/puppets.
+
+## Stage 0 implementation notes (2026-07-08)
+
+- Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).
+  Server entity = stock `CSE_ALifeCreatureActor` (open decision resolved — the
+  factory pairs it exactly like vanilla single's actor row; no custom CSE
+  needed). CLSID `XRRAVATR`, script clsid `"xrr_avatar"`, registered next to
+  the proxy row in `object_factory_register.cpp`.
+- net_Spawn force-strips `M_SPAWN_OBJECT_ASPLAYER` (structural invariant) and
+  removes the two `actor_location` PDA spots post-spawn. `cam_Set` pins
+  `eacLookAt`. `net_Export/net_Import/net_Relevant/OnEvent` route past CActorMP
+  to CActor (our CSE speaks CActor's UPDATE format; MP booster path dead).
+- Section `[xrr_avatar]:actor` with `script_binding = xrr_core.bind_avatar` —
+  a deliberate Lua no-op (empty value would feed "" to CScriptBinder's functor
+  lookup → error per spawn; bind_stalker would clobber db.actor).
+- Switch: `[xrrazom] avatar_use_actor_class` (LTX → config fingerprint) read
+  once by `proxy_section_for_faction` — single choke point confirmed; the
+  section name travels in the online bulk / ENTITY_ONLINE, so the class choice
+  is host-dictated on the wire (second open decision resolved).
+- **Two exclusivity inversions found and fixed** (the doc-104 pattern, in our
+  own code): `emit_join_sync_to` and `xrr_on_object_net_spawn` both skipped
+  ALL `CActor`-derived objects before their player-dummy branch and then
+  required `CCustomMonster`/`CAI_Stalker` casts — an avatar would never have
+  been announced to peers at all. Dummy handling now runs FIRST, keyed on
+  ID-based `is_player_dummy` + section, reading via `CGameObject` +
+  `CInventoryOwner` (class-agnostic).
+- `resolve_proxy` (PLAYER_STATE et al.) silenced for avatar targets — null by
+  design until Stage 1.
+- Known Stage 0 gaps (accepted): avatar takes LOCAL damage (proxy's
+  `set_invulnerable_direct` is CCustomMonster-only; if locally killed,
+  `xrr_on_entity_die` bails on the CActor check — no corrupt broadcast, but
+  keep checkpoint tests peaceful). PLAYER_STATE/EQUIPPED/anim not applied
+  (T-pose expected). `xrr_peer_anchors` may not see avatar dummies (verify in
+  Stage 1). Peer-side `set_invulnerable_direct` shielding skipped (same
+  CCustomMonster reason) — Stage 1 must add the CActor equivalent.
+- Checkpoint 0 test: (a) flag OFF both installs → full co-op regression
+  unchanged; (b) flag ON both installs → peer joins, both sides log
+  `PlayerDummySpawn`/`Spawned peer proxy ... section=xrr_avatar`, an
+  actor-visual body appears (T-pose/static acceptable), no CTD, solo untouched.
+
+## Why
+
+CProxyStalker hand-replicates machinery the engine already runs for a remote player:
+`XrrProxyActorAnim::drive()` is a verbatim port of `CActor::g_SetAnimation`
+(`xrr_proxy_anim.cpp:140`), spine lean/pitch is hand-driven via `CBoneInstance`
+overrides, the detector arm needed `XrrDeviceTorso`, and position smoothing is our
+own — while `CActorMP` was purpose-built to render a remote player. Per the project's
+own vanilla-alignment principle, the proxy is the reinvention.
+
+2026-07-08 spike (two read-only agent sweeps) established viability in THIS fork:
+
+1. **The anim/interp machinery is alive, not MP-dead.** Zero `IsGameTypeSingle`
+   gates on it. MP guards are `Local() && OnClient()`, and `OnClient()` is hard-false
+   in our SP sessions (local Server exists, `Level.cpp:1764`) → the remote-actor
+   branches are the *default-taken* paths:
+   - `shedule_Update` else-branch (`Actor.cpp:1904→1918`) runs
+     `make_Interpolation → g_sv_Orientate → g_Physics → g_SetAnimation(mstate_real)`
+     for any actor that is not `CurrentControlEntity` and has a fed `NET` buffer.
+   - Interpolation spline: `make_Interpolation` / `CalculateInterpolationParams`
+     (`Actor_Network.cpp:1244/1073`), armed by `m_bInterpolate` +
+     `AddObject_To_Objects4CrPr`.
+   - network→`mstate_real` path exists (`Actor_Network.cpp:1255/1068`); no input needed.
+   - `CActorMP::net_Import` core (`actor_mp_client_import.cpp:11-106`) is a
+     transport-agnostic snapshot apply; only its `NET_Packet` shell,
+     `GetPlayerByGameID`, and `GEG_PLAYER_USE_BOOSTER` event bits are MP-stack-bound.
+   - ONE render gate: `CActorMP::cam_Set` pins `cam_active = eacFirstEye`
+     (`actor_mp_client.cpp:39-49`) which routes `renderable_Render` into the
+     first-person branch; must override so the third-person branch
+     (`Actor.cpp:2266`) is taken.
+
+2. **The one-actor assumption is 23/24 gateable** via one master decision: do NOT set
+   `M_SPAWN_OBJECT_ASPLAYER` on the avatar CSE. `g_actor` (`Actor_Network.cpp:532`),
+   `SetControlEntity/SetEntity` (`Level_network_spawn.cpp:138-159`), and the alife
+   graph actor (`alife_graph_registry.cpp:55-62`) all key on it. Plus:
+   `flCanSave=FALSE` covers save/load (no actor-only disk path exists); a new CLSID +
+   new script-clsid string means Lua `clsid.actor` checks don't match; `script_binding`
+   is a free per-section choice.
+
+3. **The ONE structural cost is our own monster-ability layer**: ~6 monster classes /
+   ~15 sites use `smart_cast<CActor*>(enemy)` as the local-player-vs-proxy
+   discriminator, routing effects to local `Actor()->Cameras()` / `HUD()` vs
+   `xrr_send_monster_ability_effect`. A CActor-derived avatar flips the cast:
+   monster attacks peer → HOST gets the psy blur / grab camera, peer client is never
+   told. Known sites: `controller.cpp:427-436`, `controller_psy_hit.cpp:326-344,
+   177, 428, 530`, `burer.cpp:365, 444-455, 471`,
+   `bloodsucker_vampire_execute_inline.h:34, 61, 143, 193, 223-228`,
+   `pseudo_gigant.cpp:389`, `psy_dog.cpp:330`. Fix pattern: local branch becomes
+   identity (`pA && pA == Actor()`), forwarding branch keys on
+   `xrr_is_player_dummy(id)` as today (ID-based → survives the class change).
+
+Mitigation baseline: `xrr_is_player_dummy(id)` / `xrr_is_mirror_npc(id)` are ID-based,
+so the bulk of existing gates survive. Only sites assuming "is-CActor" and "is-proxy"
+are mutually exclusive invert.
+
+## Guiding constraints
+
+- **Never port proxy adaptations onto the avatar** (user rule, 2026-07-08). The
+  proxy's CRemotePhysSync, XrrProxyActorAnim, xrr_player_lean bone overrides
+  and weapon puppets (apply_strap_transition / apply_weapon_state) exist ONLY
+  because a stalker lacks native player machinery. The avatar HAS the native
+  machinery — fixes must make the vanilla path run (arm a gate, correct a
+  discriminator), never re-implement or copy the proxy's adapted version. If an
+  avatar fix starts looking like a port of a proxy subsystem, stop — that's the
+  architectural mismatch smell pointed at ourselves.
+
+- **Coexistence, not replacement.** CProxyStalker stays fully functional behind a
+  flag until Stage 4. Every stage is A/B-testable against the working baseline; the
+  rollback story is always "flip the flag".
+- **Wire-neutral where possible.** Reuse the existing PLAYER_STATE / AiStateMask /
+  PLAYER_EQUIPPED stream. New XrrMsgType slots only if a stage proves one necessary.
+- **Never set `M_SPAWN_OBJECT_ASPLAYER`** on the avatar CSE. `flCanSave=FALSE` always.
+- **User builds and tests in-game; no commits without explicit instruction.** Each
+  stage ends at a testable checkpoint.
+- Local actor must spawn (and claim alife ID 0) before any avatar spawns — the
+  ID=0 assignment in `alife_simulator_base.cpp:207` is first-actor-classed-CSE wins.
+  Join flow already guarantees this ordering; assert it anyway.
+
+## Stage 0 — Scaffolding (no behavior change when flag off)
+
+1. **Class pair**: `CXrrPeerAvatar : public CActorMP` (client) — overriding
+   `cam_Set` (non-eacFirstEye), `OnEvent` (drop `GEG_PLAYER_USE_BOOSTER` MP path),
+   `Die` (route through our death sync, mirror what CProxyStalker::apply_death does),
+   `net_Spawn` (skip ASPLAYER-dependent bits; assert flag absent) — plus a server
+   entity derived from `CSE_ALifeCreatureActor` (NOT `CSE_ActorMP` unless its extra
+   state is needed; decide when reading both). New CLSID (e.g. `XRRAVATR`), factory
+   registration next to line 260 of `object_factory_register.cpp`, script clsid
+   string `"xrr_avatar"` (deliberately ≠ `"actor"`).
+2. **Config section** `xrr_avatar` in `configs/mod_system_xrr_proxy.ltx` (same file
+   as the proxy profile): `class = XRRAVATR`, visual, no `script_binding` initially
+   (decide in Stage 1 whether a thin binder is needed).
+3. **Spawn-path switch**: single choke point in the code that today picks section
+   `proxy_stalker` (host proxy spawn + peer-side player mirror spawn —
+   `xrr_player_manager.*` / spawn RPC path). Flag `xrr_avatar_class` read from LTX
+   (not MCM): LTX participates in the config fingerprint CRC, so host/peer mismatch
+   is auto-rejected at HELLO — no protocol change needed. Verify the player spawn
+   RPC carries the section name (expected → peer spawns whatever host says; then the
+   LTX flag only matters host-side and fingerprint enforcement is belt-and-braces).
+4. **Registry neutrality**: `register_player_dummy` / `release_player_dummy`,
+   `xrr_is_player_dummy`, PeerDb keying are by netid/local-id — confirm no
+   `CProxyStalker*` typed pointers leak through `xrr_player_manager` /
+   `xrr_proxy_stalker` interfaces; where they do, lift to a minimal common interface
+   or `CGameObject*` + predicate.
+
+**Checkpoint 0**: builds; flag off → byte-for-byte current behavior (proxy spawns,
+co-op session normal). Flag on → avatar section spawns and *doesn't crash* (may be
+T-posed/static). No commit before user confirms baseline unaffected.
+
+## Stage 1 — MVP: base mirroring (a working avatar on host and peer)
+
+Feed the native machinery from the existing PLAYER_STATE stream:
+
+1. **State application**: adapt the `CActorMP::net_Import` fan-out — fill an
+   `actor_mp_state`-shaped snapshot (pos/quat/vel, model yaw, cam yaw/pitch,
+   health, `inventory_active_slot`, `body_state_flags` = mstate) from PLAYER_STATE
+   deltas, then reuse `process_packet`/`postprocess_packet` (push `NET`/`NET_A`, set
+   `m_bInterpolate`, `AddObject_To_Objects4CrPr`). Prefer calling the existing
+   functions over copying bodies. PLAYER_LEAN → native lean mstate bits;
+   PLAYER_SHOTS replay unchanged (ID-keyed).
+2. **mstate mapping**: our AiStateMask movement bits → `mcAnyMove` mask semantics
+   (fwd/back/strafe/crouch/sprint/jump/land). This replaces `XrrProxyActorAnim`
+   entirely for the avatar path (do not port it).
+3. **Visual**: `PLAYER_EQUIPPED` visual name → `ChangeVisual` (which also kicks one
+   `g_SetAnimation` — `Actor_Network.cpp:918`). Torso twist comes free via
+   `r_torso` bone callbacks once orientation is fed.
+4. **Weapon in hands**: inventory + active-slot application (existing equipped-sync
+   channel; `inventory_active_slot` in the snapshot drives native slot switch —
+   this is the vanilla-aligned replacement for force-place logic).
+5. **Hit/health/death**: existing relay paths are ID-keyed
+   (`xrr_send_peer_npc_hit` / `xrr_relay_npc_hit_to_peer`, misfire early-outs) —
+   verify they fire for the avatar; death → ragdoll via overridden `Die`.
+6. **Non-goals for MVP (accepted-broken, tracked)**: monster special abilities
+   misroute (Stage 2), relations/goodwill/faction/reputation unmeasured (Stage 2),
+   dialogs/trade/wounded-help vs avatar (Stage 3), disguise/FDDA/detector arm
+   (Stage 3).
+
+**Checkpoint 1 (MVP exit criteria, in-game A/B vs proxy)**: two-player session; each
+side sees the other as the avatar; walks/runs/sprints/crouches/jumps with native
+animation; smooth interpolation at rest and under packet loss; correct weapon in
+hands and aim pose; hits register both directions; death ragdolls; save/load ignores
+the avatar; no HUD/input/camera theft on either side; solo game (session inactive)
+untouched.
+
+## Stage 2 — Main issues (measure, then fix, one commit each)
+
+1. **Monster-ability identity re-gate** (the known structural item — do first, it's
+   a silent cross-client misroute): all ~15 sites → local branch `pA == Actor()`,
+   proxy/avatar branch unchanged (`xrr_is_player_dummy`). Test: controller psy-hit,
+   burer grab/gravi, bloodsucker vampire, gigant stomp, psy-dog phantoms — each
+   targeting (a) host, (b) peer avatar; effect must land on the targeted client only.
+2. **Exclusivity audit of our own code**: sweep xrRazom C++ + `xrr_patch_*.script`
+   for the same inverted assumption — places testing `smart_cast<CActor*>` /
+   `IsActor(obj)` / `clsid.actor` where "true" implied "the local player" and proxy
+   was handled in an else-branch. Also vanilla-script surface: `IsActor` in dialogs,
+   xr_logic, feel_touch users. Fix pattern identical (identity or
+   `xrr_is_player_dummy`). New script-clsid means Lua `clsid.actor` comparisons stay
+   false for avatars — each audit hit decides deliberately whether false is desired.
+3. **Relations / goodwill / faction / reputation — measure first** (user decision:
+   fix in follow-up commits as measured, not speculatively). The avatar leaves the
+   stalker relation registry that the goodwill fixes (361ea50a / 3480c054,
+   RELATION_SYNC) were built on. In-game measurements: kill-penalty attribution when
+   peer kills friendly/enemy NPC, personal goodwill display both sides, community
+   hostility toward avatar, companion behavior. Fix each divergence in its own
+   commit against the RELATION_SYNC channel.
+4. **Quest/story interactions — measure**: quest NPCs' reaction to avatar presence
+   (meet manager, `actor_dialogs`), condlist checks that now see a second
+   actor-classed object, story restrictor `feel_touch` on avatar. The condlist
+   proximity/info-race machinery (xrr_condlist_proximity,
+   xrr_suppress_condlist_info_sync) is position-based, not class-based — expect
+   neutral, verify.
+5. **NPC perception sanity**: enemy_manager / danger / memory now `smart_cast`
+   avatar as actor (mostly desired — player-grade threat handling). Verify combat
+   vs avatar, and check the three stalker-anomaly gates (engine flags + Lua
+   IsStalker) — the proxy bypassed them; the avatar takes the actor path. Decide
+   per gate whether that's correct.
+
+**Checkpoint 2**: monster abilities route correctly; audit list closed; measured
+relation/quest divergences enumerated in this doc with fix commits linked.
+
+## Stage 3 — Subsystem migrations (native path replaces proxy hack, one at a time)
+
+Order by payoff/risk; each keeps the proxy path working (flag off) until Stage 4:
+
+1. Lean/pitch: native `r_torso` + `NET_Last.o_torso` replaces `CBoneInstance`
+   spine overrides.
+2. Detector arm: actor's native detector/device handling replaces `XrrDeviceTorso`.
+3. FDDA/consumable use anims: actor item-use path replaces eating-NPC mirroring
+   (2111d12c) where applicable.
+4. Disguise v1/v2: re-validate on avatar (outfit visual = `ChangeVisual`, may
+   simplify).
+5. Trade/container/PDA/wounded-help delegation flows vs avatar identity
+   (GetPeerLocalIdByConn and friends — ID-based, expect low churn; verify).
+6. Upgrades/addons on avatar-held weapons (InitAddons rule; snapshot baking from
+   send-to fix).
+7. Join/leave lifecycle: join-bulk exclusions (PDA weapon-channel leak's 5
+   exclusion sites), transition-as-fresh-join, PeerDb persistence — re-run the
+   full lifecycle test suite with avatars.
+
+**Checkpoint 3**: feature parity with proxy path per the co-op regression list;
+peer sessions run avatar-only for daily testing.
+
+## Stage 4 — Cleanup and retirement
+
+1. Delete `XrrProxyActorAnim` (the `g_SetAnimation` copy), bone-override lean code,
+   `XrrDeviceTorso`, proxy-only OMF graft pipeline (keep source assets in
+   xRazom-anims/ archive), CProxyStalker class + factory row + `proxy_stalker`
+   section.
+2. Remove the `xrr_avatar_class` flag (avatar becomes the only path); final sweep
+   for dead `xrr_is_player_dummy` special-cases that native behavior obsoleted.
+3. Docs + memory update; bump protocol version if any wire shape changed en route
+   (target: it didn't).
+
+**Checkpoint 4**: full regression pass; single avatar implementation; net code
+deletion (expected large negative diff).
+
+## Open decisions (resolve at the marked stage)
+
+- Stage 0: derive server entity from `CSE_ALifeCreatureActor` vs `CSE_ActorMP`
+  (read both; pick the minimal one that satisfies `CActor::net_Spawn` parsing).
+- Stage 0: does the player spawn RPC carry the section name (host-dictates-class),
+  or is the section chosen locally on the peer (then the LTX flag + fingerprint is
+  the consistency mechanism)?
+- Stage 1: does the avatar need a Lua binder at all (`script_binding`), or does the
+  C++ class + existing callbacks suffice? Default: no binder.
+- Stage 2: which stalker-anomaly gates should apply to the avatar (actor-like:
+  triggers anomalies; proxy-like: bypasses)? Likely actor-like = desired.
+- Stage 3: does `CheckForMisfire` early-out stay (avatar still profile-less) or
+  does the avatar get a minimal profile? Default: early-out stays.
+
+## Risks
+
+- Unknown unknowns in actor-coupled subsystems the census graded "benign"
+  (per-instance news registry, statistics mgr, `cam_Update` cost) — watch logs for
+  actor-assert patterns during MVP testing.
+- `AddMapLocation("actor_location", ID())` fires for any actor spawn
+  (`Actor_Network.cpp:703`) — duplicate "you are here" marker; gate or keep
+  deliberately (may be a free peer marker).
+- Relation registry exit (Stage 2.3) is the least-mapped area — budget real
+  measurement time there.
+- MT/GAMMA branches: pivot lands on develop lineage; develop-gamma merge gets the
+  cat-a/cat-b audit treatment per the merge rule.
