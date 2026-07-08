@@ -155,16 +155,21 @@ void MirrorRegistry::spawn_weapon_entity(u16 client_id)
     if (wit == m_weapons.end() || wit->second.section.empty()) return;
     if (!g_pGameLevel) return;
 
-    CCustomMonster* monster = smart_cast<CCustomMonster*>(Level().Objects.net_Find(client_id));
-    if (!monster) return;
+    // CGameObject, not CCustomMonster: player avatars (CXrrPeerAvatar) are
+    // CActor-derived — a SIBLING of CCustomMonster — and get their weapon only
+    // through PLAYER_EQUIPPED → ensure_weapon → this fallback (no NPC-inventory
+    // snapshot). The old cast silently dropped them empty-handed. Everything
+    // used below (Position, ai_location, parenting by id) lives on CGameObject.
+    CGameObject* owner = smart_cast<CGameObject*>(Level().Objects.net_Find(client_id));
+    if (!owner) return;
 
     CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!a) return;
 
     const xr_string section = wit->second.section;   // copy: spawn may rehash m_weapons
-    const Fvector&  pos  = monster->Position();
-    u32             lvid = monster->ai_location().level_vertex_id();
-    u16             gvid = monster->ai_location().game_vertex_id();
+    const Fvector&  pos  = owner->Position();
+    u32             lvid = owner->ai_location().level_vertex_id();
+    u16             gvid = owner->ai_location().game_vertex_id();
 
     NET_Packet packet;
     packet.w_begin(M_SPAWN);
@@ -192,6 +197,8 @@ void MirrorRegistry::spawn_weapon_entity(u16 client_id)
         Msg("![xrRazom][Client] mirror weapon fallback Process_spawn failed for client=%u", client_id);
         return;
     }
+    Msg("[xrRazom][Client] mirror weapon fallback spawned %s -> id=%u parent=%u",
+        section.c_str(), se->ID, client_id);
 }
 
 void MirrorRegistry::queue_arm(u16 client_id)
@@ -322,8 +329,30 @@ void MirrorRegistry::drain_pending_slot_activations()
                 }
                 else
                 {
-                    Msg("![xrRazom][Client] mirror weapon arm timeout: client=%u uid=%u (weapon never appeared in inventory)",
-                        e.client_id, uid);
+                    // Diagnose which leg of the arm chain failed: item never
+                    // reached m_all (spawn/ownership leg) vs present but never
+                    // became the active item (activation leg).
+                    pcstr want = "?";
+                    if (auto wit = m_weapons.find(e.client_id); wit != m_weapons.end())
+                        want = wit->second.section.c_str();
+                    int   in_inv   = -1;    // -1 = owner unresolved
+                    u32   act_slot = 0;
+                    pcstr act_sec  = "";
+                    if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(e.client_id)))
+                    {
+                        in_inv = 0;
+                        for (CInventoryItem* item : io->inventory().m_all)
+                            if (item && 0 == xr_strcmp(want, item->object().cNameSect().c_str()))
+                            {
+                                in_inv = 1;
+                                break;
+                            }
+                        act_slot = io->inventory().GetActiveSlot();
+                        if (CInventoryItem* act = io->inventory().ActiveItem())
+                            act_sec = act->object().cNameSect().c_str();
+                    }
+                    Msg("![xrRazom][Client] mirror weapon arm timeout: client=%u uid=%u want=%s in_inv=%d act_slot=%u act=%s",
+                        e.client_id, uid, want, in_inv, act_slot, act_sec);
                     return true;
                 }
             }
