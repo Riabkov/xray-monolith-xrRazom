@@ -169,6 +169,47 @@ Remaining known gap reported by test: no strapped weapon on the avatar's back
 accepted Stage-1 gap; the vanilla-aligned future mechanism is CWeapon
 strapped_mode (the stalker strap path) driven on holster, Stage 3 candidate.
 
+## Stage 1 round 6 (2026-07-09): aim/zoom + safemode reflection (uncommitted)
+
+Rounds 1-5 committed (e22c90669 weapon-arm fix, 6758fad7f relaxed stance,
+2a8ab5129 docs). Weapons + stance user-verified in test 4; user then targeted:
+avatar holds one (ready/"aim") pose — RMB zoom and safemode not reflected.
+
+No wire change needed: derive_player_flags (xrr_player_sync.cpp) already ships
+FLAG_AIM (= sender weapon IsZoomed; mutually exclusive with FLAG_SAFE — the
+sender's else-branch means safemode wins) and FLAG_SAFE (= actor is_safemode)
+in the PLAYER_STATE AI_FLAGS byte; the proxy consumed them in apply_flags, the
+avatar simply dropped the byte. Fix = pass `flags` into
+CXrrPeerAvatar::apply_player_state and drive the EXACT native inputs
+g_SetAnimation reads for the armed-idle pose triple (ready / TW->zoom /
+TW->safemode):
+
+- safemode: direct `m_bSafemode` member write (protected in CActor, we ARE a
+  CActor). NOT CActor::set_safemode — that reaches the global g_player_hud and
+  fires eOnWeaponLowered/Raised Lua callbacks (local-player machinery).
+- zoom: new minimal `CWeapon::xrr_set_zoom_state(bool)` (Weapon.h, public,
+  flag-only). NOT OnZoomIn/OnZoomOut — those carry screen DOF, pickable DOF,
+  NV/binocular effectors and g_player_hud writes. Vanilla-MP precedent exists
+  (net_Import's Remote() branch calls OnZoomIn/Out) but is sloppy about the
+  globals; the flag is the only input the third-person animation reads.
+  Engine-initiated OnZoomOut on holster (OnHiddenItem / OnH_B_Chield) clears
+  the flag — pre-existing NPC-weapon path, and the per-tick STATE stream
+  re-asserts on the next update.
+
+Checkpoint: sender ADS → avatar plays the zoomed torso pose; sender B-key
+lower → avatar plays safemode pose; release → ready pose. Binoculars glassing
+also rides FLAG_AIM.
+
+Test 5 result: zoom ✓, safemode pose ✓ but body not RELAXED — the proxy
+treated safemode as full relaxed posture (norm_torso_<slot>_*_1 lowered-arms
+overlay + relaxed _1 legs), vanilla TW->safemode only lowers the weapon.
+Ported natively (uncommitted): xrr_relaxed gate extended to
+`!ActiveItem() || m_bSafemode`; armed eIdle (non-knife) tries
+xrr_relaxed_torso_motion(ka, W->animation_slot(), idx) with TW->safemode
+fallback, guards identical to the proxy (not zoomed / not sprint / not
+crouch); helper generalized to take the anim slot (0 = fists). Knife/
+grenade/artefact keep the ready stance — proxy parity.
+
 ## Stage 0 implementation notes (2026-07-08)
 
 - Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).

@@ -102,19 +102,23 @@ n/a).
 
 ## Immediate next steps
 
-1. WEAPONS WORK as of test 3 (draw/holster/switch animated). Round-5 fixes
-   pending rebuild: relaxed unarmed TORSO moved into the live no-weapon branch
-   (was only in the dead fallback — legs already relaxed in test 3), and the
-   stance is now UN-gated (applies solo too, user decision). Retest: unarmed
-   avatar torso lowered; solo third-person body also relaxed when unarmed.
-2. Remaining checkpoint-1 criteria after that: hits both directions, death
-   ragdoll (verify no game-over on either side), save/load ignores avatar,
-   flag-off regression (note: relaxed stance deliberately exempt — it applies
-   always). Strip or demote the round-4 weapon diagnostics before commit
-   (spawn-success log, timeout in_inv split, avatar GE_OWNERSHIP_TAKE trace).
-3. Known accepted gap surfaced in test 3: no strapped weapon on the avatar's
-   back (actors don't render inactive items). Stage-3 candidate via CWeapon
-   strapped_mode on holster (the stalker strap path).
+1. Rounds 1-5 COMMITTED (e22c90669 / 6758fad7f / 2a8ab5129) after test 4
+   verified weapons (draw/holster/switch animated) + stance (torso placement
+   fix landed in 6758fad7f; Actor_Events.cpp GE_OWNERSHIP_TAKE trace stripped
+   pre-commit; the two mirror-weapon log improvements kept permanently).
+2. UNCOMMITTED round 6: aim/zoom + safemode reflection. Test 5: zoom ✓,
+   safemode pose ✓ but not RELAXED → relaxed-safemode ported natively
+   (xrr_relaxed gate now `!ActiveItem() || m_bSafemode`; armed eIdle tries
+   norm_torso_<slot>_*_1 overlay, TW->safemode fallback, proxy-identical
+   guards). Retest: B-key lower → lowered arms + relaxed idle legs; knife/
+   grenade stay ready (proxy parity). See plan round-6 note for the why-nots
+   (set_safemode/OnZoomIn reach local-player globals).
+3. Remaining checkpoint-1 criteria: hits both directions, death ragdoll
+   (verify no game-over on either side), save/load ignores avatar, flag-off
+   regression (relaxed stance deliberately exempt — applies always).
+4. Known accepted gap: no strapped weapon on the avatar's back (actors don't
+   render inactive items). Stage-3 candidate via CWeapon strapped_mode on
+   holster (the stalker strap path).
 3. Known accepted Stage-1 gaps (do NOT chase yet): no ACTOR_SHOTS replay
    (no muzzle flash from avatar), no reload/strap/FDDA/grenade puppeting, no
    torch/detector, conditions drift between health asserts, NV/PDA/detector
