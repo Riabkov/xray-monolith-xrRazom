@@ -23,12 +23,21 @@ BOTH updated as work proceeds).
 > remote actor should receive, diff against vanilla CActor::net_Import_Base /
 > CActorMP::net_Import — that contract has already caught two bugs.
 
-## Current state (end of 2026-07-09 session)
+## Current state (after third in-game test, 2026-07-09)
 
-Branch `actor-avatar-pivot` off develop @ 9ef34e960, everything **uncommitted**.
-Two in-game test rounds done. Working: spawn both sides, side subsystems clean,
-position + locomotion (native interpolation), torso aim tracking, team-heal HP
-UI. Fixed since last test (NOT yet rebuilt/verified):
+Branch `actor-avatar-pivot` off develop @ 9ef34e960. Stages 0-1 + rounds 1-2
+committed (cd4c18e70 + docs daee1e4e1); round-3 cast fix + round-4
+diagnostics/stance UNCOMMITTED. Three in-game test rounds done. Working &
+verified: spawn both sides, side subsystems clean, position + locomotion
+(native interpolation), **aim direction (round-2 yaw fix confirmed)**, torso
+aim tracking, team-heal HP UI. STILL FAILING after round 3: weapon never arms
+("arm timeout" on both sides with the cast fix compiled in) — every remaining
+chain link audited class-clean, so round 4 added decisive diagnostics (spawn
+success log, timeout in_inv/act_slot split, avatar GE_OWNERSHIP_TAKE trace in
+Actor_Events.cpp); next log pinpoints the broken leg. Round 4 also adopted the
+proxy's relaxed unarmed stance natively in CActor::g_SetAnimation (xrr_relaxed
+gate: in-session + no ActiveItem + normal stance; ID_Cycle_Safe fallback) —
+see plan round-4 notes. History of earlier fixes below:
 
 1. **Aim mirrored** → wire yaw conventions: sender ships `body_yaw =
    atan2(Direction().x,.z)` and `torso_yaw = cam->yaw` (camera member) — BOTH
@@ -45,13 +54,24 @@ UI. Fixed since last test (NOT yet rebuilt/verified):
    deviation from vanilla's instant SetActiveSlot). Actor bodies have no strap
    visuals, so an inactive weapon is invisible — that's why "no weapon
    anywhere".
-3. A background investigation into the third-person render path of an
-   actor-held drawn weapon was still running at session end (checking for any
-   extra visibility gate à la "actor weapon = HUD renders it"). ITS REPORT MAY
-   BE LOST — if after rebuild the weapon still doesn't render once drawn,
-   re-investigate: CWeapon/CInventoryItem::UpdateXForm actor-parent branch,
-   need_renderable()/RenderHud flags, CInventoryOwner::renderable_Render in
-   CActor::renderable_Render's third-person branch (Actor.cpp:2266).
+3. **Weapon never SPAWNED (root cause found, fixed, uncommitted)**:
+   `spawn_weapon_entity` (xrr_mirror_weapon.cpp:158) gated on
+   `smart_cast<CCustomMonster*>` — CActor is a SIBLING of CCustomMonster, so
+   avatars silently early-outed and the arm request expired ("mirror weapon
+   arm timeout" in the log = the fingerprint; check it's gone after rebuild).
+   Fixed: cast widened to CGameObject (everything used lives there). The
+   RENDER path was verified fully native-clean for actor parents: third-person
+   branch → CInventoryOwner::renderable_Render → ActiveItem()->renderable_Render
+   (same call stalkers make, no visibility gate); UpdateXForm reads parent hand
+   bones with no CurrentEntity gate; GetHUDmode() false since we skip HUD
+   attach. NO render-side changes needed or made.
+4. Known hazard once weapons spawn: TWO activation channels exist for the
+   avatar (per-update PLAYER_STATE slot apply — the vanilla contract — and
+   PLAYER_EQUIPPED's ensure_weapon). If sender-side slot values ever skew
+   (transient NO_ACTIVE_SLOT mid-switch), the weapon may briefly flap
+   hide/show; converges because the STATE stream re-asserts. Watch for it in
+   test; if visible, reconcile the channels (prefer the STATE slot as the
+   single driver).
 
 ## Divergence table vs vanilla remote-actor contract (maintain this!)
 
@@ -82,12 +102,19 @@ n/a).
 
 ## Immediate next steps
 
-1. User rebuilds + retests checkpoint 1: aim direction, stationary-turn snap,
-   weapon draw/holster/switch + world render, plus regression of what already
-   worked (movement, HP UI, no HUD corruption on the local player).
+1. WEAPONS WORK as of test 3 (draw/holster/switch animated). Round-5 fixes
+   pending rebuild: relaxed unarmed TORSO moved into the live no-weapon branch
+   (was only in the dead fallback — legs already relaxed in test 3), and the
+   stance is now UN-gated (applies solo too, user decision). Retest: unarmed
+   avatar torso lowered; solo third-person body also relaxed when unarmed.
 2. Remaining checkpoint-1 criteria after that: hits both directions, death
    ragdoll (verify no game-over on either side), save/load ignores avatar,
-   solo untouched, flag-off regression.
+   flag-off regression (note: relaxed stance deliberately exempt — it applies
+   always). Strip or demote the round-4 weapon diagnostics before commit
+   (spawn-success log, timeout in_inv split, avatar GE_OWNERSHIP_TAKE trace).
+3. Known accepted gap surfaced in test 3: no strapped weapon on the avatar's
+   back (actors don't render inactive items). Stage-3 candidate via CWeapon
+   strapped_mode on holster (the stalker strap path).
 3. Known accepted Stage-1 gaps (do NOT chase yet): no ACTOR_SHOTS replay
    (no muzzle flash from avatar), no reload/strap/FDDA/grenade puppeting, no
    torch/detector, conditions drift between health asserts, NV/PDA/detector

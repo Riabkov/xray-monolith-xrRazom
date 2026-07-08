@@ -89,6 +89,86 @@ all fixed:
 Rule applied throughout (see guiding constraints): every fix arms/corrects the
 native path; nothing was ported from CRemotePhysSync/XrrProxyActorAnim/puppets.
 
+Round 3 (post-commit cd4c18e70): weapon "not anywhere" root cause = the weapon
+entity was never SPAWNED — `spawn_weapon_entity` (xrr_mirror_weapon.cpp:158)
+required `smart_cast<CCustomMonster*>`; CActor is a sibling class, so avatars
+early-outed silently and the arm entry expired ("mirror weapon arm timeout"
+log line = fingerprint). Cast widened to CGameObject. Render path verified
+fully native-clean for actor parents (no changes): third-person branch →
+CInventoryOwner::renderable_Render → ActiveItem()->renderable_Render (the
+same ungated call stalkers make); UpdateXForm has no CurrentEntity gate;
+GetHUDmode() false via the ParentIsLocalActor non-attach. Residual watch item:
+the avatar has two activation channels (vanilla per-update STATE slot +
+EQUIPPED ensure_weapon) — transient slot skew mid-switch may flap the weapon;
+converges via the STATE re-assert, reconcile if visible in test.
+
+## Stage 1 debugging round 4 (2026-07-09, after second in-game test)
+
+Test result: aim direction + locomotion/reposition CONFIRMED FIXED (round-2
+yaw negation + CrPr verified). Still failing: weapon never arms (barehands,
+no swap anims) — "arm timeout" fires on BOTH sides even with the round-3 cast
+fix compiled in (exe 00:35:27 vs session 00:36+, fix was in the build).
+
+Static audit of the remaining chain found every link class-clean for actor
+parents: ensure_weapon/reconcile/drain resolve at CInventoryOwner/CObject;
+spawn_item + xrServer::Process_spawn + g_sv_Spawn + cl_Process_Event are
+class-agnostic; CActor::OnEvent(GE_OWNERSHIP_TAKE) takes unconditionally
+(actors skip the weight gate; CXrrPeerAvatar::OnEvent chains CActor's);
+CInventory::Take pushes m_all before placement; CInventory::Update processes
+the deferred slot switch for non-viewed owners; avatar UpdateCL reaches
+UpdateInventoryOwner via CActor::UpdateCL. Note the timeout text lies: it also
+fires when the item IS in m_all but never becomes ActiveItem (reconcile's
+active-check loops false). Instrumented for the next run (all three no-op
+outside a session):
+
+1. `spawn_weapon_entity` logs `mirror weapon fallback spawned <sec> -> id=N
+   parent=M` after a successful Process_spawn (the old silent-success hole).
+2. Arm-timeout message now reports `want=<sec> in_inv=0|1 act_slot=N act=<sec>`
+   — splits spawn/ownership-leg failure from activation-leg failure.
+3. Actor_Events.cpp GE_OWNERSHIP_TAKE logs avatar takes (id, section,
+   can_take) behind xrr_is_player_dummy(ID()).
+
+Stance (second test finding): avatar idles in the weapon-ready pose — vanilla
+barehand selection is ST->m_torso_idle + ST->legs_idle (ready _0 set). Per
+user direction, the proxy's relaxed-posture layer was adopted NATIVELY into
+CActor::g_SetAnimation (NOT ported as a proxy adaptation): `xrr_relaxed` =
+in-session && no ActiveItem && normal stance → standing legs norm_idle_1,
+torso overlay norm_torso_0_{idle,walk,run}_1, moving legs norm_{walk,run}_
+{fwd,back,ls,rs}_1 — all via ID_Cycle_Safe with silent fallback to the _0 set
+when the actor OMF lacks a clip (walk/run _1 legs existed only in the grafted
+proxy OMF; idle_1 variants are expected in the vanilla actor set). Applies to
+every CActor in-session (avatar + local third-person body — explicitly
+requested); solo/flag-off selection byte-identical (gate short-circuits).
+Crouch/climb/sprint keep vanilla sets. Follow-up if relaxed walk/run wanted:
+graft the _1 gait clips into the actor OMF (xRazom-anims pipeline).
+
+## Stage 1 debugging round 5 (2026-07-09, after third in-game test)
+
+Test result: **weapons ARM — draw/holster/switch with animations work** (the
+round-3 CGameObject cast was the fix; the previous "still failing" test
+evidently ran a stale exe). Two findings:
+
+1. **Unarmed torso stayed weapon-ready; legs went relaxed.** Placement bug:
+   the live unarmed torso path is the `else if (!m_bAnimTorsoPlayed)` branch
+   paired with `if (H)` (ActorAnimation.cpp ~682, Alundaio's "no weapon"
+   comment — sets m_torso[4] binocular-arms), NOT the final `if (!M_torso)`
+   fallback where round 4 put the override (only reached when the anim tables
+   themselves are invalid). Relaxed override duplicated into the live branch;
+   fallback copy kept. Legs relaxing proves the _1 clips resolve on actor
+   visuals and the gate logic works.
+2. **Session gate removed (user decision):** relaxed stance now applies to any
+   unarmed actor — solo third-person/shadow included. `xrr_relaxed` =
+   normal stance + no ActiveItem; xrr_engine_bridge include dropped from
+   ActorAnimation.cpp (no longer needed). This is a DELIBERATE vanilla-visible
+   behaviour change (user: "changes to actor own animation state machine can
+   be not session guarded") — the flag-off/solo byte-for-byte criterion is
+   waived for this specific feature.
+
+Remaining known gap reported by test: no strapped weapon on the avatar's back
+(inactive weapon invisible — actors never render non-active items). Already an
+accepted Stage-1 gap; the vanilla-aligned future mechanism is CWeapon
+strapped_mode (the stalker strap path) driven on holster, Stage 3 candidate.
+
 ## Stage 0 implementation notes (2026-07-08)
 
 - Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).
