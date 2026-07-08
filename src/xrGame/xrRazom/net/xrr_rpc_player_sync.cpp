@@ -6,6 +6,7 @@
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../player/xrr_proxy_stalker.h"
+#include "../player/xrr_peer_avatar.h"   // avatar pivot: silence expected resolve_proxy miss (Stage 0)
 #include "../physics/xrr_remote_phys_sync.h"
 #include "../player/xrr_player_sync.h"  // xrr_player_sync_send_full, xrr_player_inventory_send_now
 #include "../core/xrr_lua_call.h"
@@ -48,7 +49,25 @@ static void relay_reliable_to_others(XrrNetManager* mgr, HSteamNetConnection sen
     mgr->relay_raw_reliable_except(sender, raw);
 }
 
-static CProxyStalker* resolve_proxy(XrrNetManager* mgr, u64 sender_netid, const char* tag)
+// One-way lag estimate from the GNS connection ping (round-trip / 2), clamped.
+// Mirrors the proxy path's inline computation in handle_player_state's
+// PLAYER_PHYS block; the avatar branch uses it to size CrPr prediction steps.
+static u32 gns_lag_ms(HSteamNetConnection sender)
+{
+    SteamNetConnectionRealTimeStatus_t status{};
+    if (SteamNetworkingSockets()->GetConnectionRealTimeStatus(sender, &status, 0, nullptr) == k_EResultOK
+        && status.m_nPing > 0)
+    {
+        int ping = status.m_nPing;
+        if (ping > 400) ping = 400;
+        return u32(ping) / 2u;
+    }
+    return 0;
+}
+
+// Sender netid → this process's live CObject for that player's avatar
+// (CProxyStalker or CXrrPeerAvatar — callers class-dispatch).
+static CObject* resolve_dummy_object(XrrNetManager* mgr, u64 sender_netid, const char* tag)
 {
     u16 client_id;
     if (mgr->is_host())
@@ -76,14 +95,52 @@ static CProxyStalker* resolve_proxy(XrrNetManager* mgr, u64 sender_netid, const 
         }
     }
 
-    CObject* obj = Level().Objects.net_Find(client_id);
+    return Level().Objects.net_Find(client_id);
+}
+
+static CProxyStalker* resolve_proxy(XrrNetManager* mgr, u64 sender_netid, const char* tag)
+{
+    CObject* obj = resolve_dummy_object(mgr, sender_netid, tag);
+    if (!obj) return nullptr;
     CProxyStalker* proxy = smart_cast<CProxyStalker*>(obj);
-    if (!proxy)
-        Msg("![xrRazom][player-sync] %s: client=%u not a CProxyStalker", tag, client_id);
+    // Avatar pivot: proxy-only channels (grenade throw, peer anim, actor shots)
+    // resolve a CXrrPeerAvatar to null BY DESIGN until their stage lands —
+    // don't spam the log for the expected case.
+    if (!proxy && !smart_cast<CXrrPeerAvatar*>(obj))
+        Msg("![xrRazom][player-sync] %s: client=%u not a CProxyStalker", tag, obj->ID());
     return proxy;
 }
 
 // ── PLAYER_STATE ─────────────────────────────────────────────────────────────
+
+// Common PLAYER_STATE epilogue (proxy and avatar paths): host relay + PeerDb
+// capture, and the peer's one-shot initial full-state reply to the host.
+static void finish_player_state(XrrNetManager* mgr, HSteamNetConnection sender,
+                                const xr_vector<u8>& raw, u64 sender_netid,
+                                u16 mask, const Fvector& pos, float body_yaw,
+                                float torso_yaw, float health, float radiation)
+{
+    if (mgr->is_host())
+    {
+        mgr->relay_player_state_to_all_except(sender, raw);
+
+        xr_string nick = mgr->get_player_manager()->peer_nickname(sender_netid);
+        mgr->peer_db().capture_player_state(nick.c_str(), mask,
+            pos, body_yaw, torso_yaw, health, radiation);
+    }
+
+    // Peer-side: on first PLAYER_STATE received from host, send our own
+    // full state back reliably. Defer while inventory restore is pending —
+    // sending now would report empty equipment and wipe the host's PeerDb.
+    if (!mgr->is_host() && !mgr->m_player_sync.sent_initial_full_to_host)
+    {
+        if (!mgr->has_pending_restore())
+        {
+            mgr->m_player_sync.sent_initial_full_to_host = true;
+            xrr_player_sync_send_full(mgr, /*to_netid (unused on peer)*/ 0);
+        }
+    }
+}
 
 static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
                                 const xr_vector<u8>& raw)
@@ -159,7 +216,26 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    CProxyStalker* proxy = resolve_proxy(mgr, sender_netid, "PLAYER_STATE");
+    CObject* dummy_obj = resolve_dummy_object(mgr, sender_netid, "PLAYER_STATE");
+
+    // Actor-avatar pivot: CXrrPeerAvatar consumes the same delta through the
+    // native remote-actor pipeline (NET/NET_A → interpolation → g_SetAnimation).
+    // Lean install / apply_flags / weapon-state puppeting below are proxy-only
+    // until their avatar stages land (docs/plans/xrr_actor_avatar_pivot.md).
+    if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(dummy_obj))
+    {
+        if (!avatar->g_Alive()) return;
+        avatar->apply_player_state(mask, pos, body_yaw, torso_yaw, torso_pitch,
+                                   torso_roll, health, mstate, slot,
+                                   have_vel, vel,
+                                   have_phys, phys_quat, phys_lin_vel,
+                                   gns_lag_ms(sender));
+        finish_player_state(mgr, sender, raw, sender_netid, mask, pos, body_yaw,
+                            torso_yaw, health, radiation);
+        return;
+    }
+
+    CProxyStalker* proxy = smart_cast<CProxyStalker*>(dummy_obj);
     if (!proxy || !proxy->g_Alive()) return;
 
     // Proxy is always invulnerable to local damage — its health is host-
@@ -250,26 +326,8 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
     if (mask & AI_WEAPON_STATE)
         proxy->apply_weapon_state(weapon_state, weapon_substate);
 
-    if (mgr->is_host())
-    {
-        mgr->relay_player_state_to_all_except(sender, raw);
-
-        xr_string nick = mgr->get_player_manager()->peer_nickname(sender_netid);
-        mgr->peer_db().capture_player_state(nick.c_str(), mask,
-            pos, body_yaw, torso_yaw, health, radiation);
-    }
-
-    // Peer-side: on first PLAYER_STATE received from host, send our own
-    // full state back reliably. Defer while inventory restore is pending —
-    // sending now would report empty equipment and wipe the host's PeerDb.
-    if (!mgr->is_host() && !mgr->m_player_sync.sent_initial_full_to_host)
-    {
-        if (!mgr->has_pending_restore())
-        {
-            mgr->m_player_sync.sent_initial_full_to_host = true;
-            xrr_player_sync_send_full(mgr, /*to_netid (unused on peer)*/ 0);
-        }
-    }
+    finish_player_state(mgr, sender, raw, sender_netid, mask, pos, body_yaw,
+                        torso_yaw, health, radiation);
 }
 
 // ── PLAYER_EQUIPPED ──────────────────────────────────────────────────────────
@@ -318,6 +376,11 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
                 proxy->apply_equipped(visual.c_str(), weapon.c_str(), active_slot,
                                       addon_state, fire_mode_index, gl_mode,
                                       detector.c_str(), torch_sec.c_str(), torch_on);
+            else if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(obj))
+                // MVP slice: visual + active weapon/addons. Torch/detector/
+                // fire-mode puppeting for the avatar is Stage 3.
+                avatar->apply_equipped(visual.c_str(), weapon.c_str(),
+                                       active_slot, addon_state);
             else
                 Msg("![xrRazom] PLAYER_EQUIPPED: id %u (peer %llu) resolved to non-proxy '%s' — dropped",
                     client_id, sender_netid, obj->cNameSect().c_str());
@@ -544,10 +607,13 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    CProxyStalker* proxy = resolve_proxy(mgr, sender_netid, "PLAYER_DIED");
-    if (!proxy) return;
-
-    proxy->apply_death();
+    CObject* dummy_obj = resolve_dummy_object(mgr, sender_netid, "PLAYER_DIED");
+    if (CProxyStalker* proxy = smart_cast<CProxyStalker*>(dummy_obj))
+        proxy->apply_death();
+    else if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(dummy_obj))
+        avatar->apply_death();
+    else
+        return;
 
     if (mgr->is_host())
         mgr->relay_player_state_to_all_except(sender, raw);

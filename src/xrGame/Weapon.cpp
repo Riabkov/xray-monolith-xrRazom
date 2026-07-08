@@ -1271,7 +1271,7 @@ void CWeapon::OnH_B_Independent(bool just_before_destroy)
 	m_zoom_params.m_bIsZoomModeNow = false;
 	UpdateXForm();
 
-	if (ParentIsActor())
+	if (ParentIsLocalActor())  // xrRazom: peer avatar's draw must not clear the LOCAL player's safemode
 		Actor()->set_safemode(false);
 }
 
@@ -3358,7 +3358,9 @@ float CWeapon::GetSecondVPFov() const
 
 void CWeapon::UpdateSecondVP()
 {
-	if (!(ParentIsActor() && (m_pInventory != NULL) && (m_pInventory->ActiveItem() == this)))
+	// xrRazom: ParentIsLocalActor — a scoped weapon in a peer avatar's hands
+	// must not drive the LOCAL player's global second viewport.
+	if (!(ParentIsLocalActor() && (m_pInventory != NULL) && (m_pInventory->ActiveItem() == this)))
 		return;
 
 	CActor* pActor = smart_cast<CActor*>(H_Parent());

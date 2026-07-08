@@ -73,6 +73,27 @@ character_profile = actor_isg
 [stalker_xrr_proxy_zombied]:stalker_xrr_proxy_base
 character_profile = actor_zombied
 
+; ── Actor-avatar pivot (Stage 0, docs/plans/xrr_actor_avatar_pivot.md) ───────
+; Master switch for the CActor-derived peer avatar. false = CProxyStalker
+; (current behaviour, byte-for-byte). Lives in LTX rather than MCM so it enters
+; the config fingerprint CRC — a host/peer mismatch hard-rejects at HELLO
+; instead of desyncing spawn classes. Read once by proxy_section_for_faction
+; (xrr_peer_proxy.cpp).
+[xrrazom]
+avatar_use_actor_class = true
+
+; CActor-derived peer avatar (class CXrrPeerAvatar). Inherits the full [actor]
+; parameter set (camera, conditions, immunities, damage) — the class reads them
+; exactly like the real player. script_binding = deliberate no-op:
+; bind_stalker.actor_init on a second actor would clobber db.actor, and an
+; empty value feeds "" to CScriptBinder's functor lookup (error per spawn).
+; character_profile matches the proxy fallback family (community actor_stalker);
+; per-faction variants are a Stage 2 (relations) concern.
+[xrr_avatar]:actor
+class             = XRRAVATR
+script_binding    = xrr_core.bind_avatar
+character_profile = actor_stalker
+
 ; ── Squad-registry map beacon ────────────────────────────────────────────────
 ; Inert offline se-object the peer materializes for a same-level, policy-passing
 ; squad that has NO commander mirror (the squad is off every player's bubble).

@@ -204,6 +204,10 @@ public:
 	attachable_hud_item* HudItemData();
 	bool IsAttachedToHUD();
 	virtual bool ParentIsActor();
+	// xrRazom: "parent is the LOCAL player" — ParentIsActor minus peer avatars
+	// (CActor-derived player dummies). Use where the body reaches local-player
+	// singletons: g_player_hud attach, Actor()->..., second viewport.
+	bool ParentIsLocalActor();
 	virtual float GetNearWallRange();
 	virtual float GetBaseHudFov();
 	virtual float GetTargetHudFov();

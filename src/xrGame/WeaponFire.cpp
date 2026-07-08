@@ -57,7 +57,7 @@ float CWeapon::GetWeaponDeterioration()
 
 void CWeapon::FireStart()
 {
-	if (ParentIsActor())
+	if (ParentIsLocalActor())  // xrRazom: peer avatar's fire must not stop the LOCAL player's sprint
 		Actor()->StopSprint();
 
 	CShootingObject::FireStart();

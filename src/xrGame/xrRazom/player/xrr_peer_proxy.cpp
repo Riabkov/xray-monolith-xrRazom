@@ -53,11 +53,31 @@ constexpr u8    PLANNER_NPC           = 255;  // generic NPC (real planner state
 // (community = stalker) for peers whose faction is unknown / pre-select.
 constexpr pcstr PROXY_SECTION_FALLBACK = "stalker_xrr_proxy";
 
+// Actor-avatar pivot (docs/plans/xrr_actor_avatar_pivot.md): CActor-derived
+// avatar section, one for all factions in Stage 0/1 (per-faction community is
+// a Stage 2 concern).
+constexpr pcstr AVATAR_SECTION = "xrr_avatar";
+
+// [xrrazom] avatar_use_actor_class — the pivot's master switch. LTX-resident so
+// it rides the config fingerprint CRC: a host/peer mismatch hard-rejects at
+// HELLO instead of desyncing spawn classes. Read once; pSettings is immutable
+// after startup.
+bool avatar_class_enabled()
+{
+    static const bool s_enabled =
+        pSettings && pSettings->line_exist("xrrazom", "avatar_use_actor_class")
+            ? !!pSettings->r_bool("xrrazom", "avatar_use_actor_class")
+            : false;
+    return s_enabled;
+}
+
 // Whitelist mirrors xrr_proxy LTX variants. Returns a pcstr backed by a thread-unsafe
 // static buffer — fine because all callers run on the host's main game thread. Faction
 // names match ui_mm_faction_select.script's table_faction keys (without "actor_" prefix).
 pcstr proxy_section_for_faction(pcstr faction)
 {
+    if (avatar_class_enabled()) return AVATAR_SECTION;
+
     if (!faction || !faction[0]) return PROXY_SECTION_FALLBACK;
 
     // Accept db.actor:character_community() ("actor_stalker") and the bare key ("stalker").
@@ -211,6 +231,67 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
     {
         CObject* o = list.o_get_by_iterator(i);
         if (!o) continue;
+
+        const u16 host_id = o->ID();
+        pcstr     section = o->cNameSect().c_str();
+
+        // Player-dummy proxy entries (other peers' avatars) — handled BEFORE the
+        // class gates below: under avatar_use_actor_class the dummy is
+        // CActor-derived (CXrrPeerAvatar), which the CActor skip / CCustomMonster
+        // gate would silently drop from the bulk. is_player_dummy is ID-based so
+        // it identifies both avatar classes; the section checks catch a dummy
+        // whose registration hasn't landed yet. Emit with PLANNER_PLAYER_DUMMY +
+        // owner_netid so the joining peer registers each dummy under the correct
+        // peer netid.
+        const bool is_dummy =
+            is_player_dummy(host_id) ||
+            std::strncmp(section, "stalker_xrr_proxy", 17) == 0 ||
+            std::strcmp(section, AVATAR_SECTION) == 0;
+
+        if (is_dummy)
+        {
+            // Skip the joining peer's own proxy — the peer doesn't need a mirror
+            // of itself. Other peer proxies still need to be emitted.
+            if (static_cast<u32>(host_id) == joining_proxy_id) continue;
+
+            const u64 owner_netid = player_dummy_peer_netid(host_id);
+            if (owner_netid == 0) continue;  // not registered yet — skip
+
+            // Class-agnostic reads: CProxyStalker and CXrrPeerAvatar are both
+            // CGameObject + CInventoryOwner.
+            CGameObject*     go   = smart_cast<CGameObject*>(o);
+            CInventoryOwner* iown = smart_cast<CInventoryOwner*>(o);
+            if (!go || !iown) continue;
+
+            pcstr weapon_sec  = "";
+            if (PIItem item = iown->inventory().ActiveItem())
+                weapon_sec = item->object().cNameSect().c_str();
+            const u8 active_slot = static_cast<u8>(iown->inventory().GetActiveSlot());
+            pcstr visual_name = o->cNameVisual().c_str();
+            pcstr char_name = "";
+            if (const CALifeSimulator* alife = ai().get_alife())
+            {
+                CSE_Abstract* se = alife->objects().object(host_id, true);
+                if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
+                    char_name = trader->m_character_name.c_str();
+            }
+
+            const Fvector& pos  = go->Position();
+            const u32      lvid = go->ai_location().level_vertex_id();
+            const u16      gvid = go->ai_location().game_vertex_id();
+
+            m_online_bulk.add_entity(host_id, section,
+                                     pos.x, pos.y, pos.z, gvid, lvid, /*alive=*/1,
+                                     weapon_sec, active_slot,
+                                     visual_name, char_name,
+                                     /*body*/1, /*mental*/1, /*movement*/2,
+                                     /*flags*/0, PLANNER_PLAYER_DUMMY,
+                                     /*invulnerable*/0, owner_netid);
+            ++bulk_count;
+            continue;
+        }
+
+        // The host's own actor (never a dummy — dummies handled above).
         if (smart_cast<CActor*>(o)) continue;
 
         if (CAI_Crow* crow = smart_cast<CAI_Crow*>(o))
@@ -233,57 +314,6 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
 
         CCustomMonster* mon = smart_cast<CCustomMonster*>(o);
         if (!mon) continue;
-
-        const u16 host_id = o->ID();
-
-        // Skip the joining peer's own proxy — the peer doesn't need a mirror
-        // of itself. Other peer proxies still need to be emitted.
-        if (static_cast<u32>(host_id) == joining_proxy_id) continue;
-
-        pcstr section = o->cNameSect().c_str();
-
-        // Player-dummy proxy entries (other peers' avatars). Emit with
-        // PLANNER_PLAYER_DUMMY + owner_netid so the joining peer registers
-        // each dummy under the correct peer netid.
-        const bool is_other_dummy =
-            is_player_dummy(host_id) ||
-            std::strncmp(section, "stalker_xrr_proxy", 17) == 0;
-
-        if (is_other_dummy)
-        {
-            const u64 owner_netid = player_dummy_peer_netid(host_id);
-            if (owner_netid == 0) continue;  // not registered yet — skip
-
-            CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
-            if (!st) continue;
-
-            pcstr weapon_sec  = "";
-            if (PIItem item = st->inventory().ActiveItem())
-                weapon_sec = item->object().cNameSect().c_str();
-            const u8 active_slot = static_cast<u8>(st->inventory().GetActiveSlot());
-            pcstr visual_name = o->cNameVisual().c_str();
-            pcstr char_name = "";
-            if (const CALifeSimulator* alife = ai().get_alife())
-            {
-                CSE_Abstract* se = alife->objects().object(host_id, true);
-                if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
-                    char_name = trader->m_character_name.c_str();
-            }
-
-            const Fvector& pos  = mon->Position();
-            const u32      lvid = mon->ai_location().level_vertex_id();
-            const u16      gvid = mon->ai_location().game_vertex_id();
-
-            m_online_bulk.add_entity(host_id, section,
-                                     pos.x, pos.y, pos.z, gvid, lvid, /*alive=*/1,
-                                     weapon_sec, active_slot,
-                                     visual_name, char_name,
-                                     /*body*/1, /*mental*/1, /*movement*/2,
-                                     /*flags*/0, PLANNER_PLAYER_DUMMY,
-                                     /*invulnerable*/0, owner_netid);
-            ++bulk_count;
-            continue;
-        }
 
         const Fvector& pos     = mon->Position();
         const u32      lvid    = mon->ai_location().level_vertex_id();

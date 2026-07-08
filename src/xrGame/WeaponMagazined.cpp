@@ -1206,7 +1206,7 @@ void CWeaponMagazined::switch2_Hidden()
 
 void CWeaponMagazined::switch2_Showing()
 {
-	if (ParentIsActor()) g_player_hud->attach_item(this);
+	if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 
 	if (m_sounds_enabled)
 	{

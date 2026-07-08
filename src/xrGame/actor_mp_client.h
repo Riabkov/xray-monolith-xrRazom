@@ -20,6 +20,11 @@ private:
 
 private:
 	void fill_state(actor_mp_state& state);
+
+protected:
+	// xrRazom: protected (was private) — CXrrPeerAvatar (actor-avatar pivot)
+	// reuses this snapshot fan-out (NET/NET_A push + interpolation arm) fed
+	// from its own transport instead of the vanilla MP packet.
 	void process_packet(net_update&N);
 	void postprocess_packet(net_update_A& packet);
 

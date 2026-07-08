@@ -324,10 +324,12 @@
     <!-- player/ -->
     <ClCompile Include="player\xrr_player_manager.cpp" />
     <ClCompile Include="player\xrr_proxy_stalker.cpp" />
+    <ClCompile Include="player\xrr_peer_avatar.cpp" />
     <ClCompile Include="player\xrr_proxy_anim.cpp" />
     <ClCompile Include="player\xrr_peer_anim.cpp" />
     <ClInclude Include="player\xrr_player_manager.h" />
     <ClInclude Include="player\xrr_proxy_stalker.h" />
+    <ClInclude Include="player\xrr_peer_avatar.h" />
     <ClInclude Include="player\xrr_proxy_anim.h" />
     <!-- ai/ -->
     <ClCompile Include="ai\xrr_ai_broadcast.cpp" />

@@ -309,6 +309,15 @@ _G.xrr_install_npc_pstor_var = function(id, key, value)
     if obj then save_var(obj, key, value) end
 end
 
+-- Actor-avatar pivot (docs/plans/xrr_actor_avatar_pivot.md): deliberate no-op
+-- binder for [xrr_avatar] (CXrrPeerAvatar). The avatar must NOT run
+-- bind_stalker.actor_init — a second actor-classed object through that binder
+-- clobbers db.actor — and an EMPTY script_binding value feeds "" to
+-- script_engine():functor() in CScriptBinder (error log per spawn). Bind
+-- nothing, cleanly.
+function bind_avatar(obj)
+end
+
 -- ============================================================
 -- BOOT
 -- ============================================================

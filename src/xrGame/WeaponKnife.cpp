@@ -306,7 +306,7 @@ void CWeaponKnife::switch2_Hidden()
 void CWeaponKnife::switch2_Showing()
 {
 	VERIFY(GetState()==eShowing);
-	if (ParentIsActor()) g_player_hud->attach_item(this);
+	if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 	PlayHUDMotion("anm_show", FALSE, this, GetState(), 1.f, 0.f, false);
 	PlaySound("sndShow", get_LastFP());
 }

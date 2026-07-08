@@ -303,26 +303,27 @@ static pcstr lua_players_get_peer_faction(XrrPlayersFacade*, pcstr nickname)
     return (pd && !pd->faction.empty()) ? pd->faction.c_str() : "";
 }
 
-// HUD enumeration — sources data from the local CProxyStalker entity, not
-// PeerDb. XrrPlayerManager::peers() is host-only (xrr_player_sync.cpp:334-336)
+// HUD enumeration — sources data from the local avatar entity, not PeerDb.
+// XrrPlayerManager::peers() is host-only (xrr_player_sync.cpp:334-336)
 // and PeerDb writes also only happen host-side (xrr_rpc_player_sync.cpp:229),
 // so any nickname/health lookup keyed by PeerDb returns empty on peers. The
-// proxy entity, by contrast, exists symmetrically on both sides with
-// CInventoryOwner::m_game_name populated at spawn.
-static CProxyStalker* resolve_proxy_at_index(XrrPlayersFacade* f, u32 idx_1based)
+// avatar entity, by contrast, exists symmetrically on both sides with
+// CInventoryOwner::m_game_name populated at spawn. CEntityAlive-level so both
+// avatar classes (CProxyStalker / CXrrPeerAvatar) resolve.
+static CEntityAlive* resolve_dummy_at_index(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
     if (host_id == INVALID_HOST_ID) return nullptr;
     const u16 cid = M()->player_dummy_client_id_from_host(host_id);
     if (cid == u16(-1) || !g_pGameLevel) return nullptr;
-    return smart_cast<CProxyStalker*>(Level().Objects.net_Find(cid));
+    return smart_cast<CEntityAlive*>(Level().Objects.net_Find(cid));
 }
 
 static const char* lua_players_get_peer_nickname_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     static char buf[64];
     buf[0] = '\0';
-    CProxyStalker* p = resolve_proxy_at_index(f, idx_1based);
+    CEntityAlive* p = resolve_dummy_at_index(f, idx_1based);
     if (!p) return buf;
     CInventoryOwner* inv = smart_cast<CInventoryOwner*>(p);
     if (!inv) return buf;
@@ -334,9 +335,9 @@ static const char* lua_players_get_peer_nickname_at(XrrPlayersFacade* f, u32 idx
 
 static float lua_players_get_peer_health_at(XrrPlayersFacade* f, u32 idx_1based)
 {
-    // Proxy health is host-authoritative on the entity condition (SetfHealth in
-    // handle_player_state), so GetfHealth() is the single source of truth.
-    CProxyStalker* p = resolve_proxy_at_index(f, idx_1based);
+    // Avatar health is owner-authoritative on the entity condition (SetfHealth
+    // in handle_player_state), so GetfHealth() is the single source of truth.
+    CEntityAlive* p = resolve_dummy_at_index(f, idx_1based);
     return (p && p->g_Alive()) ? p->GetfHealth() : 0.f;
 }
 

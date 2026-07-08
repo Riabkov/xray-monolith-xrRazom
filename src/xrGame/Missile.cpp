@@ -320,7 +320,7 @@ void CMissile::State(u32 state, u32 old_state)
 	{
 	case eShowing:
 		{
-			if (ParentIsActor()) g_player_hud->attach_item(this);
+			if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 			SetPending(TRUE);
 			PlayHUDMotion("anm_show", FALSE, this, GetState(), 1.f, 0.f, false);
 

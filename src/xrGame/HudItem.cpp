@@ -21,6 +21,7 @@
 #include "clsid_game.h"
 #include "weaponpistol.h"
 #include "HUDManager.h"
+#include "xrRazom/core/xrr_engine_bridge.h"  // xrRazom: xrr_is_player_dummy (ParentIsLocalActor)
 
 ENGINE_API extern float psHUD_FOV_def;
 int g_nearwall = NW_FOV;
@@ -988,6 +989,21 @@ bool CHudItem::ParentIsActor()
 		return false;
 
 	return !!EA->cast_actor();
+}
+
+// xrRazom: a peer avatar (CXrrPeerAvatar) is CActor-derived, so ParentIsActor()
+// is true for its items — but it is never the local first-person player. Items
+// it holds must take the third-person (non-HUD) timing path like NPC weapons:
+// attaching them to the single global g_player_hud evicts the real player's
+// item, and the HUD animation prologue then fails (no hands rig for a remote
+// body), leaving the state machine wedged in eShowing. Dummy check is ID-based
+// (registry), so vanilla behaviour is byte-for-byte when xrRazom is inactive.
+bool CHudItem::ParentIsLocalActor()
+{
+	if (!ParentIsActor())
+		return false;
+	CObject* O = object().H_Parent();
+	return !(O && xrr_is_player_dummy(O->ID()));
 }
 
 void CHudItem::ApplyAimModifiers(Fmatrix& matrix)

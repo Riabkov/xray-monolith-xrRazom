@@ -436,7 +436,7 @@ void CArtefact::OnStateSwitch(u32 S, u32 oldState)
 	{
 	case eShowing:
 		{
-			if (ParentIsActor()) g_player_hud->attach_item(this);
+			if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 			PlayHUDMotion("anm_show", FALSE, this, S, 1.f, 0.f, false);
 		}
 		break;
