@@ -428,6 +428,14 @@ public:
 	{
 		return m_zoom_params.m_bIsZoomModeNow;
 	};
+	// xrRazom: peer-avatar zoom pose — writes the zoom flag only, skipping
+	// OnZoomIn/OnZoomOut's local-player side effects (screen DOF, pickable
+	// DOF, NV/binocular effectors, g_player_hud). g_SetAnimation reads
+	// IsZoomed() to select the aim torso pose on the remote body.
+	IC void xrr_set_zoom_state(bool z)
+	{
+		m_zoom_params.m_bIsZoomModeNow = z;
+	}
 	CUIWindow* ZoomTexture();
 
 	bool ZoomHideCrosshair();

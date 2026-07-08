@@ -220,13 +220,15 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
 
     // Actor-avatar pivot: CXrrPeerAvatar consumes the same delta through the
     // native remote-actor pipeline (NET/NET_A → interpolation → g_SetAnimation).
-    // Lean install / apply_flags / weapon-state puppeting below are proxy-only
-    // until their avatar stages land (docs/plans/xrr_actor_avatar_pivot.md).
+    // The flags byte drives safemode + zoom natively (m_bSafemode / IsZoomed —
+    // the exact inputs g_SetAnimation reads); lean install / weapon-state
+    // puppeting below remain proxy-only until their avatar stages land
+    // (docs/plans/xrr_actor_avatar_pivot.md).
     if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(dummy_obj))
     {
         if (!avatar->g_Alive()) return;
         avatar->apply_player_state(mask, pos, body_yaw, torso_yaw, torso_pitch,
-                                   torso_roll, health, mstate, slot,
+                                   torso_roll, health, mstate, flags, slot,
                                    have_vel, vel,
                                    have_phys, phys_quat, phys_lin_vel,
                                    gns_lag_ms(sender));

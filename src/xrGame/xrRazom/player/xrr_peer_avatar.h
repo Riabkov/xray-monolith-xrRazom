@@ -39,7 +39,7 @@ public:
     void apply_player_state(u16 mask,
                             const Fvector& pos, float body_yaw,
                             float torso_yaw, float torso_pitch, float torso_roll,
-                            float health, u32 mstate_bits, u8 active_slot,
+                            float health, u32 mstate_bits, u8 flags, u8 active_slot,
                             bool have_vel, const Fvector& vel,
                             bool have_phys, const Fquaternion& phys_quat,
                             const Fvector& phys_lin_vel, u32 lag_ms);

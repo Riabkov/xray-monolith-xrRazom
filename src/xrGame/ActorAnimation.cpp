@@ -29,12 +29,12 @@
 // lowered arms when unarmed instead of the weapon-ready pose.
 // Lookups are ID_Cycle_Safe: a visual whose OMF lacks a clip silently keeps the
 // vanilla _0 selection.
-static MotionID xrr_relaxed_torso_motion(IKinematicsAnimated* ka, STorsoWpn::eMovingState idx)
+static MotionID xrr_relaxed_torso_motion(IKinematicsAnimated* ka, u32 slot, STorsoWpn::eMovingState idx)
 {
 	pcstr act = (idx == STorsoWpn::eRun)  ? "run_1"
 	          : (idx == STorsoWpn::eWalk) ? "walk_1" : "idle_1";
 	char nm[48];
-	xr_sprintf(nm, sizeof(nm), "norm_torso_0_%s", act);
+	xr_sprintf(nm, sizeof(nm), "norm_torso_%u_%s", slot, act);
 	return ka->ID_Cycle_Safe(nm);
 }
 
@@ -397,13 +397,14 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	else
 		ST = &m_anims->m_normal;
 
-	// xrRazom: relaxed unarmed posture (lowered arms / feet-together idle) for
-	// any actor with empty hands — peer avatars and the local player's body
-	// (third person / shadow) alike, in and out of session (user decision
-	// 2026-07-09: not session-guarded). Normal standing stance only: crouch/
-	// climb keep their vanilla sets. Missing clips fall back to the vanilla
-	// ready pose via ID_Cycle_Safe.
-	const bool xrr_relaxed = (ST == &m_anims->m_normal) && !inventory().ActiveItem();
+	// xrRazom: relaxed posture (lowered arms / feet-together idle) for any
+	// actor with empty hands OR a lowered weapon (safemode) — peer avatars and
+	// the local player's body (third person / shadow) alike, in and out of
+	// session (user decision 2026-07-09: not session-guarded). Normal standing
+	// stance only: crouch/climb keep their vanilla sets. Missing clips fall
+	// back to the vanilla ready pose via ID_Cycle_Safe.
+	const bool xrr_relaxed = (ST == &m_anims->m_normal) &&
+		(!inventory().ActiveItem() || m_bSafemode);
 
 	bool bAccelerated = isActorAccelerated(mstate_rl, IsZoomAimingMode());
 	if (bAccelerated)
@@ -563,7 +564,22 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 						{
 							switch (W->GetState())
 							{
-							case CWeapon::eIdle: M_torso = W->IsZoomed() ? TW->zoom : (m_bSafemode && moving_idx != STorsoWpn::eSprint) ? TW->safemode : TW->moving[moving_idx];
+							case CWeapon::eIdle:
+								M_torso = W->IsZoomed() ? TW->zoom : (m_bSafemode && moving_idx != STorsoWpn::eSprint) ? TW->safemode : TW->moving[moving_idx];
+								// xrRazom: relaxed safemode — lowered-arms _1 overlay for the
+								// weapon's anim slot (norm_torso_<N>_{idle,walk,run}_1) over the
+								// relaxed legs, matching the retired proxy driver. Falls back to
+								// the plain TW->safemode clip when the OMF lacks the overlay.
+								// Standing normal stance only (no crouch overlay set exists).
+								if (m_bSafemode && !W->IsZoomed() && moving_idx != STorsoWpn::eSprint &&
+									!(mstate_rl & mcCrouch))
+								{
+									MotionID m = xrr_relaxed_torso_motion(
+										smart_cast<IKinematicsAnimated*>(Visual()),
+										W->animation_slot(), moving_idx);
+									if (m.valid())
+										M_torso = m;
+								}
 								break;
 							case CWeapon::eFire: M_torso = W->IsZoomed() ? TW->attack_zoom : TW->attack;
 								break;
@@ -692,7 +708,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 				if (xrr_relaxed)
 				{
 					MotionID m = xrr_relaxed_torso_motion(
-						smart_cast<IKinematicsAnimated*>(Visual()), moving_idx);
+						smart_cast<IKinematicsAnimated*>(Visual()), 0, moving_idx);
 					if (m.valid())
 						M_torso = m;
 				}
@@ -734,7 +750,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			if (xrr_relaxed)
 			{
 				MotionID m = xrr_relaxed_torso_motion(
-					smart_cast<IKinematicsAnimated*>(Visual()), moving_idx);
+					smart_cast<IKinematicsAnimated*>(Visual()), 0, moving_idx);
 				if (m.valid())
 					M_torso = m;
 			}

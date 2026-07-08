@@ -3,6 +3,8 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../net/xrr_net_rpc.h"          // AiStateMask bits
 #include "../net/xrr_net_manager.h"      // mirrors().ensure_weapon
+#include "../ai/xrr_ai_flags.h"          // FLAG_SAFE / FLAG_AIM
+#include "Weapon.h"                      // xrr_set_zoom_state (avatar zoom pose)
 #include "../mirror/xrr_mirror_registry.h"
 #include "Level.h"
 #include "map_manager.h"
@@ -49,7 +51,7 @@ void CXrrPeerAvatar::cam_Set(EActorCameras /*style*/)
 void CXrrPeerAvatar::apply_player_state(u16 mask,
                                         const Fvector& pos, float body_yaw,
                                         float torso_yaw, float torso_pitch, float torso_roll,
-                                        float health, u32 mstate_bits, u8 active_slot,
+                                        float health, u32 mstate_bits, u8 flags, u8 active_slot,
                                         bool have_vel, const Fvector& vel,
                                         bool have_phys, const Fquaternion& phys_quat,
                                         const Fvector& phys_lin_vel, u32 lag_ms)
@@ -108,6 +110,21 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         // instant SetActiveSlot pop — cosmetic; the state machine is the same.
         if (inventory().GetActiveSlot() != u16(active_slot))
             inventory().Activate(active_slot);
+
+        // Safemode (weapon lowered, B key) — g_SetAnimation reads m_bSafemode
+        // to pick TW->safemode over the ready pose. Direct member write:
+        // CActor::set_safemode reaches the global g_player_hud and fires the
+        // eOnWeaponLowered/Raised Lua callbacks — local-player-only machinery.
+        m_bSafemode = (flags & FLAG_SAFE) != 0;
+
+        // Zoom / ADS (RMB) — g_SetAnimation reads ActiveItem's IsZoomed() to
+        // pick TW->zoom (and the zoomed attack pose while firing). Flag-only
+        // write: OnZoomIn/OnZoomOut carry screen-DOF / NV-effector /
+        // g_player_hud side effects. Engine paths (holster's OnZoomOut) may
+        // clear it — the per-tick STATE stream re-asserts. The sender never
+        // sets FLAG_AIM together with FLAG_SAFE (safemode wins there).
+        if (CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem()))
+            w->xrr_set_zoom_state((flags & FLAG_AIM) != 0);
     }
 
     // Owner-authoritative health; clamp above zero — death arrives exclusively
