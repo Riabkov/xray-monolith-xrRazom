@@ -23,6 +23,33 @@
 #include "WeaponKnife.h"
 #include "Pda.h"
 
+// xrRazom: relaxed/lowered stance motions — the _1 siblings of the ready _0
+// set (norm_idle_1, norm_torso_0_idle_1, ...). Adopted from the retired proxy
+// animation driver so peer avatars and the local third-person body stand with
+// lowered arms when unarmed instead of the weapon-ready pose.
+// Lookups are ID_Cycle_Safe: a visual whose OMF lacks a clip silently keeps the
+// vanilla _0 selection.
+static MotionID xrr_relaxed_torso_motion(IKinematicsAnimated* ka, STorsoWpn::eMovingState idx)
+{
+	pcstr act = (idx == STorsoWpn::eRun)  ? "run_1"
+	          : (idx == STorsoWpn::eWalk) ? "walk_1" : "idle_1";
+	char nm[48];
+	xr_sprintf(nm, sizeof(nm), "norm_torso_0_%s", act);
+	return ka->ID_Cycle_Safe(nm);
+}
+
+static MotionID xrr_relaxed_legs_motion(IKinematicsAnimated* ka, u32 mstate, bool accelerated)
+{
+	pcstr dir = (mstate & mcFwd)     ? "fwd_1"
+	          : (mstate & mcBack)    ? "back_1"
+	          : (mstate & mcLStrafe) ? "ls_1"
+	          : (mstate & mcRStrafe) ? "rs_1" : nullptr;
+	if (!dir) return MotionID();
+	char nm[48];
+	xr_sprintf(nm, sizeof(nm), "norm_%s_%s", accelerated ? "run" : "walk", dir);
+	return ka->ID_Cycle_Safe(nm);
+}
+
 static const float y_spin0_factor = 0.0f;
 static const float y_spin1_factor = 0.4f;
 static const float y_shoulder_factor = 0.4f;
@@ -370,6 +397,14 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	else
 		ST = &m_anims->m_normal;
 
+	// xrRazom: relaxed unarmed posture (lowered arms / feet-together idle) for
+	// any actor with empty hands — peer avatars and the local player's body
+	// (third person / shadow) alike, in and out of session (user decision
+	// 2026-07-09: not session-guarded). Normal standing stance only: crouch/
+	// climb keep their vanilla sets. Missing clips fall back to the vanilla
+	// ready pose via ID_Cycle_Safe.
+	const bool xrr_relaxed = (ST == &m_anims->m_normal) && !inventory().ActiveItem();
+
 	bool bAccelerated = isActorAccelerated(mstate_rl, IsZoomAimingMode());
 	if (bAccelerated)
 	{
@@ -409,6 +444,18 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	else is_standing = true;
 	if (g_player_hud && is_standing && IsFocused() && m_legs_controller.is_active()) {
 		is_standing = false;
+	}
+
+	// xrRazom: relaxed gait — swap the ready _0 walk/run legs for their _1
+	// siblings when the OMF has them (flat-ground locomotion only; landing/
+	// turn/fall/jump selections above stay untouched).
+	if (xrr_relaxed && (mstate_rl & mcAnyMove) &&
+		!(mstate_rl & (mcLanding | mcLanding2 | mcTurn | mcFall | mcJump | mcSprint)))
+	{
+		MotionID rl = xrr_relaxed_legs_motion(
+			smart_cast<IKinematicsAnimated*>(Visual()), mstate_rl, bAccelerated);
+		if (rl.valid())
+			M_legs = rl;
 	}
 
 	if (mstate_rl & mcSprint)
@@ -637,7 +684,19 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			if (moving_idx == STorsoWpn::eSprint)
 				M_torso = ST->m_torso[0].moving[moving_idx];
 			else
+			{
 				M_torso = ST->m_torso[4].moving[moving_idx]; //Alundaio: Fix torso animations for no weapon
+				// xrRazom: relaxed unarmed torso — lowered-arms overlay instead of
+				// the binocular-ready pose. THIS branch is the live unarmed path
+				// (H == null); the fallback below only catches invalid tables.
+				if (xrr_relaxed)
+				{
+					MotionID m = xrr_relaxed_torso_motion(
+						smart_cast<IKinematicsAnimated*>(Visual()), moving_idx);
+					if (m.valid())
+						M_torso = m;
+				}
+			}
 		}
 	}
 	MotionID mid = smart_cast<IKinematicsAnimated*>(Visual())->ID_Cycle("norm_idle_0");
@@ -649,7 +708,16 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			M_legs = smart_cast<IKinematicsAnimated*>(Visual())->ID_Cycle("cr_idle_1");
 		}
 		else
+		{
 			M_legs = ST->legs_idle;
+			// xrRazom: relaxed standing idle (feet together) when unarmed.
+			if (xrr_relaxed)
+			{
+				MotionID m = smart_cast<IKinematicsAnimated*>(Visual())->ID_Cycle_Safe("norm_idle_1");
+				if (m.valid())
+					M_legs = m;
+			}
+		}
 	}
 	if (!M_head)
 		M_head = ST->m_head_idle;
@@ -659,7 +727,18 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 		if (m_bAnimTorsoPlayed)
 			M_torso = m_current_torso;
 		else
+		{
 			M_torso = ST->m_torso_idle;
+			// xrRazom: relaxed unarmed torso — lowered-arms overlay
+			// (norm_torso_0_{idle,walk,run}_1) instead of the weapon-ready pose.
+			if (xrr_relaxed)
+			{
+				MotionID m = xrr_relaxed_torso_motion(
+					smart_cast<IKinematicsAnimated*>(Visual()), moving_idx);
+				if (m.valid())
+					M_torso = m;
+			}
+		}
 	}
 
 	// есть анимация для всего - запустим / иначе запустим анимацию по частям
