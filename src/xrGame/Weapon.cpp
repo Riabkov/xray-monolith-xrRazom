@@ -3224,7 +3224,10 @@ void CWeapon::OnStateSwitch(u32 S, u32 oldState)
 		}
 	}
 
-	if (ParentIsActor() && smart_cast<CActor*>(H_Parent())->inventory().ActiveItem() == this && GetState() != eIdle)
+	// xrRazom: ParentIsLocalActor, not ParentIsActor — Actor() is the LOCAL player.
+	// A peer avatar's weapon entering a non-idle state (reload replay now routes
+	// through OnStateSwitch) must not clear the OBSERVER's own safemode.
+	if (ParentIsLocalActor() && smart_cast<CActor*>(H_Parent())->inventory().ActiveItem() == this && GetState() != eIdle)
 		Actor()->set_safemode(false);
 }
 

@@ -5,7 +5,7 @@
 #include "../net/xrr_net_manager.h"      // mirrors().ensure_weapon
 #include "../ai/xrr_ai_flags.h"          // FLAG_SAFE / FLAG_AIM / FLAG_STRAPPED
 #include "Weapon.h"                      // xrr_set_zoom_state (avatar zoom pose)
-#include "WeaponMagazined.h"             // xrr_play_reload_sound (reload puppet)
+#include "WeaponMagazined.h"             // CWeaponMagazined: IsTriStateReload, xrr_play_reload_sound
 #include "WeaponMagazinedWGrenade.h"     // SetGrenadeLauncherMode (GL mode sync)
 #include "Missile.h"                     // throw / wind-up state puppet
 #include "HudItem.h"                     // animation_slot for the device torso selector
@@ -287,27 +287,67 @@ void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
     CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
     if (!w) return;
 
-    // Don't raw-SetState the active item while a slot switch is in flight —
+    // CWeapon narrows OnStateSwitch to protected; call it through its public
+    // CHudItem base (the exact path the engine's own GE_WPN_STATE_CHANGE receive
+    // takes via CHudItem::OnEvent). Virtual dispatch still runs the real override.
+    CHudItem* hi = static_cast<CHudItem*>(w);
+
+    // Don't drive the active item's state while a slot switch is in flight —
     // eReload would pin the outgoing weapon and stall the hide (same wedge
     // the proxy guards against).
     if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
 
     if (weapon_state == CWeapon::eReload)
     {
-        // Begin edge only (substate deltas re-enter here): one reload sound
-        // per reload, positional at the weapon (GetHUDmode false → 3D).
-        if (w->GetState() != CWeapon::eReload)
-            if (auto* wm = smart_cast<CWeaponMagazined*>(w))
-                wm->xrr_play_reload_sound();
-        w->SetState(CWeapon::eReload);
+        const u32 old = w->GetState();
+
+        // Substate drives the third-person reload phase (g_SetAnimation reads
+        // GetReloadState() → begin/process/end torso motion). Set it on every
+        // delta, before any OnStateSwitch, matching vanilla's m_sub_state-then-
+        // SwitchState order.
         w->SetReloadState(substate);
+
+        // Fire the reload side effects only on the transition INTO reload —
+        // substate deltas and heartbeat re-sends re-enter here with old==eReload
+        // and must not re-trigger the sound/anim.
+        if (old != CWeapon::eReload)
+        {
+            CWeaponMagazined* wm = smart_cast<CWeaponMagazined*>(w);
+            if (wm && wm->IsTriStateReload())
+            {
+                // Tri-state shotgun: CWeaponShotgun::OnStateSwitch is an ammo-state
+                // machine (branches on m_magazine.size()/HaveCartridgeInInventory,
+                // which the avatar weapon doesn't faithfully carry) whose
+                // switch2_AddCartgidge fires a LOCAL-player eWeaponNoAmmoAvailable
+                // callback per shell, and its audio is per-substate (sndOpen/
+                // sndAddCartridge/sndClose), not the magazine sndReload. OnStateSwitch
+                // does not subsume the shim here — keep the raw-state puppet + one
+                // positional reload sound. The body reload phase is synced via
+                // SetReloadState above (rule 2: don't force parity that isn't there).
+                wm->xrr_play_reload_sound();
+                w->SetState(CWeapon::eReload);
+            }
+            else
+            {
+                // Magazine weapon: hand the transition to vanilla's own machinery.
+                // CWeaponMagazined::OnStateSwitch → switch2_Reload plays the reload
+                // sound (PlayReloadSound, positional, once) + reload anim trigger +
+                // SetPending — exactly the side effects the hand-rolled shim
+                // reproduced. The safemode tail it now reaches is
+                // ParentIsLocalActor-gated in Weapon.cpp so it can't clear the
+                // observer's safemode.
+                hi->OnStateSwitch(CWeapon::eReload, old);
+            }
+        }
     }
     else if (w->GetState() == CWeapon::eReload)
     {
-        // Sender left the reload (delta ships the state change) — release the
-        // puppet. Only from eReload: an ACTOR_SHOTS replay may already own
-        // eFire this tick.
-        w->SetState(CWeapon::eIdle);
+        // Sender left the reload — route the release through OnStateSwitch(eIdle) so
+        // switch2_Idle clears the pending flag the magazine begin-edge set. eIdle
+        // skips the safemode tail (GetState()!=eIdle is false) and the m_pendingShot
+        // autofire is H_Parent()==Actor()-gated, so no local-player side effects.
+        // Only from eReload: an ACTOR_SHOTS replay may already own eFire this tick.
+        hi->OnStateSwitch(CWeapon::eIdle, CWeapon::eReload);
     }
 }
 
