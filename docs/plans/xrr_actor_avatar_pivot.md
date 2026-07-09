@@ -339,6 +339,134 @@ Stage-1 gap: grenade flies + explodes, no arm swing).
   aim pattern — avatars firing those aim flat but work; same 3-line fix if
   ever measured to matter.
 
+## Stage 1 round 8 (2026-07-09): detector/PDA/item-use + throw anims (awaiting test)
+
+Both items rode EXISTING channels; wire-neutral, no proto bump. Existing-sync
+findings first (per the round-7c rule):
+
+- **Detector/PDA already on the wire**: PLAYER_EQUIPPED's `detector` field
+  carries detector OR binoc OR PDA-in-hand section
+  (read_active_detector_section); the sender masks the active slot to
+  NO_ACTIVE_SLOT while a PDA is in hand (xrr_player_sync.cpp:642) — so the
+  avatar can NEVER pose a PDA from an ActiveItem (memory's "PDA rides the
+  weapon channel" is wrong for the live channel; resolve_proxy_weapon
+  explicitly excludes CPda). The join-time deferred-equip drain ALREADY
+  applied ensure_detector/ensure_torch to avatars class-agnostically — only
+  the live apply_equipped dropped the field.
+- **ensure_detector has two halves**: mesh attach (script_attachment on
+  bip01_l_hand, CGameObject-level — avatar renders it via CGameObject::
+  renderable_Render → RenderAttachments, verified reachable from the actor
+  third-person branch) and the stalker-only XrrDeviceTorso pose (no-ops on
+  actors, NOT ported).
+- **Item-use rides PEER_ANIM** (xrr_on_actor_item_use → rpc_peer_anim_item,
+  motions xrr_use_eat/drink/…): receive was resolve_proxy-only.
+- **Throw wind-up already on the wire**: FLAG_RELOAD is repurposed as
+  "sender's CMissile is eReady" (derive_player_flags; AI_WEAPON_STATE samples
+  CWeapon only, so missiles never ride it) — the proxy consumed it in
+  apply_fire, the avatar dropped it.
+- **Bolts already ride PLAYER_GRENADE_THROW**: the CMissile::Throw send hook
+  fires for any actor-parented missile (CBolt::Throw chains into it), and the
+  receive drain is section-agnostic — spawn+flight expected to already work;
+  only the pose was missing.
+
+Fixes (all native-path):
+
+1. **Detector/PDA on the avatar**: apply_equipped takes the detector field →
+   ensure_detector (mesh in left hand); new `note_detector_section` sets a
+   PDA flag ("pda" substring, same test ensure_detector's ePDA mapping uses),
+   also set from the deferred drain. Pose: new CActor virtual
+   `xrr_device_in_hands()` (default false) suppresses the xrr_relaxed overlay
+   in g_SetAnimation, so the unarmed branch keeps m_torso[4] — the SAME
+   two-handed device hold the local player's CPda branch selects in third
+   person. Plain detectors deliberately stay relaxed (local third-person
+   parity). Binocs pose via the weapon channel as before.
+2. **Item-use**: handle_peer_anim widened to resolve_dummy_object;
+   CXrrPeerAvatar::play_use_anim plays the wire motion through the actor's
+   native one-shot torso mechanism (m_bAnimTorsoPlayed + PlayCycle +
+   AnimTorsoPlayCallBack — the drop-animation path), ID_Cycle_Safe so clips
+   missing from the actor OMF set silently skip. Use-item SOUND now plays for
+   avatars (position/ID read off CGameObject). ASSET GAP: xrr_use_* clips
+   exist only in the grafted proxy OMF — until they're grafted into the actor
+   animation set (xRazom-anims pipeline, same follow-up as the _1 gait clips)
+   the avatar plays sound only. Stalker-only PEER_ANIM motions (sleep_idle_0,
+   guitar_0, …) intentionally skip.
+3. **Throw pose**: CXrrPeerAvatar::drive_throw_pose = the proxy missile-state
+   puppet minus the stalker torso call (eIdle → eThrow on the held CMissile,
+   section-matched, slot-switch-in-flight guarded); called from
+   apply_grenade_throw (peer receive) and the host branch of
+   handle_player_grenade_throw (which previously animated proxies only).
+   g_SetAnimation renders eThrow natively (all_attack_2 standing / fire_end
+   moving); the state machine self-advances on the NPC motion_length path.
+   Wind-up: FLAG_RELOAD edges now drive eThrowStart/eReady release-to-eIdle on
+   the avatar (proxy apply_fire parity, native states only).
+4. **CBolt::Throw mirror guard** (engine, Bolt.cpp): motion marks DO fire on
+   the non-attached timer path, so puppets reach Throw(). CMissile::Throw
+   early-outs for mirror-registry members (dummies included via
+   register_player_dummy) but CBolt::Throw runs its own body FIRST —
+   fake-missile respawn + m_thrown → eThrowEnd's PutNextToSlot/DestroyObject
+   would fire on the observer's puppet (OnClient() is false here). Same
+   one-line xrr_is_mirror_npc early-out at the top; also covers the proxy,
+   which had this latent hazard whenever a bolt wind-up (eThrowStart spawns a
+   fake missile via OnAnimationEnd) preceded the throw.
+
+Known/accepted: eThrowStart's OnAnimationEnd still spawn_fake_missile()s on
+puppets (proxy-era behavior, unmeasured — left alone); ensure_torch's
+fresh-spawn path is still CCustomMonster-gated so avatars get no torch
+(Stage 3, one-line cast widen when scheduled).
+
+Test 10 results: use-item ANIMATION LANDED (=> the grafted xrr_* clips DO
+resolve on the avatar's outfit visuals — the sender's own models, same ones
+the proxy displayed) but no prop; PDA/detector showed no pose (detector case
+= plain pistol stance). Round 8b (awaiting test):
+
+1. **XrrDeviceTorso is a CLIP SELECTOR, not a bone override** — the prompt's
+   "do not port XrrDeviceTorso" assumption was wrong (the bone-override part
+   of the proxy was the lean spine; memory said "detector arm =
+   XrrDeviceTorso" misleadingly). It resolves grafted torso overlay clips:
+   norm_torso_<pistol|knife|6>+detector_<action>_<n>, cr_torso_* crouch
+   variants, norm_torso_pda_{idle,walk,run}_1, norm_torso_13_* binocs, plus
+   draw/holster phase clips — pure IKinematicsAnimated lookups, zero stalker
+   dependencies. Since test 10 proved grafted clips resolve on avatar
+   visuals, the m_torso[4] approximation was replaced by adopting the SAME
+   selector natively: CActor virtual `xrr_device_torso_motion(mstate,
+   moving_idx)` (default invalid → vanilla untouched), consulted by
+   g_SetAnimation after its torso selection (one-shot anims keep priority;
+   climb excluded; invalid → vanilla fallback). CXrrPeerAvatar owns an
+   XrrDeviceTorso; note_detector_section drives activate/deactivate
+   (draw/holster phases included; binocs → deactivate, they pose natively via
+   the weapon channel); the override maps native state to selector inputs
+   (crouch bit → body, moving_idx → move, armed&&!safemode → Danger ⇔
+   derive_player_flags, IsZoomed ⇔ Aim1, animation_slot ⇔ object_slot).
+   The xrr_device_in_hands()/m_torso[4] round-8a mechanism was REVERTED.
+2. **Use-item prop**: play_use_anim now takes flags/duration/item and rides
+   the SHARED MirrorRegistry::ensure_prop pure-visual channel (the mirror-NPC
+   vodka/guitar prop path, CGameObject-level) — attach on anim start, remove
+   in UpdateCL at duration+250ms, flags 0x08 = cancel. Prop only attaches
+   when the motion resolved (proxy parity).
+3. **Detector mesh diagnostics**: whether the left-hand mesh attached in test
+   10 is unknown (user reported animation only) — ensure_detector now logs
+   section transitions + attach outcome (ogf/bone id), so a missing mesh is
+   attributable next run.
+4. **Use-anim stuck in last phase (test 10)**: the one-shot release relied on
+   the blend end callback, but CBlend fires it ONLY for stop-at-end clips
+   (animation_blend.h update_play/update_time — looped clips never end); the
+   xrr_use_* clips are authored for the proxy's duration-driven script
+   channel, so AnimTorsoPlayCallBack never cleared m_bAnimTorsoPlayed and
+   g_SetAnimation held the pose forever. Fix = duration-based release, the
+   same mechanism the proxy used (m_anim_deadline_ms → cancel_peer_anim):
+   play_use_anim stores the motion + wire duration deadline (+200ms pad so a
+   genuine stop-at-end callback wins when it exists); UpdateCL clears the
+   hold at expiry — guarded on m_current_torso still being OUR motion so a
+   drop anim's own hold is never stomped. Looped instrument anims stay alive
+   via the sender's periodic re-sends re-arming the deadline.
+
+Retest: PDA → browse pose (norm_torso_pda_*) + mesh in left hand; detector +
+pistol → pistol+detector combo torso (norm_torso_pistol+detector_aim_1) with
+left arm sweeping; detector + fists → 0+detector idle; draw/holster phase
+plays on device toggle; consumable use → pose + item in hand for the
+duration; grenade/bolt swing as per round-8 list; check the new
+[xrRazom][detector] log lines if a mesh is still missing.
+
 ## Stage 0 implementation notes (2026-07-08)
 
 - Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).

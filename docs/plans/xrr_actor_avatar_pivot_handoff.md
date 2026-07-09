@@ -149,17 +149,38 @@ n/a).
    grenades both directions (grenade flies + explodes, no arm swing on the
    avatar = expected); rifle fire unregressed; observer-in-safemode watching
    an avatar GL shot keeps safemode.
-3. Remaining checkpoint-1 criteria: hits both directions, death ragdoll
+3. Round 8 tested (test 10): use-item anim LANDED (grafted clips resolve on
+   avatar visuals!), no prop; PDA/detector pose missing. Round 8b IMPLEMENTED,
+   AWAITING BUILD+TEST (plan round-8/8b notes): (a) detector/PDA pose —
+   XrrDeviceTorso turned out to be a CLIP SELECTOR (grafted
+   norm_torso_*+detector_* / norm_torso_pda_* overlays), NOT a bone override;
+   adopted natively via CActor virtual xrr_device_torso_motion (default
+   invalid) consulted by g_SetAnimation after torso selection; the avatar
+   owns an XrrDeviceTorso driven by note_detector_section (draw/holster
+   phases included; binocs excluded — native weapon-channel pose). The
+   round-8a m_torso[4]/xrr_device_in_hands mechanism was reverted.
+   (b) item-use — handle_peer_anim widened to avatars; play_use_anim =
+   native one-shot torso + shared ensure_prop visual for the duration
+   (0x08 = cancel). (c) throws — drive_throw_pose (proxy missile puppet
+   minus stalker anim call) on both receive paths + FLAG_RELOAD wind-up
+   edges (eThrowStart/eReady); CBolt::Throw got the missing
+   xrr_is_mirror_npc early-out (its body ran before CMissile::Throw's
+   guard). ensure_detector now logs transitions/attach (mesh visibility in
+   test 10 unconfirmed). (d) use-anim stuck at last phase — CBlend end
+   callbacks fire ONLY for stop-at-end clips; xrr_use_* are looped, so the
+   m_bAnimTorsoPlayed one-shot hold never released; fix = wire-duration
+   deadline release in UpdateCL (proxy m_anim_deadline_ms parity, guarded on
+   m_current_torso still being ours). Wire-neutral.
+4. Remaining checkpoint-1 criteria: hits both directions, death ragdoll
    (verify no game-over on either side), save/load ignores avatar, flag-off
    regression (relaxed stance deliberately exempt — applies always).
-4. Known accepted gap: no strapped weapon on the avatar's back (actors don't
-   render inactive items). Stage-3 candidate via CWeapon strapped_mode on
-   holster (the stalker strap path).
-3. Known accepted Stage-1 gaps (do NOT chase yet): no ACTOR_SHOTS replay
-   (no muzzle flash from avatar), no reload/strap/FDDA/grenade puppeting, no
-   torch/detector, conditions drift between health asserts, NV/PDA/detector
-   ParentIsActor sites deferred to Stage 2 audit.
-4. Then Stage 2 (docs/plans/xrr_actor_avatar_pivot.md): monster-ability
+5. Known accepted gaps: no strapped weapon on the avatar's back (Stage-3
+   candidate via CWeapon strapped_mode on holster); no torch on avatars
+   (ensure_torch fresh-spawn is CCustomMonster-gated — one-line widen when
+   scheduled); conditions drift between health asserts; NV/PDA.cpp
+   ParentIsActor sites deferred to Stage 2 audit; xrr_use_*/instrument clips
+   absent from actor OMFs (graft via xRazom-anims pipeline).
+6. Then Stage 2 (docs/plans/xrr_actor_avatar_pivot.md): monster-ability
    identity re-gate FIRST (~15 sites, smart_cast<CActor*>(enemy) →
    `pA == Actor()`), then our-code exclusivity audit, then measure-first
    faction/goodwill/quest fixes, one commit each.
