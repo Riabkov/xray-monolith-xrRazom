@@ -399,14 +399,24 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	else
 		ST = &m_anims->m_normal;
 
+	// xrRazom: a peer avatar with its weapon slung on the back keeps the weapon
+	// as the active inventory item (so CWeapon::UpdateXForm renders it at the
+	// strap bones — see CXrrPeerAvatar::g_WeaponBones), but the BODY must pose as
+	// empty-handed, not weapon-ready. The weapon's own strapped_mode() flag is the
+	// signal: only stalkers / mirrors / peer avatars ever set it — never a real
+	// local-player CActor — so this is inert for the actual player (vanilla path).
+	CWeapon* xrr_active_wpn = smart_cast<CWeapon*>(inventory().ActiveItem());
+	const bool xrr_strapped = xrr_active_wpn && xrr_active_wpn->strapped_mode();
+
 	// xrRazom: relaxed posture (lowered arms / feet-together idle) for any
-	// actor with empty hands OR a lowered weapon (safemode) — peer avatars and
-	// the local player's body (third person / shadow) alike, in and out of
-	// session (user decision 2026-07-09: not session-guarded). Normal standing
-	// stance only: crouch/climb keep their vanilla sets. Missing clips fall
-	// back to the vanilla ready pose via ID_Cycle_Safe.
+	// actor with empty hands OR a lowered weapon (safemode) OR a slung weapon
+	// (strapped) — peer avatars and the local player's body (third person /
+	// shadow) alike, in and out of session (user decision 2026-07-09: not
+	// session-guarded). Normal standing stance only: crouch/climb keep their
+	// vanilla sets. Missing clips fall back to the vanilla ready pose via
+	// ID_Cycle_Safe.
 	const bool xrr_relaxed = (ST == &m_anims->m_normal) &&
-		(!inventory().ActiveItem() || m_bSafemode);
+		(!inventory().ActiveItem() || m_bSafemode || xrr_strapped);
 
 	bool bAccelerated = isActorAccelerated(mstate_rl, IsZoomAimingMode());
 	if (bAccelerated)
@@ -514,7 +524,12 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 
 	if (!M_torso)
 	{
-		CInventoryItem* _i = inventory().ActiveItem();
+		// xrRazom: strapped (slung) weapon → pose as empty-handed. The weapon
+		// stays the real ActiveItem (it renders on the back), but the torso must
+		// take the unarmed relaxed path below (H == null branch), not the
+		// weapon-ready selection. Weapon rendering reads inventory().ActiveItem()
+		// directly and is unaffected by this local view.
+		CInventoryItem* _i = xrr_strapped ? nullptr : inventory().ActiveItem();
 		CHudItem* H = smart_cast<CHudItem*>(_i);
 
 		if (H)

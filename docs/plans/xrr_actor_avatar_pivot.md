@@ -168,6 +168,66 @@ Remaining known gap reported by test: no strapped weapon on the avatar's back
 (inactive weapon invisible — actors never render non-active items). Already an
 accepted Stage-1 gap; the vanilla-aligned future mechanism is CWeapon
 strapped_mode (the stalker strap path) driven on holster, Stage 3 candidate.
+**RESOLVED (2026-07-09) — see "Strapped-weapon back-sling" below.**
+
+### Strapped-weapon back-sling (2026-07-09, uncommitted — awaiting test)
+
+Implements the mirror-NPC strap look for the avatar. Plan:
+`docs/plans/xrr_weapon_strap_visual_prompt.md`. Wire-neutral (FLAG_STRAPPED
+already on the wire). Files: `xrr_peer_avatar.h/.cpp`, `ActorAnimation.cpp`.
+
+The prompt's model was *two* pieces (strapped_mode + a g_WeaponBones override).
+Tracing the receive path surfaced a **third, load-bearing** piece the prompt's
+premise missed: the strapped weapon is NOT the ActiveItem on the receiver.
+`resolve_proxy_weapon` case 3 fires only when the sender's ActiveItem is null
+(holstered to fists), so PLAYER_STATE ships `slot = GetActiveSlot() =
+NO_ACTIVE_SLOT`; `apply_player_state`'s per-tick `Activate(0)` then *deactivates*
+the weapon → it isn't rendered at all (not "at the hand" as the prompt assumed).
+So the fix is three coordinated parts:
+
+1. **Keep the weapon active while strapped** (`apply_player_state`): skip the
+   `Activate(active_slot)` deactivate when `want_strap` — PLAYER_EQUIPPED already
+   holds the item in its last-held slot (case 3 sends that slot, not 0). Then an
+   **animated holster/draw gesture** (not a bare `strapped_mode(true)`, which
+   teleports the weapon to the back).
+2. **`CXrrPeerAvatar::g_WeaponBones` override**: when the active weapon is in
+   strapped_mode, return its LTX strap bones (`strap_bone0/1` = bip01_spine2/
+   spine1, which CActor already binds on its own outfit skeleton —
+   Actor_Network.cpp:889), cached per weapon ID like CObjectHandler's mutable
+   m_strap_* cache. `BI_NONE`-missing → falls back to the vanilla hand bones
+   (inherited) rather than parenting to BI_NONE (CObjectHandler has no such
+   guard; the avatar's OMF rig warrants one).
+3. **Empty-hand POSE while slung** (`ActorAnimation.cpp` g_SetAnimation +
+   `xrr_torso_pitch_active`): because the weapon is now kept active, the actor's
+   pose selector would otherwise pick the weapon-ready torso. Gate on the
+   weapon's own `strapped_mode()` flag — only stalkers/mirrors/avatars ever set
+   it, never a real local-player CActor, so solo/vanilla is byte-for-byte
+   unchanged — routing strapped into the existing relaxed empty-hand path and
+   suppressing the spine pitch-bend. Weapon rendering reads
+   inventory().ActiveItem() directly, unaffected by the pose-only `_i` null.
+
+Safemode (B) is unaffected — a lowered in-hand weapon has strapped_mode()==false,
+so none of the three branches fire; it stays in hand, lowered, as before.
+
+**Follow-up (2026-07-09, test 1): holster/draw teleported (no gesture).** First
+pass set `strapped_mode(true)` immediately on the FLAG_STRAPPED edge → the weapon
+snapped to the back, and re-draw played the *previous* weapon's holster (weapon
+TP'd to hand + holstered). Fix = port the retired CProxyStalker's timed gesture
+state machine verbatim (`apply_strap_transition` + `update_strap_transition`,
+mirroring vanilla `CObjectActionStrapping`'s animate-first-then-sling order):
+holster edge → raw `SetState(eHiding)` (weapon stays in hand, torso plays
+TW->holster) → flip `strapped_mode(true)` after a ~700 ms window; draw edge →
+`strapped_mode(false)` + `SetState(eShowing)` (TW->draw) → eIdle after ~600 ms.
+Raw `SetState` only signals `g_SetAnimation`'s torso selector (does not run the
+weapon's own hide/show machine); re-asserted each UpdateCL. The
+`weapon_switch_in_flight` (GetActiveSlot != GetNextActiveSlot) guard defers/
+releases the gesture during a real slot switch (the proxy's "swap double-draw"
+fix) — switching from a slung weapon to a different one leaves the outgoing
+weapon slung (it vanishes on the back as the new one draws, no TP-to-hand); its
+lingering strapped_mode is invisible (deactivated weapons don't render) and
+clears on its next draw. Composes with piece 3: during the gesture strapped_mode
+is false (weapon in hand, holster/draw pose), flipping true only when slung
+(empty-hand pose).
 
 ## Stage 1 round 6 (2026-07-09): aim/zoom + safemode reflection (committed 0053a8482)
 
@@ -655,6 +715,36 @@ session, not the same dead-condition pattern. Braces verified balanced on all
 still-open items already listed above (torso aim-snap investigation, AFK
 push architectural question). Everything else in the original plan's Stage 4
 checklist is complete.
+
+## Behavior-gate parity sweep (2026-07-10) — `xrr_proxy_behavior_gate_prompt.md`
+
+Ran the read-then-triage sweep: every conditional gate on stance/mental-state/
+safemode/zoom/crouch/moving/danger in the pre-deletion `xrr_proxy_anim.cpp`/
+`xrr_player_lean.cpp` (via `git show 2e502eaac^:...`), cross-checked against
+the current native path (`ActorAnimation.cpp`, `Actor.h`'s `xrr_*` hooks,
+`xrr_peer_avatar.cpp/.h`, `xrr_device_torso.cpp`).
+
+**(a) preserved correctly**: roll (Q/E lean) and head-pitch ungated in both
+eras; relaxed unarmed/safemode posture (legs + torso overlay + gait swap)
+correctly ported into native `xrr_relaxed`, same clip-naming and exclusion
+list; layer-priority ordering (use-item overlay > full-body gesture >
+device-torso > weapon/missile/artefact/pda > defaults) matches; zoom-aiming
+gait speed natively driven via `IsZoomed()`; device-torso mental state
+(Danger/Free) is actually *improved* over the proxy, which was pinned Danger
+always.
+
+**(c) intentionally dropped, already documented**: crouched relaxed idle
+(round-4 decision, `xrr_relaxed` is unconditionally false off-normal-stance);
+strapped-weapon relaxed posture (folds into the already-accepted Stage-3
+back-sling visual gap).
+
+**(b) one candidate, not acted on**: `xrr_relaxed` (`ActorAnimation.cpp:408`)
+doesn't consult `XrrDeviceTorso.type`/`is_active()` the way the proxy's
+`relaxed_posture` did — PDA-held legs stay ready-stance instead of relaxing,
+and detector-held-with-otherwise-empty-hands legs relax instead of staying
+ready. **User checked in-game (2026-07-10) and does not observe this as an
+issue** — left as-is, no fix implemented. Sweep closed; no code changes from
+this session.
 
 ## Stage 0 implementation notes (2026-07-08)
 

@@ -11,6 +11,7 @@
 #include "HudItem.h"                     // animation_slot for the device torso selector
 #include "actor_anim_defs.h"             // STorsoWpn moving-state indices
 #include "../mirror/xrr_mirror_registry.h"
+#include "../Include/xrRender/Kinematics.h"          // IKinematics::LL_BoneID (strap bones)
 #include "../Include/xrRender/KinematicsAnimated.h"  // play_use_anim one-shot
 #include "ai_object_location.h"          // ai_location() vertex ids (grenade enqueue)
 #include "Level.h"
@@ -130,6 +131,11 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
     {
         mstate_wishful = mstate_real = mstate_bits;
 
+        // Weapon-strapped (the actor holstered to fists while the last-held
+        // weapon is strappable — resolve_proxy_weapon case 3). Drives both the
+        // deactivate carve-out below and the back-sling visual further down.
+        const bool want_strap = (flags & FLAG_STRAPPED) != 0;
+
         // Vanilla remote-actor contract (CActor::net_Import_Base:372-385): the
         // active slot rides every state update — THIS drives draw/holster/
         // switch; PLAYER_EQUIPPED's ensure_weapon only guarantees the item
@@ -137,7 +143,15 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         // Deviation from vanilla MP: Activate() for the holster too (animated
         // hide via CInventory::Update's deactivate handshake) instead of the
         // instant SetActiveSlot pop — cosmetic; the state machine is the same.
-        if (inventory().GetActiveSlot() != u16(active_slot))
+        //
+        // Strapped is the exception: the wire slot is NO_ACTIVE_SLOT (the actor
+        // holstered to fists), but the strappable weapon must stay the ActiveItem
+        // so it can sling on the back (strapped_mode + g_WeaponBones below) — the
+        // mirror-NPC model exactly (a mirror keeps its weapon active in-slot and
+        // slings via strapped_mode). PLAYER_EQUIPPED keeps the item in its last-held
+        // slot (resolve_proxy_weapon case 3 sends that slot, not 0); skip the
+        // deactivate so the per-tick STATE stream doesn't clobber it back to fists.
+        if (!want_strap && inventory().GetActiveSlot() != u16(active_slot))
             inventory().Activate(active_slot);
 
         // Safemode (weapon lowered, B key) — g_SetAnimation reads m_bSafemode
@@ -146,12 +160,17 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         // eOnWeaponLowered/Raised Lua callbacks — local-player-only machinery.
         m_bSafemode = (flags & FLAG_SAFE) != 0;
 
-        // Weapon-strapped posture (proxy parity) — read by the xr_meet patch's
-        // "lower your weapon" NPC-greet check via xrr_weapon_strapped(). Pure
-        // bookkeeping: no visual effect here yet (Stage 3 candidate for the
-        // vanilla CWeapon::strapped_mode back-sling look, see the pivot plan's
-        // accepted-gap list).
-        m_xrr_strapped = (flags & FLAG_STRAPPED) != 0;
+        // Weapon-strapped posture. Bookkeeping half (m_xrr_strapped) is read by
+        // the xr_meet patch's "lower your weapon" NPC-greet check via
+        // xrr_weapon_strapped(). Visual half: the ANIMATED holster/draw gesture
+        // (apply_strap_transition) — plays TW->holster, THEN slings via
+        // strapped_mode; the g_WeaponBones override re-parents the slung weapon to
+        // the LTX strap bones (bip01_spine1/2). Ported verbatim from the retired
+        // CProxyStalker (which mirrored vanilla CObjectActionStrapping's
+        // animate-first-then-sling order) — a bare strapped_mode(true) teleports
+        // the weapon to the back with no holster gesture.
+        m_xrr_strapped = want_strap;
+        apply_strap_transition(want_strap);
 
         // Zoom / ADS (RMB) — g_SetAnimation reads ActiveItem's IsZoomed() to
         // pick TW->zoom (and the zoomed attack pose while firing). Flag-only
@@ -249,6 +268,10 @@ void CXrrPeerAvatar::UpdateCL()
     // Sample the interpolation spline per render frame — shedule_Update alone
     // runs it at scheduler cadence, which reads as stepped motion.
     make_Interpolation();
+
+    // Advance the animated holster/draw gesture (re-assert eHiding/eShowing each
+    // tick, sling/idle when the window elapses). Proxy parity.
+    update_strap_transition();
 
     // Use-item prop teardown (play_use_anim armed the deadline).
     if (m_xrr_prop_end_ms && Device.dwTimeGlobal > m_xrr_prop_end_ms)
@@ -502,9 +525,163 @@ bool CXrrPeerAvatar::xrr_torso_pitch_active()
 {
     // Same "danger" criterion as xrr_device_torso_motion's eMentalState pick
     // — weaponless or safemode (lowered) peers keep a neutral spine/shoulder
-    // regardless of camera pitch, matching the retired stalker proxy.
+    // regardless of camera pitch, matching the retired stalker proxy. A slung
+    // (strapped) weapon stays the ActiveItem so it renders on the back, but the
+    // peer isn't aiming — treat it as weaponless (neutral spine), matching the
+    // empty-hand pose g_SetAnimation now selects for strapped.
     CInventoryItem* active = inventory().ActiveItem();
-    return (smart_cast<CWeapon*>(active) || smart_cast<CMissile*>(active)) && !m_bSafemode;
+    CWeapon*        w      = smart_cast<CWeapon*>(active);
+    if (w && w->strapped_mode())
+        return false;
+    return (w || smart_cast<CMissile*>(active)) && !m_bSafemode;
+}
+
+void CXrrPeerAvatar::g_WeaponBones(int& L, int& R1, int& R2)
+{
+    // Vanilla CActor::g_WeaponBones returns the fixed hand bones with no strap
+    // branch. Add the CAI_Stalker → CObjectHandler::weapon_bones back-sling: when
+    // the active weapon is strapped (set from FLAG_STRAPPED in apply_player_state),
+    // return the weapon's LTX strap bones so its render transform re-parents to the
+    // back — same mapping CObjectHandler uses (b0/b1 → R1/R2, b2 == b1 → L).
+    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (w && w->strapped_mode())
+    {
+        if (IKinematics* K = smart_cast<IKinematics*>(Visual()))
+        {
+            // Cache the resolved bone IDs per weapon (LL_BoneID is a string
+            // lookup; this runs every render frame) — the mutable m_strap_*
+            // cache in CObjectHandler (object_handler.h:38-40), ported.
+            if (w->ID() != m_xrr_strap_object_id)
+            {
+                m_xrr_strap_bone0     = K->LL_BoneID(w->strap_bone0());
+                m_xrr_strap_bone1     = K->LL_BoneID(w->strap_bone1());
+                m_xrr_strap_object_id = w->ID();
+            }
+
+            // CObjectHandler assumes stalker skeletons always carry the strap
+            // bone (no fallback — it THROW3s / attaches to BI_NONE otherwise).
+            // The avatar's outfit-driven OMF skeleton normally has them
+            // (bip01_spine1/2 — CActor itself binds those, Actor_Network.cpp:889),
+            // but a custom rig might not: fall back to the hand bones rather than
+            // parent the weapon to BI_NONE.
+            if (m_xrr_strap_bone0 != BI_NONE && m_xrr_strap_bone1 != BI_NONE)
+            {
+                R1 = m_xrr_strap_bone0;
+                R2 = m_xrr_strap_bone1;
+                L  = m_xrr_strap_bone1;   // CObjectHandler::weapon_bones: b2 = b1
+                return;
+            }
+        }
+    }
+
+    // Not strapped (or strap bone missing) → vanilla hand-bone path.
+    inherited::g_WeaponBones(L, R1, R2);
+}
+
+// ── Strapped-weapon holster/draw gesture (proxy parity) ──────────────────────
+// Vanilla CObjectActionStrapping animates first, then slings (sets strapped at
+// the torso anim's end). Mirror that: on the FLAG_STRAPPED edge drive the
+// weapon's GetState (raw SetState — keeps the weapon in hand/visible, only
+// signals g_SetAnimation's torso selector to play TW->holster / TW->draw), then
+// flip strapped_mode once the gesture window elapses. Window length is a fixed
+// approximation of the clip; the retired CProxyStalker used the same constants.
+static const u32 XRR_STRAP_HOLSTER_MS = 700;  // hand → (holster gesture) → back
+static const u32 XRR_STRAP_DRAW_MS    = 600;  // back → (draw gesture) → hand
+
+void CXrrPeerAvatar::apply_strap_transition(bool want_strapped)
+{
+    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!w)
+    {
+        m_strap_anim_kind = 0;
+        return;
+    }
+
+    // Mid slot-switch: the active item is the OUTGOING weapon (hiding). Starting a
+    // holster/draw gesture on it would re-pin it and stall the switch — defer. The
+    // strap state is re-evaluated against the settled weapon on the next
+    // PLAYER_STATE (this = the swap double-draw fix).
+    if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot())
+        return;
+
+    // Non-strappable weapon: never sling (would THROW3 in weapon_bones). Keep in hand.
+    if (want_strapped && !w->can_be_strapped())
+    {
+        if (w->strapped_mode()) w->strapped_mode(false);
+        m_strap_anim_kind = 0;
+        return;
+    }
+
+    const bool is_strapped = w->strapped_mode();
+
+    if (want_strapped && !is_strapped && m_strap_anim_kind != 1)
+    {
+        // Begin holstering: weapon stays in hand (strapped_mode still false), the
+        // torso plays TW->holster. Slung to the back when the window elapses.
+        w->SetState(CWeapon::eHiding);
+        m_strap_anim_kind     = 1;
+        m_strap_anim_until_ms = Device.dwTimeGlobal + XRR_STRAP_HOLSTER_MS;
+    }
+    else if (!want_strapped && (is_strapped || m_strap_anim_kind == 1))
+    {
+        if (is_strapped)
+        {
+            // Begin drawing: weapon back to hand bones now, torso plays TW->draw.
+            w->strapped_mode(false);
+            w->SetState(CWeapon::eShowing);
+            m_strap_anim_kind     = 2;
+            m_strap_anim_until_ms = Device.dwTimeGlobal + XRR_STRAP_DRAW_MS;
+        }
+        else
+        {
+            // Holster cancelled before it slung — drop straight back to idle.
+            if (w->GetState() == CWeapon::eHiding) w->SetState(CWeapon::eIdle);
+            m_strap_anim_kind = 0;
+        }
+    }
+}
+
+void CXrrPeerAvatar::update_strap_transition()
+{
+    if (m_strap_anim_kind == 0) return;
+
+    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!w)
+    {
+        m_strap_anim_kind = 0;
+        return;
+    }
+
+    // A real slot switch (Activate to a different slot) is in flight: the engine
+    // owns hide-then-show of the outgoing weapon. Stand down — release the gesture
+    // state to eIdle ONCE so the switch can proceed, then cancel (kind=0 →
+    // subsequent ticks early-return, never re-pinning it). Re-asserting
+    // eShowing/eHiding here every tick is exactly what wedges the switch (the
+    // "stuck weapon" / double-draw). Strap is re-driven from FLAG_STRAPPED once
+    // the switch settles.
+    if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot())
+    {
+        if (w->GetState() == CWeapon::eHiding || w->GetState() == CWeapon::eShowing)
+            w->SetState(CWeapon::eIdle);
+        m_strap_anim_kind = 0;
+        return;
+    }
+
+    if (Device.dwTimeGlobal >= m_strap_anim_until_ms)
+    {
+        if (m_strap_anim_kind == 1)
+            w->strapped_mode(true);   // gesture done → sling on the back
+        w->SetState(CWeapon::eIdle);  // release the gesture state
+        m_strap_anim_kind = 0;
+        return;
+    }
+
+    // Re-assert the gesture state each tick so the torso keeps playing holster/
+    // draw (raw SetState doesn't run the weapon's own machine, but its UpdateCL
+    // may reset the state).
+    const u32 desired = (m_strap_anim_kind == 1) ? u32(CWeapon::eHiding) : u32(CWeapon::eShowing);
+    if (w->GetState() != desired)
+        w->SetState(desired);
 }
 
 void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,

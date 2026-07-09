@@ -172,7 +172,26 @@ protected:
     // safemode — mirrors xrr_device_torso_motion's eMentalStateDanger check.
     bool xrr_torso_pitch_active() override;
 
+    // Weapon bone selection. CActor::g_WeaponBones (Actor_Weapon.cpp:130) always
+    // returns the fixed hand bones with no strap branch. Add the CAI_Stalker →
+    // CObjectHandler::weapon_bones (object_handler.cpp:168) back-sling: when the
+    // active weapon is strapped, return the LTX strap bones so the weapon's render
+    // transform re-parents to the back; fall back to the vanilla hand bones (via
+    // inherited) otherwise. Every weapon-render consumer reads these
+    // (Weapon.cpp:214, inventory_item.cpp:1301, Missile, CharacterPhysicsSupport).
+    void g_WeaponBones(int& L, int& R1, int& R2) override;
+
 private:
+    // Animated holster/draw gesture for the strapped weapon (proxy parity —
+    // CProxyStalker::apply_strap_transition/update_strap_transition). On the
+    // FLAG_STRAPPED edge, plays TW->holster (raw SetState(eHiding), weapon still
+    // in hand) then slings via strapped_mode when the window elapses; mirror for
+    // draw (strapped_mode off + TW->draw). Deferred/released on a real slot switch
+    // in flight (the swap double-draw fix). apply_ is edge-driven from
+    // apply_player_state; update_ re-asserts / completes the gesture each UpdateCL.
+    void apply_strap_transition(bool want_strapped);
+    void update_strap_transition();
+
     // Detector/PDA torso clip selector + draw/holster phase FSM. Driven by
     // note_detector_section; read every g_SetAnimation pass.
     XrrDeviceTorso m_xrr_device_torso;
@@ -207,4 +226,18 @@ private:
 
     // Set from FLAG_STRAPPED in apply_player_state; see xrr_weapon_strapped().
     bool m_xrr_strapped{ false };
+
+    // Holster/draw gesture state (apply_/update_strap_transition). kind: 0 = none,
+    // 1 = holstering (→ sling at deadline), 2 = drawing (→ idle at deadline).
+    u8  m_strap_anim_kind{ 0 };
+    u32 m_strap_anim_until_ms{ 0 };
+
+    // Strap bone-ID cache for g_WeaponBones — the mutable m_strap_* cache in
+    // CObjectHandler (object_handler.h:38-40), ported: LL_BoneID is a string
+    // lookup and g_WeaponBones runs every render frame, so resolve strap_bone0/1
+    // once per weapon ID. BI_NONE = bone absent on this avatar's outfit skeleton
+    // (→ hand-bone fallback). u16(-1) object id = cache empty.
+    int m_xrr_strap_bone0{ BI_NONE };
+    int m_xrr_strap_bone1{ BI_NONE };
+    u16 m_xrr_strap_object_id{ u16(-1) };
 };
