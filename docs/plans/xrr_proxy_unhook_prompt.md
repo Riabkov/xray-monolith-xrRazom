@@ -31,9 +31,28 @@ CProxyStalker entirely (plan Stage 4). Written 2026-07-09 after round 8
 > - Section/CLSID: `proxy_stalker` string (C++, LTX, Lua),
 >   `proxy_section_for_faction` (xrr_peer_proxy.cpp — the spawn choke point),
 >   `AI_PXSTL` / `CLSID_AI_PROXY_STALKER` (clsid_game.h +
->   object_factory_register.cpp), `clsid.proxy_stalker` in Lua
->   (xrr_patch_common.script resolves it once at install for the IsStalker/
->   anomaly-gate extension; xrr_patch_meet.script poses/looks at proxies).
+>   object_factory_register.cpp).
+> - Lua — bigger than it looks (14 scripts, ~160 "proxy" mentions; sweep
+>   case-insensitively), three classes:
+>   (i) THE typed hook: xrr_patch_common.script `PROXY_CLSID =
+>   clsid.proxy_stalker` + the scoped IsStalker swap
+>   (call_with_proxy_isstalker) feeding xr_danger.evaluate and
+>   heli_combat:is_enemy. Migration is a DECISION, not a rename: the avatar
+>   clsid is `xrr_avatar` (check it's exposed to Lua like proxy_stalker
+>   was), but vanilla may already handle actor-classed attackers natively
+>   on those two paths — measure with the avatar before porting the swap;
+>   the swap may simply retire. Its neighbor sites 1-2
+>   (ignore_enemy_by_overrides / is_enemy) are IsPlayerDummy-keyed —
+>   bucket (d).
+>   (ii) ID-keyed logic merely NAMED proxy (xrr_patch_disguise suspicion
+>   host_memory, xrr_callbacks heli target ids, xrr_patch_meet posture/
+>   look-at, xrr_patch_wounded/inventory/pda/quests/radio/warfare/
+>   workshop, xrr_net_server): resolves dummies via level.object_by_id /
+>   XrrPlayers() accessors → class-agnostic, BUT verify each for
+>   stalker-only game-object METHOD calls on the resolved object (an
+>   actor-classed object answers a different Lua API subset than a
+>   stalker); rename proxy→dummy/avatar at unhook.
+>   (iii) comments/log strings — wording only.
 > - Proxy-only implementation files (die with the class, nothing to migrate):
 >   xrr_proxy_stalker.cpp/.h, xrr_proxy_anim.cpp/.h (XrrProxyActorAnim),
 >   xrr_remote_phys_sync.cpp/.h (CRemotePhysSync), xrr_player_lean.cpp
