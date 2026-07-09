@@ -442,7 +442,10 @@ void CBurer::StartGraviPrepare()
 	if (!enemy) return;
 
 	CActor* pA = const_cast<CActor *>(smart_cast<const CActor*>(enemy));
-	if (pA)
+	// xrRazom: identity, not just type — a peer avatar passes the CActor cast
+	// too, but its warning particle must go over the wire (else-if below), not
+	// onto the host's local render of the avatar.
+	if (pA && pA == Actor())
 	{
 		pA->CParticlesPlayer::StartParticles(particle_gravi_prepare,
 		                                     Fvector().set(0.0f, 0.1f, 0.0f),
