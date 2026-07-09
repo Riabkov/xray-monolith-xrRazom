@@ -746,6 +746,57 @@ ready. **User checked in-game (2026-07-10) and does not observe this as an
 issue** — left as-is, no fix implemented. Sweep closed; no code changes from
 this session.
 
+## Peer-dummy guard revalidation + fix pass (2026-07-09/10) — Tiers 1–4 SHIPPED
+
+Executed `xrr_peer_dummy_guard_revalidation_prompt.md` against
+`xrr_peer_dummy_guard_audit_findings.md`, re-verifying every claim against live
+source before acting. User-tested in-game, committed as 9 independent
+`fix(avatar):` commits (0d52636f2 bloodsucker, aca6928e1 burer gravi,
+6ac5a49d3 pseudogigant, f716dd3a5 controller psy-shock + stamina relay,
+68762f485 HUD-eviction cluster, 19ab52624 no-ammo trio, d7520270f poltergeist
+detection, 6aaa2fb54 burer shield, 5b5079c72 dog jump + e6aabdcce anomaly
+guard).
+
+**One audit claim refuted during re-verification:** `base_monster_feel.cpp:114`
+is NOT a gap — its FX block has been gated `pEntityNC == Actor()` since the
+original Anomaly import (vanilla identity check; confirmed via `git log -S`).
+No change made there; the peer-feedback residue is doc-104 FX-parity territory.
+
+Fix shapes, all following the established patterns:
+- **Identity gates** (`enemy == Actor()` / `pA == Actor()`): bloodsucker
+  `check_start_conditions` (kills the host input/HUD/inventory hijack on a
+  peer-targeted bite — `xrr_find_nearest_proxy`'s strict-`<` can never re-find
+  the victim itself, so the "self-healing" theory was wrong), burer
+  `StartGraviPrepare` (un-shadows the ME_GRAVI_PREPARE else-if), pseudogigant
+  `on_threaten_execute` (peer already covered by ME_STOMP_HIT + nearest-loop
+  hit), controller `control_hit`.
+- **New MONSTER_ABILITY_EFFECT sub-bytes, wire-neutral** (no XrrMsgType slot,
+  no proto bump): `ME_CONTROL_HIT` 0x0E (psy-shock cam/PP/head-sound replayed
+  on the victim peer, params read off the local controller mirror via new
+  public `CController::xrr_control_hit_effector()/xrr_control_hit_sound()`
+  accessors) and `ME_CONTROL_POWER_HIT` 0x0F (param1 = m_stamina_hit; peer
+  replays PowerHit + drop-on-exhaust against its own actor, own GodMode
+  check).
+- **`ParentIsLocalActor` conversions**: CustomDevice (attach +
+  pda_display_factor), PDA (OnStateSwitch/OnMoveToRuck early-returns),
+  Flashlight/flare (attach), WeaponMagazined `TryReload` +
+  WeaponShotgun/WeaponAutomaticShotgun `switch2_AddCartgidge` (the no-ammo
+  landmine the reload-channel fix had routed around). detach_item left
+  ungated — self-identity-checking no-op once attach is gated.
+- **`xrr_is_player_dummy` OR-branches**: poltergeist `Hit` (dummy hit maxes
+  `m_current_detection_level`; `m_det_proxy` only when shooter ==
+  `m_last_threat_id` so the flash rides the existing per-peer stream;
+  `m_det_local` stays host-only), burer shield via new
+  `xrr_dummy_is_reloading_weapon` helper (body in burer.cpp keeps the template
+  header's includes unchanged), dog `can_use_agressive_jump`.
+- **Lua**: `xrr_patch_anomalies` host_dyn 15m defer-enable guard now uses
+  `xrr_patch_meet.nearest_player_dist_sqr` (promoted local → module-level for
+  cross-script reuse), squared-distance compare.
+
+Not acted on: the findings doc's "Uncertain" section (per prompt) and its
+"Dead / vestigial" cleanup candidates (harmless redundancy, no behavior
+change to buy).
+
 ## Stage 0 implementation notes (2026-07-08)
 
 - Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).
