@@ -39,6 +39,7 @@
 
 #include "controller_psy_hit.h"
 #include "../monster_cover_manager.h"
+#include "../../../xrRazom/core/xrr_engine_bridge.h"  // xrRazom: peer-dummy psy-shock relay
 //#include "controller_psy_aura.h"
 
 #ifdef _DEBUG
@@ -427,6 +428,15 @@ void CController::control_hit()
 	CActor* pA = const_cast<CActor *>(smart_cast<const CActor *>(EnemyMan.get_enemy()));
 	if (!pA) return;
 
+	// xrRazom: a peer avatar is a CActor too — relay the psy-shock FX to its
+	// owner's screen instead of shaking the LOCAL player's camera.
+	if (pA != Actor())
+	{
+		if (xrr_is_player_dummy(pA->ID()))
+			xrr_send_monster_ability_effect(pA->ID(), ID(), ME_CONTROL_HIT, 255, 0.f, 0.f, 0.f, 0.f);
+		return;
+	}
+
 	Actor()->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(m_control_effector.ce_time,
 	                                                              m_control_effector.ce_amplitude,
 	                                                              m_control_effector.ce_period_number,
@@ -762,6 +772,14 @@ void CController::HitEntity(const CEntity* pEntity, float fDamage, float impulse
 				Actor()->g_PerformDrop();
 			}
 		}
+	}
+	// xrRazom: same stamina drain + disarm for a peer avatar target — power and
+	// inventory are peer-local state, so relay m_stamina_hit and let the owner
+	// apply it (the peer checks its own god mode / power there).
+	else if (pEntity && xrr_is_player_dummy(pEntity->ID()))
+	{
+		xrr_send_monster_ability_effect(pEntity->ID(), ID(), ME_CONTROL_POWER_HIT, 0,
+		                                m_stamina_hit, 0.f, 0.f, 0.f);
 	}
 
 	inherited::HitEntity(pEntity, fDamage, impulse, dir, hit_type, draw_hit_marks);

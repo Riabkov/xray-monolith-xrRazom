@@ -663,6 +663,8 @@ enum MonsterEffectType : u8
     ME_POLTER_FLAME      = 0x0B,  // poltergeist flame: create flame particles at position
     ME_POLTER_DEATH      = 0x0C,  // poltergeist death: play death particles at position
     ME_POLTER_DETECT     = 0x0D,  // poltergeist detection: per-peer screen tint factor (param1=0..1)
+    ME_CONTROL_HIT       = 0x0E,  // controller melee psy-shock: camera shake + PPE + head sound on peer
+    ME_CONTROL_POWER_HIT = 0x0F,  // controller melee stamina drain (param1=stamina_hit); peer applies PowerHit + disarm-on-exhaust
 };
 
 // Host → specific peer: send a monster ability effect to the peer owning the

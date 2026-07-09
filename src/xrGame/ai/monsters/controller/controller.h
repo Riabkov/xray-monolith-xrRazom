@@ -38,6 +38,13 @@ class CController : public CBaseMonster,
 	bool m_tube_at_once;
 
 public:
+	// xrRazom: expose the psy-shock hit FX params/sound so the peer-side
+	// MONSTER_ABILITY_EFFECT handler (ME_CONTROL_HIT) can replay control_hit()'s
+	// effectors on the victim peer's own screen.
+	const SAttackEffector& xrr_control_hit_effector() const { return m_control_effector; }
+	ref_sound& xrr_control_hit_sound() { return control_hit_sound; }
+
+public:
 	float aura_radius;
 	float aura_damage;
 

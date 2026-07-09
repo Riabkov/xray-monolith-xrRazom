@@ -7,6 +7,8 @@
 #include "../core/xrr_buf.h"
 #include "Level.h"
 #include "Actor.h"
+#include "Actor_Flags.h"   // GodMode() (ME_CONTROL_POWER_HIT)
+#include "Inventory.h"     // CInventory::Action (ME_CONTROL_POWER_HIT disarm)
 #include "ActorCondition.h"
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
@@ -14,6 +16,7 @@
 #include "../xrEngine/CameraBase.h"
 #include "CameraEffector.h"
 #include "ActorEffector.h"
+#include "ai/monsters/controller/controller.h"          // ME_CONTROL_HIT: effector params + head sound
 #include "ai/monsters/controller/controller_psy_hit_effector.h"
 #include "ai/monsters/burer/burer.h"
 #include "ai/monsters/bloodsucker/bloodsucker.h"
@@ -371,6 +374,49 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
                 Actor()->CParticlesPlayer::StopParticles(
                     burer->particle_gravi_prepare, BI_NONE, true);
             }
+        }
+        break;
+    }
+
+    case ME_CONTROL_HIT:
+    {
+        // Controller melee psy-shock landed on OUR avatar: replay control_hit()'s
+        // local-actor FX block (camera shake + PP effector + in-head sound) on
+        // this peer's screen, reading the params off the local controller mirror.
+        XrrNetManager* mgr = XrrNetManager::get();
+        if (!mgr) break;
+
+        u16 mirror_id = mgr->mirrors().client_id_by_uid(source_uid);
+        CObject* src = (mirror_id != u16(-1)) ? Level().Objects.net_Find(mirror_id) : nullptr;
+        CController* ctrl = src ? smart_cast<CController*>(src) : nullptr;
+        if (!ctrl) break;
+
+        const SAttackEffector& e = ctrl->xrr_control_hit_effector();
+        Actor()->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(
+            e.ce_time, e.ce_amplitude, e.ce_period_number, e.ce_power));
+        Actor()->Cameras().AddPPEffector(xr_new<CMonsterEffector>(
+            e.ppi, e.time, e.time_attack, e.time_release));
+
+        Fvector pos = Actor()->Position();
+        pos.y += 1.5f;
+        ref_sound& snd = ctrl->xrr_control_hit_sound();
+        if (snd._feedback()) snd.stop();
+        snd.play_at_pos(Actor(), pos);
+        break;
+    }
+
+    case ME_CONTROL_POWER_HIT:
+    {
+        // Controller melee stamina drain + disarm (HitEntity's local-actor block)
+        // applied to OUR actor: power/inventory are local state, the host relays
+        // param1 = the controller's m_stamina_hit and we replay the vanilla block.
+        if (GodMode()) break;
+        const float stamina_hit = param1;
+        Actor()->conditions().PowerHit(stamina_hit, false);
+        if (Actor()->conditions().GetPower() < stamina_hit)
+        {
+            if (!Actor()->inventory().Action((u16)kDROP, CMD_STOP))
+                Actor()->g_PerformDrop();
         }
         break;
     }
