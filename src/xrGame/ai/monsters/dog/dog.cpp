@@ -15,6 +15,7 @@
 #include "../../../ai_space.h"
 #include "../../../ai_object_location.h"
 #include "../../../actor.h"
+#include "../../../xrRazom/core/xrr_engine_bridge.h"  // xrRazom: xrr_is_player_dummy (aggressive jump vs peer)
 
 #ifdef _DEBUG
 #	include <dinput.h>
@@ -413,6 +414,15 @@ bool CAI_Dog::can_use_agressive_jump(const CObject* enemy)
 	if (enemy == Actor())
 	{
 		if (Actor()->is_jump())
+		{
+			delta_y += 0.8f;
+		}
+	}
+	// xrRazom: same tolerance against a jumping peer avatar (mstate is mirrored)
+	else if (enemy && xrr_is_player_dummy(enemy->ID()))
+	{
+		CActor* pA = const_cast<CActor*>(smart_cast<const CActor*>(enemy));
+		if (pA && pA->is_jump())
 		{
 			delta_y += 0.8f;
 		}
