@@ -7,7 +7,11 @@
 #include "Weapon.h"                      // xrr_set_zoom_state (avatar zoom pose)
 #include "WeaponMagazined.h"             // xrr_play_reload_sound (reload puppet)
 #include "WeaponMagazinedWGrenade.h"     // SetGrenadeLauncherMode (GL mode sync)
+#include "Missile.h"                     // throw / wind-up state puppet
+#include "HudItem.h"                     // animation_slot for the device torso selector
+#include "actor_anim_defs.h"             // STorsoWpn moving-state indices
 #include "../mirror/xrr_mirror_registry.h"
+#include "../Include/xrRender/KinematicsAnimated.h"  // play_use_anim one-shot
 #include "ai_object_location.h"          // ai_location() vertex ids (grenade enqueue)
 #include "Level.h"
 #include "map_manager.h"
@@ -139,6 +143,36 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         // sets FLAG_AIM together with FLAG_SAFE (safemode wins there).
         if (CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem()))
             w->xrr_set_zoom_state((flags & FLAG_AIM) != 0);
+
+        // Grenade/bolt wind-up. The sender repurposes FLAG_RELOAD as "missile
+        // eReady" (derive_player_flags — CMissile has no CWeapon reload, and
+        // AI_WEAPON_STATE only samples CWeapon states). Same edge logic as the
+        // proxy's apply_fire, minus the stalker torso call: rising edge →
+        // eThrowStart (native wind-up; OnAnimationEnd advances to the eReady
+        // hold), falling edge without a throw (cancelled) → back to eIdle.
+        // g_SetAnimation reads M->GetState() for the pose each frame.
+        if (inventory().GetActiveSlot() == inventory().GetNextActiveSlot())
+        {
+            if (CMissile* mis = smart_cast<CMissile*>(inventory().ActiveItem()))
+            {
+                const bool was_ready = (m_xrr_last_flags & FLAG_RELOAD) != 0;
+                const bool now_ready = (flags & FLAG_RELOAD) != 0;
+                if (!was_ready && now_ready)
+                {
+                    u32 cur = mis->GetState();
+                    if (cur != CMissile::eIdle)
+                        mis->OnStateSwitch(CMissile::eIdle, cur);
+                    mis->OnStateSwitch(CMissile::eThrowStart, CMissile::eIdle);
+                }
+                else if (was_ready && !now_ready)
+                {
+                    u32 ms = mis->GetState();
+                    if (ms == CMissile::eReady || ms == CMissile::eThrowStart)
+                        mis->OnStateSwitch(CMissile::eIdle, ms);
+                }
+            }
+        }
+        m_xrr_last_flags = flags;
     }
 
     // Owner-authoritative health; clamp above zero — death arrives exclusively
@@ -197,6 +231,26 @@ void CXrrPeerAvatar::UpdateCL()
     // Sample the interpolation spline per render frame — shedule_Update alone
     // runs it at scheduler cadence, which reads as stepped motion.
     make_Interpolation();
+
+    // Use-item prop teardown (play_use_anim armed the deadline).
+    if (m_xrr_prop_end_ms && Device.dwTimeGlobal > m_xrr_prop_end_ms)
+    {
+        m_xrr_prop_end_ms = 0;
+        if (auto* mgr = XrrNetManager::get())
+            mgr->mirrors().ensure_prop(ID(), nullptr, false);
+    }
+
+    // Use-anim release at the wire duration — the clips are looped/non-
+    // stop-at-end, so the blend end callback never clears the one-shot hold
+    // (see m_xrr_use_end_ms in the header). Only release OUR motion: a drop
+    // anim may legitimately own m_bAnimTorsoPlayed by now.
+    if (m_xrr_use_end_ms && Device.dwTimeGlobal > m_xrr_use_end_ms)
+    {
+        m_xrr_use_end_ms = 0;
+        if (m_bAnimTorsoPlayed && m_current_torso == m_xrr_use_motion)
+            m_bAnimTorsoPlayed = FALSE;   // g_SetAnimation re-selects next pass
+        m_xrr_use_motion = MotionID();
+    }
 }
 
 void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
@@ -229,7 +283,7 @@ void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
 }
 
 void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
-                                    u8 fire_mode, u8 gl_mode)
+                                    u8 fire_mode, u8 gl_mode, pcstr detector)
 {
     // Visual: full-body swap — the vanilla remote-player way (xrMPE's
     // ApplySkinModel is the same call; it re-kicks g_SetAnimation internally).
@@ -240,6 +294,17 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
     // the item in this avatar's inventory and applies the addon state.
     if (auto* mgr = XrrNetManager::get())
         mgr->mirrors().ensure_weapon(ID(), active_slot, weapon ? weapon : "", addon_state);
+
+    // Detector / binoculars / PDA-in-hand section. ensure_detector's
+    // mesh-attach half (script_attachment on bip01_l_hand, offsets from
+    // mod_system_xrr_attachments.ltx) is class-agnostic — CGameObject renders
+    // attachments in renderable_Render; its stalker XrrDeviceTorso half no-ops
+    // on actors. The join-time deferred drain already routed this to avatars;
+    // this is the live-channel counterpart.
+    if (auto* mgr = XrrNetManager::get())
+        mgr->mirrors().ensure_detector(ID(), detector ? detector : "");
+
+    note_detector_section(detector);
 
     // Fire mode + underbarrel GL mode on the active weapon (proxy parity).
     // Mid slot-switch the ActiveItem may still be the outgoing weapon — the
@@ -253,6 +318,60 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
         if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
             glw->SetGrenadeLauncherMode(gl_mode != 0);
     }
+}
+
+void CXrrPeerAvatar::note_detector_section(pcstr detector)
+{
+    xr_string new_sec = detector ? detector : "";
+    if (new_sec == m_xrr_detector_sec) return;
+    m_xrr_detector_sec = new_sec;
+
+    IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+    if (!ka) { m_xrr_device_torso.reset(); return; }
+
+    // Same section→type mapping as ensure_detector's stalker half. Binoculars
+    // are a real CWeapon on the avatar's weapon channel — the native
+    // binocular pose (m_torso slot + zoom via FLAG_AIM) already covers them,
+    // so they deactivate the device torso like an empty section does.
+    if (new_sec.empty() || new_sec.find("binoc") != xr_string::npos)
+    {
+        m_xrr_device_torso.deactivate(ka);   // plays the holster phase, then eNone
+        return;
+    }
+
+    XrrDeviceTorso::EType t = (new_sec.find("pda") != xr_string::npos)
+        ? XrrDeviceTorso::ePDA : XrrDeviceTorso::eDetector;
+    m_xrr_device_torso.activate(t, ka);
+}
+
+MotionID CXrrPeerAvatar::xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx)
+{
+    if (!m_xrr_device_torso.is_active()) return MotionID();
+
+    IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+    if (!ka) return MotionID();
+
+    // Map native actor state onto the selector's stalker-shaped inputs — the
+    // same values the sender's derive_player_flags/proxy pipeline produced:
+    // armed & not lowered ⇔ Danger, weapon IsZoomed ⇔ the proxy's Aim1 zoom.
+    CWeapon*  w  = smart_cast<CWeapon*>(inventory().ActiveItem());
+    CMissile* ms = smart_cast<CMissile*>(inventory().ActiveItem());
+
+    using namespace MonsterSpace;
+    EBodyState body = (mstate_rl & mcCrouch) ? eBodyStateCrouch : eBodyStateStand;
+    EMovementType move =
+          (moving_idx == u32(STorsoWpn::eIdle)) ? eMovementTypeStand
+        : (moving_idx == u32(STorsoWpn::eWalk)) ? eMovementTypeWalk
+                                                : eMovementTypeRun;
+    EMentalState mental = ((w || ms) && !m_bSafemode) ? eMentalStateDanger
+                                                      : eMentalStateFree;
+    const bool zoomed = w && w->IsZoomed();
+
+    u32 anim_slot = 0;   // 0 = empty hands, same as the stalker driver's object_slot()
+    if (CHudItem* hi = smart_cast<CHudItem*>(inventory().ActiveItem()))
+        anim_slot = hi->animation_slot();
+
+    return m_xrr_device_torso.select(ka, body, move, mental, w, ms, zoomed, anim_slot);
 }
 
 void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
@@ -272,6 +391,87 @@ void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
     e.host_grenade_id = host_grenade_id;
     e.deadline_ms     = 0;
     mgr->mirrors().enqueue_grenade(std::move(e));
+
+    drive_throw_pose(section);
+}
+
+void CXrrPeerAvatar::drive_throw_pose(pcstr section)
+{
+    // Proxy's drive_throw_animation minus the stalker torso call: force the
+    // held missile through eIdle → eThrow. State() plays the throw sound +
+    // arms the NPC motion_length timer (the eShowing g_player_hud attach is
+    // ParentIsLocalActor-gated); OnAnimationEnd advances eThrow → eThrowEnd →
+    // eShowing → eIdle on its own, and g_SetAnimation renders the swing from
+    // GetState() (all_attack_2 standing / fire_end moving). The eThrow motion
+    // mark still calls Throw(), but CMissile::Throw and CBolt::Throw early-out
+    // for mirror-registry members (dummies included) — the flying projectile
+    // is the PendingPeerGrenade spawn, never a second local launch.
+    if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
+
+    CMissile* mis = smart_cast<CMissile*>(inventory().ActiveItem());
+    if (!mis) return;
+    pcstr held_sec = mis->cNameSect().c_str();
+    if (!held_sec || !section || 0 != xr_strcmp(held_sec, section)) return;
+
+    u32 cur = mis->GetState();
+    if (cur != CMissile::eIdle)
+        mis->OnStateSwitch(CMissile::eIdle, cur);
+    mis->OnStateSwitch(CMissile::eThrow, CMissile::eIdle);
+}
+
+void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
+                                   pcstr item_section)
+{
+    auto* mgr = XrrNetManager::get();
+
+    // Cancel directive (sender aborted the loop/gesture) — drop the prop and
+    // release the one-shot hold so the next g_SetAnimation pass re-selects.
+    if (flags & 0x08)
+    {
+        if (mgr && m_xrr_prop_end_ms)
+            mgr->mirrors().ensure_prop(ID(), nullptr, false);
+        m_xrr_prop_end_ms = 0;
+        if (m_bAnimTorsoPlayed && m_current_torso == m_xrr_use_motion)
+            m_bAnimTorsoPlayed = FALSE;
+        m_xrr_use_end_ms = 0;
+        m_xrr_use_motion = MotionID();
+        return;
+    }
+
+    if (!motion || !motion[0] || !g_Alive()) return;
+
+    IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+    if (!ka) return;
+
+    // The avatar's OMF set doesn't carry every clip the stalker rig has (the
+    // PEER_ANIM channel also ships stalker-only sleep/instrument motions) —
+    // missing clips are skipped, the body just keeps its current pose. The
+    // use-item sound still plays from the handler.
+    MotionID m = ka->ID_Cycle_Safe(motion);
+    if (!m.valid()) return;
+
+    // The actor's native one-shot torso mechanism (same as the drop
+    // animation): m_bAnimTorsoPlayed holds g_SetAnimation's torso selection on
+    // m_current_torso until the blend's AnimTorsoPlayCallBack clears the flag.
+    m_bAnimTorsoPlayed    = TRUE;
+    m_current_torso       = m;
+    m_current_torso_blend = ka->PlayCycle(m, TRUE, AnimTorsoPlayCallBack, this);
+
+    // Duration-based release (the clips are looped, the blend end callback
+    // never fires for them — see UpdateCL). Small pad so a stop-at-end clip's
+    // own callback wins when it exists.
+    m_xrr_use_motion = m;
+    m_xrr_use_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 200u;
+
+    // Consumable/instrument prop in the hand for the anim's duration — the
+    // shared pure-visual bone-attachment channel mirror NPCs use (proxy
+    // parity: CProxyStalker attaches "xrr_item_prop" the same way). Removed
+    // in UpdateCL at the deadline; a follow-up use-anim just re-arms it.
+    if (mgr && item_section && item_section[0])
+    {
+        mgr->mirrors().ensure_prop(ID(), item_section, true);
+        m_xrr_prop_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 250u;
+    }
 }
 
 void CXrrPeerAvatar::Hit(SHit* pHDS)

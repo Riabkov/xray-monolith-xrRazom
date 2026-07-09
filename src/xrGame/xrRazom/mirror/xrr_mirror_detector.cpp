@@ -27,6 +27,12 @@ void MirrorRegistry::ensure_detector(u16 client_id, pcstr section)
     CGameObject* proxy_go = smart_cast<CGameObject*>(obj);
     CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(obj);
 
+    // Section-change channel (~human toggle rate) — log the transition so a
+    // missing in-hand mesh is attributable (no CObject / no visual line /
+    // bone miss) instead of silent.
+    Msg("[xrRazom][detector] client=%u '%s' -> '%s' obj=%d",
+        (unsigned)client_id, cur_sec.c_str(), new_sec.c_str(), obj ? 1 : 0);
+
     // Binoculars come through the weapon-equipment channel (ensure_weapon) which
     // already spawns the OGF; we only drive the torso FSM here. Detector/PDA have
     // no weapon-channel mirror and need this attachment.
@@ -46,12 +52,15 @@ void MirrorRegistry::ensure_detector(u16 client_id, pcstr section)
         if (pSettings->line_exist(sec, "attach_bone_name"))
             bone = pSettings->r_string(sec, "attach_bone_name");
 
+        u16 bid = BI_NONE;
         if (IKinematics* K = smart_cast<IKinematics*>(proxy_go->Visual()))
         {
-            u16 bid = K->LL_BoneID(bone);
+            bid = K->LL_BoneID(bone);
             if (bid != BI_NONE)
                 att->SetParentBone(bid);
         }
+        Msg("[xrRazom][detector] attach client=%u ogf=%s bone=%s(%u)",
+            (unsigned)client_id, ogf, bone, (unsigned)bid);
 
         if (pSettings->line_exist(sec, "xrr_hand_offset_pos"))
             att->SetPosition(pSettings->r_fvector3(sec, "xrr_hand_offset_pos"));

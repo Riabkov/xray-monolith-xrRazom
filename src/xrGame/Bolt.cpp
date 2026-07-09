@@ -7,6 +7,7 @@
 // Tronex
 #include "inventory.h"
 #include "actor.h"
+#include "xrRazom/core/xrr_engine_bridge.h"
 
 CBolt::CBolt(void)
 {
@@ -26,6 +27,14 @@ void CBolt::OnH_A_Chield()
 
 void CBolt::Throw()
 {
+	// xrRazom: mirror/avatar puppets replay the throw POSE only — the flying
+	// bolt is spawned by the receiver (PLAYER_GRENADE_THROW). CMissile::Throw
+	// has this early-out, but CBolt's body would run first (fake-missile
+	// respawn, m_thrown → eThrowEnd's PutNextToSlot/DestroyObject) — skip it
+	// all for puppets.
+	if (H_Parent() && xrr_is_mirror_npc(H_Parent()->ID()))
+		return;
+
 	CMissile* l_pBolt = smart_cast<CMissile*>(m_fake_missile);
 	if (!l_pBolt) return;
 

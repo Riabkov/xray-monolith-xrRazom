@@ -715,6 +715,20 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			}
 		}
 	}
+	// xrRazom: device-in-hands torso override (peer avatars only — the base
+	// hook returns invalid). Replaces the selection above with the
+	// detector/PDA overlay clip (norm_torso_<slot>+detector_* /
+	// norm_torso_pda_*) exactly like the stalker torso driver lets
+	// XrrDeviceTorso win over its weapon selection. One-shot torso anims
+	// (drop / use-item) keep priority; a missing clip falls back to the
+	// vanilla selection untouched.
+	if (!m_bAnimTorsoPlayed && !(mstate_rl & mcClimb))
+	{
+		MotionID dm = xrr_device_torso_motion(mstate_rl, u32(moving_idx));
+		if (dm.valid())
+			M_torso = dm;
+	}
+
 	MotionID mid = smart_cast<IKinematicsAnimated*>(Visual())->ID_Cycle("norm_idle_0");
 
 	if (!M_legs)

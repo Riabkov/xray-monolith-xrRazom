@@ -33,6 +33,7 @@
 #include "../../xrphysics/PhysicsShell.h"
 #include "../../xrServerEntities/PHSynchronize.h"
 #include "../player/xrr_proxy_stalker.h"
+#include "../player/xrr_peer_avatar.h"
 #include "WeaponMagazined.h"
 #include "WeaponMagazinedWGrenade.h"
 #include <algorithm>
@@ -450,6 +451,12 @@ void MirrorRegistry::drain_pending_mirror_setups()
                     ensure_torch(entry.client_id, d->torch_sec.c_str(),
                                  d->torch_on != 0);
                     ensure_detector(entry.client_id, d->detector_sec.c_str());
+
+                    // Avatar PDA pose flag (live channel sets it in
+                    // apply_equipped; the deferred path must too, or a player
+                    // browsing the PDA at join shows the relaxed stance).
+                    if (CXrrPeerAvatar* av = smart_cast<CXrrPeerAvatar*>(obj))
+                        av->note_detector_section(d->detector_sec.c_str());
                     ensure_weapon(entry.client_id, entry.weap_slot, entry.weap_sec.c_str(),
                                   d->addon_state);
 

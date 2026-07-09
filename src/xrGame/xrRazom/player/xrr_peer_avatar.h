@@ -1,5 +1,6 @@
 #pragma once
 #include "../../actor_mp_client.h"
+#include "../mirror/xrr_device_torso.h"   // detector/PDA torso clip selector
 
 struct SHit;
 
@@ -54,9 +55,13 @@ public:
     // class-agnostic mirror weapon channel + fire-mode / underbarrel-GL-mode
     // on the active weapon (proxy parity — GL mode makes the ACTOR_SHOTS
     // replay launch a real local grenade instead of firing the rifle barrel).
-    // Torch/detector puppeting is Stage 3.
+    // detector carries the sender's detector/binoc/PDA-in-hand section:
+    // ensure_detector's mesh-attach half is class-agnostic (its stalker half
+    // no-ops on actors); note_detector_section drives the avatar's OWN
+    // XrrDeviceTorso selector, which g_SetAnimation consults via
+    // xrr_device_torso_motion. Torch puppeting is still Stage 3.
     void apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
-                        u8 fire_mode, u8 gl_mode);
+                        u8 fire_mode, u8 gl_mode, pcstr detector);
 
     // AI_WEAPON_STATE reload puppet — same mechanism as the proxy's
     // apply_weapon_state: raw SetState(eReload) + the sender's substate held
@@ -67,11 +72,34 @@ public:
 
     // PLAYER_GRENADE_THROW: the spawn half of CProxyStalker::apply_grenade_throw
     // (PendingPeerGrenade enqueue — the grenade flies + explodes here, initiator
-    // set so Explode's mirror gates suppress local damage). The stalker
-    // throw-animation half doesn't apply; avatar missile puppeting is a
-    // Stage-1 accepted gap.
+    // set so Explode's mirror gates suppress local damage) + the native throw
+    // pose via drive_throw_pose.
     void apply_grenade_throw(pcstr section, u32 host_grenade_id,
                              const Fvector& origin, const Fvector& velocity);
+
+    // Native throw-arm swing: drive the held CMissile through eThrow — the
+    // proxy's missile-state puppet minus the stalker torso call. g_SetAnimation
+    // reads M->GetState() and plays the attack/all_attack_2 swing itself; the
+    // state machine self-advances on the NPC motion_length path
+    // (eThrow → eThrowEnd → eShowing → eIdle), and CMissile::Throw /
+    // CBolt::Throw early-out for mirror-registry members so no second
+    // projectile spawns. Host and peer receive paths both call this.
+    void drive_throw_pose(pcstr section);
+
+    // PEER_ANIM (item-use / script gestures): play the wire motion as the
+    // actor's native one-shot torso overlay (the m_bAnimTorsoPlayed mechanism
+    // the drop animation uses) — NOT the stalker script-anim channel. Clips
+    // missing from the avatar's OMF set are silently skipped via
+    // ID_Cycle_Safe. The consumable prop (vodka bottle, medkit, …) attaches
+    // through the shared MirrorRegistry::ensure_prop visual channel for the
+    // anim's duration; flags bit 0x08 = cancel.
+    void play_use_anim(pcstr motion, u8 flags, float duration_sec, pcstr item_section);
+
+    // Record the sender's detector/PDA-in-hand section and drive the
+    // XrrDeviceTorso phase FSM (draw/active/holster). Binoculars are excluded
+    // — they arrive as a real weapon (native binocular pose). Called from
+    // apply_equipped (live) and the deferred-equip drain (join).
+    void note_detector_section(pcstr detector);
 
     // Reliable PLAYER_DIED edge — the ONLY way the avatar dies (streamed health
     // is clamped above zero in apply_player_state).
@@ -107,4 +135,37 @@ protected:
     // into the first-person body specialisation (legs/shadow only). The avatar
     // must render as a full third-person body, so pin eacLookAt instead.
     void cam_Set(EActorCameras style) override;
+
+    // Detector/PDA torso pose: g_SetAnimation calls this after its vanilla
+    // torso selection and takes the returned clip when valid — the SAME
+    // XrrDeviceTorso selector (and grafted overlay clips) the proxy's stalker
+    // torso driver used, fed from native actor state instead of stalker
+    // movement/mental machinery.
+    MotionID xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx) override;
+
+private:
+    // Detector/PDA torso clip selector + draw/holster phase FSM. Driven by
+    // note_detector_section; read every g_SetAnimation pass.
+    XrrDeviceTorso m_xrr_device_torso;
+
+    // Last detector section applied — note_detector_section edge detection.
+    xr_string m_xrr_detector_sec;
+
+    // Use-item prop teardown deadline (0 = none). ensure_prop visual removed
+    // in UpdateCL once expired.
+    u32 m_xrr_prop_end_ms{ 0 };
+
+    // Use-anim release deadline + the held motion (0/invalid = none). The
+    // xrr_use_* clips are authored for the proxy's duration-driven script
+    // channel, not stop-at-end — CBlend fires the end callback ONLY for
+    // stop-at-end clips (animation_blend.h update_play), so
+    // AnimTorsoPlayCallBack never clears m_bAnimTorsoPlayed for them and the
+    // pose would hold forever. UpdateCL releases at the wire duration, like
+    // the proxy's m_anim_deadline_ms → cancel_peer_anim.
+    u32      m_xrr_use_end_ms{ 0 };
+    MotionID m_xrr_use_motion;
+
+    // Last PLAYER_STATE flags byte (AI_FLAGS packets only) — edge detection
+    // for the missile wind-up puppet (FLAG_RELOAD = sender's CMissile eReady).
+    u8 m_xrr_last_flags{ 0 };
 };

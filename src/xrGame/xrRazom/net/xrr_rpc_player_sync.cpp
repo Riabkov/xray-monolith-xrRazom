@@ -383,11 +383,14 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
                                       addon_state, fire_mode_index, gl_mode,
                                       detector.c_str(), torch_sec.c_str(), torch_on);
             else if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(obj))
-                // Visual + active weapon/addons + fire/GL mode. Torch/detector
-                // puppeting for the avatar is Stage 3.
+                // Visual + active weapon/addons + fire/GL mode + detector/
+                // binoc/PDA (mesh attach + PDA device pose). Torch puppeting
+                // for the avatar is still Stage 3 (ensure_torch's fresh-spawn
+                // path is CCustomMonster-gated).
                 avatar->apply_equipped(visual.c_str(), weapon.c_str(),
                                        active_slot, addon_state,
-                                       fire_mode_index, gl_mode);
+                                       fire_mode_index, gl_mode,
+                                       detector.c_str());
             else
                 Msg("![xrRazom] PLAYER_EQUIPPED: id %u (peer %llu) resolved to non-proxy '%s' — dropped",
                     client_id, sender_netid, obj->cNameSect().c_str());
@@ -477,11 +480,13 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     // grenade synchronously so we know its host-canonical id for the LINK
     // echo + relay re-stamp.  Enqueue a Phase-2-only PendingPeerGrenade so
     // the drain activates the physics shell once net_Find resolves the new
-    // entity.  Proxy throw animation drives independently (stalker-only;
-    // avatar missile puppeting is a Stage-1 accepted gap).
+    // entity.  Throw animation drives independently: stalker torso puppet for
+    // the proxy, native missile-state pose for the avatar.
 
     if (proxy)
         proxy->drive_throw_animation(sec_buf);
+    else
+        avatar->drive_throw_pose(sec_buf);
 
     CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!a) return;
@@ -972,8 +977,17 @@ static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection se
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    CProxyStalker* proxy = resolve_proxy(mgr, sender_netid, "PEER_ANIM");
-    if (!proxy || !proxy->g_Alive()) return;
+    // Class-agnostic resolve: item-use/gesture mirroring is shared. The proxy
+    // plays the full stalker script-anim channel (body puppet + item prop);
+    // the avatar plays the motion as its native one-shot torso overlay — clips
+    // the actor OMF set lacks are silently skipped (sound still plays below).
+    CGameObject* dummy = smart_cast<CGameObject*>(
+        resolve_dummy_object(mgr, sender_netid, "PEER_ANIM"));
+    CProxyStalker*  proxy  = smart_cast<CProxyStalker*>(dummy);
+    CXrrPeerAvatar* avatar = proxy ? nullptr : smart_cast<CXrrPeerAvatar*>(dummy);
+    if (!proxy && !avatar) return;
+    if (proxy && !proxy->g_Alive()) return;
+    if (avatar && !avatar->g_Alive()) return;
 
     char motion_buf[128];
     xrr_copy_strview(motion_buf, motion);
@@ -981,17 +995,20 @@ static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection se
     char item_buf[128];
     xrr_copy_strview(item_buf, item_sv);
 
-    proxy->play_peer_anim(motion_buf, flags, duration, item_buf);
+    if (proxy)
+        proxy->play_peer_anim(motion_buf, flags, duration, item_buf);
+    else
+        avatar->play_use_anim(motion_buf, flags, duration, item_buf);
 
     if (sound.len > 0)
     {
         lua_pushlstring(L, sound.ptr, sound.len);
-        Fvector p = proxy->Position();
+        Fvector p = dummy->Position();
         lua_createtable(L, 0, 3);
         lua_pushnumber(L, p.x); lua_setfield(L, -2, "x");
         lua_pushnumber(L, p.y); lua_setfield(L, -2, "y");
         lua_pushnumber(L, p.z); lua_setfield(L, -2, "z");
-        lua_pushnumber(L, proxy->ID());
+        lua_pushnumber(L, dummy->ID());
         xrr_lua_call_safe(L, "OnPlaySound", 3);
     }
 
