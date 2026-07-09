@@ -98,6 +98,17 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
 
     process_packet(N);
 
+    // Refresh NET_Last immediately. Vanilla only refreshes it inside the CrPr
+    // pass (PH_B_CrPr: NET_Last = NET.back()), which arms exclusively off the
+    // PLAYER_PHYS slice — and the sender pairs PHYS with AI_POS, which a
+    // STATIONARY actor never ships. Without this, a standing turn streams
+    // fresh AI_YAW packets while g_sv_Orientate keeps reading a stale
+    // NET_Last.o_model: the torso tracks (written directly above), the LEGS
+    // freeze, and the next PHYS slice snaps them by the accumulated angle.
+    // N is built with current-value fallbacks for absent fields, so this is
+    // exactly what PH_B_CrPr would assign — just at delta cadence.
+    NET_Last = N;
+
     // Immediate mstate so shedule_Update's g_SetAnimation selects the right
     // clips even before the first CrPr pass copies NET_Last.mstate over.
     if (mask & AI_FLAGS)
