@@ -106,7 +106,10 @@ void CPda::OnStateSwitch(u32 S, u32 oldState)
 {
 	inherited::OnStateSwitch(S, oldState);
 
-	if (!ParentIsActor())
+	// xrRazom: ParentIsLocalActor — the body below drives g_player_hud, the
+	// global pda_display_factor and the global CUIPdaWnd menu, all of which
+	// belong to the LOCAL player only (a peer avatar is a CActor too).
+	if (!ParentIsLocalActor())
 		return;
 
 	switch (S)
@@ -521,7 +524,9 @@ void CPda::OnMoveToRuck(const SInvItemPlace& prev)
 {
 	inherited::OnMoveToRuck(prev);
 
-	if (!ParentIsActor())
+	// xrRazom: ParentIsLocalActor — force-closing the global PDA menu below is
+	// LOCAL-player-only; a peer avatar stowing its PDA must not touch it.
+	if (!ParentIsLocalActor())
 		return;
 
 	if (prev.type == eItemPlaceSlot)

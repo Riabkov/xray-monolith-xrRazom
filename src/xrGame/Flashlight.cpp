@@ -251,7 +251,7 @@ void CFlashlight::OnStateSwitch(u32 S, u32 oldState)
 	{
 		CHudItemObject::OnStateSwitch(S, oldState);
 
-		g_player_hud->attach_item(this);
+		if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 
 		m_sounds.PlaySound("sndShow", Fvector().set(0, 0, 0), this, true, false);
 

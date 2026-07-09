@@ -132,7 +132,7 @@ void CCustomDevice::OnStateSwitch(u32 S, u32 oldState)
 	{
 	case eShowing:
 	{
-		g_player_hud->attach_item(this);
+		if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 
 		if (!IsUsingCondition() || (m_CustomDeviceEnabled && IsUsingCondition() && GetCondition() >= m_fLowestBatteryCharge))
 			TurnDeviceInternal(true);
@@ -442,8 +442,10 @@ void CCustomDevice::UpdateWork()
 void CCustomDevice::TurnDeviceInternal(bool b)
 {
 	m_bWorking = b;
-	
-	if (ParentIsActor())
+
+	// xrRazom: ParentIsLocalActor — pda_display_factor is a global shader knob
+	// for the LOCAL player's screen; a peer avatar's device must not drive it.
+	if (ParentIsLocalActor())
 	{
 		if (m_bWorking)
 			g_pGamePersistent->pda_shader_data.pda_display_factor = 1.f;

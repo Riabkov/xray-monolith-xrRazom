@@ -47,7 +47,7 @@ void CFlare::OnStateSwitch(u32 S, u32 oldState)
 	{
 	case eFlareShowing:
 		{
-			g_player_hud->attach_item(this);
+			if (ParentIsLocalActor()) g_player_hud->attach_item(this);  // xrRazom: not for peer avatars
 			PlayHUDMotion("anm_show", FALSE, this, GetState(), 1.f, 0.f, false);
 			SetPending(TRUE);
 		}
