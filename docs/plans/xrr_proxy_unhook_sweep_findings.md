@@ -79,11 +79,10 @@ consumer the sweep found, `patch_anomaly_before_activate_proxy_bypass`).
 Widening `PROXY_CLSID`'s membership check to also match `AVATAR_CLSID` is
 strictly additive — every existing call site already pre-gates on
 `XrrPlayers():IsPlayerDummy(id)`, so this can only ever fire for a player
-dummy, proxy or avatar, and cannot change vanilla/solo behavior. **Still
-worth an in-game sanity check** (does a hostile heli now engage an avatar
-peer? does an anomaly zone still trigger under an avatar?) but the risk of
-shipping it unverified is low given the mechanism is identical to the
-already-proven proxy path.
+dummy, proxy or avatar, and cannot change vanilla/solo behavior.
+**User-verified in-game (2026-07-10):** hostile heli engages an avatar peer
+correctly, anomaly zones still trigger under an avatar, and nearby AI
+reacts to the avatar's gunfire/hits (danger-response). Confirmed closed.
 
 ## Investigated and downgraded from bucket (a) to (d) — NOT bugs, verified
 

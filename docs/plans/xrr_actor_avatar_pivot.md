@@ -467,7 +467,7 @@ plays on device toggle; consumable use → pose + item in hand for the
 duration; grenade/bolt swing as per round-8 list; check the new
 [xrRazom][detector] log lines if a mesh is still missing.
 
-## Proxy-unhook inventory sweep (2026-07-09, round 1 — uncommitted)
+## Proxy-unhook inventory sweep (2026-07-09/10, rounds 1-2 — COMMITTED, user-tested)
 
 Ran `xrr_proxy_unhook_prompt.md` as an 8-agent parallel workflow (one per
 pattern family). Full findings + migration status:
@@ -483,10 +483,14 @@ flagged as live regressions** after tracing the actual call chains — none of
 them were bugs (see the findings doc for each: the `xrr_on_entity_die`
 CActor-bail, the `EmitJoinSync` section-prefix check, the PDA ranking-loop
 comment, `xrr_player_lean.cpp`'s aim-pitch gate). Confirmed and recorded the
-full bucket-(b) Stage-4 deletion list (not deleted yet — awaiting bucket-(a)
-in-game verification per the unhook rules).
+full bucket-(b) Stage-4 deletion list (not deleted yet — deletion is its own
+step, see below). Round 1 COMMITTED: af6b49803 (code) + 9cdc9fc47 (docs).
+**User-tested and confirmed (2026-07-10): the `IsStalker` widen works
+in-game** — hostile heli engages an avatar peer, anomaly zones still
+trigger under an avatar, nearby AI reacts to the avatar's gunfire/hits.
 
-**Round 2 (2026-07-09, user-directed, uncommitted):** the full-body
+**Round 2 (2026-07-09/10, user-directed, COMMITTED 95271cb22 + docs 01de4d566,
+user-tested):** the full-body
 script-anim gap (guitar/harmonica/eat/sleep/dinamit — `xrr_peer_anim.cpp`,
 previously "accepted gap") is now CLOSED, not deferred. New `CActor` virtual
 `xrr_full_body_motion()` (mirrors `xrr_device_torso_motion`'s pattern)
