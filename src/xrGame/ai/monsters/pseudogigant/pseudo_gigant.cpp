@@ -388,6 +388,10 @@ void CPseudoGigant::on_threaten_execute()
 
 	CActor* pA = const_cast<CActor *>(smart_cast<const CActor *>(EnemyMan.get_enemy()));
 	if (!pA) return;
+	// xrRazom: a peer avatar is a CActor too — its owner already got ME_STOMP_HIT
+	// (loop above) plus the nearby-objects hit; only the LOCAL player takes the
+	// camera shake / accel lock / enemy kick below.
+	if (pA != Actor()) return;
 	if ((pA->MovingState() & ACTOR_DEFS::mcJump) != 0) return;
 
 	float dist_to_enemy = pA->Position().distance_to(Position());
