@@ -577,6 +577,15 @@ void CPoltergeist::Hit(SHit* pHDS)
 		m_current_detection_level = m_detection_max_level;
 		m_det_local               = m_detection_max_level;   // keep the local hit-flash
 	}
+	// xrRazom: a hit from a peer avatar maxes the AI detection level the same
+	// way; the shooter's own screen flash rides the per-peer stream when it is
+	// the currently-tracked nearest peer (m_det_proxy → send_proxy_detection).
+	else if (pHDS->who && xrr_is_player_dummy(pHDS->who->ID()))
+	{
+		m_current_detection_level = m_detection_max_level;
+		if (pHDS->who->ID() == m_last_threat_id)
+			m_det_proxy = m_detection_max_level;
+	}
 
 	inherited::Hit(pHDS);
 }
