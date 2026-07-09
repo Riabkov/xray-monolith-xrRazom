@@ -49,6 +49,27 @@ void XrrNetManager::flush_actor_shots()
     send_up_or_fanout(XrrMsgType::ACTOR_SHOTS, w.buf);
 }
 
+// Engine-bridge sender for the consolidated weapon-state edge. The caller
+// (CWeapon::SwitchState) has already applied the ParentIsLocalActor + active-item
+// + allowlist gate, so this just wraps the wire + routing. Reliable + ordered
+// (send_up_or_fanout → the same reliable GNS channel PLAYER_EQUIPPED rides, so
+// the equip that draws a weapon and a state edge for it can't reorder).
+void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
+                                      u8 ammo_elapsed, u8 set_next)
+{
+    auto* mgr = XrrNetManager::get();
+    if (!mgr || !mgr->is_session_active()) return;
+
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    w.w_u8(S);
+    w.w_u8(sub_state);
+    w.w_u8(ammo_type);
+    w.w_u8(ammo_elapsed);
+    w.w_u8(set_next);
+    mgr->send_up_or_fanout(XrrMsgType::WPN_STATE_EDGE, w.buf);
+}
+
 // ── Internal send helpers ─────────────────────────────────────────────────────
 
 void XrrNetManager::send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload)

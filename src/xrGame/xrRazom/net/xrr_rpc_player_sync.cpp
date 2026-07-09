@@ -960,6 +960,45 @@ static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
     fire_mirror_shells(mgr, io, shells);
 }
 
+// ── WPN_STATE_EDGE ───────────────────────────────────────────────────────────
+// The consolidated weapon-state edge for the player's held weapon: one reliable,
+// ordered CWeapon::SwitchState transition (reload / GL-toggle / bore /
+// leave-reload) carrying vanilla's GE_WPN_STATE_CHANGE 5-byte payload. Replaces
+// the per-tick AI_WEAPON_STATE reload delta (PLAYER_STATE) and the per-equip
+// gl_mode absolute (PLAYER_EQUIPPED) for LIVE play; both survive as join-seed
+// absolutes. Routing mirrors ACTOR_SHOTS: peer→host (host relays to the other
+// peers), host→all. The receiver applies via OnStateSwitch on the sender's avatar
+// (apply_weapon_edge) — the same receive machinery the reload/gl_mode receive
+// fixes installed; only the trigger moved here. ammo_type/ammo_elapsed/set_next
+// are carried for vanilla-shape fidelity but not applied (the avatar's mag/ammo
+// is synced on the inventory channel; the third-person reload anim needs neither).
+static void handle_weapon_state_edge(XrrReader& rd, HSteamNetConnection sender,
+                                     const xr_vector<u8>& raw)
+{
+    u64 sender_netid = rd.r_u64();
+    u8  S            = rd.r_u8();
+    u8  sub_state    = rd.r_u8();
+    u8  ammo_type    = rd.r_u8();
+    u8  ammo_elapsed = rd.r_u8();
+    u8  set_next     = rd.r_u8();
+    if (!rd.good()) return;
+    (void)ammo_type; (void)ammo_elapsed; (void)set_next;
+
+    auto* mgr = XrrNetManager::get();
+    if (!mgr || !g_pGameLevel) return;
+
+    // Host fans the originating peer's edge out to the other peers (so their
+    // avatar of that player follows too), then applies to its own avatar below.
+    if (mgr->is_host())
+        relay_reliable_to_others(mgr, sender, raw);
+
+    CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(
+        resolve_dummy_object(mgr, sender_netid, "WPN_STATE_EDGE"));
+    if (!avatar || !avatar->g_Alive()) return;
+
+    avatar->apply_weapon_edge(S, sub_state);
+}
+
 // Co-op ping/tag.  Parse + apply lives in xrr_tag_sync.cpp (one file owns the
 // wire format for both directions); host relays the raw message to the other
 // peers — same any↔any fan-out as PULSE_ANOMALY.
@@ -1007,6 +1046,7 @@ bool xrr_dispatch_player_sync_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
     case XrrMsgType::PEER_ANIM:             handle_peer_anim(L, rd, sender, raw);    return true;
     case XrrMsgType::PEER_PUSH:             handle_peer_push(rd);                    return true;
     case XrrMsgType::ACTOR_SHOTS:           handle_actor_shots(rd, sender, raw);     return true;
+    case XrrMsgType::WPN_STATE_EDGE:        handle_weapon_state_edge(rd, sender, raw); return true;
     case XrrMsgType::PLAYER_TAG:            handle_player_tag(rd, sender, raw);      return true;
     case XrrMsgType::PLAYER_CHAT:           handle_player_chat(rd, sender, raw);     return true;
     default:                                return false;

@@ -87,23 +87,15 @@ struct XrrPlayerSyncState
     // handler. No periodic heartbeat — INV_ITEM_OP carries live changes.
     bool inv_force_send{ true };  // initial join: fires the first snapshot
 
-    // Weapon state-machine baseline (PLAYER_STATE, AI_WEAPON_STATE bit). Drives
-    // the proxy's reload-animation puppet: the proxy holds the host's reload
-    // substate so multi-phase (shotgun) reloads match the real reload's length
-    // instead of running the proxy weapon's own (mistimed) reload machine.
-    u8        prev_weapon_state { 0 };
-    u8        prev_weapon_substate { 0 };
+    // (Weapon state-machine baseline retired: reload/GL-toggle/bore moved off the
+    // PLAYER_STATE AI_WEAPON_STATE delta and the PLAYER_EQUIPPED gl_mode absolute
+    // onto the reliable WPN_STATE_EDGE. The active weapon's current state is now
+    // sampled live in send_full for the join seed; no per-tick baseline needed.)
 
     // Fire mode index for the active magazined weapon. Sent in PLAYER_EQUIPPED so
     // the proxy weapon gets SetFireMode() to match the peer's current mode.
     // -1 = uninitialized; forces a send on the first valid poll.
     s8        last_fire_mode_index { -1 };
-
-    // Underbarrel-GL mode for the active CWeaponMagazinedWGrenade. Sent in
-    // PLAYER_EQUIPPED so the proxy weapon enters GL mode (visual grenade
-    // attached, mag swap) and the proxy's fire path emits the GL effects
-    // instead of a regular bullet shot.
-    bool      last_gl_mode { false };
 
     // Slot-10 torch (device_torch and variants). Sent in PLAYER_EQUIPPED so the
     // proxy stalker spawns/toggles a matching CTorch — gives the peer-side view

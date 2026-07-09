@@ -101,7 +101,12 @@
 //      key/value entries) so peer-side dialog preconditions (wounded_state,
 //      victim_surrender, mod save_var flags) match the host before the talk
 //      window builds its phrase list.
-static constexpr u8 XRR_PROTOCOL_VERSION = 36;
+//  37: new WPN_STATE_EDGE (0x9A) — one reliable, ordered CWeapon::SwitchState edge
+//      for the player's held weapon (reload / GL-toggle / bore) replaces the
+//      per-tick AI_WEAPON_STATE reload delta on PLAYER_STATE and the per-equip
+//      gl_mode absolute on PLAYER_EQUIPPED; both retire into join-seed absolutes
+//      (send_full now sets AI_WEAPON_STATE, gl_mode stays in the equip snapshot).
+static constexpr u8 XRR_PROTOCOL_VERSION = 37;
 
 // CRC32 over the entire merged config (pSettings). Host and peer each compute
 // their own; a difference means the two installs run different addon configs,

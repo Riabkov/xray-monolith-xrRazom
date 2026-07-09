@@ -303,8 +303,11 @@ static u16 compute_player_delta_mask(const XrrPlayerSyncState& st, bool is_heart
     const Fvector& pos, const Fvector& vel, float body_yaw, float torso_yaw, float torso_pitch,
     float torso_roll, float health, float radiation, u8 flags, u8 slot, u8 vtier, u32 mstate)
 {
+    // AI_WEAPON_STATE retired from the steady-state stream (heartbeat included) —
+    // live reload edges ride the reliable WPN_STATE_EDGE now; the current reload
+    // state is re-seeded on late join by xrr_player_sync_send_full's absolute.
     if (is_heartbeat || !st.baseline_valid)
-        return AI_POS | AI_YAW | AI_AIM | AI_HEALTH | AI_FLAGS | AI_WEAPON_STATE
+        return AI_POS | AI_YAW | AI_AIM | AI_HEALTH | AI_FLAGS
              | PLAYER_RADIATION | PLAYER_LEAN | PLAYER_VEL | PLAYER_PHYS;
 
     u16 mask = 0;
@@ -652,16 +655,10 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     // crouch, sprint, and airborne bits the 2-bit vtier collapses away.
     u32 mstate = actor->MovingState();
 
-    // Weapon state-machine sample for the proxy reload puppet (AI_WEAPON_STATE).
-    // Carries GetState()+GetReloadState() so the proxy can hold the host's reload
-    // phase/substate (matches multi-phase shotgun reload length) instead of
-    // running its own mistimed reload machine.
-    u8 weapon_state = 0, weapon_substate = 0;
-    if (CWeapon* aw = smart_cast<CWeapon*>(actor->inventory().ActiveItem()))
-    {
-        weapon_state    = static_cast<u8>(aw->GetState() & 0xFF);
-        weapon_substate = static_cast<u8>(aw->GetReloadState() & 0xFF);
-    }
+    // Weapon state-machine (reload/GL-toggle/bore) no longer rides this per-tick
+    // stream — it moved to the reliable, ordered WPN_STATE_EDGE (fired from
+    // CWeapon::SwitchState). The current reload state is still carried as a
+    // one-shot join-seed absolute by xrr_player_sync_send_full for late join.
 
     // Compute delta mask
     st.tick_count++;
@@ -669,11 +666,6 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     u16 mask = compute_player_delta_mask(st, is_heartbeat, pos, vel, body_yaw, torso_yaw,
                                          torso_pitch, torso_roll, health, radiation,
                                          flags, slot, vtier, mstate);
-
-    // Weapon state/substate change → ship it (delta-gated, so on the wire only
-    // during reloads / state transitions).
-    if (weapon_state != st.prev_weapon_state || weapon_substate != st.prev_weapon_substate)
-        mask |= AI_WEAPON_STATE;
 
     if (mask == 0) return; // Nothing changed
 
@@ -691,8 +683,9 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     ws.slot            = slot;
     ws.vtier           = vtier;
     ws.mstate          = mstate;
-    ws.weapon_state    = weapon_state;
-    ws.weapon_substate = weapon_substate;
+    // ws.weapon_state / weapon_substate stay 0 here (steady-state never sets
+    // AI_WEAPON_STATE now, so write_player_state skips them) — only send_full's
+    // join-seed absolute populates them.
     ws.phys_prev_pos   = st.phys_baseline_valid ? st.prev_phys_pos : pos;
     ws.phys_quat.x = ws.phys_quat.y = ws.phys_quat.z = 0.f; ws.phys_quat.w = 1.f;
     if (mask & PLAYER_PHYS)
@@ -733,8 +726,6 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     st.slot = slot;
     st.vtier = vtier;
     st.mstate = mstate;
-    st.prev_weapon_state = weapon_state;
-    st.prev_weapon_substate = weapon_substate;
     st.baseline_valid = true;
 }
 
@@ -776,7 +767,20 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
     ws.vtier  = mgr->m_player_sync.vtier;
     ws.mstate = actor->MovingState();
 
-    const u16 mask = AI_POS | AI_YAW | AI_AIM | AI_HEALTH | AI_FLAGS | PLAYER_RADIATION | PLAYER_LEAN | PLAYER_VEL;
+    // Weapon-state join-seed absolute: the steady-state stream no longer carries
+    // AI_WEAPON_STATE (it moved to the reliable WPN_STATE_EDGE), so a peer joining
+    // while this actor is mid-reload / in a non-idle weapon state needs the current
+    // GetState()+GetReloadState() here as a one-shot. The receiver applies it via
+    // apply_weapon_state; a non-reload state is a harmless no-op on the fresh avatar.
+    ws.weapon_state = ws.weapon_substate = 0;
+    if (CWeapon* aw = smart_cast<CWeapon*>(actor->inventory().ActiveItem()))
+    {
+        ws.weapon_state    = static_cast<u8>(aw->GetState() & 0xFF);
+        ws.weapon_substate = static_cast<u8>(aw->GetReloadState() & 0xFF);
+    }
+
+    const u16 mask = AI_POS | AI_YAW | AI_AIM | AI_HEALTH | AI_FLAGS | AI_WEAPON_STATE
+                   | PLAYER_RADIATION | PLAYER_LEAN | PLAYER_VEL;
 
     XrrWriter w;
     write_player_state(w, mgr->get_my_snetid(), mask, ws);
@@ -1002,7 +1006,9 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     xr_string weapon_sec;
     u8        addon_state = 0;
     s8        fire_mode_index = 0;
-    bool      gl_mode = false;
+    // gl_mode is intentionally not polled here — a pure GL toggle rides
+    // WPN_STATE_EDGE, not a PLAYER_EQUIPPED resend. send_equipped still reads the
+    // live gl_mode into every snapshot it sends (join-seed + reconcile absolute).
     if (witem)
     {
         weapon_sec = witem->object().cNameSect().c_str();
@@ -1023,8 +1029,6 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
         {
             addon_state = wpn->GetAddonsState();
             fire_mode_index = static_cast<s8>(wpn->GetFireModeIndex());
-            if (CWeaponMagazinedWGrenade* gl = smart_cast<CWeaponMagazinedWGrenade*>(wpn))
-                gl_mode = gl->GetGrenadeLauncherMode();
         }
         else if (CWeapon* wpn = smart_cast<CWeapon*>(witem))
         {
@@ -1052,7 +1056,6 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
         st.last_addon_state      = addon_state;
         st.last_detector_sec     = detector_sec;
         st.last_fire_mode_index  = fire_mode_index;
-        st.last_gl_mode          = gl_mode;
         st.last_torch_on         = torch_on;
         st.last_torch_sec        = torch_sec;
         st.equipped_baseline_valid = true;
@@ -1067,13 +1070,17 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     bool addon_changed      = (st.last_addon_state      != addon_state);
     bool detector_changed   = (st.last_detector_sec     != detector_sec);
     bool fire_mode_changed  = (st.last_fire_mode_index  != fire_mode_index);
-    bool gl_mode_changed    = (st.last_gl_mode          != gl_mode);
     bool torch_changed      = (st.last_torch_on         != torch_on)
                            || (st.last_torch_sec        != torch_sec);
 
+    // gl_mode is deliberately NOT a send trigger: a pure GL toggle rides the
+    // reliable WPN_STATE_EDGE (eSwitch) now, not a PLAYER_EQUIPPED resend — that
+    // per-equip gl_mode absolute retired to avoid two channels for one event. The
+    // current gl_mode is still WRITTEN into every equip snapshot send_equipped
+    // builds (join-seed + reconcile absolute); it just no longer triggers one.
     if (!visual_changed && !outfit_changed && !helmet_changed && !weapon_changed
         && !slot_changed && !addon_changed && !detector_changed
-        && !fire_mode_changed && !gl_mode_changed && !torch_changed)
+        && !fire_mode_changed && !torch_changed)
         return;
 
     // send_equipped reads visual/armor live from the actor, so a light-only
@@ -1090,7 +1097,6 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     st.last_addon_state      = addon_state;
     st.last_detector_sec     = detector_sec;
     st.last_fire_mode_index  = fire_mode_index;
-    st.last_gl_mode          = gl_mode;
     st.last_torch_on         = torch_on;
     st.last_torch_sec        = torch_sec;
 }

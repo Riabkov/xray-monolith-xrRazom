@@ -503,3 +503,98 @@ Files: `src/xrGame/xrRazom/player/xrr_peer_avatar.cpp` (`apply_equipped`),
 toggles UGL repeatedly incl. mid-reload/mid-fire on the avatar — observer
 always converges to the correct barrel with an audible `sndSwitch`, never stuck
 on the wrong mode; no `sndSwitch` on unrelated equip changes; solo unchanged.
+
+## Send-side consolidation SHIPPED (2026-07-09, proto 37, uncommitted — awaiting in-game test)
+
+Both receive prerequisites are landed + verified (reload `8d379f60d`, gl_mode
+`df9522c4c`). This is the wire-change session the "Convergence target" section
+described: **one `GE_WPN_STATE_CHANGE`-shaped edge channel** (`WPN_STATE_EDGE`,
+slot `0x9A`, proto 37) for the player's held weapon replaces the per-tick
+`AI_WEAPON_STATE` reload delta on `PLAYER_STATE` and the per-equip `gl_mode`
+absolute on `PLAYER_EQUIPPED` in the steady-state stream; both retire into
+join-seed absolutes.
+
+**Sender** — a bridge-guarded hook in `CWeapon::SwitchState` (`Weapon.cpp`, right
+after `SetNextState`): reads the pre-transition `GetState()`/`IsPending()`, and
+for the LOCAL player's own active weapon (gated `ParentIsLocalActor()` +
+`inventory().ActiveItem() == this`) fires `xrr_send_local_weapon_state_edge`
+(engine-bridge free function, impl in `xrr_net_manager_send.cpp`) with vanilla's
+exact 5-byte payload (`S, m_sub_state, m_ammoType, iAmmoElapsed & 0xff,
+m_set_next_ammoType_on_reload`). Allowlist: `eReload`, `eBore`, `eSwitch` (GL
+toggle — gated on `cur == eIdle && !IsPending()`, i.e. `SwitchMode`'s own
+success precondition, so only a toggle the sender actually performs fires an edge
+— a mid-reload GL keypress is dropped identically on sender and avatar), and the
+leave-reload `eIdle` release (`cur == eReload`). The vanilla same-process
+`GE_WPN_STATE_CHANGE` self-echo still drives the sender's own `OnStateSwitch`;
+the edge is the *additional* remote fan-out. `send_up_or_fanout` → reliable,
+peer→host→peers / host→all (mirrors `ACTOR_SHOTS`).
+
+**`eMisfire` EXCLUDED from the prompt's allowlist** — a static check
+(`grep SwitchState\(eMisfire\)` / `SetState(eMisfire)` across `xrGame`) found
+`eMisfire` is *only* an enum value (`Weapon.h`), never a `SwitchState`-driven
+state in this fork (misfire plays its sound directly in the fire path via
+`get_LastFP`, not through `OnStateSwitch`). It therefore can never ride an edge;
+including it would be dead code. Documented deviation from the paste-ready
+prompt.
+
+**Receiver** — `handle_weapon_state_edge` (`xrr_rpc_player_sync.cpp`, modeled on
+`handle_actor_shots`): host relays the raw to the other peers, then resolves the
+sender's avatar (`resolve_dummy_object`) and calls
+`CXrrPeerAvatar::apply_weapon_edge(S, sub_state)`. That routes each state to the
+LANDED machinery: `eReload`/`eIdle` → `apply_weapon_state` verbatim (tri-state
+shotgun shim vs magazine `OnStateSwitch`, begin-edge sound — unchanged);
+`eSwitch` → `OnStateSwitch(eSwitch)` → `SwitchMode` → `PerformSwitchGL` (flip) +
+positional `sndSwitch`; `eBore` → `OnStateSwitch(eBore)` (idle fidget). The
+`ammo_type`/`ammo_elapsed`/`set_next` bytes are carried for vanilla-shape
+fidelity but not applied (the avatar's mag/ammo is on the inventory channel).
+
+**GL via `OnStateSwitch` (rule 5) chosen, WITH the direct absolute kept as a
+reconcile backstop (rule 7).** `apply_equipped` keeps its silent idempotent
+`SetGrenadeLauncherMode(gl_mode)` — now the join-seed absolute *and* the
+reconcile for any flip `SwitchMode`'s idle-gate drops on a busy avatar weapon
+(fixed on the next equip). Its `xrr_play_gl_switch_sound()` feedback was removed
+(sound now comes from the edge's `SwitchMode`), and `poll_equipped` no longer
+treats `gl_mode` as a send trigger (a pure toggle rides only the edge). Verified
+no double-flip and no stuck-pending: `SwitchMode` sets `fl_pending`, and the
+`eSwitch` state auto-clears via `OnAnimationEnd(eSwitch)` → `SetPending(FALSE)` +
+`SwitchState(eIdle)` (and even the anim-less `PlayAnimModeSwitch` fallback
+re-enters `SwitchMode`, is blocked by `IsPending`, and falls to `eIdle`); a
+worst-case stuck pending self-heals on the next reload's `switch2_Idle`. The
+dead `xrr_play_gl_switch_sound` wrapper was removed.
+
+**Reliable + ordered (rule 6).** `WPN_STATE_EDGE` and `PLAYER_EQUIPPED` both ride
+`send_up_or_fanout` → the same reliable GNS connection/default lane (no lanes are
+configured), so GNS preserves send order between them; the host relays both via
+`relay_reliable_to_others` and dispatches non-`PLAYER_STATE` messages FIFO
+(`xrr_net_rpc.cpp` Pass 3b) → order survives the peer→host→peer hop. Residual,
+pre-existing, unchanged from the old design: `PLAYER_EQUIPPED` (which draws a
+weapon) is polled at 4 Hz while an edge is immediate, so a draw-then-reload
+inside 250 ms *could* send the edge first — but a draw animation (≥0.5 s) always
+exceeds the poll latency before a reload is possible, and a mis-ordered begin
+edge merely drops (receiver `if (!w) return`) exactly as the old
+`AI_WEAPON_STATE` tick did. Not fixed (would need an immediate-equip-send; out of
+scope).
+
+**Join-seed absolutes retained (rule 7).** `xrr_player_sync_send_full` now sets
+`AI_WEAPON_STATE` with the actor's current `GetState()`/`GetReloadState()` (it
+did NOT before — reload rode the heartbeat), so a peer joining mid-reload gets
+the state as a one-shot reliable absolute; `handle_player_state` still applies it
+via `apply_weapon_state`. `gl_mode` stays in every `send_equipped` snapshot and
+in the deferred-equip drain (`xrr_mirror_spawn.cpp`), applied absolutely at join.
+
+Files: `xrr_net_rpc.h` (enum), `xrr_net_handshake.cpp` (proto 37),
+`xrr_engine_bridge.h` + `xrr_net_manager_send.cpp` (sender),
+`Weapon.cpp` (`SwitchState` hook), `xrr_rpc_player_sync.cpp` (receiver +
+dispatch), `xrr_peer_avatar.h/.cpp` (`apply_weapon_edge`, `apply_equipped`),
+`xrr_player_sync.cpp` + `.h` (retire steady-state `AI_WEAPON_STATE` + `gl_mode`
+trigger, add join-seed weapon_state, drop dead baseline fields),
+`WeaponMagazinedWGrenade.h` (dead `xrr_play_gl_switch_sound` removed).
+
+Test criteria (from the session prompt): (a) reload sound/anim identical to today
+across magazine + multi-stage shotgun, host↔peer both ways; (b) GL toggle plays
+`sndSwitch` + flips the correct barrel, never stuck, incl. rapid toggles /
+mid-reload (attempted mid-reload toggle correctly ignored); (c) 3+ player session
+peer↔peer avatars stay in sync; (d) no lost/dup states under packet loss (edge is
+reliable); (e) join-while-mid-reload and join-while-in-GL-mode land the correct
+absolute from the join seed; (f) solo/vanilla byte-for-byte unchanged (the
+`SwitchState` hook is bridge-guarded, inert without a session).

@@ -351,6 +351,48 @@ void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
     }
 }
 
+void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate)
+{
+    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!w) return;
+
+    // Don't drive state while a slot switch is in flight — the incoming weapon
+    // must finish showing first (same wedge guard apply_weapon_state applies).
+    if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
+
+    switch (weapon_state)
+    {
+    case CWeapon::eReload:
+    case CWeapon::eIdle:
+        // Reuse the landed reload / leave-reload machinery verbatim (tri-state
+        // shotgun shim vs magazine OnStateSwitch, begin-edge sound). Only the
+        // trigger moved here from the AI_WEAPON_STATE tick.
+        apply_weapon_state(weapon_state, substate);
+        break;
+
+    case CWeapon::eSwitch:
+        // GL toggle: route through vanilla's own OnStateSwitch → SwitchMode →
+        // PerformSwitchGL (flip) + positional sndSwitch — deterministic replay,
+        // idempotent barrel state. The sender only fires eSwitch from idle
+        // (its own SwitchMode precondition), and reliable+ordered delivery replays
+        // the reload edges before it, so the avatar weapon is normally idle when
+        // this lands; any flip SwitchMode's idle-gate still drops is reconciled by
+        // apply_equipped's silent gl_mode absolute on the next equip. No-op cast
+        // for a non-GL weapon. Reached through the public CHudItem base like the
+        // reload path; virtual dispatch runs CWeaponMagazinedWGrenade's override.
+        if (smart_cast<CWeaponMagazinedWGrenade*>(w))
+            static_cast<CHudItem*>(w)->OnStateSwitch(CWeapon::eSwitch, w->GetState());
+        break;
+
+    case CWeapon::eBore:
+        // Idle fidget: CHudItem::OnStateSwitch(eBore) plays anm_bore via the
+        // non-HUD motion path (sndBore is HUD-gated → silent off-HUD) and
+        // auto-advances to idle on OnAnimationEnd. Free once the channel exists.
+        static_cast<CHudItem*>(w)->OnStateSwitch(CWeapon::eBore, w->GetState());
+        break;
+    }
+}
+
 void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
                                     u8 fire_mode, u8 gl_mode, pcstr detector)
 {
@@ -386,20 +428,18 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
         w->SetFireMode(static_cast<int>(fire_mode));
         if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
         {
-            // Apply GL mode unconditionally (SetGrenadeLauncherMode → PerformSwitchGL,
-            // no idle-gate): PLAYER_EQUIPPED is edge-only with no heartbeat, so the
-            // flip must land the tick it arrives. Routing through SwitchMode/
-            // OnStateSwitch instead would hit SwitchMode's force=false idle-gate
-            // (eIdle && !IsPending) and silently drop the switch on a busy avatar
-            // weapon with no retry — permanently wrong barrel until the sender
-            // toggles again. On a real flip, add the positional sndSwitch feedback
-            // SwitchMode would play (the observer got a silent snap before); its
-            // other side effects (PlayAnimModeSwitch, UpdateGrenadeVisibility) are
-            // HUD-only and no-op for the third-person avatar.
-            const bool had_gl = glw->GetGrenadeLauncherMode();
+            // GL mode as a SILENT idempotent absolute (SetGrenadeLauncherMode →
+            // PerformSwitchGL, guarded internally on mode != m_bGrenadeMode). This
+            // is the join-seed value (late join in GL mode) and a reconcile
+            // backstop for any live eSwitch edge SwitchMode's idle-gate dropped on
+            // a busy avatar weapon. LIVE GL toggles now ride the reliable
+            // WPN_STATE_EDGE (eSwitch → OnStateSwitch → SwitchMode → flip +
+            // positional sndSwitch); poll_equipped no longer resends PLAYER_EQUIPPED
+            // on a pure toggle, so this fires only at join / on other equip changes,
+            // where it's a no-op when the edge already converged. The audible flip
+            // feedback moved to the edge, so this apply stays silent — a delayed
+            // reconcile "clunk" would be worse than a silent correction.
             glw->SetGrenadeLauncherMode(gl_mode != 0);
-            if (glw->GetGrenadeLauncherMode() != had_gl)
-                glw->xrr_play_gl_switch_sound();
         }
     }
 }

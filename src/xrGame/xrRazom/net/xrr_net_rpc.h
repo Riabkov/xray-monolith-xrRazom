@@ -711,6 +711,32 @@ enum class XrrMsgType : u8
     // peer; a level-transition re-join gets a delta-only catch-up on
     // SQUAD_REGISTRY instead (the peer's registry survives transitions).
     JOIN_SQUAD_REGISTRY   = 0x99,
+
+    // --- Player weapon-state edge ---
+    // WPN_STATE_EDGE — any↔any (reliable, ordered): one CWeapon::SwitchState edge
+    // for the LOCAL player's held weapon, carrying vanilla's GE_WPN_STATE_CHANGE
+    // 5-byte payload. Consolidated replacement for the per-tick AI_WEAPON_STATE
+    // reload delta (PLAYER_STATE) and the per-equip gl_mode absolute
+    // (PLAYER_EQUIPPED) — both of those retire from the steady-state stream into
+    // join-seed absolutes (send_full weapon_state + apply_equipped/deferred-drain
+    // gl_mode); live reload/GL-toggle/bore now ride this ONE edge. Allowlist
+    // (sender side, CWeapon::SwitchState): eReload, eSwitch (GL toggle, gated on
+    // the SwitchMode idle precondition so only a real toggle fires), eBore, and
+    // the leave-reload eIdle release. EXCLUDES eFire/eFire2 (ACTOR_SHOTS is the
+    // per-shell source of truth) and eAim* (xrr_set_zoom_state flag-only). Scope
+    // is the PLAYER's weapon only — mirror-NPC weapon state stays on
+    // ALIFE_NPC_STATE_BULK's AI_WEAPON_STATE (separate writer/reader), untouched.
+    // Routing mirrors ACTOR_SHOTS: peer→host (host relays to the other peers via
+    // relay_reliable_to_others), host→all. Receiver resolves the sender's avatar
+    // (resolve_dummy_object) and applies via OnStateSwitch (CXrrPeerAvatar::
+    // apply_weapon_edge) — the SAME receive machinery the reload/gl_mode receive
+    // fixes installed; only the trigger moved here. RELIABLE + ORDERED is
+    // load-bearing: an edge is loss-intolerant (unlike the old absolute deltas),
+    // and it shares PLAYER_EQUIPPED's reliable channel (send_up_or_fanout, default
+    // GNS lane) so the equip that draws a weapon can't be overtaken by a state
+    // edge for it. Payload: u64 sender_netid, u8 S, u8 sub_state, u8 ammo_type,
+    // u8 ammo_elapsed(&0xff), u8 set_next_ammoType_on_reload.
+    WPN_STATE_EDGE        = 0x9A,
 };
 
 // Field-mask bits for INV_ITEM_OP MUTATE payload.

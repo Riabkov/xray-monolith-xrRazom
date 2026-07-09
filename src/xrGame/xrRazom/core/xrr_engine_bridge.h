@@ -446,6 +446,18 @@ class CGameObject;
 // No-op outside a session, or for proxies / mirrors / non-stalker non-actor parents.
 void xrr_on_weapon_shot(CGameObject* parent);
 
+// Called from CWeapon::SwitchState for the LOCAL player's own active weapon
+// (the caller applies the ParentIsLocalActor + active-item + allowlist gate, so
+// this fires only for reload / GL-toggle / bore / leave-reload transitions on
+// the player's held weapon — never NPC/mirror/peer-avatar weapons). Fans the
+// state edge out to remote machines' avatars as reliable, ordered WPN_STATE_EDGE
+// (send_up_or_fanout: peer→host→peers / host→all), carrying vanilla's
+// GE_WPN_STATE_CHANGE 5-byte payload. The vanilla same-process GE_WPN_STATE_CHANGE
+// self-echo still drives the sender's own OnStateSwitch; this is the extra
+// remote fan-out. No-op outside an active session (solo = byte-for-byte vanilla).
+void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
+                                      u8 ammo_elapsed, u8 set_next);
+
 // Called from CGameObject::net_Spawn after the engine brings the object online.
 // On the host, broadcasts ALIFE_ENTITY_ONLINE for stalkers/monsters so peers can
 // mirror them. Filters out the actor, peer-proxy stalkers, and proxies with a

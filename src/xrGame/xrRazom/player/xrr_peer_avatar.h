@@ -63,12 +63,22 @@ public:
     void apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
                         u8 fire_mode, u8 gl_mode, pcstr detector);
 
-    // AI_WEAPON_STATE reload puppet — same mechanism as the proxy's
-    // apply_weapon_state: raw SetState(eReload) + the sender's substate held
-    // so the weapon's own (mistimed) reload machine never runs, while
-    // g_SetAnimation reads GetState()/GetReloadState() and plays the reload
-    // torso phases natively. A non-reload state releases the puppet.
+    // Reload puppet — same mechanism as the proxy's apply_weapon_state: raw
+    // SetState(eReload) + the sender's substate held so the weapon's own
+    // (mistimed) reload machine never runs, while g_SetAnimation reads
+    // GetState()/GetReloadState() and plays the reload torso phases natively.
+    // A non-reload state releases the puppet. Driven by the WPN_STATE_EDGE
+    // eReload/eIdle cases (live) and the AI_WEAPON_STATE join-seed absolute.
     void apply_weapon_state(u8 weapon_state, u8 substate);
+
+    // WPN_STATE_EDGE receive — the consolidated weapon-state edge for the
+    // player's held weapon. Routes each allowlisted CWeapon::SwitchState state to
+    // the landed receive machinery: eReload/eIdle → apply_weapon_state (reload
+    // puppet / release, incl. the tri-state-shotgun shim); eSwitch → OnStateSwitch
+    // (SwitchMode → PerformSwitchGL flip + positional sndSwitch); eBore →
+    // OnStateSwitch (idle fidget). Replaces the per-tick AI_WEAPON_STATE reload
+    // trigger and the per-equip gl_mode apply as the LIVE driver.
+    void apply_weapon_edge(u8 weapon_state, u8 substate);
 
     // PLAYER_GRENADE_THROW: the spawn half of CProxyStalker::apply_grenade_throw
     // (PendingPeerGrenade enqueue — the grenade flies + explodes here, initiator

@@ -2218,6 +2218,43 @@ void CWeapon::SwitchState(u32 S)
 #endif // #ifndef MASTER_GOLD
 
 	SetNextState(S);
+
+	// xrRazom: additionally fan the LOCAL player's own weapon-state edge out to
+	// remote machines' avatars (reliable, ordered WPN_STATE_EDGE). The vanilla
+	// same-process GE_WPN_STATE_CHANGE self-echo below still drives our own
+	// OnStateSwitch (HUD reload etc.); this is the extra remote fan-out that the
+	// avatar receives via CXrrPeerAvatar::apply_weapon_edge → OnStateSwitch.
+	// Read GetState()/IsPending() BEFORE the transition is applied on the receive
+	// side (SetNextState only set m_nextState; SetState runs later in OnStateSwitch).
+	// Allowlist: eReload / eSwitch (GL toggle) / eBore, plus the leave-reload eIdle
+	// release. eSwitch is additionally gated on SwitchMode's own idle precondition
+	// (eIdle && !IsPending) so ONLY a toggle the sender will actually perform fires
+	// an edge — a mid-reload GL keypress is dropped here exactly as SwitchMode
+	// drops it locally, keeping sender and avatar in step. eFire/eFire2 stay on
+	// ACTOR_SHOTS; eAim* stay flag-only (xrr_set_zoom_state); draw/holster ride
+	// PLAYER_EQUIPPED's slot. Gated ParentIsLocalActor + active-item so it never
+	// fires for NPC / mirror / peer-avatar weapons (those are receivers); the
+	// bridge no-ops outside a session (solo = byte-for-byte vanilla).
+	{
+		const u32 cur = GetState();   // state being left
+		bool relay_edge;
+		switch (S)
+		{
+		case eReload:
+		case eBore:    relay_edge = true;                         break;
+		case eSwitch:  relay_edge = (cur == eIdle && !IsPending()); break;
+		case eIdle:    relay_edge = (cur == eReload);             break;
+		default:       relay_edge = false;                        break;
+		}
+		if (relay_edge && ParentIsLocalActor() &&
+		    smart_cast<CActor*>(H_Parent())->inventory().ActiveItem() == this)
+		{
+			xrr_send_local_weapon_state_edge(u8(S), u8(m_sub_state), m_ammoType,
+			                                 u8(iAmmoElapsed & 0xff),
+			                                 m_set_next_ammoType_on_reload);
+		}
+	}
+
 	if (CHudItem::object().Local() && !CHudItem::object().getDestroy() && m_pInventory && OnServer())
 	{
 		// !!! Just single entry for given state !!!
