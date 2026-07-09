@@ -103,9 +103,9 @@ static CProxyStalker* resolve_proxy(XrrNetManager* mgr, u64 sender_netid, const 
     CObject* obj = resolve_dummy_object(mgr, sender_netid, tag);
     if (!obj) return nullptr;
     CProxyStalker* proxy = smart_cast<CProxyStalker*>(obj);
-    // Avatar pivot: proxy-only channels (grenade throw, peer anim, actor shots)
-    // resolve a CXrrPeerAvatar to null BY DESIGN until their stage lands —
-    // don't spam the log for the expected case.
+    // Avatar pivot: the remaining proxy-only channel (peer anim) resolves a
+    // CXrrPeerAvatar to null BY DESIGN until its stage lands — don't spam the
+    // log for the expected case.
     if (!proxy && !smart_cast<CXrrPeerAvatar*>(obj))
         Msg("![xrRazom][player-sync] %s: client=%u not a CProxyStalker", tag, obj->ID());
     return proxy;
@@ -232,6 +232,10 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
                                    have_vel, vel,
                                    have_phys, phys_quat, phys_lin_vel,
                                    gns_lag_ms(sender));
+        // Reload puppet (same channel the proxy consumes): hold the sender's
+        // eReload + substate so multi-phase reloads match the real length.
+        if (mask & AI_WEAPON_STATE)
+            avatar->apply_weapon_state(weapon_state, weapon_substate);
         finish_player_state(mgr, sender, raw, sender_netid, mask, pos, body_yaw,
                             torso_yaw, health, radiation);
         return;
@@ -379,10 +383,11 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
                                       addon_state, fire_mode_index, gl_mode,
                                       detector.c_str(), torch_sec.c_str(), torch_on);
             else if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(obj))
-                // MVP slice: visual + active weapon/addons. Torch/detector/
-                // fire-mode puppeting for the avatar is Stage 3.
+                // Visual + active weapon/addons + fire/GL mode. Torch/detector
+                // puppeting for the avatar is Stage 3.
                 avatar->apply_equipped(visual.c_str(), weapon.c_str(),
-                                       active_slot, addon_state);
+                                       active_slot, addon_state,
+                                       fire_mode_index, gl_mode);
             else
                 Msg("![xrRazom] PLAYER_EQUIPPED: id %u (peer %llu) resolved to non-proxy '%s' — dropped",
                     client_id, sender_netid, obj->cNameSect().c_str());
@@ -440,8 +445,14 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    CProxyStalker* proxy = resolve_proxy(mgr, sender_netid, "PLAYER_GRENADE_THROW");
-    if (!proxy) return;
+    // Class-agnostic dummy resolve: the grenade-spawn half is shared by proxy
+    // and actor-class avatar; only the stalker throw animation is proxy-bound.
+    CGameObject* dummy = smart_cast<CGameObject*>(
+        resolve_dummy_object(mgr, sender_netid, "PLAYER_GRENADE_THROW"));
+    if (!dummy) return;
+    CProxyStalker*  proxy  = smart_cast<CProxyStalker*>(dummy);
+    CXrrPeerAvatar* avatar = proxy ? nullptr : smart_cast<CXrrPeerAvatar*>(dummy);
+    if (!proxy && !avatar) return;
 
     char sec_buf[128];
     xrr_copy_strview(sec_buf, section);
@@ -454,7 +465,10 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
         // Peer receiving relayed payload: grenade_id IS the host's canonical id.
         // Drain registers the mirror_map(host_id → peer_local_id) entry after
         // spawn so PHYS_STATE_BULK and TELE_GRAB land correctly.
-        proxy->apply_grenade_throw(sec_buf, grenade_id, origin, velocity);
+        if (proxy)
+            proxy->apply_grenade_throw(sec_buf, grenade_id, origin, velocity);
+        else
+            avatar->apply_grenade_throw(sec_buf, grenade_id, origin, velocity);
         return;
     }
 
@@ -463,16 +477,18 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     // grenade synchronously so we know its host-canonical id for the LINK
     // echo + relay re-stamp.  Enqueue a Phase-2-only PendingPeerGrenade so
     // the drain activates the physics shell once net_Find resolves the new
-    // entity.  Proxy throw animation drives independently.
+    // entity.  Proxy throw animation drives independently (stalker-only;
+    // avatar missile puppeting is a Stage-1 accepted gap).
 
-    proxy->drive_throw_animation(sec_buf);
+    if (proxy)
+        proxy->drive_throw_animation(sec_buf);
 
     CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!a) return;
 
     CSE_Abstract* se = a->spawn_item(sec_buf, origin,
-                                     proxy->ai_location().level_vertex_id(),
-                                     proxy->ai_location().game_vertex_id(),
+                                     dummy->ai_location().level_vertex_id(),
+                                     dummy->ai_location().game_vertex_id(),
                                      u16(-1), true);
     if (!se) return;
 
@@ -494,10 +510,10 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     e.section         = sec_buf;
     e.pos             = origin;
     e.vel             = velocity;
-    e.lvid            = proxy->ai_location().level_vertex_id();
-    e.gvid            = proxy->ai_location().game_vertex_id();
+    e.lvid            = dummy->ai_location().level_vertex_id();
+    e.gvid            = dummy->ai_location().game_vertex_id();
     e.entity_id       = u16(host_grenade_id);
-    e.initiator_id    = proxy->ID();
+    e.initiator_id    = dummy->ID();
     e.host_grenade_id = 0;
     e.deadline_ms     = Device.dwTimeGlobal + 500u;
     mgr->mirrors().enqueue_grenade(std::move(e));
@@ -1036,12 +1052,15 @@ static void handle_peer_push(XrrReader& rd)
 }
 
 // ── ACTOR_SHOTS ──────────────────────────────────────────────────────────────
-// Reliable per-shell fire for a player's proxy — the player counterpart to NPC
+// Reliable per-shell fire for a player's dummy — the player counterpart to NPC
 // mirror NPC_SHOTS. Routed like PLAYER_STATE: a peer's shells reach the host,
 // which relays them to the other peers; the host's own shells fan out via
-// send_rpc_all. Each receiver resolves the sender's CProxyStalker and replays the
-// exact count through the SHARED fire_mirror_shells (same path mirror NPCs use) —
-// no shot_delta sampling, no rising-credit.
+// send_rpc_all. Each receiver resolves the sender's dummy (CProxyStalker OR
+// CXrrPeerAvatar — fire_mirror_shells is CInventoryOwner-level) and replays the
+// exact count. For the avatar the whole chain is native: inventory Action →
+// FireStart → state_Fire (muzzle flash / sound / shells / tracers), bullets
+// damage-free via SendHitAllowed's non-control-actor gate, fire torso pose via
+// g_SetAnimation's eFire case.
 static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
                                const xr_vector<u8>& raw)
 {
@@ -1053,14 +1072,17 @@ static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
     if (!mgr || !g_pGameLevel) return;
 
     // Host fans the originating peer's shells out to the other peers (so their
-    // proxy of that player fires too), then applies to its own proxy below.
+    // dummy of that player fires too), then applies to its own dummy below.
     if (mgr->is_host())
         relay_reliable_to_others(mgr, sender, raw);
 
-    CProxyStalker* proxy = resolve_proxy(mgr, sender_netid, "ACTOR_SHOTS");
-    if (!proxy || !proxy->g_Alive()) return;
+    CObject* dummy_obj = resolve_dummy_object(mgr, sender_netid, "ACTOR_SHOTS");
+    CEntityAlive* ea = smart_cast<CEntityAlive*>(dummy_obj);
+    if (!ea || !ea->g_Alive()) return;
+    CInventoryOwner* io = smart_cast<CInventoryOwner*>(dummy_obj);
+    if (!io) return;
 
-    fire_mirror_shells(mgr, proxy, shells);
+    fire_mirror_shells(mgr, io, shells);
 }
 
 // Co-op ping/tag.  Parse + apply lives in xrr_tag_sync.cpp (one file owns the

@@ -213,15 +213,24 @@ void apply_strapped_mode(CAI_Stalker* st, u8 flags, u8 /*slot*/, u16 /*client_id
 // the queue instead — state_Fire keeps firing at the weapon's own rate until
 // it catches up, then idles.
 //
-// Shared by both mirror NPCs (NPC_SHOTS) and player proxies (ACTOR_SHOTS) — a
-// CProxyStalker is a CAI_Stalker, so the same replay drives both. One source of
-// truth (declared in xrr_mirror_helpers.h).
+// Shared by mirror NPCs (NPC_SHOTS), player proxies AND actor-class peer
+// avatars (ACTOR_SHOTS) — CInventoryOwner covers everything used, and for an
+// avatar the vanilla non-control-actor gate in SendHitAllowed keeps the replay
+// bullets damage-free just like the mirror-NPC gate does for stalkers. One
+// source of truth (declared in xrr_mirror_helpers.h).
 // -----------------------------------------------------------------------------
-void fire_mirror_shells(XrrNetManager* mgr, CAI_Stalker* st, u8 shells)
+void fire_mirror_shells(XrrNetManager* mgr, CInventoryOwner* st, u8 shells)
 {
     if (shells == 0) return;
     CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(st->inventory().ActiveItem());
     if (!w) return;  // knife / missile / no weapon — those never emit OnShot on the host
+
+    // Underbarrel GL rides this same channel, no special case: gl_mode
+    // (PLAYER_EQUIPPED) put the dummy's weapon in grenade mode, the refill
+    // below fills the (swapped-in) GL magazine + re-attaches the rocket, and
+    // Action(kWPN_FIRE) resolves to a REAL local LaunchGrenade — the grenade
+    // flies and explodes here, damage-gated at CExplosive::Explode by the
+    // mirror-initiator gates (frag suppression + target-aware blast).
 
     // Force the magazine to full each shell: the GOAP reload top-up is dead on
     // mirrors and state_Fire halts on an empty magazine, so a backlog built up by

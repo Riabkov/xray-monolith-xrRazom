@@ -567,9 +567,14 @@ void xrr_on_weapon_shot(CGameObject* parent)
     if (!mgr || !mgr->is_session_active()) return;
 
     // Local actor (the player): own per-shell fire → ACTOR_SHOTS.
-    if (smart_cast<CActor*>(parent))
+    // IDENTITY test, not class: the peer AVATAR is a CActor too, and its
+    // replayed shells re-enter this hook — the old class test rebroadcast
+    // them as our own shots, the other side replayed those, and the echo
+    // sustained itself as continuous fire on every player dummy.
+    if (CActor* pA = smart_cast<CActor*>(parent))
     {
-        mgr->note_actor_shot();
+        if (pA == Actor())
+            mgr->note_actor_shot();
         return;
     }
 

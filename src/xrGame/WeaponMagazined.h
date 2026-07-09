@@ -214,6 +214,11 @@ public:
 	virtual void save(NET_Packet& output_packet);
 	virtual void load(IReader& input_packet);
 
+	// xrRazom: peer-avatar reload puppet — the raw SetState path skips
+	// switch2_Reload (and with it PlayReloadSound), so the observer's side
+	// plays the reload sound through this wrapper on the puppet's begin edge.
+	void xrr_play_reload_sound() { PlayReloadSound(); }
+
 protected:
 	virtual bool install_upgrade_impl(LPCSTR section, bool test);
 

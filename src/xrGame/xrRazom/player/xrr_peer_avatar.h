@@ -50,10 +50,28 @@ public:
     // same as CProxyStalker::UpdateCL does for its adapted pipeline.
     void UpdateCL() override;
 
-    // PLAYER_EQUIPPED (MVP slice): full-body visual swap + active weapon via
-    // the class-agnostic mirror weapon channel. Torch/detector/fire-mode
-    // puppeting is Stage 3.
-    void apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state);
+    // PLAYER_EQUIPPED: full-body visual swap + active weapon via the
+    // class-agnostic mirror weapon channel + fire-mode / underbarrel-GL-mode
+    // on the active weapon (proxy parity — GL mode makes the ACTOR_SHOTS
+    // replay launch a real local grenade instead of firing the rifle barrel).
+    // Torch/detector puppeting is Stage 3.
+    void apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
+                        u8 fire_mode, u8 gl_mode);
+
+    // AI_WEAPON_STATE reload puppet — same mechanism as the proxy's
+    // apply_weapon_state: raw SetState(eReload) + the sender's substate held
+    // so the weapon's own (mistimed) reload machine never runs, while
+    // g_SetAnimation reads GetState()/GetReloadState() and plays the reload
+    // torso phases natively. A non-reload state releases the puppet.
+    void apply_weapon_state(u8 weapon_state, u8 substate);
+
+    // PLAYER_GRENADE_THROW: the spawn half of CProxyStalker::apply_grenade_throw
+    // (PendingPeerGrenade enqueue — the grenade flies + explodes here, initiator
+    // set so Explode's mirror gates suppress local damage). The stalker
+    // throw-animation half doesn't apply; avatar missile puppeting is a
+    // Stage-1 accepted gap.
+    void apply_grenade_throw(pcstr section, u32 host_grenade_id,
+                             const Fvector& origin, const Fvector& velocity);
 
     // Reliable PLAYER_DIED edge — the ONLY way the avatar dies (streamed health
     // is clamped above zero in apply_player_state).

@@ -453,9 +453,14 @@ void MirrorRegistry::drain_pending_mirror_setups()
                     ensure_weapon(entry.client_id, entry.weap_slot, entry.weap_sec.c_str(),
                                   d->addon_state);
 
-                    if (CProxyStalker* proxy = smart_cast<CProxyStalker*>(obj))
+                    // CInventoryOwner, not CProxyStalker: the actor-class peer
+                    // avatar takes the same deferred fire/GL mode. GL mode is
+                    // what makes the ACTOR_SHOTS replay's Action(kWPN_FIRE)
+                    // resolve to LaunchGrenade (PerformSwitchGL also attaches
+                    // the underbarrel rocket).
+                    if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(obj))
                     {
-                        if (CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(proxy->inventory().ActiveItem()))
+                        if (CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(io->inventory().ActiveItem()))
                         {
                             w->SetFireMode(static_cast<int>(d->fire_mode));
                             if (CWeaponMagazinedWGrenade* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))

@@ -39,7 +39,9 @@ static constexpr u32 WEAPON_CHANGE_RETRY_TIMEOUT_MS = 15000u;
 
 // ── Mirror weapon magazine refill (peer-side fire sync) ───────────────────────
 
-void MirrorRegistry::refill_weapon(CAI_Stalker* st, bool force)
+// CInventoryOwner, not CAI_Stalker: the actor-class peer avatar replays shots
+// through the same channel (handle_actor_shots → fire_mirror_shells).
+void MirrorRegistry::refill_weapon(CInventoryOwner* st, bool force)
 {
     if (!st) return;
 

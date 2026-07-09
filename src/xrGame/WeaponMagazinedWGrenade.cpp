@@ -292,7 +292,10 @@ bool CWeaponMagazinedWGrenade::Action(u16 cmd, u32 flags)
 		if (IsPending())
 			return false;
 
-		if (ParentIsActor() && Actor()->is_safemode())
+		// xrRazom: ParentIsLocalActor, not ParentIsActor — Actor() is the LOCAL
+		// player. A peer avatar's GL fire replay (fire_mirror_shells → Action)
+		// would clear the OBSERVER's safemode and drop the launch.
+		if (ParentIsLocalActor() && Actor()->is_safemode())
 		{
 			Actor()->set_safemode(false);
 
@@ -440,7 +443,11 @@ void CWeaponMagazinedWGrenade::LaunchGrenade()
 			}
 			else
 			{
-				d = E->XFORM().k;
+				// Actor-class peer avatar: unlike script-animated stalker
+				// mirrors, its hand bones drive the weapon XFORM natively, so
+				// d (get_LastFD above) is the live barrel direction — keep it.
+				if (fis_zero(d.square_magnitude()))
+					d = E->XFORM().k;
 			}
 		}
 		if (IsGameTypeSingle())

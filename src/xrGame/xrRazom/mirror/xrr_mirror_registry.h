@@ -6,6 +6,7 @@
 #include <unordered_set>
 
 class CAI_Stalker;
+class CInventoryOwner;
 
 // ── Pending-action queue entries ─────────────────────────────────────────────
 // All previously private nested types of XrrNetManager. Lifted to namespace
@@ -155,7 +156,8 @@ public:
     // ── Mirror weapon (peer-side; xrr_mirror_weapon.cpp) ────────────────────
     // force=true tops the magazine to full regardless of current count — used on
     // the host's reload edge so the mirror enters each burst as full as the host.
-    void refill_weapon(CAI_Stalker* st, bool force = false);
+    // CInventoryOwner: shared by stalker mirrors/proxies AND actor-class avatars.
+    void refill_weapon(CInventoryOwner* st, bool force = false);
     // Vanilla-aligned weapon equip: makes `section` the active weapon in `slot` using an
     // item ALREADY in the NPC's inventory (placed by the ALIFE_NPC_INVENTORY snapshot, or
     // a fallback spawn for runtime NPCs that get no snapshot). Never destroys the previous

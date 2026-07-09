@@ -6,6 +6,7 @@
 class XrrNetManager;
 class CCustomMonster;
 class CAI_Stalker;
+class CInventoryOwner;
 
 #include "../net/xrr_net_rpc.h"  // for AiStateMask
 #include "xrCore/_vector3d.h"    // for Fvector
@@ -29,12 +30,14 @@ void apply_strapped_mode(CAI_Stalker* st, u8 flags, u8 slot, u16 client_id);
 // Player proxies use CProxyStalker::apply_fire() instead.
 void apply_firing_state(XrrNetManager* mgr, CAI_Stalker* st, u8 flags, u16 client_id);
 
-// Replay exactly `shells` bullet shots on a CAI_Stalker's active weapon by
+// Replay exactly `shells` bullet shots on the owner's active weapon by
 // extending the in-flight fire queue (never restarting — that would drop queued
-// shells under bunched arrivals). Shared replay for both mirror NPCs (NPC_SHOTS)
-// and player proxies (ACTOR_SHOTS); a CProxyStalker is a CAI_Stalker. Purely
-// visual (mirror bullets deal no damage). Defined in xrr_mirror_apply.cpp.
-void fire_mirror_shells(XrrNetManager* mgr, CAI_Stalker* st, u8 shells);
+// shells under bunched arrivals). Shared replay for mirror NPCs (NPC_SHOTS),
+// player proxies AND actor-class peer avatars (ACTOR_SHOTS) — everything used
+// lives on CInventoryOwner. Purely visual: mirror bullets deal no damage
+// (SendHitAllowed: mirror-NPC gate + the vanilla non-control-actor gate).
+// Defined in xrr_mirror_apply.cpp.
+void fire_mirror_shells(XrrNetManager* mgr, CInventoryOwner* st, u8 shells);
 
 // Apply stalker flags for NPC mirrors (body/movement/mental state, strap, firing).
 // Player proxies use CProxyStalker::apply_flags() instead.

@@ -5,7 +5,10 @@
 #include "../net/xrr_net_manager.h"      // mirrors().ensure_weapon
 #include "../ai/xrr_ai_flags.h"          // FLAG_SAFE / FLAG_AIM
 #include "Weapon.h"                      // xrr_set_zoom_state (avatar zoom pose)
+#include "WeaponMagazined.h"             // xrr_play_reload_sound (reload puppet)
+#include "WeaponMagazinedWGrenade.h"     // SetGrenadeLauncherMode (GL mode sync)
 #include "../mirror/xrr_mirror_registry.h"
+#include "ai_object_location.h"          // ai_location() vertex ids (grenade enqueue)
 #include "Level.h"
 #include "map_manager.h"
 #include "xrMessages.h"
@@ -185,7 +188,37 @@ void CXrrPeerAvatar::UpdateCL()
     make_Interpolation();
 }
 
-void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state)
+void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
+{
+    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!w) return;
+
+    // Don't raw-SetState the active item while a slot switch is in flight —
+    // eReload would pin the outgoing weapon and stall the hide (same wedge
+    // the proxy guards against).
+    if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
+
+    if (weapon_state == CWeapon::eReload)
+    {
+        // Begin edge only (substate deltas re-enter here): one reload sound
+        // per reload, positional at the weapon (GetHUDmode false → 3D).
+        if (w->GetState() != CWeapon::eReload)
+            if (auto* wm = smart_cast<CWeaponMagazined*>(w))
+                wm->xrr_play_reload_sound();
+        w->SetState(CWeapon::eReload);
+        w->SetReloadState(substate);
+    }
+    else if (w->GetState() == CWeapon::eReload)
+    {
+        // Sender left the reload (delta ships the state change) — release the
+        // puppet. Only from eReload: an ACTOR_SHOTS replay may already own
+        // eFire this tick.
+        w->SetState(CWeapon::eIdle);
+    }
+}
+
+void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
+                                    u8 fire_mode, u8 gl_mode)
 {
     // Visual: full-body swap — the vanilla remote-player way (xrMPE's
     // ApplySkinModel is the same call; it re-kicks g_SetAnimation internally).
@@ -196,6 +229,38 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
     // the item in this avatar's inventory and applies the addon state.
     if (auto* mgr = XrrNetManager::get())
         mgr->mirrors().ensure_weapon(ID(), active_slot, weapon ? weapon : "", addon_state);
+
+    // Fire mode + underbarrel GL mode on the active weapon (proxy parity).
+    // Mid slot-switch the ActiveItem may still be the outgoing weapon — the
+    // sender re-ships PLAYER_EQUIPPED on any mode change, so this converges.
+    // GL mode is what makes the ACTOR_SHOTS replay's Action(kWPN_FIRE) resolve
+    // to a real local LaunchGrenade instead of the rifle barrel
+    // (PerformSwitchGL also attaches the underbarrel rocket).
+    if (CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(inventory().ActiveItem()))
+    {
+        w->SetFireMode(static_cast<int>(fire_mode));
+        if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
+            glw->SetGrenadeLauncherMode(gl_mode != 0);
+    }
+}
+
+void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
+                                         const Fvector& origin, const Fvector& velocity)
+{
+    auto* mgr = XrrNetManager::get();
+    if (!mgr) return;
+
+    PendingPeerGrenade e;
+    e.section         = section;
+    e.pos             = origin;
+    e.vel             = velocity;
+    e.lvid            = ai_location().level_vertex_id();
+    e.gvid            = ai_location().game_vertex_id();
+    e.entity_id       = 0;
+    e.initiator_id    = ID();
+    e.host_grenade_id = host_grenade_id;
+    e.deadline_ms     = 0;
+    mgr->mirrors().enqueue_grenade(std::move(e));
 }
 
 void CXrrPeerAvatar::Hit(SHit* pHDS)
