@@ -403,6 +403,15 @@ MotionID CXrrPeerAvatar::xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx)
     return m_xrr_device_torso.select(ka, body, move, mental, w, ms, zoomed, anim_slot);
 }
 
+bool CXrrPeerAvatar::xrr_torso_pitch_active()
+{
+    // Same "danger" criterion as xrr_device_torso_motion's eMentalState pick
+    // — weaponless or safemode (lowered) peers keep a neutral spine/shoulder
+    // regardless of camera pitch, matching the retired stalker proxy.
+    CInventoryItem* active = inventory().ActiveItem();
+    return (smart_cast<CWeapon*>(active) || smart_cast<CMissile*>(active)) && !m_bSafemode;
+}
+
 void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
                                          const Fvector& origin, const Fvector& velocity)
 {

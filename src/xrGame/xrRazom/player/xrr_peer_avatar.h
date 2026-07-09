@@ -156,6 +156,12 @@ protected:
     // Actor.h's xrr_full_body_motion / the all_attack_X vanilla precedent).
     MotionID xrr_full_body_motion() override;
 
+    // Spine/shoulder pitch-bend gate (proxy parity — see Actor.h's
+    // xrr_torso_pitch_active). False (arms stay neutral regardless of
+    // camera pitch) unless the peer is holding a weapon/missile AND isn't in
+    // safemode — mirrors xrr_device_torso_motion's eMentalStateDanger check.
+    bool xrr_torso_pitch_active() override;
+
 private:
     // Detector/PDA torso clip selector + draw/holster phase FSM. Driven by
     // note_detector_section; read every g_SetAnimation pass.

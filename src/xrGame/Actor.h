@@ -315,6 +315,14 @@ protected:
 	// Always invalid for the real player.
 	virtual MotionID xrr_full_body_motion() { return MotionID(); }
 
+	// xrRazom: peer-avatar spine/shoulder pitch-bend gate (proxy parity —
+	// the retired CProxyStalker's stalker skeleton only tracked aim pitch in
+	// the "danger" mental state; relaxed/unarmed peers kept a neutral spine
+	// regardless of camera pitch). CActor's native Spin1Callback/
+	// ShoulderCallback (ActorAnimation.cpp) have no such gate. Always true
+	// for the real player — vanilla third-person pitch-bend untouched.
+	virtual bool xrr_torso_pitch_active() { return true; }
+
 	// Rotation
 	SRotation r_torso;
 	float r_torso_tgt_roll;
