@@ -467,6 +467,28 @@ plays on device toggle; consumable use → pose + item in hand for the
 duration; grenade/bolt swing as per round-8 list; check the new
 [xrRazom][detector] log lines if a mesh is still missing.
 
+## Proxy-unhook inventory sweep (2026-07-09, round 1 — uncommitted)
+
+Ran `xrr_proxy_unhook_prompt.md` as an 8-agent parallel workflow (one per
+pattern family). Full findings + migration status:
+`docs/plans/xrr_proxy_unhook_sweep_findings.md`. Summary: migrated 7 small
+bucket-(a) gaps (dead `resolve_proxy()` deleted; `is_scoped()` simplified to
+a single class-agnostic helper covering both classes; peer safemode/strapped
+Lua accessors migrated, `FLAG_STRAPPED` now consumed by the avatar; AFK-push
+detector migrated; stale doc/include cleanup; the `xrr_patch_common.script`
+scoped-`IsStalker` swap widened to also recognize `clsid.xrr_avatar`, additive
+and provably necessary per a static trace of vanilla `IsStalker`'s hardcoded
+clsid list). Investigated and **downgraded 4 items the sweep initially
+flagged as live regressions** after tracing the actual call chains — none of
+them were bugs (see the findings doc for each: the `xrr_on_entity_die`
+CActor-bail, the `EmitJoinSync` section-prefix check, the PDA ranking-loop
+comment, `xrr_player_lean.cpp`'s aim-pitch gate). Confirmed and recorded the
+full bucket-(b) Stage-4 deletion list (not deleted yet — awaiting bucket-(a)
+in-game verification per the unhook rules). One open item needing a user call:
+`xrr_peer_anim.cpp`'s full-body script-anim gestures (guitar/harmonica/sleep)
+have no avatar equivalent — accepted gap for now, same category as other
+Stage-1 accepted gaps.
+
 ## Stage 0 implementation notes (2026-07-08)
 
 - Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).
