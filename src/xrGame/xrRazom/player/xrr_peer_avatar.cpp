@@ -76,11 +76,22 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
     // The proxy consumed heading-convention angles directly; the native path
     // needs r_* convention. Pitch ships in r_torso convention already
     // (GetWorldPitch() returns +pitch).
+    //
+    // torso_yaw is the sender's raw camera accumulator and, unlike body_yaw
+    // (already atan2-bounded), never wraps — a peer spinning the camera in
+    // one direction sends ever-growing values (e.g. -540deg after 1.5 turns).
+    // angle_lerp() (xrCore/vector.h) only corrects a single +/-2*PI wrap, so
+    // once this drifts 2+ full turns from IStart.o_torso.yaw (kept bounded by
+    // PH_B_CrPr's angle_normalize) the interpolation's shortest-path picks up
+    // a large near-multiple-of-2*PI residual and snaps the torso through it
+    // every frame (confirmed via DIAG-torso logging, docs/plans/
+    // xrr_actor_avatar_pivot.md torso aim-snap note). Normalize here so
+    // o_torso.yaw always stays in the same bounded domain IStart uses.
     net_update N;
     N.dwTimeStamp   = ts;
     N.p_pos         = (mask & AI_POS)      ? pos          : Position();
     N.o_model       = (mask & AI_YAW)      ? -body_yaw    : r_model_yaw;
-    N.o_torso.yaw   = (mask & AI_AIM)      ? -torso_yaw   : unaffected_r_torso.yaw;
+    N.o_torso.yaw   = (mask & AI_AIM)      ? angle_normalize_signed(-torso_yaw) : unaffected_r_torso.yaw;
     N.o_torso.pitch = (mask & AI_AIM)      ? torso_pitch  : unaffected_r_torso.pitch;
     N.o_torso.roll  = (mask & PLAYER_LEAN) ? torso_roll   : unaffected_r_torso.roll;
     N.mstate        = (mask & AI_FLAGS)    ? mstate_bits : mstate_real;

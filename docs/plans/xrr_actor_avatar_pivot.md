@@ -509,20 +509,62 @@ this round introduced or was asked to fix; the `xrr_weapon_strapped()`
 accessor added in round 1 is Lua-bookkeeping only (NPC greet reactions), not
 a visual. Stage-3 candidate via `CWeapon::strapped_mode` if ever scheduled.
 
-**Known non-blocking side issue reported by user (2026-07-09), NOT a
-regression from rounds 1-2:** occasionally an observed peer's torso snaps to
-aim in a direction that doesn't match where that peer is actually looking —
-intermittent, no repro steps, seen "from time to time." User's call: record
-and move on rather than chase it now (no logs from an occurrence exist yet).
-When it recurs, capture the approximate time and grab both host + Sandbox
-peer logs from that session for the `peer-session-triager` agent — candidate
-suspects to check first: wire torso_yaw/pitch negation edge cases in
-`apply_player_state`, a stale/out-of-order PLAYER_STATE packet transiently
-applying an old torso angle before self-correcting, or a shared/static camera
-value analogous to the round-7 `cam_yaw_prev`/`cam_pitch_prev` bug (that one
-was fixed via an `xrr_is_player_dummy` gate in `ActorCameras.cpp` — worth
-checking whether any sibling static in the same file/family still leaks
-across instances for torso specifically). Not investigated yet.
+**Torso aim-snap bug (2026-07-09/10) — repro found, hypothesis identified,
+diagnostic logging added (uncommitted).** Occasionally an observed peer's
+torso snaps to aim in a direction that doesn't match where that peer is
+actually looking. Not a rounds-1-2 regression. User's repro (2026-07-10):
+peer is stationary and does a few full 360° camera turns in one direction —
+**snapping starts partway through/after that, into seemingly random
+directions, and persists even after the peer stops turning.** That last part
+(persists without new input) rules out a one-off wrong-direction
+interpolation snap (which would self-correct on the next good packet) and
+rules out the shared-static `cam_yaw_prev`/`cam_pitch_prev` bug class
+(already gated behind `xrr_is_player_dummy` in `ActorCameras.cpp` since
+round 7 — checked, not this).
+
+**Root-caused via `[xrRazom][DIAG-torso]` logging (2026-07-09 repro,
+`MARK_peer_starts rotating` window), original "stale `IStart`" hypothesis
+above was WRONG in its specifics but pointed at the right neighborhood.**
+The logs show `IStart.o_torso.yaw` *is* being refreshed and stays bounded
+(e.g. `170.2°`, `209.4°`, `241.3°`, ... — normalized, tracking slowly via
+`PH_B_CrPr`'s `angle_normalize`). But `IEnd.o_torso.yaw` — fed straight from
+the wire — is unbounded and keeps climbing past multiples of 360°
+(`-478.7°`, `-510.6°`, `-531.2°`, `-549.8°`, ...). The smoking gun: at the
+snap, `IStart=170.2°` and `IEnd=-549.8°` — and `-549.8 mod 360 = 170.2`,
+i.e. **they're the exact same physical angle**, just 2 full turns apart in
+raw representation. `angle_lerp(A, B, f)` (`xrCore/vector.h:277`) only
+corrects a single ±2π wrap:
+```cpp
+float diff = B - A;
+if (diff > PI) diff -= PI_MUL_2;
+else if (diff < -PI) diff += PI_MUL_2;
+```
+A ~720° (4π) difference collapses to only ~360° (2π) after one correction —
+still way outside `[-π,π]` — leaving a large near-multiple-of-360° residual
+that gets swept across every render frame at whatever `f` lands on. Multiple
+distinct jump magnitudes logged within the *same* interpolation bracket
+(identical `IStart`/`IEnd`, different `t`) confirm this residual sits right
+at a numerically unstable boundary (float jitter flips the effective
+direction call to call).
+
+**Traced to source**: `CXrrPeerAvatar::apply_player_state`
+(`xrr_peer_avatar.cpp:94`, pre-fix) wrote the sender's raw camera-yaw
+accumulator straight into `N.o_torso.yaw` unnormalized:
+`N.o_torso.yaw = (mask & AI_AIM) ? -torso_yaw : unaffected_r_torso.yaw;`.
+`torso_yaw` is `CameraFirstEye::Move()`'s raw `yaw` member, which by design
+never wraps (normal mouselook needs unbounded accumulation) — so a peer
+spinning the camera in one direction for a few 360°s ships an ever-growing
+wire value while `IStart` stays normalized elsewhere, and the two
+representations drift apart by whole multiples of 2π.
+
+**Fix (shipped, `xrr_peer_avatar.cpp:94`)**: normalize the wire value at the
+write site — `angle_normalize_signed(-torso_yaw)` instead of `-torso_yaw` —
+so `IEnd` always stays in the same bounded domain `IStart` uses. This is a
+local, wire-neutral, one-line fix; no protocol change, no touch to
+`PH_B_CrPr`/interpolation machinery/the sender. Diagnostic logging
+(`make_Interpolation` override + the `apply_player_state` AI_AIM probe) has
+been stripped now that the root cause is confirmed. **Awaiting user
+build + in-game re-repro to confirm the fix.**
 
 ## Stage 4 EXECUTED (2026-07-10) — CProxyStalker unhooked
 
