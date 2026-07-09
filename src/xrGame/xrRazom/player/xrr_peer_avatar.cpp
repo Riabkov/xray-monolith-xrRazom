@@ -3,7 +3,7 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../net/xrr_net_rpc.h"          // AiStateMask bits
 #include "../net/xrr_net_manager.h"      // mirrors().ensure_weapon
-#include "../ai/xrr_ai_flags.h"          // FLAG_SAFE / FLAG_AIM
+#include "../ai/xrr_ai_flags.h"          // FLAG_SAFE / FLAG_AIM / FLAG_STRAPPED
 #include "Weapon.h"                      // xrr_set_zoom_state (avatar zoom pose)
 #include "WeaponMagazined.h"             // xrr_play_reload_sound (reload puppet)
 #include "WeaponMagazinedWGrenade.h"     // SetGrenadeLauncherMode (GL mode sync)
@@ -134,6 +134,13 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         // CActor::set_safemode reaches the global g_player_hud and fires the
         // eOnWeaponLowered/Raised Lua callbacks — local-player-only machinery.
         m_bSafemode = (flags & FLAG_SAFE) != 0;
+
+        // Weapon-strapped posture (proxy parity) — read by the xr_meet patch's
+        // "lower your weapon" NPC-greet check via xrr_weapon_strapped(). Pure
+        // bookkeeping: no visual effect here yet (Stage 3 candidate for the
+        // vanilla CWeapon::strapped_mode back-sling look, see the pivot plan's
+        // accepted-gap list).
+        m_xrr_strapped = (flags & FLAG_STRAPPED) != 0;
 
         // Zoom / ADS (RMB) — g_SetAnimation reads ActiveItem's IsZoomed() to
         // pick TW->zoom (and the zoomed attack pose while firing). Flag-only

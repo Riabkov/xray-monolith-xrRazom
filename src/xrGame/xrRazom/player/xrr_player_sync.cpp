@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_player_sync.h"
-#include "xrr_proxy_stalker.h"
+#include "entity_alive.h"
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../ai/xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
@@ -414,10 +414,12 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
         const u16 client_id    = kv.second;
 
         CObject* obj = Level().Objects.net_Find(client_id);
-        CProxyStalker* proxy = smart_cast<CProxyStalker*>(obj);
-        if (!proxy || !proxy->g_Alive()) continue;
+        // Class-agnostic: CProxyStalker and CXrrPeerAvatar are both
+        // CEntityAlive; only Position()/g_Alive() are used below.
+        CEntityAlive* dummy = smart_cast<CEntityAlive*>(obj);
+        if (!dummy || !dummy->g_Alive()) continue;
 
-        const Fvector ppos = proxy->Position();
+        const Fvector ppos = dummy->Position();
         Fvector delta;  delta.sub(ppos, apos);
         if (std::fabsf(delta.y) > PUSH_DY_MAX) continue;
 

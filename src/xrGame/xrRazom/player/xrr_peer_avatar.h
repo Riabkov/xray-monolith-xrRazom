@@ -105,6 +105,12 @@ public:
     // is clamped above zero in apply_player_state).
     void apply_death();
 
+    // True when the peer's weapon is visually slung on its back (synced
+    // FLAG_STRAPPED). Read by the xr_meet patch via XrrPlayers() so host NPCs
+    // evaluate the PEER's posture (active_item() alone misreports "weapon in
+    // hand" while strapped) — proxy parity (CProxyStalker::xrr_weapon_strapped).
+    bool xrr_weapon_strapped() const { return m_xrr_strapped; }
+
     // Relay to the owning peer, then SWALLOW local application: avatar health
     // is owner-authoritative, CActor has no invulnerable() gate, and letting
     // CActor::Hit run would drift conditions and fire player-only hit
@@ -168,4 +174,7 @@ private:
     // Last PLAYER_STATE flags byte (AI_FLAGS packets only) — edge detection
     // for the missile wind-up puppet (FLAG_RELOAD = sender's CMissile eReady).
     u8 m_xrr_last_flags{ 0 };
+
+    // Set from FLAG_STRAPPED in apply_player_state; see xrr_weapon_strapped().
+    bool m_xrr_strapped{ false };
 };

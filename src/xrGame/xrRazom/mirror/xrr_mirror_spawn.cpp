@@ -32,7 +32,6 @@
 #include "../net/xrr_net_manager.h"
 #include "../../xrphysics/PhysicsShell.h"
 #include "../../xrServerEntities/PHSynchronize.h"
-#include "../player/xrr_proxy_stalker.h"
 #include "../player/xrr_peer_avatar.h"
 #include "WeaponMagazined.h"
 #include "WeaponMagazinedWGrenade.h"

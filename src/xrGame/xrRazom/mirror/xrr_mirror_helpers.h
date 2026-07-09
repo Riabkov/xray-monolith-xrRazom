@@ -7,6 +7,7 @@ class XrrNetManager;
 class CCustomMonster;
 class CAI_Stalker;
 class CInventoryOwner;
+class CObject;
 
 #include "../net/xrr_net_rpc.h"  // for AiStateMask
 #include "xrCore/_vector3d.h"    // for Fvector
@@ -38,6 +39,13 @@ void apply_firing_state(XrrNetManager* mgr, CAI_Stalker* st, u8 flags, u16 clien
 // (SendHitAllowed: mirror-NPC gate + the vanilla non-control-actor gate).
 // Defined in xrr_mirror_apply.cpp.
 void fire_mirror_shells(XrrNetManager* mgr, CInventoryOwner* st, u8 shells);
+
+// True when the resolved dummy (player proxy OR actor-class peer avatar) is
+// scoped / ADS / glassing — reads the active item's IsZoomed(), which both
+// CProxyStalker (CAI_Stalker) and CXrrPeerAvatar (CActor) expose identically
+// via CInventoryOwner (binoculars included, same zoom-flag mechanism). Grants
+// the AI-broadcast / crow "scope tier". Defined in xrr_mirror_apply.cpp.
+bool xrr_dummy_is_scoped(CObject* dummy);
 
 // Apply stalker flags for NPC mirrors (body/movement/mental state, strap, firing).
 // Player proxies use CProxyStalker::apply_flags() instead.

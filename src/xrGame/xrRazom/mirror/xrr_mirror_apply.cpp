@@ -257,6 +257,18 @@ void fire_mirror_shells(XrrNetManager* mgr, CInventoryOwner* st, u8 shells)
     }
 }
 
+// One source of truth for both call sites that used to smart_cast<CProxyStalker*>
+// (xrr_ai_broadcast.cpp's scope tier, xrr_net_manager.cpp's crow-bubble extension).
+// A class-agnostic CInventoryOwner read covers CProxyStalker AND CXrrPeerAvatar
+// identically, so this isn't a proxy/avatar dispatch — it's a simplification.
+bool xrr_dummy_is_scoped(CObject* dummy)
+{
+    auto* iown = smart_cast<CInventoryOwner*>(dummy);
+    if (!iown) return false;
+    auto* w = smart_cast<CWeapon*>(iown->inventory().ActiveItem());
+    return w && w->IsZoomed();
+}
+
 // -----------------------------------------------------------------------------
 // Helper: Apply firing-related edge state for NPC mirrors.
 //

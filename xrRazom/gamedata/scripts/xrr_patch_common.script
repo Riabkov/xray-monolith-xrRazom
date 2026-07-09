@@ -79,18 +79,25 @@ end
 --
 -- In solo, IsPlayerDummy returns false for every id, so all wrappers fall
 -- through to the originals.
--- Resolved once at install from clsid.proxy_stalker (registered in
--- object_factory_register.cpp as "proxy_stalker").
+-- Resolved once at install from clsid.proxy_stalker / clsid.xrr_avatar
+-- (both registered in object_factory_register.cpp; the avatar-pivot's
+-- CXrrPeerAvatar is CActor-derived in C++ but is a DISTINCT script clsid from
+-- clsid.actor, so vanilla IsStalker's hardcoded clsid membership list does
+-- NOT recognize it for free — same gap the proxy had, needs the same swap).
 local PROXY_CLSID = nil
+local AVATAR_CLSID = nil
 
--- Helper: invoke `fn` with `_G.IsStalker` temporarily replaced by a proxy-aware
--- version. pcall ensures the global pointer is always restored, even on vanilla
--- error, so other code never sees the swap. Returns (ok, result_or_error).
+-- Helper: invoke `fn` with `_G.IsStalker` temporarily replaced by a dummy-aware
+-- version (covers both player-proxy classes). pcall ensures the global pointer
+-- is always restored, even on vanilla error, so other code never sees the swap.
+-- Returns (ok, result_or_error).
 local function call_with_proxy_isstalker(fn, ...)
     local vanilla_IsStalker = _G.IsStalker
     _G.IsStalker = function(o, c)
         if not c and o then c = o:clsid() end
-        if c and PROXY_CLSID and c == PROXY_CLSID then return true end
+        if c and ((PROXY_CLSID and c == PROXY_CLSID) or (AVATAR_CLSID and c == AVATAR_CLSID)) then
+            return true
+        end
         return vanilla_IsStalker(o, c)
     end
     local ok, result = pcall(fn, ...)
@@ -104,8 +111,8 @@ local function patch_combat_ignore_proxy_bypass()
         return
     end
 
-    if not PROXY_CLSID then
-        log("[xrRazom][combat] INSTALL WARNING: clsid.proxy_stalker not exposed; scoped IsStalker swaps will be a no-op")
+    if not PROXY_CLSID and not AVATAR_CLSID then
+        log("[xrRazom][combat] INSTALL WARNING: neither clsid.proxy_stalker nor clsid.xrr_avatar exposed; scoped IsStalker swaps will be a no-op")
     end
 
     -- 1. ignore_enemy_by_overrides — never ignore a proxy.
@@ -492,6 +499,7 @@ end
 
 function apply()
     PROXY_CLSID = clsid and clsid.proxy_stalker
+    AVATAR_CLSID = clsid and clsid.xrr_avatar
     patch_death_manager_proxy_guard()
     patch_change_level_guard()
     patch_news_sound_broadcast()

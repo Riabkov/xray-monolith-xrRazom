@@ -8,6 +8,7 @@
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_sync.h"
 #include "../player/xrr_proxy_stalker.h"
+#include "../player/xrr_peer_avatar.h"
 #include "Level.h"
 #include "Actor.h"
 #include "InventoryOwner.h"
@@ -219,28 +220,35 @@ static u32 lua_players_peer_local_id_by_conn(XrrPlayersFacade*, u32 conn)
 
 // Peer weapon-posture queries for the xr_meet patch (xrr_patch_meet.script).
 // Host NPCs evaluating greet / "lower your weapon" reactions against a peer
-// proxy need the PEER's synced posture, not the host actor's:
+// dummy need the PEER's synced posture, not the host actor's:
 //   safemode  — weapon lowered (B key), synced FLAG_SAFE
-//   strapped  — weapon slung on back, synced FLAG_STRAPPED (the proxy keeps the
+//   strapped  — weapon slung on back, synced FLAG_STRAPPED (the dummy keeps the
 //               strapped weapon as its active item, so active_item() alone
 //               misreports "weapon in hand")
-static CProxyStalker* find_proxy(u32 local_id)
-{
-    if (!g_pGameLevel) return nullptr;
-    CObject* obj = Level().Objects.net_Find(static_cast<u16>(local_id));
-    return smart_cast<CProxyStalker*>(obj);
-}
-
+// Dual dispatch (CXrrPeerAvatar OR CProxyStalker) — both classes coexist
+// behind the avatar_use_actor_class flag until Stage 4 unhook.
 static bool lua_players_proxy_safemode(XrrPlayersFacade*, u32 local_id)
 {
-    CProxyStalker* p = find_proxy(local_id);
-    return p && p->xrr_safemode();
+    if (!g_pGameLevel) return false;
+    CObject* obj = Level().Objects.net_Find(static_cast<u16>(local_id));
+    // CActor::is_safemode() covers CXrrPeerAvatar natively (it IS a CActor —
+    // the wire write already goes through the same m_bSafemode member).
+    if (auto* actor = smart_cast<CActor*>(obj))
+        return actor->is_safemode();
+    if (auto* proxy = smart_cast<CProxyStalker*>(obj))
+        return proxy->xrr_safemode();
+    return false;
 }
 
 static bool lua_players_proxy_strapped(XrrPlayersFacade*, u32 local_id)
 {
-    CProxyStalker* p = find_proxy(local_id);
-    return p && p->xrr_weapon_strapped();
+    if (!g_pGameLevel) return false;
+    CObject* obj = Level().Objects.net_Find(static_cast<u16>(local_id));
+    if (auto* avatar = smart_cast<CXrrPeerAvatar*>(obj))
+        return avatar->xrr_weapon_strapped();
+    if (auto* proxy = smart_cast<CProxyStalker*>(obj))
+        return proxy->xrr_weapon_strapped();
+    return false;
 }
 
 static void lua_players_send_give_item(XrrPlayersFacade*, pcstr target_netid_str,

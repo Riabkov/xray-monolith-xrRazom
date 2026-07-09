@@ -6,7 +6,7 @@
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../player/xrr_proxy_stalker.h"
-#include "../player/xrr_peer_avatar.h"   // avatar pivot: silence expected resolve_proxy miss (Stage 0)
+#include "../player/xrr_peer_avatar.h"   // dual dispatch: CProxyStalker or CXrrPeerAvatar per handler
 #include "../physics/xrr_remote_phys_sync.h"
 #include "../player/xrr_player_sync.h"  // xrr_player_sync_send_full, xrr_player_inventory_send_now
 #include "../core/xrr_lua_call.h"
@@ -96,19 +96,6 @@ static CObject* resolve_dummy_object(XrrNetManager* mgr, u64 sender_netid, const
     }
 
     return Level().Objects.net_Find(client_id);
-}
-
-static CProxyStalker* resolve_proxy(XrrNetManager* mgr, u64 sender_netid, const char* tag)
-{
-    CObject* obj = resolve_dummy_object(mgr, sender_netid, tag);
-    if (!obj) return nullptr;
-    CProxyStalker* proxy = smart_cast<CProxyStalker*>(obj);
-    // Avatar pivot: the remaining proxy-only channel (peer anim) resolves a
-    // CXrrPeerAvatar to null BY DESIGN until its stage lands — don't spam the
-    // log for the expected case.
-    if (!proxy && !smart_cast<CXrrPeerAvatar*>(obj))
-        Msg("![xrRazom][player-sync] %s: client=%u not a CProxyStalker", tag, obj->ID());
-    return proxy;
 }
 
 // ── PLAYER_STATE ─────────────────────────────────────────────────────────────

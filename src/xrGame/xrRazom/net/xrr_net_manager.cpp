@@ -11,7 +11,7 @@
 #include "../core/xrr_perf_stats.h"   // always-on workload counters (docs/plans/perf/10)
 #include "../player/xrr_player_sync.h"
 #include "../player/xrr_player_lean.h"
-#include "../player/xrr_proxy_stalker.h"  // CProxyStalker::is_scoped() — scope crow tier
+#include "../mirror/xrr_mirror_helpers.h"  // xrr_dummy_is_scoped — scope crow tier
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_squad_sync.h"
 #include "../sync/xrr_container_sync.h"
@@ -554,8 +554,7 @@ void XrrNetManager::refresh_sched_peer_views()
 
         // Scoped/ADS/glassing peer → host extends the crow bubble down its sightline
         // (xrr_peer_wants_crow) so distant scoped targets are simulated per-frame.
-        CProxyStalker* px = smart_cast<CProxyStalker*>(dummy);
-        v.scoped = px && px->is_scoped();
+        v.scoped = xrr_dummy_is_scoped(dummy);
         v.hid    = hid;   // stable per-peer key for the occlusion cache (plan 2 C)
 
         m_sched_peer_views.push_back(v);

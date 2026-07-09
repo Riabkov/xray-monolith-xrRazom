@@ -9,7 +9,7 @@
 #include "../sync/xrr_pstor_serialize.h"  // pstor_patch_u16
 #include "../sync/xrr_sync_uid.h"          // xrr_uid_for_host_id — never-recycled NPC identity
 #include "../core/xrr_perf_stats.h"        // always-on workload counters (docs/plans/perf/10)
-#include "../player/xrr_proxy_stalker.h"    // CProxyStalker::is_scoped() — scope tier
+#include "../mirror/xrr_mirror_helpers.h"  // xrr_dummy_is_scoped — scope tier
 
 #include "CustomMonster.h"
 #include "ai/stalker/ai_stalker.h"
@@ -987,8 +987,7 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         const float dm = dir.magnitude();
         if (dm > EPS_S) dir.div(dm); else dir.set(0.f, 0.f, 0.f);
         t.fwd   = dir;
-        CProxyStalker* px = smart_cast<CProxyStalker*>(dummy);
-        t.scoped = px && px->is_scoped();
+        t.scoped = xrr_dummy_is_scoped(dummy);
         t.w.w_u32(m_tick);
         t.w.w_u16(0);                                          // entry count patched in Phase D
         t.count = 0;
