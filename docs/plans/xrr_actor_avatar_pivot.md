@@ -524,6 +524,96 @@ was fixed via an `xrr_is_player_dummy` gate in `ActorCameras.cpp` — worth
 checking whether any sibling static in the same file/family still leaks
 across instances for torso specifically). Not investigated yet.
 
+## Stage 4 EXECUTED (2026-07-10) — CProxyStalker unhooked
+
+User confirmed the full checklist verified in-game (join both directions,
+locomotion/aim/fire/reload/GL/grenade/bolt/detector/PDA/use-anims,
+death+ragdoll, save/load ignores avatar, level transition, solo untouched).
+Ran the unhook sequence from `xrr_proxy_unhook_prompt.md` in full, uncommitted:
+
+1. **Flag removal**: `[xrrazom] avatar_use_actor_class` removed from
+   `mod_system_xrr_proxy.ltx`; `proxy_section_for_faction`
+   (`xrr_peer_proxy.cpp`) now unconditionally returns the avatar section
+   (dead `avatar_class_enabled()` reader + per-faction proxy whitelist
+   deleted). No behavior change vs. already-tested state (the flag was
+   already `true`) — user directed skipping a separate test pass for this
+   step given the lack of any actual behavior change.
+2. **Bucket-(b) deletion**: 38 files touched, +225/-2540 lines. Deleted
+   whole: `xrr_proxy_stalker.cpp/.h`, `xrr_proxy_anim.cpp/.h`,
+   `xrr_remote_phys_sync.cpp/.h`, `xrr_peer_anim.cpp`. Removed the
+   `CProxyStalker` dual-dispatch branches from every `xrr_rpc_player_sync.cpp`
+   handler (now avatar-only), the factory row + `CLSID_AI_PROXY_STALKER`,
+   the proxy LTX sections (all 14 per-faction + base/fallback), the dead
+   `is_proxy_player()`/`get_remote_velocity()` virtuals on `CAI_Stalker` and
+   their call sites (`ai_stalker.cpp`'s velocity-feed block now always takes
+   the NET-sample-delta path — was already the only reachable path for real
+   NPC mirrors), `xrr_AllocateMpActorCharacter` (PHMovementControl, dead —
+   its only caller was `CProxyStalker::_construct`), the
+   `xrr_proxy_drive_body_anim` engine-bridge hook + its
+   `stalker_animation_manager_update.cpp` call site, `PROXY_CLSID` from the
+   Lua `IsStalker` swap (kept `AVATAR_CLSID`), and the now-fully-dead
+   `is_proxy_player()` call sites in `relation_registry_actions.cpp` /
+   `xrr_relation_sync.cpp` (verified harmless before removal — see the sweep
+   findings doc). `player/xrr_player_lean.cpp` was kept (shared with NPC
+   mirrors) but stripped of its `CProxyStalker`-only pitch-bend gate (dead
+   weight — the cast could never succeed for a real NPC mirror either, so
+   this was a no-op removal for mirrors); its now-100%-dead call site inside
+   `register_player_dummy` (`xrr_net_manager.cpp`) was also removed (a
+   `CXrrPeerAvatar` always fails the `CCustomMonster` cast inside it).
+   **User-flagged follow-up, same pass**: since the file is NPC-mirror-only
+   now (no player/avatar involvement left at all), it was moved + renamed
+   `player/xrr_player_lean.cpp/.h` → `mirror/xrr_mirror_lean.cpp/.h`,
+   functions `xrr_install_player_lean`/`xrr_invalidate_player_lean` →
+   `xrr_install_mirror_lean`/`xrr_invalidate_mirror_lean`, all 4 call sites
+   updated (`xrr_mirror_apply.cpp`, `xrr_mirror_registry.cpp` ×3), vcxproj +
+   filters updated to match. `xrr_proxy_player.omf` and
+   `player/xrr_peer_proxy.cpp` were NOT touched — confirmed shared/
+   avatar-owned, not proxy-only.
+3. Comment wording updated throughout the touched files to stop describing
+   `CProxyStalker` in the present tense; historical/comparative mentions
+   ("the spawn half of `CProxyStalker::apply_grenade_throw`") were kept —
+   accurate context, not live references. Full detail:
+   `docs/plans/xrr_proxy_unhook_sweep_findings.md`'s Stage-4 section.
+
+**Deliberately left alone**: ~150 Lua `proxy`-named variables/functions
+across the other 13 scripts (already ID-based/class-agnostic per the round-1
+sweep) — pure cosmetics, real typo risk, zero functional gain. The
+`xrr_peer_anim.cpp`-adjacent full-body gesture migration and the strapped-
+weapon visual gap are covered in the round-2 note above, not repeated here.
+
+**Round 3 (2026-07-10, user-directed, uncommitted): dead `xrr_is_player_dummy`
+special-cases cleaned up in `ai_stalker.cpp`/`ai_stalker_fire.cpp`/
+`CustomMonster_inline.h`.** User caught that `if (!xrr_is_player_dummy(ID()))`
+inside `CAI_Stalker::UpdateCL` can never be false anymore — not just that
+specific line, but the reasoning generalizes to the whole method (and to
+`CAI_Stalker::Hit` and `CCustomMonster::invulnerable`): these are methods on
+`CCustomMonster`/`CAI_Stalker`, a hierarchy `CXrrPeerAvatar` (`CActorMP`-derived)
+shares no inheritance with at all. `this` inside these methods is always a
+genuine `CAI_Stalker`/`CCustomMonster` instance, so `xrr_is_player_dummy(ID())`
+— a pure ID-registry lookup with no class awareness — can only be true if a
+real mirror/NPC's own ID coincided with the currently-registered player-dummy
+ID, which is now impossible in steady state (the registered dummy is always a
+different object, the avatar, at a different ID; `release_player_dummy` clears
+the registry entry synchronously on disconnect, no lagged cleanup). Simplified
+6 sites in `ai_stalker.cpp` (`UpdateCL`'s entry gate, the two
+mirror-vs-not-yet-alive gates, the XFORM/velocity/position drive block, the
+sight-manager gate), 1 in `ai_stalker_fire.cpp` (`CAI_Stalker::Hit`'s mirror
+relay gate), 1 in `CustomMonster_inline.h` (`CCustomMonster::invulnerable`).
+`entity_alive.cpp` checked — zero `xrr_is_player_dummy` sites there, nothing
+to do. Deliberately NOT swept: `ActorCameras.cpp`, `GameObject.cpp`,
+`HudItem.cpp`, `Weapon.cpp`, and the monster-ability files
+(`burer.cpp`, `psy_dog.cpp`, `pseudo_gigant.cpp`,
+`bloodsucker_vampire_*_inline.h`, `monster_enemy_manager.cpp`) — those are
+either `CActor`-side code where the avatar genuinely IS reachable (the
+`ParentIsLocalActor` family) or Stage-2 identity-regate territory from a prior
+session, not the same dead-condition pattern. Braces verified balanced on all
+3 touched files.
+
+**Not yet done (final sweep remainder)**: MEMORY.md index refresh, and the
+still-open items already listed above (torso aim-snap investigation, AFK
+push architectural question). Everything else in the original plan's Stage 4
+checklist is complete.
+
 ## Stage 0 implementation notes (2026-07-08)
 
 - Class: `CXrrPeerAvatar : CActorMP` (`xrRazom/player/xrr_peer_avatar.h/.cpp`).

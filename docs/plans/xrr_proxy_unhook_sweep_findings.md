@@ -159,17 +159,40 @@ they're harmless — recorded here so a future sweep doesn't re-flag them:
   avatar already gets natural ODE actor-actor collision/push (vanilla-aligned
   by construction) making the whole `PEER_PUSH` RPC redundant for avatar
   peers. Not blocking — the migration is safe either way.
-- **`relation_registry_actions.cpp`'s `is_proxy_player()` plumbing**
-  (lines 101/192) — verified NOT currently broken (the `CActor` OR-branch
-  already covers avatar attackers correctly for goodwill/reputation
-  attribution), but it's dead-weight once `CProxyStalker` is deleted. Cleanup
-  only, defer to the Stage-4 final sweep.
 
-## Confirmed bucket (b) — full Stage-4 deletion list (NOT deleted yet)
+## Stage 4 — bucket (b) deletion EXECUTED (2026-07-10, uncommitted)
 
-Do not delete any of this until bucket-(a) migrations pass the full co-op
-smoke test per the unhook rules (deletion is the last, trivially-revertable
-commit series). Recorded here so Stage 4 doesn't need to re-derive it:
+User confirmed the full checklist below verified in-game (join both
+directions, locomotion/aim/fire/reload/GL/grenade/bolt/detector/PDA/
+use-anims, death+ragdoll, save/load ignores avatar, level transition, solo
+untouched), then directed the flag-removal step (see the prior "Stage 4 step
+1" note) with no separate test pass (no behavior change vs. already-tested
+state). This cleared both unhook-sequence gates, so the actual bucket-(b)
+deletion below was executed in the same session: 38 files touched, +225/
+-2540 lines. `relation_registry_actions.cpp`'s `is_proxy_player()` plumbing
+(previously listed as "defer to final sweep") was cleaned up in this same
+pass rather than deferred further, since it was already being touched.
+
+The full list actually deleted/simplified is the bucket-(b) list below —
+every entry in it that isn't marked "NOT deleted" is now gone. Comment
+wording across the affected files was also updated to stop describing
+`CProxyStalker` in the present tense (historical/comparative mentions like
+"the spawn half of `CProxyStalker::apply_grenade_throw`" were left — they're
+accurate context, not live references).
+
+**Remaining low-priority cosmetic item, explicitly NOT done:** ~150 Lua
+"proxy"-named variables/functions across the other 13 scripts
+(`xrr_patch_disguise.script`, `xrr_patch_wounded.script`, etc.) still use
+`proxy`/`proxy_id` naming even though they're already ID-based and
+class-agnostic (bucket d, verified correct in round 1). Renaming all of them
+to `dummy`/`avatar` is pure cosmetics with real typo risk across ~13 files
+for zero functional gain — skipped. Revisit only if it becomes confusing in
+practice.
+
+## Confirmed bucket (b) — full Stage-4 deletion list
+
+Recorded here for reference (this is what was actually deleted — see the
+section above):
 
 **C++ classes/files** (whole-file delete):
 `player/xrr_proxy_stalker.cpp/.h`, `player/xrr_proxy_anim.cpp/.h`
