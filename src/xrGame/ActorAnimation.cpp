@@ -427,30 +427,43 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	MotionID M_torso;
 	MotionID M_head;
 
+	// xrRazom: full-body scripted gesture override (peer avatars only — the
+	// base hook returns invalid everywhere else). Presets all three parts so
+	// every per-part selection below (guarded on !M_legs / !M_torso) is
+	// skipped and the PlayCycle diff/callback bookkeeping runs unchanged —
+	// the identical mechanism vanilla uses for all_attack_X triples.
+	MotionID M_full = xrr_full_body_motion();
+	if (M_full.valid())
+		M_legs = M_torso = M_head = M_full;
+
 	//если мы просто стоим на месте
 	bool is_standing = false;
 
 	// Legs
-	if (mstate_rl & mcLanding) M_legs = ST->landing[0];
-	else if (mstate_rl & mcLanding2) M_legs = ST->landing[1];
-	else if ((mstate_rl & mcTurn) &&
-		!(mstate_rl & mcClimb))
-		M_legs = ST->legs_turn;
-	else if (mstate_rl & mcFall) M_legs = ST->jump_idle;
-	else if (mstate_rl & mcJump) M_legs = ST->jump_begin;
-	else if (mstate_rl & mcFwd) M_legs = AS->legs_fwd;
-	else if (mstate_rl & mcBack) M_legs = AS->legs_back;
-	else if (mstate_rl & mcLStrafe) M_legs = AS->legs_ls;
-	else if (mstate_rl & mcRStrafe) M_legs = AS->legs_rs;
-	else is_standing = true;
+	if (!M_legs)
+	{
+		if (mstate_rl & mcLanding) M_legs = ST->landing[0];
+		else if (mstate_rl & mcLanding2) M_legs = ST->landing[1];
+		else if ((mstate_rl & mcTurn) &&
+			!(mstate_rl & mcClimb))
+			M_legs = ST->legs_turn;
+		else if (mstate_rl & mcFall) M_legs = ST->jump_idle;
+		else if (mstate_rl & mcJump) M_legs = ST->jump_begin;
+		else if (mstate_rl & mcFwd) M_legs = AS->legs_fwd;
+		else if (mstate_rl & mcBack) M_legs = AS->legs_back;
+		else if (mstate_rl & mcLStrafe) M_legs = AS->legs_ls;
+		else if (mstate_rl & mcRStrafe) M_legs = AS->legs_rs;
+		else is_standing = true;
+	}
 	if (g_player_hud && is_standing && IsFocused() && m_legs_controller.is_active()) {
 		is_standing = false;
 	}
 
 	// xrRazom: relaxed gait — swap the ready _0 walk/run legs for their _1
 	// siblings when the OMF has them (flat-ground locomotion only; landing/
-	// turn/fall/jump selections above stay untouched).
-	if (xrr_relaxed && (mstate_rl & mcAnyMove) &&
+	// turn/fall/jump selections above stay untouched). Skipped while a
+	// full-body gesture is overriding all three parts.
+	if (!M_full.valid() && xrr_relaxed && (mstate_rl & mcAnyMove) &&
 		!(mstate_rl & (mcLanding | mcLanding2 | mcTurn | mcFall | mcJump | mcSprint)))
 	{
 		MotionID rl = xrr_relaxed_legs_motion(
@@ -459,7 +472,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			M_legs = rl;
 	}
 
-	if (mstate_rl & mcSprint)
+	if (!M_full.valid() && (mstate_rl & mcSprint))
 	{
 		g_SetSprintAnimation(mstate_rl, M_head, M_torso, M_legs);
 		moving_idx = STorsoWpn::eSprint;
@@ -489,7 +502,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 
 	//-----------------------------------------------------------------------
 	// Torso
-	if (mstate_rl & mcClimb)
+	if (!M_torso && (mstate_rl & mcClimb))
 	{
 		if (mstate_rl & mcFwd) M_torso = AS->legs_fwd;
 		else if (mstate_rl & mcBack) M_torso = AS->legs_back;
@@ -721,8 +734,10 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	// norm_torso_pda_*) exactly like the stalker torso driver lets
 	// XrrDeviceTorso win over its weapon selection. One-shot torso anims
 	// (drop / use-item) keep priority; a missing clip falls back to the
-	// vanilla selection untouched.
-	if (!m_bAnimTorsoPlayed && !(mstate_rl & mcClimb))
+	// vanilla selection untouched. The full-body gesture override (above)
+	// always wins — a detector pose mid-guitar-strum would be worse than
+	// letting the gesture finish.
+	if (!M_full.valid() && !m_bAnimTorsoPlayed && !(mstate_rl & mcClimb))
 	{
 		MotionID dm = xrr_device_torso_motion(mstate_rl, u32(moving_idx));
 		if (dm.valid())

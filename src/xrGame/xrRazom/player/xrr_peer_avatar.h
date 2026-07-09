@@ -149,6 +149,13 @@ protected:
     // movement/mental machinery.
     MotionID xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx) override;
 
+    // Full-body scripted gesture (guitar/harmonica/eat/sleep/... — PEER_ANIM
+    // motions authored for the whole skeleton, not the torso-only overlay
+    // partition). Active while m_xrr_full_body_end_ms hasn't elapsed;
+    // g_SetAnimation then plays it on legs+torso+head simultaneously (see
+    // Actor.h's xrr_full_body_motion / the all_attack_X vanilla precedent).
+    MotionID xrr_full_body_motion() override;
+
 private:
     // Detector/PDA torso clip selector + draw/holster phase FSM. Driven by
     // note_detector_section; read every g_SetAnimation pass.
@@ -170,6 +177,13 @@ private:
     // the proxy's m_anim_deadline_ms → cancel_peer_anim.
     u32      m_xrr_use_end_ms{ 0 };
     MotionID m_xrr_use_motion;
+
+    // Full-body gesture state (guitar/harmonica/eat/sleep/dinamit) — the
+    // motion routed to xrr_full_body_motion() instead of the torso overlay
+    // above. Released at the wire duration in UpdateCL, same deadline
+    // pattern as m_xrr_use_end_ms; 0 = no gesture playing.
+    MotionID m_xrr_full_body_motion;
+    u32      m_xrr_full_body_end_ms{ 0 };
 
     // Last PLAYER_STATE flags byte (AI_FLAGS packets only) — edge detection
     // for the missile wind-up puppet (FLAG_RELOAD = sender's CMissile eReady).

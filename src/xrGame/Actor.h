@@ -306,6 +306,15 @@ protected:
 	// keeps its vanilla selection. Always invalid for the real player.
 	virtual MotionID xrr_device_torso_motion(u32 /*mstate_rl*/, u32 /*moving_idx*/) { return MotionID(); }
 
+	// xrRazom: peer-avatar full-body scripted gesture override (guitar/
+	// harmonica/eat/sleep/... — motions authored for the WHOLE skeleton, not
+	// just the torso). When valid, g_SetAnimation plays it on all three parts
+	// (legs/torso/head) — the exact mechanism vanilla already uses for
+	// missile-throw states (M_torso = M_legs = M_head = TW->all_attack_X).
+	// Invalid = no override -> vanilla per-part selection runs untouched.
+	// Always invalid for the real player.
+	virtual MotionID xrr_full_body_motion() { return MotionID(); }
+
 	// Rotation
 	SRotation r_torso;
 	float r_torso_tgt_roll;

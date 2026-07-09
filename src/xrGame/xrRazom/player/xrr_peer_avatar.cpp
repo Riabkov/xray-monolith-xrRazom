@@ -258,6 +258,17 @@ void CXrrPeerAvatar::UpdateCL()
             m_bAnimTorsoPlayed = FALSE;   // g_SetAnimation re-selects next pass
         m_xrr_use_motion = MotionID();
     }
+
+    // Full-body gesture release at the wire duration — xrr_full_body_motion()
+    // then returns invalid and g_SetAnimation's own per-part diffing
+    // (m_current_legs/torso/head) naturally transitions back to the real
+    // pose next pass; no manual cache invalidation needed (unlike the
+    // retired proxy driver, these ARE the live cache).
+    if (m_xrr_full_body_end_ms && Device.dwTimeGlobal > m_xrr_full_body_end_ms)
+    {
+        m_xrr_full_body_end_ms = 0;
+        m_xrr_full_body_motion = MotionID();
+    }
 }
 
 void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
@@ -426,13 +437,24 @@ void CXrrPeerAvatar::drive_throw_pose(pcstr section)
     mis->OnStateSwitch(CMissile::eThrow, CMissile::eIdle);
 }
 
+// Torso bone-part index on the humanoid skeleton (partitions: 0=legs,
+// 1=torso, 2=head — stable across stalker/actor visuals; same convention
+// CProxyStalker::play_peer_anim used). A motion authored for this part (the
+// xrr_use_* consumables, norm_torso_*) drives only the upper body, so it can
+// overlay the torso while legs/head keep locomoting. Full-skeleton motions
+// (bone_or_part == BI_NONE: guitar/harmonica/eat/sleep/dinamit) need the
+// full-body override instead — playing them as a torso overlay would leave
+// the legs/head independently locomoting through what should be a frozen pose.
+static const u16 XRR_TORSO_PART = 1;
+
 void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
                                    pcstr item_section)
 {
     auto* mgr = XrrNetManager::get();
 
     // Cancel directive (sender aborted the loop/gesture) — drop the prop and
-    // release the one-shot hold so the next g_SetAnimation pass re-selects.
+    // release whichever hold (torso overlay or full-body) is active so the
+    // next g_SetAnimation pass re-selects.
     if (flags & 0x08)
     {
         if (mgr && m_xrr_prop_end_ms)
@@ -442,6 +464,8 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
             m_bAnimTorsoPlayed = FALSE;
         m_xrr_use_end_ms = 0;
         m_xrr_use_motion = MotionID();
+        m_xrr_full_body_end_ms = 0;
+        m_xrr_full_body_motion = MotionID();
         return;
     }
 
@@ -457,18 +481,54 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
     MotionID m = ka->ID_Cycle_Safe(motion);
     if (!m.valid()) return;
 
-    // The actor's native one-shot torso mechanism (same as the drop
-    // animation): m_bAnimTorsoPlayed holds g_SetAnimation's torso selection on
-    // m_current_torso until the blend's AnimTorsoPlayCallBack clears the flag.
-    m_bAnimTorsoPlayed    = TRUE;
-    m_current_torso       = m;
-    m_current_torso_blend = ka->PlayCycle(m, TRUE, AnimTorsoPlayCallBack, this);
+    // Route by the motion's authored bone_or_part, exactly like
+    // CProxyStalker::play_peer_anim did.
+    bool full_body = true;
+    if (CMotionDef* md = ka->LL_GetMotionDef(m))
+        full_body = (md->bone_or_part != XRR_TORSO_PART);
 
-    // Duration-based release (the clips are looped, the blend end callback
-    // never fires for them — see UpdateCL). Small pad so a stop-at-end clip's
-    // own callback wins when it exists.
-    m_xrr_use_motion = m;
-    m_xrr_use_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 200u;
+    if (full_body)
+    {
+        // Duration-based, consulted by xrr_full_body_motion() every
+        // g_SetAnimation pass — no manual PlayCycle here, the native
+        // diff/callback bookkeeping (m_current_legs/torso/head) picks up the
+        // change on its own next frame, same as xrr_device_torso_motion.
+        // Clear a still-live torso overlay from a PRIOR call first — only one
+        // hold should ever be active (xrr_full_body_motion is consulted
+        // before the torso selection that m_bAnimTorsoPlayed gates, so a
+        // stale overlay would otherwise just sit there unused, harmless but
+        // pointless to leave armed).
+        if (m_bAnimTorsoPlayed && m_current_torso == m_xrr_use_motion)
+            m_bAnimTorsoPlayed = FALSE;
+        m_xrr_use_end_ms = 0;
+        m_xrr_use_motion = MotionID();
+
+        m_xrr_full_body_motion = m;
+        m_xrr_full_body_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 200u;
+    }
+    else
+    {
+        // Clear a still-live full-body override from a PRIOR call first —
+        // xrr_full_body_motion() is consulted BEFORE the torso selection
+        // this branch relies on, so a stale override would silently block
+        // this new torso-only anim from ever showing.
+        m_xrr_full_body_end_ms = 0;
+        m_xrr_full_body_motion = MotionID();
+
+        // The actor's native one-shot torso mechanism (same as the drop
+        // animation): m_bAnimTorsoPlayed holds g_SetAnimation's torso
+        // selection on m_current_torso until the blend's
+        // AnimTorsoPlayCallBack clears the flag.
+        m_bAnimTorsoPlayed    = TRUE;
+        m_current_torso       = m;
+        m_current_torso_blend = ka->PlayCycle(m, TRUE, AnimTorsoPlayCallBack, this);
+
+        // Duration-based release (the clips are looped, the blend end
+        // callback never fires for them — see UpdateCL). Small pad so a
+        // stop-at-end clip's own callback wins when it exists.
+        m_xrr_use_motion = m;
+        m_xrr_use_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 200u;
+    }
 
     // Consumable/instrument prop in the hand for the anim's duration — the
     // shared pure-visual bone-attachment channel mirror NPCs use (proxy
@@ -479,6 +539,11 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
         mgr->mirrors().ensure_prop(ID(), item_section, true);
         m_xrr_prop_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 250u;
     }
+}
+
+MotionID CXrrPeerAvatar::xrr_full_body_motion()
+{
+    return m_xrr_full_body_end_ms ? m_xrr_full_body_motion : MotionID();
 }
 
 void CXrrPeerAvatar::Hit(SHit* pHDS)
