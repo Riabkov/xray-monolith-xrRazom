@@ -85,7 +85,9 @@ local function alive_proxies()
 end
 
 -- Squared distance from pos to the nearest player (host actor or proxy).
-local function nearest_player_dist_sqr(pos)
+-- Module-level (not local): reused cross-script by xrr_patch_anomalies'
+-- host_dyn_update_wrapper for its near-a-player defer-enable guard.
+function nearest_player_dist_sqr(pos)
     local best = db.actor and db.actor:alive()
         and db.actor:position():distance_to_sqr(pos) or math.huge
     local proxies = alive_proxies()

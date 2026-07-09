@@ -462,12 +462,15 @@ local function host_dyn_update_wrapper()
     local t = bind_anomaly_field.dyn_anomalies[lvl]
     if not t then return true end
 
-    local actor_pos = db.actor:position()
+    -- Nearest PLAYER (host actor or any peer avatar), not just db.actor — the
+    -- 15m defer-enable safety window must protect peers too (helper from
+    -- xrr_patch_meet, returns squared distance).
+    local safe_dist_sqr = DYN_SAFE_DIST * DYN_SAFE_DIST
     local skipped = 0
     for id, state in pairs(t) do
         if not host_dyn_applied[id] then
             local obj = level.object_by_id(id)
-            if obj and actor_pos:distance_to(obj:position()) > DYN_SAFE_DIST then
+            if obj and xrr_patch_meet.nearest_player_dist_sqr(obj:position()) > safe_dist_sqr then
                 obj:enable_anomaly()
                 if state == false then
                     obj:disable_anomaly()
@@ -482,7 +485,7 @@ local function host_dyn_update_wrapper()
 
     if skipped > 0 then
         if skipped ~= host_dyn_last_skipped then
-            printf("[xrRazom][AnomalySync] HOST dyn update: %s zone(s) skipped (near actor / not online), retrying",
+            printf("[xrRazom][AnomalySync] HOST dyn update: %s zone(s) skipped (near a player / not online), retrying",
                 skipped)
         end
         host_dyn_last_skipped = skipped
