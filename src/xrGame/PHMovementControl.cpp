@@ -947,39 +947,6 @@ void CPHMovementControl::AllocateCharacterObject(CharacterType type)
 #endif
 }
 
-// xrRazom: swap the (allocated, not yet Created) AI character for the vanilla-MP
-// remote-actor body. CRemotePhysSync — the CProxyStalker physics drive — is a
-// port of the MP remote-CActor pipeline, which was written against
-// CPHActorCharacter. CPHAICharacter lacks its anti-launch guards:
-//  - InitContact + BigVelSeparate (MP branch): char-vs-char contacts soften
-//    (cfm x100 / erp x0.1) and go one-sided when either body moves > 2 m/s, so a
-//    ramming mutant cannot hard-impulse the proxy;
-//  - PhTune: free-fly up-force clamp (free_fly_up_force_limit) bounds ODE
-//    depenetration blow-ups (peer drops an item -> it spawns inside the capsule);
-//  - no b_on_object from char-char contacts -> ValidateWalkOnObject never turns a
-//    mutant pressed against the capsule into a clamb-jump (control_force x4 with
-//    forced +Y — the 5m launch).
-// single_game=false matches vanilla MP: the body's own restrictors are cleared.
-// eCharacterType stays `ai` — it only gates SetActorRestrictorRadius, which is
-// called on the real actor's movement control alone.
-void CPHMovementControl::xrr_AllocateMpActorCharacter()
-{
-	VERIFY(m_character && !m_character->b_exist);
-	// Preserve the etStalker-branch setup applied to the AI character in the
-	// CCharacterPhysicsSupport ctor: ActorMovable(false) keeps the host actor's
-	// restrictor one-sided against the proxy (actor can't shove through it),
-	// rtStalker keeps the actor-side adaptive restrictor treating the proxy
-	// exactly like a vanilla NPC. Both are how proxy pushing behaves today.
-	const bool actor_movable = m_character->ActorMovable();
-	const ERestrictionType restriction = m_character->RestrictionType();
-	xr_delete(m_character);
-	m_character = create_actor_character(false /*single_game*/);
-	m_character->SetMas(fMass);
-	m_character->SetPosition(vPosition);
-	m_character->SetActorMovable(actor_movable);
-	m_character->SetRestrictionType(restriction);
-}
-
 void CPHMovementControl::PHCaptureObject(CPhysicsShellHolder* object, CPHCaptureBoneCallback* cb)
 {
 	if (m_capture)

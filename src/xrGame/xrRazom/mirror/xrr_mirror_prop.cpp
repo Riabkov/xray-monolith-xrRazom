@@ -59,7 +59,7 @@ void MirrorRegistry::ensure_prop(u16 client_id, pcstr section, bool attached)
     }
 
     // Build the new prop as a pure-visual bone attachment (mirrors
-    // xrr_mirror_detector::ensure_detector / CProxyStalker item-prop attach).
+    // xrr_mirror_detector::ensure_detector's item-prop attach).
     pcstr sec = new_sec.c_str();
     if (!pSettings->line_exist(sec, "visual"))
     {

@@ -49,55 +49,51 @@ local function patch_news_sound_broadcast()
     end
 end
 
--- Extend the vanilla AI to treat peer-proxy attackers like Actor attackers.
+-- Extend the vanilla AI to treat the peer avatar like an Actor attacker.
 -- Four sites are patched, all keyed off XrrPlayers():IsPlayerDummy(id):
 --
---   1. xr_combat_ignore.ignore_enemy_by_overrides — return false for proxies,
+--   1. xr_combat_ignore.ignore_enemy_by_overrides — return false for the avatar,
 --      so the typical {!actor_enemy} true, false combat_ignore condlist that
---      rejects non-Actor enemies stops gating the proxy.
+--      rejects non-Actor enemies stops gating it.
 --
---   2. xr_combat_ignore.is_enemy — return alive+alive+(relation>=2) for proxies,
---      skipping the full vanilla filter chain. The Actor's AC_ID fast-path at
---      line 129 of the vanilla is broken by _g.load_var's `or defval` idiom
---      (false reads back as the default), so we can't rely on it; we trust the
---      relation cascade from CEntityAlive::Hit instead.
+--   2. xr_combat_ignore.is_enemy — return alive+alive+(relation>=2) for the
+--      avatar, skipping the full vanilla filter chain. The Actor's AC_ID
+--      fast-path at line 129 of the vanilla is broken by _g.load_var's
+--      `or defval` idiom (false reads back as the default), so we can't rely
+--      on it; we trust the relation cascade from CEntityAlive::Hit instead.
 --
 --   3. xr_danger.evaluator_danger:evaluate — wrap with a scoped IsStalker swap
---      so xr_danger.is_danger sees CLSID_AI_PROXY_STALKER as a stalker. The
---      swap is restored before returning, keeping every other vanilla code
---      path (dynamic_news_manager, smart_terrain, condition condlists, etc.)
---      blind to proxies — a global IsStalker patch crashed those iterations.
+--      so xr_danger.is_danger sees the avatar's clsid as a stalker. The swap
+--      is restored before returning, keeping every other vanilla code path
+--      (dynamic_news_manager, smart_terrain, condition condlists, etc.) blind
+--      to it — a global IsStalker patch crashed those iterations.
 --
 --   4. heli_combat:is_enemy — same scoped IsStalker swap. heli_combat.script:79
 --      rejects non-(stalker|monster) candidates before reaching the
 --      heli_enemy_flag/community/distance checks. Without this patch hostile
---      helicopters would ignore proxies entirely. Monster perception itself
+--      helicopters would ignore the avatar entirely. Monster perception itself
 --      doesn't need a patch — monsters don't register set_enemy_callback,
 --      they use pure C++ enemy manager (visibility + relation), which already
---      passes the proxy. bind_monster/bind_heli IsStalker calls are only for
+--      passes the avatar. bind_monster/bind_heli IsStalker calls are only for
 --      kill-statistics attribution.
 --
 -- In solo, IsPlayerDummy returns false for every id, so all wrappers fall
 -- through to the originals.
--- Resolved once at install from clsid.proxy_stalker / clsid.xrr_avatar
--- (both registered in object_factory_register.cpp; the avatar-pivot's
--- CXrrPeerAvatar is CActor-derived in C++ but is a DISTINCT script clsid from
--- clsid.actor, so vanilla IsStalker's hardcoded clsid membership list does
--- NOT recognize it for free — same gap the proxy had, needs the same swap).
-local PROXY_CLSID = nil
+-- Resolved once at install from clsid.xrr_avatar (registered in
+-- object_factory_register.cpp): CXrrPeerAvatar is CActor-derived in C++ but is
+-- a DISTINCT script clsid from clsid.actor, so vanilla IsStalker's hardcoded
+-- clsid membership list does NOT recognize it for free — hence the swap.
 local AVATAR_CLSID = nil
 
--- Helper: invoke `fn` with `_G.IsStalker` temporarily replaced by a dummy-aware
--- version (covers both player-proxy classes). pcall ensures the global pointer
--- is always restored, even on vanilla error, so other code never sees the swap.
--- Returns (ok, result_or_error).
+-- Helper: invoke `fn` with `_G.IsStalker` temporarily replaced by an
+-- avatar-aware version. pcall ensures the global pointer is always restored,
+-- even on vanilla error, so other code never sees the swap. Returns
+-- (ok, result_or_error).
 local function call_with_proxy_isstalker(fn, ...)
     local vanilla_IsStalker = _G.IsStalker
     _G.IsStalker = function(o, c)
         if not c and o then c = o:clsid() end
-        if c and ((PROXY_CLSID and c == PROXY_CLSID) or (AVATAR_CLSID and c == AVATAR_CLSID)) then
-            return true
-        end
+        if c and AVATAR_CLSID and c == AVATAR_CLSID then return true end
         return vanilla_IsStalker(o, c)
     end
     local ok, result = pcall(fn, ...)
@@ -111,8 +107,8 @@ local function patch_combat_ignore_proxy_bypass()
         return
     end
 
-    if not PROXY_CLSID and not AVATAR_CLSID then
-        log("[xrRazom][combat] INSTALL WARNING: neither clsid.proxy_stalker nor clsid.xrr_avatar exposed; scoped IsStalker swaps will be a no-op")
+    if not AVATAR_CLSID then
+        log("[xrRazom][combat] INSTALL WARNING: clsid.xrr_avatar not exposed; scoped IsStalker swaps will be a no-op")
     end
 
     -- 1. ignore_enemy_by_overrides — never ignore a proxy.
@@ -179,10 +175,10 @@ local function patch_combat_ignore_proxy_bypass()
     end
 end
 
--- Make anomaly zones treat the player proxy as a stalker so they activate when
+-- Make anomaly zones treat the peer avatar as a stalker so they activate when
 -- the remote player walks through. Vanilla bind_anomaly_field.anomaly_on_before_activate
 -- (called per-tick via _G.CCustomZone_BeforeActivateCallback) sets ret_value=false
--- for anything that is not IsStalker/IsMonster/bolt — the proxy clsid is none of
+-- for anything that is not IsStalker/IsMonster/bolt — the avatar clsid is none of
 -- those, so without the scoped swap the zone is silently ignored and never awakes.
 local function patch_anomaly_before_activate_proxy_bypass()
     local orig = _G.CCustomZone_BeforeActivateCallback
@@ -498,7 +494,6 @@ local function patch_sleepbag_packup()
 end
 
 function apply()
-    PROXY_CLSID = clsid and clsid.proxy_stalker
     AVATAR_CLSID = clsid and clsid.xrr_avatar
     patch_death_manager_proxy_guard()
     patch_change_level_guard()

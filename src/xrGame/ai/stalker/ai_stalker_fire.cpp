@@ -273,13 +273,14 @@ void CAI_Stalker::Hit(SHit* pHDS)
 	// invulnerable() short-circuit, so a mirror whose flag was stale-invulnerable
 	// (host-authoritative AI_INVULN edge not yet/ever delivered) silently swallowed the
 	// peer's shots — the "blood particles but no damage" symptom. Monsters already do
-	// this in CBaseMonster::Hit; this makes stalkers symmetric. Player dummies are a
-	// subset of xrr_is_mirror_npc and reach here via CProxyStalker::Hit → inherited;
-	// exclude them so their dedicated before-gate PvP relay path stays unchanged.
+	// this in CBaseMonster::Hit; this makes stalkers symmetric.
 	// xrRazom: mirror corpses (dead mirror NPCs) also relay — the peer shot a dead
 	// body, so the host shoves its authoritative ragdoll and CORPSE_POSE streams the
 	// reaction back. xrr_is_mirror_npc is false for a corpse, hence the extra test.
-	if ((xrr_is_mirror_npc(ID()) || xrr_is_mirror_corpse(ID())) && !xrr_is_player_dummy(ID()))
+	// (No xrr_is_player_dummy exclusion needed: CAI_Stalker::Hit is never reached
+	// by a player dummy — the only remaining dummy class, CXrrPeerAvatar, is
+	// CActorMP-derived and has its own Hit override on a disjoint hierarchy.)
+	if (xrr_is_mirror_npc(ID()) || xrr_is_mirror_corpse(ID()))
 	{
 		xrr_send_peer_npc_hit(ID(), *pHDS);
 		return;
@@ -453,7 +454,8 @@ void CAI_Stalker::HitSignal(float amount, Fvector& vLocalDir, CObject* who, s16 
 
 void CAI_Stalker::OnItemTake(CInventoryItem* inventory_item)
 {
-	// NPC mirror only — player proxies (CProxyStalker) override OnItemTake directly.
+	// NPC mirror only — player-dummy avatars are CActor-derived and never
+	// reach this method at all (different class hierarchy).
 	if (xrr_is_mirror_npc(ID()))
 	{
 		CInventoryOwner::OnItemTake(inventory_item);
@@ -467,11 +469,11 @@ void CAI_Stalker::OnItemTake(CInventoryItem* inventory_item)
 void CAI_Stalker::OnItemDrop(CInventoryItem* inventory_item, bool just_before_destroy)
 {
 	// xrRazom CTD fix: when an inventory item a stalker references via its best-item
-	// cache is GE_DESTROYed under it (mirror/proxy teardown via release_weapon, or a
+	// cache is GE_DESTROYed under it (mirror teardown via release_weapon, or a
 	// container/world-item release), the engine removes it from inventory().m_all but
 	// leaves the cache pointing at the freed CInventoryItem; the next best_weapon() →
-	// update_best_item_info_impl smart_casts a dangling pointer and CTDs (see :478, and
-	// CProxyStalker::OnItemDrop). Null any cache slot that referenced the leaving item.
+	// update_best_item_info_impl smart_casts a dangling pointer and CTDs (see :478).
+	// Null any cache slot that referenced the leaving item.
 	// Harmless for real NPCs (they drop, never destroy, under a live owner) so it runs
 	// unconditionally.
 	if (m_best_item_to_kill == inventory_item)       m_best_item_to_kill = nullptr;
@@ -480,7 +482,8 @@ void CAI_Stalker::OnItemDrop(CInventoryItem* inventory_item, bool just_before_de
 	if (m_best_found_ammo == inventory_item)         m_best_found_ammo = nullptr;
 	m_item_actuality = false;
 
-	// NPC mirror only — player proxies (CProxyStalker) override OnItemDrop directly.
+	// NPC mirror only — player-dummy avatars are CActor-derived and never
+	// reach this method at all (different class hierarchy).
 	if (xrr_is_mirror_npc(ID()))
 	{
 		CInventoryOwner::OnItemDrop(inventory_item, just_before_destroy);

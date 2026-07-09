@@ -13,7 +13,7 @@
 #include "../../hit.h"
 #include "../../phdestroyable.h"
 #include "../../CharacterPhysicsSupport.h"
-#include "../../../xrPhysics/PHCharacter.h"  // CPHCharacter::SetAcceleration for proxy velocity-feed
+#include "../../../xrPhysics/PHCharacter.h"  // CPHCharacter::SetAcceleration for mirror velocity-feed
 #include "../../script_entity_action.h"
 #include "../../game_level_cross_table.h"
 #include "../../game_graph.h"
@@ -1022,7 +1022,13 @@ void CAI_Stalker::UpdateCL()
 		START_PROFILE("stalker/client_update")
 			VERIFY2(PPhysicsShell()||getEnabled(), *cName());
 
-			if (g_Alive() && !xrr_is_mirror_npc(ID()) && !xrr_is_player_dummy(ID()))
+			// xrr_is_player_dummy(ID()) dropped from this gate: CAI_Stalker::UpdateCL
+			// can never execute on a player dummy — the only remaining dummy class
+			// (CXrrPeerAvatar) is CActorMP-derived, a disjoint hierarchy with its
+			// own UpdateCL override, and no CAI_Stalker instance's own ID is ever
+			// registered as a player-dummy ID. (CProxyStalker, the CAI_Stalker
+			// subclass this guard used to matter for, retired at Stage 4.)
+			if (g_Alive() && !xrr_is_mirror_npc(ID()))
 			{
 				if (g_mt_config.test(mtObjectHandler) && CObjectHandler::planner().initialized())
 				{
@@ -1078,12 +1084,17 @@ void CAI_Stalker::UpdateCL()
 			// It never upgrades to Walk/Run (that's apply_stalker_flags's job),
 			// so it cannot introduce the turn-stumble the old 5-sample window had.
 			//
-			// Speed check is skipped for player proxies: their vtier is sent on
-			// every tick at 50 Hz and is authoritative. The first moving packet
-			// after an idle heartbeat (up to 500 ms old) would give near-zero
-			// computed speed and falsely downgrade to Stand for one frame, causing
-			// visible leg-drag at the start of locomotion.
-			if ((xrr_is_mirror_npc(ID()) || xrr_is_player_dummy(ID())) && g_Alive())
+			// xrr_is_player_dummy(ID()) dropped from this gate (and from
+			// speed_stopped below) — dead since Stage 4 unhook, same reasoning
+			// as UpdateCL's entry gate above: no CAI_Stalker instance's ID is
+			// ever a registered player-dummy ID anymore. The historical reason
+			// this gate needed the OR at all: the speed check used to be
+			// skipped for player proxies, whose vtier was sent on every tick
+			// at 50 Hz and was authoritative, so the first moving packet after
+			// an idle heartbeat (up to 500 ms old) would give near-zero
+			// computed speed and falsely downgrade to Stand for one frame,
+			// causing visible leg-drag at the start of locomotion.
+			if (xrr_is_mirror_npc(ID()) && g_Alive())
 			{
 				m_update_rotation_on_frame = true;
 
@@ -1098,7 +1109,7 @@ void CAI_Stalker::UpdateCL()
 					const float speed = (dt_ms > 0)
 					                    ? cur.p_pos.distance_to(prev.p_pos) * 1000.f / float(dt_ms)
 					                    : 0.f;
-					const bool speed_stopped = speed < 0.2f && !xrr_is_player_dummy(ID());
+					const bool speed_stopped = speed < 0.2f;
 					if (stale || speed_stopped)
 						movement().set_movement_type(MonsterSpace::eMovementTypeStand);
 				}
@@ -1123,7 +1134,9 @@ void CAI_Stalker::UpdateCL()
 			// (line ~558: "if (!animation_movement_controlled())"). Without the
 			// snap here, mirror XFORM drifts on root-bone motion and the danger-walk
 			// animation loops endlessly while the NPC visually walks off-position.
-			if ((xrr_is_mirror_npc(ID()) || xrr_is_player_dummy(ID())) && g_Alive())
+			// xrr_is_player_dummy(ID()) dropped — same dead-since-Stage-4 reasoning
+			// as the two gates above.
+			if (xrr_is_mirror_npc(ID()) && g_Alive())
 			{
 				movement().m_body.current.yaw   = NET_Last.o_model;
 				movement().m_body.target.yaw    = NET_Last.o_model;
@@ -1171,48 +1184,30 @@ void CAI_Stalker::UpdateCL()
 				// need the snap unconditionally otherwise XFORM stalls while
 				// body advances under ODE, and the rendered mesh +
 				// spatial::sphere lag behind the body's actual collision
-				// position.
-				//
-				// Player dummies SKIP this write: XFORM is authoritatively
-				// anchored by CRemotePhysSync::make_interpolation (called
-				// from CProxyStalker::UpdateCL) to the curve-sampled body
-				// position. NET_Last.p_pos here is the lagged wire pos
-				// (~50ms behind via NET_Latency); writing it would clobber
-				// XFORM for one frame before make_interpolation corrects it,
-				// causing visible mesh judder as XFORM ping-pongs between
-				// curve_pos (NumSteps ahead) and wire_pos (lagged) every
-				// frame during locomotion.
-				if (!xrr_is_player_dummy(ID()))
-					XFORM().translate_over(NET_Last.p_pos);
+				// position. (We're already inside the xrr_is_mirror_npc-gated
+				// block above, so this is unconditional for every mirror.)
+				XFORM().translate_over(NET_Last.p_pos);
 
 				if (character_physics_support() && character_physics_support()->movement()->CharacterExist())
 				{
-					// Feed real linear XZ velocity to the proxy's ODE body so prop
-					// contact transfers true momentum (not the teleport-stomp default
-					// where dBodyGetLinearVel ≈ 0).
+					// Feed real linear XZ velocity to the mirror's ODE body so
+					// prop contact transfers true momentum (not the
+					// teleport-stomp default where dBodyGetLinearVel ≈ 0).
 					//
 					// XZ-only: replacing the body's full velocity each frame wipes
 					// gravity (Y component), which collapses CPHDisablingTranslational's
 					// mean-velocity tracker → ODE auto-disables the body → contacts
-					// stop firing → barrels/walls pass through the proxy at low
+					// stop firing → barrels/walls pass through the mirror at low
 					// horizontal velocity.  Preserve Y from the body itself; gravity
 					// + ground contact keep settling naturally.
 					//
-					// Two XZ sources, in priority order:
-					//   1. get_remote_velocity(): player proxies receive the peer's
-					//      actual actor velocity in PLAYER_STATE (instantaneous,
-					//      matches the local actor's ODE-driven velocity exactly).
-					//   2. NET-sample delta: fallback for NPC mirrors (no remote
-					//      velocity available) and for player proxies whose last
-					//      PLAYER_STATE.PLAYER_VEL is stale.
+					// NET-sample delta: the only XZ source now that the
+					// player-proxy's remote-velocity override (PLAYER_STATE's
+					// instantaneous actor velocity) retired with CProxyStalker.
 					auto* mc = character_physics_support()->movement();
 					Fvector v;
 					bool have_xz = false;
-					if (get_remote_velocity(v))
-					{
-						have_xz = true;
-					}
-					else if (NET.size() >= 2)
+					if (NET.size() >= 2)
 					{
 						const auto& a = NET[NET.size() - 2];
 						const auto& b = NET.back();
@@ -1225,13 +1220,7 @@ void CAI_Stalker::UpdateCL()
 							have_xz = true;
 						}
 					}
-					// Player-dummy proxies: physics drive owned entirely by
-					// CRemotePhysSync via PH_B/I/A_CrPr + make_interpolation
-					// (see xrr_remote_phys_sync.{h,cpp}).  control_force is
-					// applied inside the predicted-state prediction loop, not
-					// per-render-frame here.  Only NPC mirrors run the
-					// SetMaximumVelocity + SetAcceleration drive below.
-					if (have_xz && !xrr_is_player_dummy(ID()))
+					if (have_xz)
 					{
 						if (auto* ch = mc->PHCharacter())
 						{
@@ -1254,19 +1243,13 @@ void CAI_Stalker::UpdateCL()
 					// position is set directly per-frame rather than via
 					// TryPosition, whose DoCollideObj guard (PHAICharacter.cpp:36)
 					// refuses to advance the body while a dynamic contact exists.
-					//
-					// Player-dummy proxies are NOT driven here — their body
-					// position is set by CRemotePhysSync::make_interpolation
-					// (curve-sampled SetPosition + 3D SetVelocity) from the
-					// CProxyStalker::UpdateCL override.
-					if (!xrr_is_player_dummy(ID()))
-						mc->SetPosition(NET_Last.p_pos);
+					mc->SetPosition(NET_Last.p_pos);
 				}
 			}
 
 			if (g_Alive())
 			{
-				if (!xrr_is_mirror_npc(ID()) && !xrr_is_player_dummy(ID()))
+				if (!xrr_is_mirror_npc(ID()))
 				{
 					START_PROFILE("stalker/client_update/sight_manager")
 						VERIFY(!m_pPhysicsShell);
@@ -1398,8 +1381,8 @@ void CAI_Stalker::shedule_Update(u32 DT)
 
 			if (xrr_is_mirror_npc(ID()))
 			{
-				// NPC mirror only — player proxies (CProxyStalker) override shedule_Update
-				// and never reach this path.
+				// NPC mirror only — player-dummy avatars are CActor-derived and
+				// never reach this path at all (different class hierarchy).
 				if (g_Alive())
 				{
 					START_PROFILE("stalker/schedule_update/mirror_inventory_owner")

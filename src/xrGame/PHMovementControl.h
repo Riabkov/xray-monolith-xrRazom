@@ -156,10 +156,6 @@ public:
 
 public:
 	void AllocateCharacterObject(CharacterType type);
-	// xrRazom: replace the allocated (not yet Created) character with the
-	// vanilla-MP remote-actor body (CPHActorCharacter, single_game=false).
-	// Player proxies only — see implementation comment.
-	void xrr_AllocateMpActorCharacter();
 	void DeleteCharacterObject();
 	void CreateCharacter();
 	void DestroyCharacter();

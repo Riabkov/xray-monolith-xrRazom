@@ -7,7 +7,6 @@
 #include "../core/xrr_lua_call.h"   // xrr_str_to_u64
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_sync.h"
-#include "../player/xrr_proxy_stalker.h"
 #include "../player/xrr_peer_avatar.h"
 #include "Level.h"
 #include "Actor.h"
@@ -225,30 +224,22 @@ static u32 lua_players_peer_local_id_by_conn(XrrPlayersFacade*, u32 conn)
 //   strapped  — weapon slung on back, synced FLAG_STRAPPED (the dummy keeps the
 //               strapped weapon as its active item, so active_item() alone
 //               misreports "weapon in hand")
-// Dual dispatch (CXrrPeerAvatar OR CProxyStalker) — both classes coexist
-// behind the avatar_use_actor_class flag until Stage 4 unhook.
 static bool lua_players_proxy_safemode(XrrPlayersFacade*, u32 local_id)
 {
     if (!g_pGameLevel) return false;
     CObject* obj = Level().Objects.net_Find(static_cast<u16>(local_id));
     // CActor::is_safemode() covers CXrrPeerAvatar natively (it IS a CActor —
     // the wire write already goes through the same m_bSafemode member).
-    if (auto* actor = smart_cast<CActor*>(obj))
-        return actor->is_safemode();
-    if (auto* proxy = smart_cast<CProxyStalker*>(obj))
-        return proxy->xrr_safemode();
-    return false;
+    auto* actor = smart_cast<CActor*>(obj);
+    return actor && actor->is_safemode();
 }
 
 static bool lua_players_proxy_strapped(XrrPlayersFacade*, u32 local_id)
 {
     if (!g_pGameLevel) return false;
     CObject* obj = Level().Objects.net_Find(static_cast<u16>(local_id));
-    if (auto* avatar = smart_cast<CXrrPeerAvatar*>(obj))
-        return avatar->xrr_weapon_strapped();
-    if (auto* proxy = smart_cast<CProxyStalker*>(obj))
-        return proxy->xrr_weapon_strapped();
-    return false;
+    auto* avatar = smart_cast<CXrrPeerAvatar*>(obj);
+    return avatar && avatar->xrr_weapon_strapped();
 }
 
 static void lua_players_send_give_item(XrrPlayersFacade*, pcstr target_netid_str,
@@ -316,8 +307,8 @@ static pcstr lua_players_get_peer_faction(XrrPlayersFacade*, pcstr nickname)
 // and PeerDb writes also only happen host-side (xrr_rpc_player_sync.cpp:229),
 // so any nickname/health lookup keyed by PeerDb returns empty on peers. The
 // avatar entity, by contrast, exists symmetrically on both sides with
-// CInventoryOwner::m_game_name populated at spawn. CEntityAlive-level so both
-// avatar classes (CProxyStalker / CXrrPeerAvatar) resolve.
+// CInventoryOwner::m_game_name populated at spawn. CEntityAlive-level so any
+// CXrrPeerAvatar resolves.
 static CEntityAlive* resolve_dummy_at_index(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);

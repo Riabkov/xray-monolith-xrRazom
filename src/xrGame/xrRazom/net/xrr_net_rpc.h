@@ -348,11 +348,10 @@ enum class XrrMsgType : u8
     // shell count for ONE actor (the local player), sourced from the same
     // CWeaponMagazined::OnShot chokepoint (xrr_on_weapon_shot → note_actor_shot).
     // Routing mirrors PLAYER_STATE: peer → host (host relays to the other peers),
-    // host → all. Receiver resolves the sender's dummy (resolve_dummy_object,
-    // class-agnostic — CProxyStalker or CXrrPeerAvatar) and replays the exact
-    // count via the shared fire_mirror_shells — the SAME path mirror NPCs use.
-    // Replaces the lossy shot_delta on PLAYER_STATE's PLAYER_SHOTS bit + the
-    // old proxy-only rising-credit reconstruction (one source of truth).
+    // host → all. Receiver resolves the sender's dummy (resolve_dummy_object)
+    // and replays the exact count via the shared fire_mirror_shells — the SAME
+    // path mirror NPCs use. Replaces the lossy shot_delta that PLAYER_STATE's
+    // PLAYER_SHOTS bit used to carry (one source of truth).
     // Payload: u64 sender_netid, u8 shells.
     ACTOR_SHOTS           = 0x7E,
 

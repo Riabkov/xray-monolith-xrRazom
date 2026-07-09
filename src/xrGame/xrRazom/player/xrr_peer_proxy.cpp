@@ -219,8 +219,6 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
             const u64 owner_netid = player_dummy_peer_netid(host_id);
             if (owner_netid == 0) continue;  // not registered yet — skip
 
-            // Class-agnostic reads: CProxyStalker and CXrrPeerAvatar are both
-            // CGameObject + CInventoryOwner.
             CGameObject*     go   = smart_cast<CGameObject*>(o);
             CInventoryOwner* iown = smart_cast<CInventoryOwner*>(o);
             if (!go || !iown) continue;
@@ -475,10 +473,10 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
         register_proxy_spawn_weapon(proxy_id, active_slot, weapon_section);
 
     // Force online immediately — on revisited levels the alife update loop has
-    // 100+ entities queued for switch_online from the level load burst.  The proxy
+    // 100+ entities queued for switch_online from the level load burst.  The avatar
     // would sit behind them for several seconds, dropping every PLAYER_STATE packet
     // in the meantime. Calling switch_online here triggers Process_spawn in the
-    // same frame, so the CProxyStalker CObject exists before the next RPC dispatch.
+    // same frame, so the CObject exists before the next RPC dispatch.
     if (auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(se))
         alife->switch_online(dyn);
 

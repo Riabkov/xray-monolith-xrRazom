@@ -98,7 +98,6 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
 	CInventoryOwner* inv_owner_from = smart_cast<CInventoryOwner*>(from);
 	CAI_Stalker* stalker_from = smart_cast<CAI_Stalker*>(from);
 	CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(to);
-	const bool from_is_proxy = stalker_from && stalker_from->is_proxy_player();
 
 	//вычисление изменения репутации и рейтинга пока ведется
 	//только для актера
@@ -115,7 +114,7 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
 	{
 	case ATTACK:
 		{
-			if (actor || from_is_proxy)
+			if (actor)
 			{
 				//учитывать ATTACK и FIGHT_HELP, только если прошло время
 				//min_attack_delta_time
@@ -145,7 +144,7 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
 			{
 				bool bDangerScheme = false;
 				const CEntityAlive* stalker_enemy = stalker->memory().enemy().selected();
-				if ((actor || from_is_proxy) && stalker_enemy)
+				if (actor && stalker_enemy)
 				{
 					const CInventoryOwner* const_inv_owner_from = inv_owner_from;
 					if (stalker_enemy->human_being())
@@ -188,8 +187,7 @@ void RELATION_REGISTRY::Action(CEntityAlive* from, CEntityAlive* to, ERelationAc
 				//сталкер при нападении на членов своей же группировки отношения не меняют
 				//(считается, что такое нападение всегда случайно)
 				// change relation only for pairs actor->stalker, do not use pairs stalker->stalker
-				// xrRazom: proxy players are treated as players, not NPCs
-				bool stalker_attack_team_mate = stalker && stalker_from && !from_is_proxy;
+				bool stalker_attack_team_mate = stalker && stalker_from;
 				if (delta_goodwill && !stalker_attack_team_mate)
 				{
 					//изменить отношение ко всем членам атакованой группы (если такая есть)

@@ -2,7 +2,7 @@
 #include "pch_script.h"
 #include "xrr_mirror_apply.h"
 #include "xrr_mirror_helpers.h"
-#include "../player/xrr_player_lean.h"
+#include "xrr_mirror_lean.h"
 #include "../ai/xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
@@ -257,10 +257,8 @@ void fire_mirror_shells(XrrNetManager* mgr, CInventoryOwner* st, u8 shells)
     }
 }
 
-// One source of truth for both call sites that used to smart_cast<CProxyStalker*>
-// (xrr_ai_broadcast.cpp's scope tier, xrr_net_manager.cpp's crow-bubble extension).
-// A class-agnostic CInventoryOwner read covers CProxyStalker AND CXrrPeerAvatar
-// identically, so this isn't a proxy/avatar dispatch — it's a simplification.
+// One source of truth for both call sites (xrr_ai_broadcast.cpp's scope
+// tier, xrr_net_manager.cpp's crow-bubble extension).
 bool xrr_dummy_is_scoped(CObject* dummy)
 {
     auto* iown = smart_cast<CInventoryOwner*>(dummy);
@@ -862,12 +860,10 @@ void xrr_apply_npc_state_bulk(lua_State* L, XrrReader& rd)
                 polter->ability()->update_frame();
         }
 
-        // Install upper-body bone callbacks so the mirror tilts its spine when
-        // aiming in danger state instead of only rotating its head. Idempotent
-        // and self-heals once kinematics is loaded; same callbacks used for
-        // player dummies (lean is always 0 here, only the danger-state pitch
-        // contribution is used).
-        xrr_install_player_lean(obj);
+        // Install upper-body bone callbacks so the mirror's spine rolls with
+        // its NET_Last.o_torso.roll (Q/E lean data) instead of staying rigid.
+        // Idempotent and self-heals once kinematics is loaded.
+        xrr_install_mirror_lean(obj);
 
         // Apply health directly (for HUD indicators). Guard on g_Alive(): the
         // reliable NPC_DIED already ran Die() → SetfHealth(-1) and built the

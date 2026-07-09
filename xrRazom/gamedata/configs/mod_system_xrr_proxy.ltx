@@ -1,83 +1,8 @@
-; Player-proxy creature sections for xrRazom peer mirroring.
-;
-; Each variant inherits sim_default_stalker_0 and overrides character_profile so the
-; spawned NPC takes its <community> from the corresponding faction profile and ships
-; with empty <supplies> (no strip-churn for default supplies in the first ~1s).
-;
-; Profile resolution (vanilla npc_profile.xml + character_desc_general_actor.xml):
-;   default         → stalker_general_default     → community = stalker
-;   actor_stalker   → actor_stalker               → community = actor_stalker
-;   actor_bandit    → actor_bandit                → community = actor_bandit
-;   ...
-;
-; The host-side proxy gets community = actor_<peer_faction>, mirroring the host actor's
-; own community (set by faction-select via db.actor:set_character_community("actor_"..faction)).
-; This makes engine community-relations treat the peer mirror like a second player of
-; that faction — friendly factions back the mirror, hostile factions engage it.
-;
-; All other LTX-side properties (spec_rank, fire dispersion, etc.) are inherited
-; from sim_default_stalker_0 unchanged.
-;
-; Physics box overrides: stalker capsule (radius 0.20) is 33% narrower than the
-; actor capsule (radius 0.30). Match actor dimensions so the proxy pushes objects
-; with the same footprint as the real player.
-
-[stalker_xrr_proxy_base]:sim_default_stalker_0
-class             = AI_PXSTL
-ph_box0_center    = 0.0, 0.90, 0.0
-ph_box0_size      = 0.30, 0.90, 0.30
-ph_box1_center    = 0.0, 0.67, 0.0
-ph_box1_size      = 0.35, 0.67, 0.30
-ph_mass           = 94
-
-; Fallback for unknown / pre-faction-select peers — community = stalker.
-[stalker_xrr_proxy]:stalker_xrr_proxy_base
-character_profile = default
-
-[stalker_xrr_proxy_stalker]:stalker_xrr_proxy_base
-character_profile = actor_stalker
-
-[stalker_xrr_proxy_bandit]:stalker_xrr_proxy_base
-character_profile = actor_bandit
-
-[stalker_xrr_proxy_dolg]:stalker_xrr_proxy_base
-character_profile = actor_dolg
-
-[stalker_xrr_proxy_freedom]:stalker_xrr_proxy_base
-character_profile = actor_freedom
-
-[stalker_xrr_proxy_csky]:stalker_xrr_proxy_base
-character_profile = actor_csky
-
-[stalker_xrr_proxy_ecolog]:stalker_xrr_proxy_base
-character_profile = actor_ecolog
-
-[stalker_xrr_proxy_army]:stalker_xrr_proxy_base
-character_profile = actor_army
-
-[stalker_xrr_proxy_monolith]:stalker_xrr_proxy_base
-character_profile = actor_monolith
-
-[stalker_xrr_proxy_renegade]:stalker_xrr_proxy_base
-character_profile = actor_renegade
-
-[stalker_xrr_proxy_killer]:stalker_xrr_proxy_base
-character_profile = actor_killer
-
-[stalker_xrr_proxy_greh]:stalker_xrr_proxy_base
-character_profile = actor_greh
-
-[stalker_xrr_proxy_isg]:stalker_xrr_proxy_base
-character_profile = actor_isg
-
-[stalker_xrr_proxy_zombied]:stalker_xrr_proxy_base
-character_profile = actor_zombied
-
 ; ── Actor-avatar pivot (docs/plans/xrr_actor_avatar_pivot.md) ────────────────
-; Stage 4 unhook: the [xrrazom] avatar_use_actor_class coexistence switch that
-; used to pick CProxyStalker vs the avatar is gone — proxy_section_for_faction
-; (xrr_peer_proxy.cpp) now returns the avatar section unconditionally, and
-; CProxyStalker itself is being retired in this same series of commits.
+; Stage 4 unhook: CProxyStalker (the former player-proxy creature — this file
+; used to hold its per-faction stalker_xrr_proxy_* sections) has been retired.
+; The CActor-derived peer avatar below is now the only spawn path
+; (proxy_section_for_faction in xrr_peer_proxy.cpp returns it unconditionally).
 
 ; CActor-derived peer avatar (class CXrrPeerAvatar). Inherits the full [actor]
 ; parameter set (camera, conditions, immunities, damage) — the class reads them

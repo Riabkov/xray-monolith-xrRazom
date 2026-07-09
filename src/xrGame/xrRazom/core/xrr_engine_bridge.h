@@ -67,16 +67,6 @@ bool xrr_corpse_drag_release();
 // actor info-portion lookups, only ever reached for a player-dummy target).
 bool xrr_arena_walkin_active();
 
-class CAI_Stalker;
-
-// Called from CStalkerAnimationManager::update_impl, between the PEER_ANIM
-// (play_script) layer and the stalker global/split body path. For a player-proxy
-// (CProxyStalker) it drives the body with the ported CActor::g_SetAnimation
-// (legs/torso/head from the synced mstate) and returns true so the stalker body
-// selection is skipped. Returns false for every other stalker (NPC mirrors and
-// host-owned NPCs keep their normal path unchanged).
-bool xrr_proxy_drive_body_anim(CAI_Stalker* stalker);
-
 // Returns true when the friendly-fire / PvP MCM toggle is on. When true, player
 // dummies are NOT marked invulnerable to peer-local damage — peer's bullets and
 // other local hit sources land on the proxy normally. Real damage propagation
@@ -169,8 +159,8 @@ void xrr_mirror_forget(u16 local_id);
 // client-only objects with no CSE). No-op on peer / solo / no session.
 void xrr_send_entity_released(u16 host_id);
 
-// Returns the squared distance from `pos` to the nearest connected peer's avatar
-// (CProxyStalker), or -1.f when there is nothing to add — i.e. on a peer process,
+// Returns the squared distance from `pos` to the nearest connected peer's
+// avatar, or -1.f when there is nothing to add — i.e. on a peer process,
 // in single-player, or on a host with no peers. Reads a per-frame cache refreshed
 // in XrrNetManager::update (no net_Find / no Lua), so it's cheap to call once per
 // scheduled NPC. Used by CCustomMonster::shedule_Scale to extend the engine's
@@ -923,7 +913,7 @@ void xrr_host_restock_schedule(u16 npc_id);
 // Resolve a host_id (peer's authoritative entity id) to the local CObject
 // that mirrors / represents it on this machine.  Tries (in order):
 //   1. NPC mirror registry (CAI_Stalker / CBaseMonster mirrors)
-//   2. Player dummy registry (CProxyStalker — the remote player's avatar)
+//   2. Player dummy registry (the remote peer's avatar)
 //   3. Identity fallback (Level().Objects.net_Find(host_id))
 // Returns nullptr if none resolves.  Used by the mirror-side per-frame aim
 // override (CAI_Stalker::UpdateCL) to convert AI_AIM_TARGET host ids into
@@ -933,7 +923,7 @@ CObject* xrr_resolve_aim_target(u16 host_id);
 
 // ── Player-proxy nameplate render ───────────────────────────────────────────
 //
-// Draw nameplates over all live CProxyStalker peers (icon + nickname +
+// Draw nameplates over all live peer avatars (icon + nickname +
 // distance). Called from CLevel::OnRender immediately after Game().OnRender()
 // — the slot is post-physics and pre-RT-swap so the head-bone projection
 // matches the same Device.mFullTransform the world was drawn with. Moving

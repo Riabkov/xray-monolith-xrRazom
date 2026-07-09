@@ -5,12 +5,9 @@
 #include "../core/xrr_buf.h"
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../mirror/xrr_mirror_registry.h"
-#include "../player/xrr_proxy_stalker.h"
-#include "../player/xrr_peer_avatar.h"   // dual dispatch: CProxyStalker or CXrrPeerAvatar per handler
-#include "../physics/xrr_remote_phys_sync.h"
+#include "../player/xrr_peer_avatar.h"
 #include "../player/xrr_player_sync.h"  // xrr_player_sync_send_full, xrr_player_inventory_send_now
 #include "../core/xrr_lua_call.h"
-#include "../player/xrr_player_lean.h"  // xrr_install_player_lean
 #include "../sync/xrr_world_items.h"
 #include "../sync/xrr_tag_sync.h"
 #include "../sync/xrr_chat.h"
@@ -50,8 +47,7 @@ static void relay_reliable_to_others(XrrNetManager* mgr, HSteamNetConnection sen
 }
 
 // One-way lag estimate from the GNS connection ping (round-trip / 2), clamped.
-// Mirrors the proxy path's inline computation in handle_player_state's
-// PLAYER_PHYS block; the avatar branch uses it to size CrPr prediction steps.
+// Used to size the avatar's CrPr prediction steps.
 static u32 gns_lag_ms(HSteamNetConnection sender)
 {
     SteamNetConnectionRealTimeStatus_t status{};
@@ -65,8 +61,7 @@ static u32 gns_lag_ms(HSteamNetConnection sender)
     return 0;
 }
 
-// Sender netid → this process's live CObject for that player's avatar
-// (CProxyStalker or CXrrPeerAvatar — callers class-dispatch).
+// Sender netid → this process's live CObject for that player's avatar.
 static CObject* resolve_dummy_object(XrrNetManager* mgr, u64 sender_netid, const char* tag)
 {
     u16 client_id;
@@ -100,8 +95,8 @@ static CObject* resolve_dummy_object(XrrNetManager* mgr, u64 sender_netid, const
 
 // ── PLAYER_STATE ─────────────────────────────────────────────────────────────
 
-// Common PLAYER_STATE epilogue (proxy and avatar paths): host relay + PeerDb
-// capture, and the peer's one-shot initial full-state reply to the host.
+// Common PLAYER_STATE epilogue: host relay + PeerDb capture, and the peer's
+// one-shot initial full-state reply to the host.
 static void finish_player_state(XrrNetManager* mgr, HSteamNetConnection sender,
                                 const xr_vector<u8>& raw, u64 sender_netid,
                                 u16 mask, const Fvector& pos, float body_yaw,
@@ -144,7 +139,7 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
     u8 weapon_state = 0, weapon_substate = 0;
     bool have_vel = false;
 
-    // PLAYER_PHYS slice (consumed by CRemotePhysSync).
+    // PLAYER_PHYS slice.
     Fvector     phys_prev_pos{ 0, 0, 0 };
     Fvector     phys_lin_vel { 0, 0, 0 };
     Fquaternion phys_quat;   phys_quat.x = phys_quat.y = phys_quat.z = 0.f; phys_quat.w = 1.f;
@@ -198,127 +193,30 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
         phys_quat.z     = rd.r_f32(); phys_quat.w     = rd.r_f32();
         have_phys = true;
     }
-    (void)radiation;  // not yet applied to proxy — sync wire-format only
+    (void)phys_prev_pos;  // parsed for wire-format symmetry only — never applied
+    (void)vtier;          // parsed for wire-format symmetry only — not read by the avatar
+    (void)radiation;      // not yet applied to the avatar — sync wire-format only
 
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    CObject* dummy_obj = resolve_dummy_object(mgr, sender_netid, "PLAYER_STATE");
+    // CXrrPeerAvatar consumes the delta through the native remote-actor
+    // pipeline (NET/NET_A → interpolation → g_SetAnimation). The flags byte
+    // drives safemode + zoom natively (m_bSafemode / IsZoomed — the exact
+    // inputs g_SetAnimation reads).
+    CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(
+        resolve_dummy_object(mgr, sender_netid, "PLAYER_STATE"));
+    if (!avatar || !avatar->g_Alive()) return;
 
-    // Actor-avatar pivot: CXrrPeerAvatar consumes the same delta through the
-    // native remote-actor pipeline (NET/NET_A → interpolation → g_SetAnimation).
-    // The flags byte drives safemode + zoom natively (m_bSafemode / IsZoomed —
-    // the exact inputs g_SetAnimation reads); lean install / weapon-state
-    // puppeting below remain proxy-only until their avatar stages land
-    // (docs/plans/xrr_actor_avatar_pivot.md).
-    if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(dummy_obj))
-    {
-        if (!avatar->g_Alive()) return;
-        avatar->apply_player_state(mask, pos, body_yaw, torso_yaw, torso_pitch,
-                                   torso_roll, health, mstate, flags, slot,
-                                   have_vel, vel,
-                                   have_phys, phys_quat, phys_lin_vel,
-                                   gns_lag_ms(sender));
-        // Reload puppet (same channel the proxy consumes): hold the sender's
-        // eReload + substate so multi-phase reloads match the real length.
-        if (mask & AI_WEAPON_STATE)
-            avatar->apply_weapon_state(weapon_state, weapon_substate);
-        finish_player_state(mgr, sender, raw, sender_netid, mask, pos, body_yaw,
-                            torso_yaw, health, radiation);
-        return;
-    }
-
-    CProxyStalker* proxy = smart_cast<CProxyStalker*>(dummy_obj);
-    if (!proxy || !proxy->g_Alive()) return;
-
-    // Proxy is always invulnerable to local damage — its health is host-
-    // authoritative (applied via SetfHealth below). Re-assert idempotently in case
-    // a local script cleared it. set_invulnerable_direct: the regular setter now
-    // blocks local writes on player-dummy proxies (host-authoritative flag — see
-    // CCustomMonster::invulnerable).
-    proxy->set_invulnerable_direct(true);
-
-    u32 local_ts = Level().timeServer();
-    if (!proxy->NET.empty() && local_ts <= proxy->NET.back().dwTimeStamp)
-        local_ts = proxy->NET.back().dwTimeStamp + 1;
-
-    apply_net_update(proxy, mask, pos, body_yaw, torso_yaw, torso_pitch, torso_roll, health, local_ts);
-
-    // Single source of truth for proxy health: drive the entity condition from the
-    // replicated value so every GetfHealth() consumer (HUD roster, engine) sees live
-    // damage instead of spawn-time max. NPC mirrors do the same (xrr_mirror_apply.cpp).
-    // Clamp strictly >0: the proxy is a Local() CAI_Stalker, so the per-frame
-    // `Local() && !g_Alive()` auto-kill (entity_alive.cpp) would locally KillEntity it
-    // if a streamed 0 landed here — invulnerable() gates Hit(), NOT SetfHealth. Death
-    // stays exclusively on the reliable PLAYER_DIED edge (apply_death).
-    if ((mask & AI_HEALTH) && proxy->g_Alive())
-        proxy->SetfHealth(_max(health, EPS));
-
-    if (have_vel)
-        proxy->apply_remote_velocity(vel);
-
-    // PLAYER_PHYS → feed the predicted-state pipeline.  AI_POS provides the
-    // authoritative current position; PLAYER_PHYS adds the rest of the
-    // SPHNetState slice needed by CRemotePhysSync.
-    if (have_phys && (mask & AI_POS))
-    {
-        SPHNetState state{};
-        state.position           = pos;
-        // Match vanilla MP (Actor_Network.cpp:476) and PHYS_STATE_BULK:
-        // collapse previous_position to position on receive. INVARIANT: never
-        // feed the ~60ms-old wire phys_prev_pos here — set_State's body
-        // interpolation divides (pos - prev_pos) by fixed_step (~16ms), so the
-        // inflated tangent lets ODE sink the proxy into terrain.
-        state.previous_position  = pos;
-        state.linear_vel         = phys_lin_vel;
-        state.quaternion         = phys_quat;
-        state.previous_quaternion= phys_quat;
-        state.enabled            = true;
-
-        // camDir from peer's torso yaw/pitch — vanilla CActor uses
-        // cameras[cam_active]->vDirection; we mirror what the previous
-        // per-frame proxy drive did (ai_stalker.cpp:1206-1208).
-        Fvector cam_dir;
-        cam_dir.setHP(torso_yaw, -torso_pitch);
-
-        // Query GNS for the connection's current ping (round-trip).  One-way
-        // lag estimate ≈ ping/2.  Matches vanilla MP M_CL_UPDATE handler's
-        // dTime semantics (Level_network_messages.cpp:187-198): the
-        // predicted-state pipeline uses this to run NumSteps ODE steps
-        // forward, "catching up" to current host time from peer's reported
-        // (lag_ms-old) state.  On LAN ping≈0 → NumSteps=0 (degenerates to
-        // unconditional set_State, no prediction).  On internet the
-        // NumSteps>0 prediction restores push strength by giving control_force
-        // headroom to ramp body velocity instead of re-clamping every 50ms.
-        u32 lag_ms = 0;
-        {
-            SteamNetConnectionRealTimeStatus_t status{};
-            if (SteamNetworkingSockets()->GetConnectionRealTimeStatus(sender, &status, 0, nullptr) == k_EResultOK
-                && status.m_nPing > 0)
-            {
-                // Clamp absurdly-high ping reports — Level.cpp caps m_dwNumSteps
-                // at 10 anyway but we'd rather not feed CalcNumSteps junk.
-                int ping = status.m_nPing;
-                if (ping > 400) ping = 400;
-                lag_ms = u32(ping) / 2u;
-            }
-        }
-
-        proxy->remote_phys_sync().on_net_physic(state, /*p_accel*/vel, cam_dir, local_ts, lag_ms);
-    }
-
-    xrr_install_player_lean(proxy);
-
-    if (mask & AI_FLAGS)
-        proxy->apply_flags(flags, slot, vtier, mstate);
-
-    // Reload-animation puppet: hold the host's reload phase/substate so multi-
-    // phase (shotgun) reloads match the real reload's length. Runs after
-    // apply_flags so the FLAG_RELOAD edge (which sets eReload) lands first; also
-    // fires standalone when only the substate advanced (FLAG_RELOAD unchanged).
+    avatar->apply_player_state(mask, pos, body_yaw, torso_yaw, torso_pitch,
+                               torso_roll, health, mstate, flags, slot,
+                               have_vel, vel,
+                               have_phys, phys_quat, phys_lin_vel,
+                               gns_lag_ms(sender));
+    // Reload puppet: hold the sender's eReload + substate so multi-phase
+    // reloads match the real reload's length.
     if (mask & AI_WEAPON_STATE)
-        proxy->apply_weapon_state(weapon_state, weapon_substate);
-
+        avatar->apply_weapon_state(weapon_state, weapon_substate);
     finish_player_state(mgr, sender, raw, sender_netid, mask, pos, body_yaw,
                         torso_yaw, health, radiation);
 }
@@ -365,21 +263,17 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
     {
         if (CObject* obj = Level().Objects.net_Find(client_id))
         {
-            if (CProxyStalker* proxy = smart_cast<CProxyStalker*>(obj))
-                proxy->apply_equipped(visual.c_str(), weapon.c_str(), active_slot,
-                                      addon_state, fire_mode_index, gl_mode,
-                                      detector.c_str(), torch_sec.c_str(), torch_on);
-            else if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(obj))
-                // Visual + active weapon/addons + fire/GL mode + detector/
-                // binoc/PDA (mesh attach + PDA device pose). Torch puppeting
-                // for the avatar is still Stage 3 (ensure_torch's fresh-spawn
-                // path is CCustomMonster-gated).
+            // Visual + active weapon/addons + fire/GL mode + detector/binoc/PDA
+            // (mesh attach + PDA device pose). Torch puppeting for the avatar
+            // is still Stage 3 (ensure_torch's fresh-spawn path is
+            // CCustomMonster-gated).
+            if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(obj))
                 avatar->apply_equipped(visual.c_str(), weapon.c_str(),
                                        active_slot, addon_state,
                                        fire_mode_index, gl_mode,
                                        detector.c_str());
             else
-                Msg("![xrRazom] PLAYER_EQUIPPED: id %u (peer %llu) resolved to non-proxy '%s' — dropped",
+                Msg("![xrRazom] PLAYER_EQUIPPED: id %u (peer %llu) resolved to non-avatar '%s' — dropped",
                     client_id, sender_netid, obj->cNameSect().c_str());
         }
         else
@@ -435,14 +329,9 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    // Class-agnostic dummy resolve: the grenade-spawn half is shared by proxy
-    // and actor-class avatar; only the stalker throw animation is proxy-bound.
-    CGameObject* dummy = smart_cast<CGameObject*>(
+    CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(
         resolve_dummy_object(mgr, sender_netid, "PLAYER_GRENADE_THROW"));
-    if (!dummy) return;
-    CProxyStalker*  proxy  = smart_cast<CProxyStalker*>(dummy);
-    CXrrPeerAvatar* avatar = proxy ? nullptr : smart_cast<CXrrPeerAvatar*>(dummy);
-    if (!proxy && !avatar) return;
+    if (!avatar) return;
 
     char sec_buf[128];
     xrr_copy_strview(sec_buf, section);
@@ -455,10 +344,7 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
         // Peer receiving relayed payload: grenade_id IS the host's canonical id.
         // Drain registers the mirror_map(host_id → peer_local_id) entry after
         // spawn so PHYS_STATE_BULK and TELE_GRAB land correctly.
-        if (proxy)
-            proxy->apply_grenade_throw(sec_buf, grenade_id, origin, velocity);
-        else
-            avatar->apply_grenade_throw(sec_buf, grenade_id, origin, velocity);
+        avatar->apply_grenade_throw(sec_buf, grenade_id, origin, velocity);
         return;
     }
 
@@ -467,20 +353,17 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     // grenade synchronously so we know its host-canonical id for the LINK
     // echo + relay re-stamp.  Enqueue a Phase-2-only PendingPeerGrenade so
     // the drain activates the physics shell once net_Find resolves the new
-    // entity.  Throw animation drives independently: stalker torso puppet for
-    // the proxy, native missile-state pose for the avatar.
+    // entity.  Throw animation drives independently via the native
+    // missile-state pose.
 
-    if (proxy)
-        proxy->drive_throw_animation(sec_buf);
-    else
-        avatar->drive_throw_pose(sec_buf);
+    avatar->drive_throw_pose(sec_buf);
 
     CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!a) return;
 
     CSE_Abstract* se = a->spawn_item(sec_buf, origin,
-                                     dummy->ai_location().level_vertex_id(),
-                                     dummy->ai_location().game_vertex_id(),
+                                     avatar->ai_location().level_vertex_id(),
+                                     avatar->ai_location().game_vertex_id(),
                                      u16(-1), true);
     if (!se) return;
 
@@ -502,10 +385,10 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     e.section         = sec_buf;
     e.pos             = origin;
     e.vel             = velocity;
-    e.lvid            = dummy->ai_location().level_vertex_id();
-    e.gvid            = dummy->ai_location().game_vertex_id();
+    e.lvid            = avatar->ai_location().level_vertex_id();
+    e.gvid            = avatar->ai_location().game_vertex_id();
     e.entity_id       = u16(host_grenade_id);
-    e.initiator_id    = dummy->ID();
+    e.initiator_id    = avatar->ID();
     e.host_grenade_id = 0;
     e.deadline_ms     = Device.dwTimeGlobal + 500u;
     mgr->mirrors().enqueue_grenade(std::move(e));
@@ -617,13 +500,10 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    CObject* dummy_obj = resolve_dummy_object(mgr, sender_netid, "PLAYER_DIED");
-    if (CProxyStalker* proxy = smart_cast<CProxyStalker*>(dummy_obj))
-        proxy->apply_death();
-    else if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(dummy_obj))
-        avatar->apply_death();
-    else
-        return;
+    CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(
+        resolve_dummy_object(mgr, sender_netid, "PLAYER_DIED"));
+    if (!avatar) return;
+    avatar->apply_death();
 
     if (mgr->is_host())
         mgr->relay_player_state_to_all_except(sender, raw);
@@ -964,17 +844,12 @@ static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection se
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
 
-    // Class-agnostic resolve: item-use/gesture mirroring is shared. The proxy
-    // plays the full stalker script-anim channel (body puppet + item prop);
-    // the avatar plays the motion as its native one-shot torso overlay — clips
-    // the actor OMF set lacks are silently skipped (sound still plays below).
-    CGameObject* dummy = smart_cast<CGameObject*>(
+    // The avatar plays the motion as its native one-shot torso/full-body
+    // overlay — clips the actor OMF set lacks are silently skipped (sound
+    // still plays below).
+    CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(
         resolve_dummy_object(mgr, sender_netid, "PEER_ANIM"));
-    CProxyStalker*  proxy  = smart_cast<CProxyStalker*>(dummy);
-    CXrrPeerAvatar* avatar = proxy ? nullptr : smart_cast<CXrrPeerAvatar*>(dummy);
-    if (!proxy && !avatar) return;
-    if (proxy && !proxy->g_Alive()) return;
-    if (avatar && !avatar->g_Alive()) return;
+    if (!avatar || !avatar->g_Alive()) return;
 
     char motion_buf[128];
     xrr_copy_strview(motion_buf, motion);
@@ -982,20 +857,17 @@ static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection se
     char item_buf[128];
     xrr_copy_strview(item_buf, item_sv);
 
-    if (proxy)
-        proxy->play_peer_anim(motion_buf, flags, duration, item_buf);
-    else
-        avatar->play_use_anim(motion_buf, flags, duration, item_buf);
+    avatar->play_use_anim(motion_buf, flags, duration, item_buf);
 
     if (sound.len > 0)
     {
         lua_pushlstring(L, sound.ptr, sound.len);
-        Fvector p = dummy->Position();
+        Fvector p = avatar->Position();
         lua_createtable(L, 0, 3);
         lua_pushnumber(L, p.x); lua_setfield(L, -2, "x");
         lua_pushnumber(L, p.y); lua_setfield(L, -2, "y");
         lua_pushnumber(L, p.z); lua_setfield(L, -2, "z");
-        lua_pushnumber(L, dummy->ID());
+        lua_pushnumber(L, avatar->ID());
         xrr_lua_call_safe(L, "OnPlaySound", 3);
     }
 
@@ -1059,12 +931,11 @@ static void handle_peer_push(XrrReader& rd)
 // Reliable per-shell fire for a player's dummy — the player counterpart to NPC
 // mirror NPC_SHOTS. Routed like PLAYER_STATE: a peer's shells reach the host,
 // which relays them to the other peers; the host's own shells fan out via
-// send_rpc_all. Each receiver resolves the sender's dummy (CProxyStalker OR
-// CXrrPeerAvatar — fire_mirror_shells is CInventoryOwner-level) and replays the
-// exact count. For the avatar the whole chain is native: inventory Action →
-// FireStart → state_Fire (muzzle flash / sound / shells / tracers), bullets
-// damage-free via SendHitAllowed's non-control-actor gate, fire torso pose via
-// g_SetAnimation's eFire case.
+// send_rpc_all. Each receiver resolves the sender's dummy (fire_mirror_shells
+// is CInventoryOwner-level) and replays the exact count. The whole chain is
+// native: inventory Action → FireStart → state_Fire (muzzle flash / sound /
+// shells / tracers), bullets damage-free via SendHitAllowed's non-control-
+// actor gate, fire torso pose via g_SetAnimation's eFire case.
 static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
                                const xr_vector<u8>& raw)
 {

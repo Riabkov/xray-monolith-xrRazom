@@ -414,8 +414,6 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
         const u16 client_id    = kv.second;
 
         CObject* obj = Level().Objects.net_Find(client_id);
-        // Class-agnostic: CProxyStalker and CXrrPeerAvatar are both
-        // CEntityAlive; only Position()/g_Alive() are used below.
         CEntityAlive* dummy = smart_cast<CEntityAlive*>(obj);
         if (!dummy || !dummy->g_Alive()) continue;
 
@@ -526,9 +524,9 @@ static void write_player_state(XrrWriter& w, u64 snetid, u16 mask, const XrrPlay
         w.w_f32(s.vel.z);
     }
     // PLAYER_PHYS slice: previous position + body linear velocity + quaternion.
-    // Consumed by CRemotePhysSync::on_net_physic to build an SPHNetState that
-    // feeds the host's predicted-state pipeline. Position field reuses AI_POS
-    // (only prev_pos + lin_vel + quat ship here).
+    // Consumed by CXrrPeerAvatar::apply_player_state's net_update_A (CActorMP's
+    // native NET_A/CrPr pipeline). Position field reuses AI_POS (only prev_pos +
+    // lin_vel + quat ship here).
     if (mask & PLAYER_PHYS)
     {
         w.w_f32(s.phys_prev_pos.x); w.w_f32(s.phys_prev_pos.y); w.w_f32(s.phys_prev_pos.z);

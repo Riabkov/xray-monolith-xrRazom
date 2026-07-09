@@ -273,11 +273,6 @@ public:
 	void DropItemSendMessage(CObject* O);
 	bool bfCheckForNodeVisibility(u32 dwNodeID, bool bIfRyPick = false);
 	virtual ALife::ERelationType tfGetRelationType(const CEntityAlive* tpEntityAlive) const;
-	virtual bool is_proxy_player() const { return false; }
-	// CProxyStalker overrides to expose its remote-velocity sample.  Default
-	// returns false → callers fall back to NET-sample-delta derivation.  Used
-	// by the velocity-feed block in UpdateCL.
-	virtual bool get_remote_velocity(Fvector& /*out*/) const { return false; }
 	virtual const SRotation Orientation() const;
 	virtual const MonsterSpace::SBoneRotation& head_orientation() const;
 

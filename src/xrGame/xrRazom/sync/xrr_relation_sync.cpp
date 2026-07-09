@@ -23,7 +23,7 @@
 #include "alife_graph_registry.h"
 #include "alife_graph_registry_inline.h"
 #include "xrServer_Objects_ALife_Monsters.h"
-#include "ai/stalker/ai_stalker.h"          // CAI_Stalker / is_proxy_player (personal-goodwill walk)
+#include "ai/stalker/ai_stalker.h"          // CAI_Stalker (personal-goodwill walk)
 #include "../../xrEngine/xr_object_list.h"  // Level().Objects walk
 #include "xrr_sync_uid.h"                    // xrr_uid_for_host_id (stable wire key for mirror NPCs)
 
@@ -82,7 +82,7 @@ void xrr_snapshot_proxy_relations(u16 proxy_id, PeerPlayerData& pd)
         CObject* o = Level().Objects.o_get_by_iterator(i);
         if (!o) continue;
         CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
-        if (!st || st->ID() == proxy_id || st->is_proxy_player()) continue;
+        if (!st || st->ID() == proxy_id) continue;
 
         const RELATION_DATA* rel =
             RELATION_REGISTRY::relation_registry().registry().objects_ptr(st->ID());
@@ -221,7 +221,7 @@ void xrr_send_relation_sync(u16 proxy_id)
             CObject* o = Level().Objects.o_get_by_iterator(i);
             if (!o) continue;
             CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
-            if (!st || st->ID() == proxy_id || st->is_proxy_player()) continue;
+            if (!st || st->ID() == proxy_id) continue;
 
             // Effective goodwill (GetGoodwill), not the raw map entry — so the
             // actor-inherited fallback (xrr_proxy_goodwill_fallback) reaches the
@@ -711,8 +711,8 @@ void xrr_handle_disguise_mirror(XrrReader& rd)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || mgr->is_host()) return;   // host→peer only
 
-    // Map the player's netid to this client's local copy of that player (a CProxyStalker
-    // mirror). u16(-1) = not mirrored here; never our own actor.
+    // Map the player's netid to this client's local copy of that player (the
+    // peer avatar). u16(-1) = not mirrored here; never our own actor.
     const u16 local_id = mgr->player_dummy_client_id(player_netid);
     if (local_id == u16(-1)) return;
     if (CActor* a = Actor(); a && a->ID() == local_id) return;

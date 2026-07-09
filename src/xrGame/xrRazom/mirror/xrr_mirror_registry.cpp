@@ -6,7 +6,7 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_perf_stats.h"   // crow_forced / sched_bubble counters
 #include "../ai/xrr_ai_broadcast.h"   // alive-NPC registry — crow-set population
-#include "../player/xrr_player_lean.h"
+#include "xrr_mirror_lean.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_sync_uid.h"
 #include "../../xrEngine/xr_object_list.h"  // net_Find — crow-set rebuild
@@ -137,7 +137,7 @@ void MirrorRegistry::remove_client(u16 client_id)
         }
     }
 
-    xrr_invalidate_player_lean(client_id);
+    xrr_invalidate_mirror_lean(client_id);
 
     m_client_ids.erase(client_id);
 
@@ -225,7 +225,7 @@ void MirrorRegistry::move_to_dead(u32 host_id)
     // xrr_on_entity_die must see is_mirror()==false during Die() so it doesn't misreport
     // the peer as the killer. Keep the id mapping in the dead table so corpse container
     // sync can still translate host->client ids (client_id_including_dead).
-    xrr_invalidate_player_lean(client_id);
+    xrr_invalidate_mirror_lean(client_id);
     m_client_ids.erase(client_id);
     m_client_to_host.erase(client_id);
     m_last_flags.erase(client_id);
@@ -282,7 +282,7 @@ void MirrorRegistry::clear()
     // net_Stop/Unload destroys the live CObjects for free on quit/transition.
 
     for (u16 cid : m_client_ids)
-        xrr_invalidate_player_lean(cid);
+        xrr_invalidate_mirror_lean(cid);
 
     m_client_ids.clear();
     m_uid_to_client.clear();

@@ -259,8 +259,6 @@ void xrr_on_object_net_spawn(CGameObject* obj)
             const u64 owner_netid = mgr->player_dummy_peer_netid(dummy_id);
             if (owner_netid != 0)
             {
-                // Class-agnostic reads: CProxyStalker and CXrrPeerAvatar are
-                // both CGameObject + CInventoryOwner.
                 if (auto* iown = smart_cast<CInventoryOwner*>(obj))
                 {
                     pcstr weapon_sec  = "";

@@ -10,7 +10,6 @@
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_perf_stats.h"   // always-on workload counters (docs/plans/perf/10)
 #include "../player/xrr_player_sync.h"
-#include "../player/xrr_player_lean.h"
 #include "../mirror/xrr_mirror_helpers.h"  // xrr_dummy_is_scoped — scope crow tier
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_squad_sync.h"
@@ -298,9 +297,9 @@ void XrrNetManager::set_friendly_fire(bool enabled)
     Msg("[xrRazom] friendly_fire = %s", enabled ? "on" : "off");
 
     // FF gates only whether player→player hits are relayed as authoritative damage
-    // to the target peer (see CProxyStalker::Hit / xrr_relay_npc_hit_to_peer). Proxies
-    // stay permanently invulnerable to local damage either way, so there is nothing
-    // to re-apply on the spawned avatars here.
+    // to the target peer (see CXrrPeerAvatar::Hit / xrr_relay_npc_hit_to_peer).
+    // Avatars stay permanently invulnerable to local damage either way, so there
+    // is nothing to re-apply on the spawned avatars here.
 }
 static pcstr xrr_lookup_dummy_name(u16 client_id)
 {
@@ -1047,14 +1046,11 @@ void XrrNetManager::register_player_dummy(u64 peer_netid, u32 host_id, u16 clien
 {
     m_dummies.add(peer_netid, host_id, client_id);
 
-    // Player dummies (proxies) are mirror-registry members for AI suppression /
-    // NET interp, but carry no sync-uid: their lifecycle is proxy spawn/teardown
+    // Player dummies are mirror-registry members for AI suppression / NET
+    // interp, but carry no sync-uid: their lifecycle is avatar spawn/teardown
     // (release_player_dummy → remove by host id), never ENTITY_RELEASED. uid=0.
     m_mirrors.add(0, host_id, client_id);
     m_players.register_id(static_cast<u16>(host_id), client_id);
-
-    if (g_pGameLevel)
-        xrr_install_player_lean(Level().Objects.net_Find(client_id));
 
     // Guard the marker on owner existence — see set_draw_player_marks. The proxy
     // se_object is normally live here (the mirror spawn that triggered this drain

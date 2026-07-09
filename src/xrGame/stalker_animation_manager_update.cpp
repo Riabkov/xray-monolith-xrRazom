@@ -233,13 +233,6 @@ void CStalkerAnimationManager::update_impl()
 	if (play_script())
 		return;
 
-	// xrRazom: player-proxy avatars drive the body with a ported
-	// CActor::g_SetAnimation (legs/torso/head from the synced mstate) instead of
-	// the stalker movement-manager selection. Layered under PEER_ANIM above and
-	// over the stalker path below. Returns false (no-op) for every other stalker.
-	if (xrr_proxy_drive_body_anim(&object()))
-		return;
-
 	if (play_global())
 		return;
 

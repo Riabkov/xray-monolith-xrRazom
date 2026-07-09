@@ -323,14 +323,9 @@
     <ClInclude Include="net\xrr_send_channel.h" />
     <!-- player/ -->
     <ClCompile Include="player\xrr_player_manager.cpp" />
-    <ClCompile Include="player\xrr_proxy_stalker.cpp" />
     <ClCompile Include="player\xrr_peer_avatar.cpp" />
-    <ClCompile Include="player\xrr_proxy_anim.cpp" />
-    <ClCompile Include="player\xrr_peer_anim.cpp" />
     <ClInclude Include="player\xrr_player_manager.h" />
-    <ClInclude Include="player\xrr_proxy_stalker.h" />
     <ClInclude Include="player\xrr_peer_avatar.h" />
-    <ClInclude Include="player\xrr_proxy_anim.h" />
     <!-- ai/ -->
     <ClCompile Include="ai\xrr_ai_broadcast.cpp" />
     <ClInclude Include="ai\xrr_ai_broadcast.h" />
@@ -339,6 +334,7 @@
     <ClCompile Include="mirror\xrr_device_torso.cpp" />
     <ClCompile Include="mirror\xrr_mirror_apply.cpp" />
     <ClCompile Include="mirror\xrr_mirror_detector.cpp" />
+    <ClCompile Include="mirror\xrr_mirror_lean.cpp" />
     <ClCompile Include="mirror\xrr_mirror_prop.cpp" />
     <ClCompile Include="mirror\xrr_mirror_registry.cpp" />
     <ClCompile Include="mirror\xrr_mirror_spawn.cpp" />
@@ -356,16 +352,12 @@
     <ClInclude Include="mirror\xrr_device_torso.h" />
     <ClInclude Include="mirror\xrr_mirror_apply.h" />
     <ClInclude Include="mirror\xrr_mirror_helpers.h" />
+    <ClInclude Include="mirror\xrr_mirror_lean.h" />
     <ClInclude Include="mirror\xrr_mirror_registry.h" />
     <ClInclude Include="mirror\xrr_npc_inventory_queue.h" />
     <!-- player/ (sync) -->
-    <ClCompile Include="player\xrr_player_lean.cpp" />
     <ClCompile Include="player\xrr_player_sync.cpp" />
-    <ClInclude Include="player\xrr_player_lean.h" />
     <ClInclude Include="player\xrr_player_sync.h" />
-    <!-- physics/ -->
-    <ClCompile Include="physics\xrr_remote_phys_sync.cpp" />
-    <ClInclude Include="physics\xrr_remote_phys_sync.h" />
     <!-- sync/ -->
     <ClCompile Include="sync\xrr_alife_send.cpp" />
     <ClCompile Include="sync\xrr_grenade_send.cpp" />
