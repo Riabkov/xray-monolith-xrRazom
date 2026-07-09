@@ -484,10 +484,41 @@ them were bugs (see the findings doc for each: the `xrr_on_entity_die`
 CActor-bail, the `EmitJoinSync` section-prefix check, the PDA ranking-loop
 comment, `xrr_player_lean.cpp`'s aim-pitch gate). Confirmed and recorded the
 full bucket-(b) Stage-4 deletion list (not deleted yet — awaiting bucket-(a)
-in-game verification per the unhook rules). One open item needing a user call:
-`xrr_peer_anim.cpp`'s full-body script-anim gestures (guitar/harmonica/sleep)
-have no avatar equivalent — accepted gap for now, same category as other
-Stage-1 accepted gaps.
+in-game verification per the unhook rules).
+
+**Round 2 (2026-07-09, user-directed, uncommitted):** the full-body
+script-anim gap (guitar/harmonica/eat/sleep/dinamit — `xrr_peer_anim.cpp`,
+previously "accepted gap") is now CLOSED, not deferred. New `CActor` virtual
+`xrr_full_body_motion()` (mirrors `xrr_device_torso_motion`'s pattern)
+consulted at the top of `g_SetAnimation`: when valid, presets
+`M_legs = M_torso = M_head` to the same clip — the identical mechanism
+vanilla already uses for missile-throw states, not a new invention. Every
+downstream selection block that could clobber it is guarded on
+`!M_full.valid()`. `CXrrPeerAvatar::play_use_anim` now branches on the
+motion's `bone_or_part` exactly like the proxy did. `xrr_peer_anim.cpp` is
+now fully superseded (safe to delete at Stage 4, no functional gap left).
+Full writeup: `docs/plans/xrr_proxy_unhook_sweep_findings.md`'s "Closed since
+round 1" section. Separately confirmed with the user: the strapped-weapon
+back-sling visual gap (no visible strapped weapon on either the proxy or the
+avatar) is a pre-existing, already-documented limitation — not something
+this round introduced or was asked to fix; the `xrr_weapon_strapped()`
+accessor added in round 1 is Lua-bookkeeping only (NPC greet reactions), not
+a visual. Stage-3 candidate via `CWeapon::strapped_mode` if ever scheduled.
+
+**Known non-blocking side issue reported by user (2026-07-09), NOT a
+regression from rounds 1-2:** occasionally an observed peer's torso snaps to
+aim in a direction that doesn't match where that peer is actually looking —
+intermittent, no repro steps, seen "from time to time." User's call: record
+and move on rather than chase it now (no logs from an occurrence exist yet).
+When it recurs, capture the approximate time and grab both host + Sandbox
+peer logs from that session for the `peer-session-triager` agent — candidate
+suspects to check first: wire torso_yaw/pitch negation edge cases in
+`apply_player_state`, a stale/out-of-order PLAYER_STATE packet transiently
+applying an old torso angle before self-correcting, or a shared/static camera
+value analogous to the round-7 `cam_yaw_prev`/`cam_pitch_prev` bug (that one
+was fixed via an `xrr_is_player_dummy` gate in `ActorCameras.cpp` — worth
+checking whether any sibling static in the same file/family still leaks
+across instances for torso specifically). Not investigated yet.
 
 ## Stage 0 implementation notes (2026-07-08)
 

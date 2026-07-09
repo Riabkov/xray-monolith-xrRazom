@@ -127,15 +127,34 @@ they're harmless — recorded here so a future sweep doesn't re-flag them:
   unhook** regardless — it's shared with NPC mirrors (`xrr_mirror_apply.cpp`,
   `xrr_mirror_registry.cpp`), only the proxy-specific install call site dies.
 
+## Closed since round 1 (2026-07-09, uncommitted — user directed the fix)
+
+- **`xrr_peer_anim.cpp`'s full-body script-anim gestures migrated to the
+  avatar, not left as an accepted gap.** `CProxyStalker::play_peer_anim`
+  routed full-skeleton motions (guitar/harmonica/eat/sleep/dinamit —
+  `bone_or_part != torso-partition`) through
+  `CStalkerAnimationManager::add_script_animation`, a stalker-only manager
+  `CActor` has no equivalent of. Rather than port that manager, added a new
+  `CActor` virtual `xrr_full_body_motion()` (default invalid, mirrors the
+  existing `xrr_device_torso_motion` pattern) consulted at the top of
+  `g_SetAnimation`: when valid it presets `M_legs = M_torso = M_head` to the
+  same clip — the IDENTICAL mechanism vanilla already uses for missile-throw
+  states (`M_torso = M_legs = M_head = TW->all_attack_X`), not a new
+  invention. Every per-part selection block downstream that could otherwise
+  clobber it (legs chain, relaxed-gait/sprint overrides, climb-torso block,
+  the detector/PDA device-torso override) was guarded with the same
+  `!M_full.valid()` check. `CXrrPeerAvatar::play_use_anim` now branches on
+  the motion's `bone_or_part` exactly like the proxy did, routing full-body
+  clips to the new override (duration-based release, no manual `PlayCycle` —
+  the native `m_current_legs/torso/head` diffing picks it up automatically,
+  same as the device-torso mechanism) and torso-partition clips to the
+  existing one-shot overlay. Each branch clears the other's stale state
+  first so a superseding call never gets silently blocked by a leftover
+  hold. `xrr_peer_anim.cpp` itself is now fully superseded — safe to delete
+  at Stage 4 with no remaining functional gap.
+
 ## Still open — genuinely needs either in-game testing or a design call
 
-- **`xrr_peer_anim.cpp`'s full-body script-anim branch** (guitar/harmonica/
-  eat/sleep/dinamit gestures, `BI_NONE` motions routed through
-  `add_script_animation`) has NO avatar equivalent — `play_use_anim` always
-  does a torso-only one-shot overlay. A present clip would be misapplied
-  (torso overlay instead of a true full-body freeze) rather than silently
-  skipped. Accepted Stage-1-style gap for now, same category as "no strapped
-  weapon visual" — flag if these specific peer gestures matter for testing.
 - **AFK push mechanic architectural question**: now migrated to be
   class-agnostic, but worth an in-game check whether a real `CActor`-derived
   avatar already gets natural ODE actor-actor collision/push (vanilla-aligned
