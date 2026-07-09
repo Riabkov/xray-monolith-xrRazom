@@ -967,6 +967,15 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     CObject* actor = Level().CurrentEntity();
     if (!actor) return;
 
+    // xrRazom: PeerDb tracks ONLY the local player's inventory. CActor::OnItemDrop
+    // fires for a peer avatar too (CXrrPeerAvatar is a CActor, no override), so an
+    // avatar drop would mis-attribute an INV_ITEM_OP REMOVE to the peer's PeerDb
+    // (unknown-pid drift-recovery storm). Skip only a KNOWN non-actor owner — at
+    // drop time H_Parent may already be cleared, and a null owner must still fall
+    // through so a legit local drop is never suppressed.
+    if (CObject* parent = item->object().H_Parent())
+        if (Actor() && parent->ID() != Actor()->ID()) return;
+
     pcstr section = item->object().cNameSect().c_str();
     if (!section || !section[0]) return;
 
@@ -1058,6 +1067,15 @@ void xrr_on_actor_item_take(CInventoryItem* item)
 
     pcstr section = item->object().cNameSect().c_str();
     if (!section || !section[0]) return;
+
+    // xrRazom: PeerDb tracks ONLY the local player's inventory. CXrrPeerAvatar is
+    // a CActor and does NOT override OnItemTake, so CActor::OnItemTake fires for a
+    // peer avatar too — without this owner check the avatar's fallback-spawned
+    // weapon/detector is mis-attributed here as the local peer's item, poisoning
+    // PeerDb and duplicating the host's gear into the peer's inventory on every
+    // rejoin. Same owner guard the mutation bridges use (xrr_actor_owned_item).
+    CObject* parent = item->object().H_Parent();
+    if (!parent || !Actor() || parent->ID() != Actor()->ID()) return;
 
     const u16 obj_id       = item->object().ID();
     const u32 peer_item_id = static_cast<u32>(obj_id);
