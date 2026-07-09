@@ -300,7 +300,9 @@ bool CWeaponMagazined::TryReload()
 {
 	if (m_pInventory)
 	{
-		if (IsGameTypeSingle() && ParentIsActor())
+		// xrRazom: ParentIsLocalActor — a peer avatar's mirrored weapon running
+		// dry must not fire the LOCAL player's no-ammo callback.
+		if (IsGameTypeSingle() && ParentIsLocalActor())
 		{
 			int AC = GetSuitableAmmoTotal();
 			Actor()->callback(GameObject::eWeaponNoAmmoAvailable)(lua_game_object(), AC);

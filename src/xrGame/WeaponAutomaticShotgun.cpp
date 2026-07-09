@@ -210,7 +210,7 @@ void CWeaponAutomaticShotgun::switch2_StartReload()
 
 void CWeaponAutomaticShotgun::switch2_AddCartgidge()
 {
-	if (ParentIsActor()) Actor()->callback(GameObject::eWeaponNoAmmoAvailable)(lua_game_object(), GetSuitableAmmoTotal());
+	if (ParentIsLocalActor()) Actor()->callback(GameObject::eWeaponNoAmmoAvailable)(lua_game_object(), GetSuitableAmmoTotal());  // xrRazom: not for peer avatars
 	PlaySound("sndAddCartridge", get_LastFP());
 	PlayAnimAddOneCartridgeWeapon();
 	SetPending(TRUE);
