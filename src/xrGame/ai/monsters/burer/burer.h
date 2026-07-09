@@ -177,3 +177,6 @@ DECLARE_SCRIPT_REGISTER_FUNCTION
 };
 
 bool actor_is_reloading_weapon();
+// xrRazom: same check against a peer avatar enemy — its mirrored weapon state
+// is live on the host (WPN_STATE_EDGE). False for anything not a player dummy.
+bool xrr_dummy_is_reloading_weapon(const CEntityAlive* enemy);

@@ -589,3 +589,17 @@ bool actor_is_reloading_weapon()
 
 	return false;
 }
+
+// xrRazom: peer-avatar counterpart of actor_is_reloading_weapon (see burer.h)
+bool xrr_dummy_is_reloading_weapon(const CEntityAlive* enemy)
+{
+	if (!enemy || !xrr_is_player_dummy(enemy->ID()))
+		return false;
+
+	CActor* pA = const_cast<CActor*>(smart_cast<const CActor*>(enemy));
+	if (!pA)
+		return false;
+
+	CWeapon* const w = smart_cast<CWeapon*>(pA->inventory().ActiveItem());
+	return w && w->GetState() == CWeapon::eReload;
+}

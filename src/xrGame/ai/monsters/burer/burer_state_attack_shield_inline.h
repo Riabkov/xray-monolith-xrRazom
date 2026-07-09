@@ -93,6 +93,9 @@ bool CStateBurerShield<Object>::check_completion()
 		if (actor_is_reloading_weapon())
 			return true;
 	}
+	// xrRazom: same early shield drop against a reloading peer avatar
+	else if (xrr_dummy_is_reloading_weapon(enemy))
+		return true;
 
 	if (!object->EnemyMan.get_enemy())
 		return true;
