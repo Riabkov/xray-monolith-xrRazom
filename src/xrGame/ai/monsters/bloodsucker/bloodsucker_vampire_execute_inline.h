@@ -189,7 +189,11 @@ bool CStateBloodsuckerVampireExecuteAbstract::check_start_conditions()
 	if (object->CControlledActor::is_controlling())
 		return false;
 
-	bool is_actor = !!smart_cast<CActor const*>(enemy);
+	// xrRazom: identity, not type — a peer avatar is a CActor subtype too, and it
+	// must take the proxy path (xrr_on_vampire_start to its owner), never the
+	// local-actor path, whose initialize()/cleanup() hijack the HOST's own
+	// input/HUD/inventory.
+	bool is_actor = (enemy == Actor());
 	bool is_proxy = !is_actor && xrr_is_player_dummy(enemy->ID());
 
 	if (is_actor)
