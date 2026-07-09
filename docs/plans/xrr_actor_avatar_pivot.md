@@ -169,7 +169,7 @@ Remaining known gap reported by test: no strapped weapon on the avatar's back
 accepted Stage-1 gap; the vanilla-aligned future mechanism is CWeapon
 strapped_mode (the stalker strap path) driven on holster, Stage 3 candidate.
 
-## Stage 1 round 6 (2026-07-09): aim/zoom + safemode reflection (uncommitted)
+## Stage 1 round 6 (2026-07-09): aim/zoom + safemode reflection (committed 0053a8482)
 
 Rounds 1-5 committed (e22c90669 weapon-arm fix, 6758fad7f relaxed stance,
 2a8ab5129 docs). Weapons + stance user-verified in test 4; user then targeted:
@@ -203,12 +203,141 @@ also rides FLAG_AIM.
 Test 5 result: zoom ✓, safemode pose ✓ but body not RELAXED — the proxy
 treated safemode as full relaxed posture (norm_torso_<slot>_*_1 lowered-arms
 overlay + relaxed _1 legs), vanilla TW->safemode only lowers the weapon.
-Ported natively (uncommitted): xrr_relaxed gate extended to
+Ported natively (committed 0053a8482): xrr_relaxed gate extended to
 `!ActiveItem() || m_bSafemode`; armed eIdle (non-knife) tries
 xrr_relaxed_torso_motion(ka, W->animation_slot(), idx) with TW->safemode
 fallback, guards identical to the proxy (not zoomed / not sprint / not
 crouch); helper generalized to take the anim slot (0 = fists). Knife/
 grenade/artefact keep the ready stance — proxy parity.
+
+## Stage 1 round 7 (2026-07-09): leg snap + host HUD twitch + avatar shooting
+
+Rounds 1-6 COMMITTED (…, 0053a8482 zoom/safemode, 78792b5a7 docs) after test 6
+verified zoom + relaxed safemode. Three polish items (committed: fix
+a9ae7b130 = items 1-2, feat ff57bbe7a = item 3 + rounds 7b-7d below):
+
+1. **Stationary-turn leg snap — root cause found.** Vanilla never interpolates
+   model yaw (Actor_Network.cpp:1276 is commented out in vanilla); legs move
+   only when g_sv_Orientate copies NET_Last.o_model. But NET_Last refreshes
+   ONLY in PH_B_CrPr, which arms exclusively off the PLAYER_PHYS slice — and
+   the sender pairs PHYS with AI_POS, which a STATIONARY actor never ships. A
+   standing turn streamed fresh AI_YAW while g_sv_Orientate read a stale
+   NET_Last: torso tracked (written directly), legs froze, next PHYS slice
+   snapped them by the accumulated angle. Fix: apply_player_state refreshes
+   `NET_Last = N` right after process_packet (N carries current-value
+   fallbacks, so it is exactly what PH_B_CrPr would assign). Legs now step at
+   AI_YAW delta cadence (~2°) with the mcTurn shuffle anim from wire mstate.
+2. **Host first-person hands twitch after peer join — root cause found.** The
+   #SM+ HUD-sway block at the tail of CActor::cam_Update uses function-STATIC
+   cam_yaw_prev / cam_pitch_prev / freelook_last_frame — shared across ALL
+   actor instances. The avatar (a full CActor running cam_Update, unlike the
+   old proxy) overwrote them with its camera angles every frame, so the local
+   player's pass measured (own yaw − avatar yaw) → fFPCamYaw/PitchMagnitude
+   spiked → hands twitched on turns. Fix: dummies skip the block
+   (xrr_is_player_dummy gate, ActorCameras.cpp; their fFPCam* members are
+   never read — HUD inertia reads the local Actor()'s). Everything else in
+   cam_Update is per-instance members (verified fPrevCamPos /
+   current_ik_cam_shift / vPrevCamDir are members).
+3. **Avatar shooting (muzzle flash / sound / shells / tracers).** ACTOR_SHOTS
+   was resolve_proxy-only. fire_mirror_shells + MirrorRegistry::refill_weapon
+   widened CAI_Stalker* → CInventoryOwner* (everything used lives there);
+   handle_actor_shots resolves via resolve_dummy_object at
+   CEntityAlive/CInventoryOwner level. The avatar chain is fully native:
+   inventory().Action(kWPN_FIRE) → FireStart → state_Fire per-shell effects;
+   bullets are damage-free WITHOUT new gates — vanilla SendHitAllowed already
+   returns false for any CActor that is not CurrentControlEntity (the same
+   role the xrr_is_mirror_npc gate plays for stalker mirrors); shot camera
+   effector goes to the avatar's own per-instance Cameras(); misfire guard
+   e9d07c0ab already covers dummies.
+
+Retest: stationary turn on either side → legs follow with turn animation, no
+snap; host hands steady on turns with peer connected; peer/host fire → other
+side sees muzzle flash + hears shot + shells eject; NO double damage on NPCs
+(SendHitAllowed) and no recoil on the OBSERVER's screen.
+
+Test 7 results: leg snap FIXED, hands twitch FIXED. Shooting: one shot made
+the observer's dummy fire CONTINUOUSLY + no reload animation. Round 7b fixes:
+
+1. **Continuous fire = ACTOR_SHOTS echo loop.** xrr_on_weapon_shot's local-
+   player branch was `smart_cast<CActor*>(parent)` — a CLASS test ("is CActor
+   ≠ is the player" again). The avatar's replayed shells re-entered the hook,
+   were rebroadcast as the OBSERVER's own shots, replayed on the other side,
+   and the echo self-sustained. Fix = identity re-gate `pA == Actor()`
+   (xrr_ai_broadcast.cpp:570) — the exact Stage-2 re-gate pattern. The old
+   proxy never hit this because CProxyStalker isn't a CActor.
+2. **Reload puppet for avatars.** AI_WEAPON_STATE (already on the wire and
+   consumed by the proxy) now drives CXrrPeerAvatar::apply_weapon_state —
+   same raw SetState(eReload)+SetReloadState puppet as the proxy (weapon's
+   own reload machine is mistimed and short-circuits on a full mag);
+   g_SetAnimation reads GetState()/GetReloadState() natively for the reload
+   torso phases. Release on any non-reload state delta (guarded: only from
+   eReload, ACTOR_SHOTS may own eFire); slot-switch-in-flight wedge kept.
+   Reload sound (user request): raw SetState skips switch2_Reload's
+   PlayReloadSound, so the puppet plays it via a minimal public wrapper
+   (CWeaponMagazined::xrr_play_reload_sound) on the BEGIN edge only —
+   positional 3D at the weapon (GetHUDmode false). Tri-state phase sounds
+   (open/add/close) not split out — one reload sound per reload.
+
+Test 8: shooting/sounds/reload all VERIFIED. New finding: underbarrel GL shot
+replays as a REGULAR rifle shot on the dummy. Round 7c:
+
+- gl_mode was ALREADY synced (PLAYER_EQUIPPED carries fire_mode + gl_mode;
+  sender re-ships on change, xrr_player_sync.cpp:1070) — the avatar's MVP
+  apply_equipped simply DROPPED both. First instinct (new wire flag on
+  ACTOR_SHOTS + proto bump) was WRONG — user pointed at the existing sync.
+- Fix: avatar apply_equipped now takes fire_mode + gl_mode and applies them
+  proxy-style (SetFireMode + SetGrenadeLauncherMode on ActiveItem); the
+  deferred-equip drain's CProxyStalker gate widened to CInventoryOwner.
+- Test 9 (effects-only GL replay): launch sound but no grenade/explosion.
+  WRONG TURN, reverted: a parallel "cosmetic rocket" layer (xrr_replay_gl_launch
+  + a cosmetic-explosive registry in xrr_destroyable_sync suppressing the
+  ENTIRE blast in CExplosive::Explode) was built without finding the EXISTING
+  GL sync — the two-sources-of-truth smell, and actively wrong: the existing
+  target-aware blast gate deliberately lets NPC damage flow (host-authoritative
+  when the host replays a peer's launch); suppressing the whole blast would
+  have killed NPC damage from peer GL fire.
+
+Round 7d (final, in ff57bbe7a): ride the EXISTING system (commits 5648373a6 +
+02ebe5159, proxy-era): gl_mode on PLAYER_EQUIPPED → ACTOR_SHOTS →
+fire_mirror_shells → refill_weapon (GL override fills the swapped-in GL mag +
+re-attaches the rocket; PerformSwitchGL also attaches one at mode entry) →
+inventory Action(kWPN_FIRE) → grenade-mode Action → a REAL local LaunchGrenade
+on the observer. Damage was ALREADY avatar-correct: register_player_dummy puts
+dummies in the mirror registry, so Explode's xrr_is_mirror_npc(Initiator())
+gates hold (frag suppression + target-aware blast: NPC damage local, player
+damage only via PEER_ACTOR_HIT). Avatars fell out of this chain at exactly two
+"is CActor ≠ is the player" inversions, both fixed:
+
+1. Grenade-mode Action's safemode block (WeaponMagazinedWGrenade.cpp:295) —
+   `ParentIsActor() && Actor()->is_safemode()` cleared the OBSERVER's safemode
+   and dropped the launch → `ParentIsLocalActor()` (5th site of that gate).
+2. LaunchGrenade's firer_is_mirror aim branch casts CCustomMonster (NET_Last
+   torso formula) — an avatar fell to flat `XFORM().k` (no pitch). Avatars keep
+   `get_LastFD()` instead: their weapon XFORM is natively hand-bone-driven
+   (UpdateFireDependencies_internal: vLastFD = weapon XFORM +Z), unlike
+   script-animated proxies whose LastFD was zero. Zero-magnitude fallback to
+   XFORM().k kept. (CActor::g_fireParams is unusable for dummies — it reads the
+   LOCAL g_player_hud pick.)
+
+  Kept from 7c: fire_mode/gl_mode applied in avatar apply_equipped + deferred
+  drain (CInventoryOwner-wide). Reverted: xrr_replay_gl_launch +
+  xrr_play_gl_shot_effects, the cosmetic-explosive registry
+  (xrr_destroyable_sync + engine bridge + Explosive.cpp edits), and the pre-arm
+  RefillMagazineForMirror calls (redundant — mode entry attaches the rocket,
+  refill_weapon re-arms per shell). Wire-neutral, no proto bump.
+
+Adjacent fix found while auditing: HAND grenades (PLAYER_GRENADE_THROW — the
+CMissile::Throw channel, which GL never touches) resolved via proxy-only
+resolve_proxy, so avatar-era peer hand grenades were silently dropped on
+receive. Handler widened to resolve_dummy_object: the spawn half
+(PendingPeerGrenade enqueue, initiator-ID'd for Explode's mirror gates) is
+class-agnostic — CXrrPeerAvatar::apply_grenade_throw added (enqueue only);
+drive_throw_animation stays proxy-gated (avatar missile puppeting = accepted
+Stage-1 gap: grenade flies + explodes, no arm swing).
+
+  NOTE (accepted gap): RPG7/RG6/SSRS have the same CCustomMonster-else-XFORM
+  aim pattern — avatars firing those aim flat but work; same 3-line fix if
+  ever measured to matter.
 
 ## Stage 0 implementation notes (2026-07-08)
 
