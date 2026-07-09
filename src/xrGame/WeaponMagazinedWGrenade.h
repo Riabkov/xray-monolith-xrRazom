@@ -103,6 +103,14 @@ public:
 			PerformSwitchGL();
 	}
 
+	// xrRazom: the positional GL-toggle sound SwitchMode() plays. The peer-avatar
+	// receive path (apply_equipped) flips the mode via SetGrenadeLauncherMode/
+	// PerformSwitchGL directly — SwitchMode's force=false idle-gate would silently
+	// drop the switch on a busy avatar weapon, and PLAYER_EQUIPPED is edge-only
+	// (no retry). This restores just the audible feedback the observer was missing;
+	// PlayAnimModeSwitch/UpdateGrenadeVisibility are HUD-only (no-op off-HUD).
+	void xrr_play_gl_switch_sound() { PlaySound("sndSwitch", get_LastFP()); }
+
 	// xrRazom: mode-independent read of the two magazines. PerformSwitchGL swaps
 	// the primary and GL magazines (m_magazine <-> m_magazine2, m_ammoType <->
 	// m_ammoType2) but does NOT keep iAmmoElapsed2 in sync across the swap — so

@@ -385,7 +385,22 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
     {
         w->SetFireMode(static_cast<int>(fire_mode));
         if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
+        {
+            // Apply GL mode unconditionally (SetGrenadeLauncherMode → PerformSwitchGL,
+            // no idle-gate): PLAYER_EQUIPPED is edge-only with no heartbeat, so the
+            // flip must land the tick it arrives. Routing through SwitchMode/
+            // OnStateSwitch instead would hit SwitchMode's force=false idle-gate
+            // (eIdle && !IsPending) and silently drop the switch on a busy avatar
+            // weapon with no retry — permanently wrong barrel until the sender
+            // toggles again. On a real flip, add the positional sndSwitch feedback
+            // SwitchMode would play (the observer got a silent snap before); its
+            // other side effects (PlayAnimModeSwitch, UpdateGrenadeVisibility) are
+            // HUD-only and no-op for the third-person avatar.
+            const bool had_gl = glw->GetGrenadeLauncherMode();
             glw->SetGrenadeLauncherMode(gl_mode != 0);
+            if (glw->GetGrenadeLauncherMode() != had_gl)
+                glw->xrr_play_gl_switch_sound();
+        }
     }
 }
 

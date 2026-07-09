@@ -447,3 +447,59 @@ Files: `src/xrGame/xrRazom/player/xrr_peer_avatar.cpp` (receive),
 once + correctly positional; multi-stage shotgun reload phase timing
 unchanged (still shim-driven); GL-rifle reload sound in GL mode; observer's
 own safemode not cleared by a peer reload; solo unchanged.
+
+## GL-mode implementation (landed 2026-07-09, uncommitted — awaiting in-game test)
+
+Receive-side fix to `CXrrPeerAvatar::apply_equipped`'s `gl_mode` handling
+(the `PLAYER_EQUIPPED` sibling of the reload gap — see "Correction" section).
+Wire unchanged; no protocol bump. Companion prompt: `xrr_gl_mode_channel_prompt.md`.
+
+**Rule-3 design decision — resolved to "apply the flip unconditionally, add
+only the audible feedback" (the prompt's option 2), driven by two verified
+facts, not the naive OnStateSwitch route:**
+
+1. **The sender is edge-only with no heartbeat.** `xrr_player_sync_poll_equipped`
+   (`xrr_player_sync.cpp`) returns early when no equipped field changed —
+   `PLAYER_EQUIPPED` is sent *only* on change, never periodically. So a dropped
+   `gl_mode` is never retried; the "converge within one PLAYER_EQUIPPED cycle"
+   criterion **requires** the flip to land on the tick it arrives. This kills
+   every idle-gated approach (option 1 / naive `OnStateSwitch(eSwitch)`):
+   `SwitchMode`'s `force=false` gate (`eIdle == GetState() && !IsPending()`,
+   `WeaponMagazinedWGrenade.cpp:192`) would silently drop the switch on a busy
+   avatar weapon (mid reload-puppet → `IsPending()` true) with no retry —
+   permanently wrong barrel until the next unrelated equip change.
+2. **Only `sndSwitch` is meaningful feedback for a third-person avatar.** Of
+   `SwitchMode`'s three side effects beyond the flip: `PlaySound("sndSwitch",
+   get_LastFP())` is positional and audible; `PlayAnimModeSwitch` is a HUD
+   motion (invisible in third person, and its `SwitchState(eSwitch)` fallback
+   would risk a self-echo on the avatar weapon); `UpdateGrenadeVisibility`
+   early-returns on `!GetHUDmode()` (`WeaponMagazinedWGrenade.cpp:1072`) —
+   a no-op off-HUD. So the anim/visibility side effects are intentionally
+   omitted; the third-person grenade mesh is already handled by
+   `PerformSwitchGL`'s `SpawnRocket` (round-7d, unchanged).
+
+Implementation: the flip stays on the existing race-free path
+(`SetGrenadeLauncherMode` → `PerformSwitchGL`, no idle-gate, called every
+`apply_equipped` as before, internally guarded on `mode != m_bGrenadeMode`).
+The only addition is a positional `sndSwitch`, gated on an **actual** flip
+(compare `GetGrenadeLauncherMode()` before/after the setter) so unrelated
+`PLAYER_EQUIPPED` resends (torch/slot/addon change) don't spam the sound.
+New thin engine wrapper `CWeaponMagazinedWGrenade::xrr_play_gl_switch_sound()`
+(WeaponMagazinedWGrenade.h, mirrors `xrr_play_reload_sound`) so the avatar can
+reach the protected `PlaySound`.
+
+**Convergence note:** this is the documented receive-side prerequisite, not the
+end state. When the unified `SwitchState` edge channel lands (reliable +
+*ordered* delivery), the `eSwitch` edge replays through `OnStateSwitch` →
+`SwitchMode` — the idle-gate becomes safe *because ordering preserves the
+sender's idle precondition* (the sender can only toggle when its own weapon is
+idle, and ordered replay reproduces that idle transition before the eSwitch).
+The `gl_mode` absolute retires into the join-seed snapshot; this direct-apply
++ `xrr_play_gl_switch_sound` shim is easily removed. Nothing here ossifies the
+edge-only absolute as permanent.
+
+Files: `src/xrGame/xrRazom/player/xrr_peer_avatar.cpp` (`apply_equipped`),
+`src/xrGame/WeaponMagazinedWGrenade.h` (feedback wrapper). Test focus: peer
+toggles UGL repeatedly incl. mid-reload/mid-fire on the avatar — observer
+always converges to the correct barrel with an audible `sndSwitch`, never stuck
+on the wrong mode; no `sndSwitch` on unrelated equip changes; solo unchanged.
