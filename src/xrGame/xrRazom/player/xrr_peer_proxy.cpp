@@ -45,58 +45,20 @@ namespace {
 constexpr u8    PLANNER_PLAYER_DUMMY  = 254;  // marker so peer treats this as player avatar
 constexpr u8    PLANNER_NPC           = 255;  // generic NPC (real planner state filled by AI broadcast)
 
-// Per-faction proxy sections, defined in
-// xrRazom/gamedata/configs/mod_system_xrr_proxy.ltx (DLTX overlay).
-// Each variant inherits sim_default_stalker_0 with character_profile = actor_<faction>
-// so the proxy spawns with the peer's truthful community (`actor_<faction>`) and
-// empty <supplies>. The unsuffixed fallback uses character_profile=default
-// (community = stalker) for peers whose faction is unknown / pre-select.
-constexpr pcstr PROXY_SECTION_FALLBACK = "stalker_xrr_proxy";
-
 // Actor-avatar pivot (docs/plans/xrr_actor_avatar_pivot.md): CActor-derived
-// avatar section, one for all factions in Stage 0/1 (per-faction community is
-// a Stage 2 concern).
+// avatar section — the only spawn path since the Stage-4 unhook (per-faction
+// avatar community is a separate, still-open Stage 2 concern).
 constexpr pcstr AVATAR_SECTION = "xrr_avatar";
 
-// [xrrazom] avatar_use_actor_class — the pivot's master switch. LTX-resident so
-// it rides the config fingerprint CRC: a host/peer mismatch hard-rejects at
-// HELLO instead of desyncing spawn classes. Read once; pSettings is immutable
-// after startup.
-bool avatar_class_enabled()
+// Stage 4 unhook: this used to branch on the [xrrazom] avatar_use_actor_class
+// coexistence switch, falling back to a per-faction stalker_xrr_proxy_*
+// whitelist when it was off. CProxyStalker is being retired in this same
+// series of commits, so there is no fallback left to pick — the parameter
+// stays for call-site compatibility (a real per-faction avatar community is
+// still a Stage-2 TODO, at which point this stops being a constant).
+pcstr proxy_section_for_faction(pcstr /*faction*/)
 {
-    static const bool s_enabled =
-        pSettings && pSettings->line_exist("xrrazom", "avatar_use_actor_class")
-            ? !!pSettings->r_bool("xrrazom", "avatar_use_actor_class")
-            : false;
-    return s_enabled;
-}
-
-// Whitelist mirrors xrr_proxy LTX variants. Returns a pcstr backed by a thread-unsafe
-// static buffer — fine because all callers run on the host's main game thread. Faction
-// names match ui_mm_faction_select.script's table_faction keys (without "actor_" prefix).
-pcstr proxy_section_for_faction(pcstr faction)
-{
-    if (avatar_class_enabled()) return AVATAR_SECTION;
-
-    if (!faction || !faction[0]) return PROXY_SECTION_FALLBACK;
-
-    // Accept db.actor:character_community() ("actor_stalker") and the bare key ("stalker").
-    if (std::strncmp(faction, "actor_", 6) == 0) faction += 6;
-
-    static const char* const k_known[] = {
-        "stalker", "bandit", "dolg", "freedom", "csky", "ecolog",
-        "army", "monolith", "renegade", "killer", "greh", "isg", "zombied"
-    };
-    for (const char* k : k_known)
-    {
-        if (std::strcmp(faction, k) == 0)
-        {
-            static char s_buf[64];
-            std::snprintf(s_buf, sizeof(s_buf), "stalker_xrr_proxy_%s", k);
-            return s_buf;
-        }
-    }
-    return PROXY_SECTION_FALLBACK;
+    return AVATAR_SECTION;
 }
 
 // Stalker initial AI state for ALIFE_ONLINE_BULK. State stream corrects within ~33ms,

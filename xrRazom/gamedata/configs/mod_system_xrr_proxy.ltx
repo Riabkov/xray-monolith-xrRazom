@@ -73,14 +73,11 @@ character_profile = actor_isg
 [stalker_xrr_proxy_zombied]:stalker_xrr_proxy_base
 character_profile = actor_zombied
 
-; ── Actor-avatar pivot (Stage 0, docs/plans/xrr_actor_avatar_pivot.md) ───────
-; Master switch for the CActor-derived peer avatar. false = CProxyStalker
-; (current behaviour, byte-for-byte). Lives in LTX rather than MCM so it enters
-; the config fingerprint CRC — a host/peer mismatch hard-rejects at HELLO
-; instead of desyncing spawn classes. Read once by proxy_section_for_faction
-; (xrr_peer_proxy.cpp).
-[xrrazom]
-avatar_use_actor_class = true
+; ── Actor-avatar pivot (docs/plans/xrr_actor_avatar_pivot.md) ────────────────
+; Stage 4 unhook: the [xrrazom] avatar_use_actor_class coexistence switch that
+; used to pick CProxyStalker vs the avatar is gone — proxy_section_for_faction
+; (xrr_peer_proxy.cpp) now returns the avatar section unconditionally, and
+; CProxyStalker itself is being retired in this same series of commits.
 
 ; CActor-derived peer avatar (class CXrrPeerAvatar). Inherits the full [actor]
 ; parameter set (camera, conditions, immunities, damage) — the class reads them
