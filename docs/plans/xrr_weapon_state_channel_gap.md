@@ -213,14 +213,56 @@ if this pattern is being cleaned up systematically. `fire_mode` (single/
 burst/auto) remains correctly out of scope: confirmed genuinely local-only,
 no vanilla network path exists for it at all.
 
-## Non-goals
+## Investigated and rejected: generic event-bus relay
 
-This doc does **not** propose intercepting the engine's own
-`u_EventGen`/`u_EventSend`/`Level().Send()` call chain to relay
-`GE_WPN_STATE_CHANGE` packets directly over xrRazom's transport (the
-"ride the actual vanilla wire event" idea raised earlier in this
-investigation thread). That remains architecturally interesting but is a
-much bigger structural change (would require intercepting or shadowing
-`CLevel::Send` for one event type, or teaching `xrServer_process_event.cpp`'s
-dispatch about a non-engine transport) and is out of scope until the
-smaller receive-side fix above is shipped and tested.
+Raised earlier in this investigation thread: instead of hand-porting each
+`GE_*`/state-transition concept into its own bespoke xrRazom RPC one at a
+time, intercept the engine's own `u_EventGen`/`u_EventSend`/`Level().Send()`
+chokepoint ONCE and relay whatever it sends generically over xrRazom's
+transport, injecting received peer packets back into
+`CLevel::ProcessGameEvents` as if they'd arrived from the engine's own
+network layer. Investigated properly (not just deferred) — verdict: **a bad
+idea for a concrete reason**, not merely a bigger lift.
+
+- **The send-side interception point is genuinely trivial.** `CLevel::Send`
+  (`Level_network.cpp:294-320`) has exactly two branches today, gated on
+  `psNET_direct_connect` (always true in xrRazom sessions). A third "also
+  forward to xrRazom transport" branch would be mechanical — `NET_Packet` is
+  a raw byte buffer with no baked-in sequencing/ack state.
+- **The receive-side chokepoint is the actual server, not a dispatcher.**
+  It isn't `cl_Process_Event` (a passive dest-lookup) — it's
+  `xrServer::Process_event` (`xrServer_process_event.cpp:13`), which is each
+  machine's own authoritative single-player `Server`/alife instance. Every
+  peer runs an **independent** alife simulation (that's what
+  `psNET_direct_connect` folding to same-process means); several `GE_*`
+  branches mutate that machine's own local alife registry as the sole source
+  of truth (`GE_DESTROY`, `GE_OWNERSHIP_TAKE`/`GE_TRADE_BUY`, `GE_RESPAWN`,
+  `GE_MONEY`). Blindly replaying these on a peer would apply
+  host-authoritative mutations to the peer's *separate* alife sim, bypassing
+  the translation `xrr_mirror_map.h` exists specifically to provide. Several
+  payloads also carry embedded object IDs beyond the `M_EVENT` header
+  (`GE_DIE`'s `id_src`, `GE_ASSIGN_KILLER`'s `id_src`) needing host↔peer ID
+  translation a generic byte-blob relay can't discover without per-type
+  awareness — which defeats the "one generic layer" premise on its own.
+- **No structural filter exists.** `Process_event`'s ~40-case switch mixes
+  safe cosmetic-relay candidates (`GE_WPN_STATE_CHANGE`,
+  `GE_ZONE_STATE_CHANGE`) with single-machine-authoritative bookkeeping with
+  no marker distinguishing them — it would require the exact case-by-case
+  per-`GE_*`-type audit a generic layer is meant to avoid.
+- **`net_flags`' reliability semantics already transfer, without needing a
+  relay to get them.** `net_flags` (reliable/unreliable, `NET_Messages.h`)
+  maps cleanly onto xrRazom's own Steam/GNS reliability model and is already
+  used per-message in `xrr_net_rpc.cpp`. But the ~150-entry `XrrMsgType`
+  catalog needs delta bitmasks, per-tick coalescing (`NPC_SHOTS`/
+  `ACTOR_SHOTS`), and host-relay-vs-broadcast routing that varies per
+  message — richer than raw event forwarding provides. A relay layer would
+  still need a bespoke handler per type to be safe, at which point it's the
+  current architecture with extra indirection on top.
+
+**Conclusion: per-feature RPCs are the right call**, not a stopgap pending a
+future consolidation. The independent-per-peer-alife topology is
+fundamentally incompatible with `Process_event`'s single-shared-registry
+assumption — this isn't a "not yet" architectural gap, it's a structural
+mismatch between what the vanilla event bus assumes (one shared server) and
+what xrRazom actually is (N independent single-player sims kept in sync by
+translation).

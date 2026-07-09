@@ -70,13 +70,43 @@ path. Written 2026-07-09; read the investigation doc first:
 > `OnStateSwitch` truly subsumes it — otherwise leave it and document why in
 > the gap doc.
 >
-> **Explicitly out of scope for this session** (note as open items in the
-> gap doc, don't implement): folding `eFire`/`eFire2` into this same receive
-> path (there's a working `ACTOR_SHOTS` channel already — see the gap doc's
-> "why this happened" section for why duplicating it would be wrong), and
-> the throw-animation puppet from `xrr_avatar_anims_followup_prompt.md`
-> Item 2 (related — `CMissile` shares the same base `CHUDState` enum — but a
-> separate piece of work with its own prompt).
+> **Confirmed out of scope — verified, not just deferred** (don't touch
+> these; they're already correct, folding them in would be a regression):
+> - `eFire`/`eFire2`: already native. `xrr_rpc_player_sync.cpp:1077-1079`
+>   confirms the avatar's shot replay runs the real chain — `inventory
+>   Action → FireStart → state_Fire` — which drives `CWeapon`'s own
+>   `SwitchState(eFire)` internally as a side effect of calling the actual
+>   local fire action, not a puppeted state. `ACTOR_SHOTS`/
+>   `fire_mirror_shells` is correct and unrelated to this session's fix.
+> - `eSwitch` (draw/holster on slot change): already native.
+>   `apply_player_state` (`xrr_peer_avatar.cpp:129-130`) calls
+>   `inventory().Activate(active_slot)` directly — this is xrRazom
+>   resurrecting a **dead** vanilla gate (`CActor::net_Import_Base`'s own
+>   ActiveSlot-via-`Activate()` block is guarded by `OnClient()`, which is
+>   hard-false in every xrRazom session), not duplicating a live one.
+>   `Activate()` itself drives the real show/hide/`eSwitch` machinery
+>   natively from there — nothing to fold.
+> - `eAimStart`/`eAimEnd`: **deliberately NOT using vanilla's path** —
+>   `CWeapon::xrr_set_zoom_state` (round 6, `xrr_peer_avatar.cpp:144-145`)
+>   is a flag-only setter specifically because vanilla's `OnZoomIn`/
+>   `OnZoomOut` carry LOCAL-player-only side effects (screen DOF, night-vision
+>   effector, `g_player_hud` globals) that would be wrong to fire for a
+>   third-person peer avatar. This is a justified, documented exception to
+>   "align with vanilla" — do not "fix" it toward `OnStateSwitch` in a future
+>   pass without re-reading this note.
+>
+> Also out of scope, unrelated: the throw-animation puppet from
+> `xrr_avatar_anims_followup_prompt.md` Item 2 (related — `CMissile` shares
+> the same base `CHUDState` enum — but its own prompt/session).
+>
+> **A second, related gap exists but is NOT part of this session**: `gl_mode`
+> on `PLAYER_EQUIPPED` duplicates vanilla's `eSwitch`-triggered
+> `OnStateSwitch → SwitchMode → PerformSwitchGL` deterministic replay the
+> same way `AI_WEAPON_STATE` duplicates reload. Different sender/receiver
+> functions (`xrr_player_sync.cpp`'s equip builder / `apply_equipped`, not
+> `PLAYER_STATE` / `apply_weapon_state`) — see
+> `docs/plans/xrr_gl_mode_channel_prompt.md` for that fix, run as a separate
+> session so the two receive-path changes can be tested independently.
 >
 > Test criteria: peer reload sound/animation on the avatar is unchanged or
 > improved (no double sounds, no missing sounds, correct phase timing across
