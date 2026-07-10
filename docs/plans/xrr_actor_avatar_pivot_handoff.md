@@ -1,3 +1,10 @@
+> **STATUS: OBSOLETE — pivot is FEATURE-COMPLETE (2026-07-10).** This
+> handoff captures a round-7/8 mid-loop snapshot (2026-07-09); rounds 9+
+> resolved every gap below and the "Immediate next steps" list it points to.
+> Final state: `docs/plans/xrr_actor_avatar_pivot.md`'s top status line and
+> `.claude/memory/project_peer_actor_proxy.md`. Kept for the evidence trail
+> only — do not treat anything below as current.
+
 # Actor Avatar Pivot — session handoff (2026-07-09)
 
 Paste-ready context for continuing the pivot in a fresh session. Read together

@@ -1,10 +1,16 @@
 # Actor Avatar Pivot — CProxyStalker → CActor-derived peer avatar
 
 Branch: `actor-avatar-pivot` (off develop @ 9ef34e960).
-Status: **Stage 0 PASSED. Stage 1 in test-fix loop: round 1 fixed CrPr arming /
-HUD-attach wedge / team-UI (locomotion + HP verified working); round 2 fixes
-(yaw sign, per-update ActiveSlot) implemented, awaiting rebuild + retest.
-Session handoff: `xrr_actor_avatar_pivot_handoff.md` (same folder).**
+Status: **FEATURE-COMPLETE (2026-07-10).** All stages below shipped and
+user-tested through Stage 4 (`CProxyStalker` unhooked) plus the post-Stage-4
+gap sweeps (weapon-state edge consolidation proto 37/38, throw + GL-toggle
+edges, RPG-7/RG-6/SSRS launcher aim, head torch, spine/shoulder pitch-bend
+gate). Remaining work is the pre-merge housekeeping pass
+(`docs/plans/xrr_premerge_pass_prompt.md`) and the merge to `develop` itself.
+See `.claude/memory/project_peer_actor_proxy.md` for the authoritative
+rollup. Historical per-stage notes below are kept as the implementation
+record; `xrr_actor_avatar_pivot_handoff.md` (same folder) is an obsolete
+mid-loop snapshot — do not use it as current state.
 
 ## Stage 1 implementation notes (2026-07-08)
 
