@@ -62,10 +62,17 @@ Before merging, re-confirm the branch's engine-file edits are guarded:
 `git diff develop..HEAD --stat -- src/xrGame src/xrEngine src/Layers
 ':(exclude)src/xrGame/xrRazom'`, then walk each touched engine file and
 verify every behavioral edit sits behind an `xrr_*` predicate or a
-mirror/dummy identity check. ONE deliberate exception is on record: the
-relaxed unarmed stance in `CActor::g_SetAnimation` (`6758fad7f`) is
-vanilla-visible by user decision — do not "fix" it. Anything else unguarded
-is a finding: report before touching.
+mirror/dummy identity check. **Two** deliberate exceptions are on record, both
+in `CActor::g_SetAnimation` (`ActorAnimation.cpp`), both vanilla-visible by
+user decision — do not "fix" either: (1) the relaxed unarmed stance
+(`6758fad7f`); (2) its same-day extension to also cover safemode/lowered-weapon
+posture (`0053a8482`), confirmed in scope during the pre-merge pass
+(2026-07-10) after this task's audit flagged the scope growth for sign-off. A
+third extension riding the same `xrr_relaxed` flag — strapped/slung weapon
+(`56941e551`) — is provably inert for the real player (no `CActor` code path
+ever calls `strapped_mode(true)`; only `CAI_Stalker`/mirror/avatar code does),
+so it doesn't need a decision. Anything else unguarded is a finding: report
+before touching.
 
 ## Task 4 — the merge (user-gated)
 
