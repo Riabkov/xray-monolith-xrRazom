@@ -223,9 +223,9 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         // SetNumCrSteps — the ONLY setter of m_bNeed_CrPr. Without it,
         // CLevel::OnFrame never runs make_NetCorrectionPrediction, PH_B/I/A_CrPr
         // never fire, and NET_Last / m_bInInterpolation starve (frozen body).
-        // Same arming CRemotePhysSync::on_net_physic does for the proxy,
-        // including the floor of 1 on sub-ms LAN (one ODE step lets the ground
-        // contact clamp Y velocity before m_RecalculatedState capture).
+        // Floor of 1 ensures at least one ODE step even on sub-ms LAN, so the
+        // ground contact clamp on Y velocity runs before m_RecalculatedState
+        // capture (same floor the retired proxy-era CrPr arming used).
         u32 num_steps = physics_world()->CalcNumSteps(lag_ms);
         if (num_steps < 1) num_steps = 1;
         Level().SetNumCrSteps(num_steps);

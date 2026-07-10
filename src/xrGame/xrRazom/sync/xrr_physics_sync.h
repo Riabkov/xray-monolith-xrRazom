@@ -95,7 +95,8 @@ void xrr_physics_sync_reset();
 
 // Install a proxy-side contact callback that wakes the prop's ODE body so
 // post-sleep contacts integrate.  Momentum transfer itself is left to the
-// ODE solver (CRemotePhysSync supplies real control_force-driven velocity).
+// ODE solver (the avatar's native NET_A/CrPr pipeline supplies real
+// control_force-driven velocity — see CXrrPeerAvatar::apply_player_state).
 void xrr_install_proxy_contact_logger(CPHMovementControl* mc);
 
 // Predicate: is this prop's body managed as a peer-side kinematic mirror

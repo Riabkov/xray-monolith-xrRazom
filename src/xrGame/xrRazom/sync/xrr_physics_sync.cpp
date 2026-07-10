@@ -575,8 +575,8 @@ void XrrPhysBroadcast::reset()
 // ODE body — CPHDisablingFull puts it to sleep after L2frames=64 steps
 // (≈ 0.85s of low motion).  Without waking, contacts keep firing but the
 // body doesn't integrate.  Momentum transfer itself is the contact solver's
-// job (predicted-state pipeline supplies real control_force-driven proxy
-// velocity via CRemotePhysSync).
+// job (the avatar's native NET_A/CrPr pipeline supplies real
+// control_force-driven velocity — see CXrrPeerAvatar::apply_player_state).
 static void proxy_contact_log_cb(bool& /*do_colide*/, bool bo1, dContact& c,
                                   SGameMtl*, SGameMtl*)
 {
@@ -645,9 +645,9 @@ static void proxy_contact_log_cb(bool& /*do_colide*/, bool bo1, dContact& c,
     if (!dBodyIsEnabled(other_body))
         dBodyEnable(other_body);
 
-    // Mirror push-assist removed: predicted-state pipeline now gives the
-    // proxy body real control_force-driven velocity (CRemotePhysSync), so
-    // ODE's natural contact response transfers momentum to the prop on its
+    // Mirror push-assist removed: the avatar's native NET_A/CrPr pipeline now
+    // gives the peer body real control_force-driven velocity, so ODE's
+    // natural contact response transfers momentum to the prop on its
     // own.  The pre-lift assist (dBodyAddForce on the prop) compensated for
     // the old per-frame SetPosition resetting penetration, but layered on
     // top of natural contact it double-counts — driving the prop into the
@@ -692,9 +692,11 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
     ++m_tick;
 
-    // Host-authoritative kinematic model: host's actor and proxies push host's
-    // props via natural ODE contact (filters disabled in Actor.cpp /
-    // xrr_proxy_stalker.cpp); the state reaches peers through PHYS_STATE_BULK.
+    // Host-authoritative kinematic model: host's actor and peer avatars push
+    // host's props via natural ODE contact (filters disabled in Actor.cpp —
+    // the peer avatar is a CActor-derived class so it inherits this natively,
+    // no xrRazom-specific setup needed); the state reaches peers through
+    // PHYS_STATE_BULK.
 
     xr_vector<Fvector> players;
     if (!get_player_positions(mgr, players))
