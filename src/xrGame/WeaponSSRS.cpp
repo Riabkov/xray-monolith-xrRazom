@@ -335,7 +335,11 @@ void CWeaponSSRS::state_Fire(float dt)
 				}
 				else
 				{
-					d = E->XFORM().k;
+					// Actor-class peer avatar: unlike script-animated stalker
+					// mirrors, its hand bones drive the weapon XFORM natively, so
+					// d (get_LastFD above) is the live barrel direction — keep it.
+					if (fis_zero(d.square_magnitude()))
+						d = E->XFORM().k;
 				}
 			}
 
