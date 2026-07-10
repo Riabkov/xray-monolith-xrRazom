@@ -11,7 +11,7 @@
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
-#include "CustomMonster.h"
+#include "GameObject.h"
 #include "ai_object_location.h"
 #include "Level.h"
 #include "xrServer.h"
@@ -154,12 +154,15 @@ void MirrorRegistry::ensure_torch(u16 client_id, pcstr section, bool on)
     if (!a) return;
     if (!Level().Server) return;
 
-    CCustomMonster* monster = smart_cast<CCustomMonster*>(obj);
-    if (!monster) return;
+    // CGameObject is all the spawn needs (Position + ai_location) — the old
+    // CCustomMonster cast silently no-op'ed the fresh-spawn path for the
+    // CActor-class peer avatar.
+    CGameObject* parent = smart_cast<CGameObject*>(obj);
+    if (!parent) return;
 
-    const Fvector& pos = monster->Position();
-    u32 lvid = monster->ai_location().level_vertex_id();
-    u16 gvid = monster->ai_location().game_vertex_id();
+    const Fvector& pos = parent->Position();
+    u32 lvid = parent->ai_location().level_vertex_id();
+    u16 gvid = parent->ai_location().game_vertex_id();
 
     // Mirror the ensure_weapon spawn pattern: alife->spawn_item, then
     // Process_spawn so the server entity registry picks it up.

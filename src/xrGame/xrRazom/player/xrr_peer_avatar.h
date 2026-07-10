@@ -59,9 +59,12 @@ public:
     // ensure_detector's mesh-attach half is class-agnostic (its stalker half
     // no-ops on actors); note_detector_section drives the avatar's OWN
     // XrrDeviceTorso selector, which g_SetAnimation consults via
-    // xrr_device_torso_motion. Torch puppeting is still Stage 3.
+    // xrr_device_torso_motion. torch_sec/torch_on drive ensure_torch — the
+    // same mirror head-torch channel the proxy used (the sender collapses
+    // head + hand light into one canonical device_torch).
     void apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
-                        u8 fire_mode, u8 gl_mode, pcstr detector);
+                        u8 fire_mode, u8 gl_mode, pcstr detector,
+                        pcstr torch_sec, u8 torch_on);
 
     // Reload puppet — same mechanism as the proxy's apply_weapon_state: raw
     // SetState(eReload) + the sender's substate held so the weapon's own

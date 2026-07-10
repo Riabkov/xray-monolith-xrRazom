@@ -467,7 +467,8 @@ void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate)
 }
 
 void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, u8 addon_state,
-                                    u8 fire_mode, u8 gl_mode, pcstr detector)
+                                    u8 fire_mode, u8 gl_mode, pcstr detector,
+                                    pcstr torch_sec, u8 torch_on)
 {
     // Visual: full-body swap — the vanilla remote-player way (xrMPE's
     // ApplySkinModel is the same call; it re-kicks g_SetAnimation internally).
@@ -489,6 +490,15 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
         mgr->mirrors().ensure_detector(ID(), detector ? detector : "");
 
     note_detector_section(detector);
+
+    // Head torch: same ensure_torch the proxy's apply_equipped drove and the
+    // deferred join drain already calls for dummies. Its Slot(TORCH_SLOT) →
+    // enable(true) → Switch chain is the vanilla MP remote-actor receive path
+    // (CTorch::net_Import + slot routing) driven by hand — can_be_attached()'s
+    // actor branch requires the Slot placement to precede the attach, which
+    // xrr_apply_mirror_torch's ordering already satisfies.
+    if (auto* mgr = XrrNetManager::get())
+        mgr->mirrors().ensure_torch(ID(), torch_sec ? torch_sec : "", torch_on != 0);
 
     // Fire mode + underbarrel GL mode on the active weapon (proxy parity).
     // Mid slot-switch the ActiveItem may still be the outgoing weapon — the

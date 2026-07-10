@@ -470,9 +470,12 @@ Fixes (all native-path):
    fake missile via OnAnimationEnd) preceded the throw.
 
 Known/accepted: eThrowStart's OnAnimationEnd still spawn_fake_missile()s on
-puppets (proxy-era behavior, unmeasured — left alone); ensure_torch's
-fresh-spawn path is still CCustomMonster-gated so avatars get no torch
-(Stage 3, one-line cast widen when scheduled).
+puppets (proxy-era behavior, unmeasured — left alone). ~~ensure_torch's
+fresh-spawn path is still CCustomMonster-gated so avatars get no torch~~
+DONE 2026-07-10 (user-tested): gate widened CCustomMonster→CGameObject +
+apply_equipped re-plumbed with torch_sec/torch_on → ensure_torch; teardown
+seams audited, all already dummy-inclusive. Wire-neutral. See
+docs/plans/xrr_avatar_torch_prompt.md for the full evidence trail.
 
 Test 10 results: use-item ANIMATION LANDED (=> the grafted xrr_* clips DO
 resolve on the avatar's outfit visuals — the sender's own models, same ones

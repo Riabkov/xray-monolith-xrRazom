@@ -264,14 +264,13 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
         if (CObject* obj = Level().Objects.net_Find(client_id))
         {
             // Visual + active weapon/addons + fire/GL mode + detector/binoc/PDA
-            // (mesh attach + PDA device pose). Torch puppeting for the avatar
-            // is still Stage 3 (ensure_torch's fresh-spawn path is
-            // CCustomMonster-gated).
+            // (mesh attach + PDA device pose) + mirror head torch.
             if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(obj))
                 avatar->apply_equipped(visual.c_str(), weapon.c_str(),
                                        active_slot, addon_state,
                                        fire_mode_index, gl_mode,
-                                       detector.c_str());
+                                       detector.c_str(),
+                                       torch_sec.c_str(), torch_on);
             else
                 Msg("![xrRazom] PLAYER_EQUIPPED: id %u (peer %llu) resolved to non-avatar '%s' — dropped",
                     client_id, sender_netid, obj->cNameSect().c_str());
