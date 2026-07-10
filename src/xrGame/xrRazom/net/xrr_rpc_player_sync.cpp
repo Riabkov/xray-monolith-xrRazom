@@ -960,9 +960,10 @@ static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
 }
 
 // ── WPN_STATE_EDGE ───────────────────────────────────────────────────────────
-// The consolidated weapon-state edge for the player's held weapon: one reliable,
-// ordered CWeapon::SwitchState transition (reload / GL-toggle / bore /
-// leave-reload) carrying vanilla's GE_WPN_STATE_CHANGE 5-byte payload. Replaces
+// The consolidated state edge for the player's held item: one reliable, ordered
+// SwitchState transition — CWeapon (reload / GL-toggle / bore / leave-reload) or
+// CMissile (eThrowStart / eThrow, sub_state = XRR_WSE_SUB_MISSILE sentinel) —
+// carrying vanilla's GE_WPN_STATE_CHANGE 5-byte payload. Replaces
 // the per-tick AI_WEAPON_STATE reload delta (PLAYER_STATE) and the per-equip
 // gl_mode absolute (PLAYER_EQUIPPED) for LIVE play; both survive as join-seed
 // absolutes. Routing mirrors ACTOR_SHOTS: peer→host (host relays to the other
@@ -977,11 +978,11 @@ static void handle_weapon_state_edge(XrrReader& rd, HSteamNetConnection sender,
     u64 sender_netid = rd.r_u64();
     u8  S            = rd.r_u8();
     u8  sub_state    = rd.r_u8();
-    u8  ammo_type    = rd.r_u8();
+    u8  ammo_type    = rd.r_u8();   // repurposed per-state: eSwitch = post-flip GL mode absolute
     u8  ammo_elapsed = rd.r_u8();
     u8  set_next     = rd.r_u8();
     if (!rd.good()) return;
-    (void)ammo_type; (void)ammo_elapsed; (void)set_next;
+    (void)ammo_elapsed; (void)set_next;
 
     auto* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel) return;
@@ -995,7 +996,7 @@ static void handle_weapon_state_edge(XrrReader& rd, HSteamNetConnection sender,
         resolve_dummy_object(mgr, sender_netid, "WPN_STATE_EDGE"));
     if (!avatar || !avatar->g_Alive()) return;
 
-    avatar->apply_weapon_edge(S, sub_state);
+    avatar->apply_weapon_edge(S, sub_state, ammo_type);
 }
 
 // Co-op ping/tag.  Parse + apply lives in xrr_tag_sync.cpp (one file owns the

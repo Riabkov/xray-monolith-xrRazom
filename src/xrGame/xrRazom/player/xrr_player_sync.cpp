@@ -265,15 +265,13 @@ u8 derive_player_flags(CActor* actor)
                 flags |= FLAG_AIM;           // scoped/RMB-aimed → proxy shows aim_0 pose
         }
     }
-    else if (CMissile* m = smart_cast<CMissile*>(active))
+    else if (smart_cast<CMissile*>(active))
     {
-        // Grenade in hand. Repurpose FLAG_RELOAD as "charging" (eReady) —
-        // the proxy's apply_firing_state mirrors it through OnStateSwitch.
-        // Plain CWeapon::eReload doesn't apply to missiles, so this bit is
-        // otherwise unused here. Only flag the held charge state; instant-
-        // throw transitions are too brief and would race PLAYER_GRENADE_THROW.
-        if (m->GetState() == CMissile::eReady)
-            flags |= FLAG_RELOAD;
+        // Grenade/bolt in hand — ready pose. Wind-up/swing state no longer
+        // rides this sampled stream: CMissile::SwitchState relays the
+        // eThrowStart/eThrow edges on the reliable, ordered WPN_STATE_EDGE
+        // (XRR_WSE_SUB_MISSILE sentinel), which the avatar replays through its
+        // own native missile machine in real time.
         flags |= FLAG_MENTAL_LO;
     }
     else if (active)

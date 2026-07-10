@@ -601,6 +601,22 @@ void CWeaponMagazinedWGrenade::OnStateSwitch(u32 S, u32 oldState)
 				SwitchState(eIdle);
 				return;
 			}
+			// xrRazom: relay the LOCAL player's GL toggle to remote avatars from
+			// HERE — the point where the flip actually happened — not from
+			// CWeapon::SwitchState's intent-time allowlist. That allowlist sampled
+			// cur==eIdle at SwitchState() call time, which races the deferred GE
+			// self-echo this handler runs in: a toggle pressed right after firing
+			// flipped locally (state idle again by dispatch time) but never sent an
+			// edge, leaving avatars on the wrong barrel with no reconcile (the
+			// per-equip gl_mode absolute retired in proto 37). The ammo_type byte
+			// carries the POST-flip m_bGrenadeMode as an ABSOLUTE so the receiver
+			// converges idempotently instead of tracking toggle parity. Gate
+			// mirrors the CWeapon::SwitchState relay (never fires for NPC / mirror
+			// / peer-avatar weapons); the bridge no-ops outside a session.
+			if (ParentIsLocalActor() &&
+			    smart_cast<CActor*>(H_Parent())->inventory().ActiveItem() == this)
+				xrr_send_local_weapon_state_edge(u8(eSwitch), u8(m_sub_state),
+				                                 m_bGrenadeMode ? 1 : 0, 0, 0);
 		}
 		break;
 	}

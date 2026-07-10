@@ -106,7 +106,16 @@
 //      per-tick AI_WEAPON_STATE reload delta on PLAYER_STATE and the per-equip
 //      gl_mode absolute on PLAYER_EQUIPPED; both retire into join-seed absolutes
 //      (send_full now sets AI_WEAPON_STATE, gl_mode stays in the equip snapshot).
-static constexpr u8 XRR_PROTOCOL_VERSION = 37;
+//  38: WPN_STATE_EDGE additionally carries the held grenade/bolt's eThrowStart /
+//      eThrow edges (sub_state = XRR_WSE_SUB_MISSILE sentinel, CMissile::SwitchState
+//      relay) so the avatar's throw wind-up + swing start when the sender's do;
+//      the FLAG_RELOAD missile-eReady repurpose retires from PLAYER_STATE. Also
+//      fixes the GL toggle: eSwitch now relays from the SwitchMode() success
+//      branch (not SwitchState's raced idle sample) with the ammo_type byte
+//      repurposed as the post-flip gl_mode absolute. Wire shape unchanged, but a
+//      37 install would misread a missile edge as a weapon reload (the two state
+//      enums collide numerically) and misapply eSwitch toggles — hard-reject.
+static constexpr u8 XRR_PROTOCOL_VERSION = 38;
 
 // CRC32 over the entire merged config (pSettings). Host and peer each compute
 // their own; a difference means the two installs run different addon configs,

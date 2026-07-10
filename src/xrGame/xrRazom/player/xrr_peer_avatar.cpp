@@ -181,35 +181,11 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         if (CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem()))
             w->xrr_set_zoom_state((flags & FLAG_AIM) != 0);
 
-        // Grenade/bolt wind-up. The sender repurposes FLAG_RELOAD as "missile
-        // eReady" (derive_player_flags — CMissile has no CWeapon reload, and
-        // AI_WEAPON_STATE only samples CWeapon states). Same edge logic as the
-        // proxy's apply_fire, minus the stalker torso call: rising edge →
-        // eThrowStart (native wind-up; OnAnimationEnd advances to the eReady
-        // hold), falling edge without a throw (cancelled) → back to eIdle.
-        // g_SetAnimation reads M->GetState() for the pose each frame.
-        if (inventory().GetActiveSlot() == inventory().GetNextActiveSlot())
-        {
-            if (CMissile* mis = smart_cast<CMissile*>(inventory().ActiveItem()))
-            {
-                const bool was_ready = (m_xrr_last_flags & FLAG_RELOAD) != 0;
-                const bool now_ready = (flags & FLAG_RELOAD) != 0;
-                if (!was_ready && now_ready)
-                {
-                    u32 cur = mis->GetState();
-                    if (cur != CMissile::eIdle)
-                        mis->OnStateSwitch(CMissile::eIdle, cur);
-                    mis->OnStateSwitch(CMissile::eThrowStart, CMissile::eIdle);
-                }
-                else if (was_ready && !now_ready)
-                {
-                    u32 ms = mis->GetState();
-                    if (ms == CMissile::eReady || ms == CMissile::eThrowStart)
-                        mis->OnStateSwitch(CMissile::eIdle, ms);
-                }
-            }
-        }
-        m_xrr_last_flags = flags;
+        // Grenade/bolt wind-up no longer rides this sampled stream — the
+        // eThrowStart/eThrow edges arrive on the reliable, ordered
+        // WPN_STATE_EDGE (CMissile::SwitchState relay → apply_weapon_edge),
+        // so the avatar's missile machine tracks the sender's in real time
+        // instead of reconstructing it from a FLAG_RELOAD repurpose.
     }
 
     // Owner-authoritative health; clamp above zero — death arrives exclusively
@@ -442,14 +418,49 @@ void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
     }
 }
 
-void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate)
+void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate, u8 aux)
 {
-    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
-    if (!w) return;
-
-    // Don't drive state while a slot switch is in flight — the incoming weapon
+    // Don't drive state while a slot switch is in flight — the incoming item
     // must finish showing first (same wedge guard apply_weapon_state applies).
     if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
+
+    // Grenade/bolt throw edge (CMissile::SwitchState relay). Branch on the
+    // sentinel BEFORE any state compare: CMissile and CWeapon extend the same
+    // base enum, so eThrowStart/eThrow collide numerically with eFire/eReload —
+    // a missile edge landing while a weapon is (still) in hand must be dropped,
+    // never puppet a reload. Replay through the avatar missile's own native
+    // machine, the same OnStateSwitch receive path vanilla's GE_WPN_STATE_CHANGE
+    // takes: eThrowStart plays the wind-up (OnAnimationEnd advances to the
+    // eReady hold on its own, tracking the sender's timeline), eThrow plays the
+    // swing from its start. The projectile still spawns exclusively from
+    // PLAYER_GRENADE_THROW — drive_throw_pose degrades to a fallback that
+    // no-ops when this edge already runs the swing.
+    if (substate == XRR_WSE_SUB_MISSILE)
+    {
+        CMissile* mis = smart_cast<CMissile*>(inventory().ActiveItem());
+        if (!mis) return;   // equip not applied yet — GRENADE_THROW fallback covers
+        const u32 cur = mis->GetState();
+        if (weapon_state == CMissile::eThrowStart)
+        {
+            // Normalize a stale post-throw tail (eShowing/eThrowEnd) so the
+            // wind-up starts clean — the same reset the retired FLAG_RELOAD
+            // rising edge applied.
+            if (cur != CMissile::eIdle)
+                mis->OnStateSwitch(CMissile::eIdle, cur);
+            mis->OnStateSwitch(CMissile::eThrowStart, CMissile::eIdle);
+        }
+        else if (weapon_state == CMissile::eThrow && cur != CMissile::eThrow)
+        {
+            // From eReady (charged release) or eThrowStart (quick throw whose
+            // wind-up is still finishing under jitter) — vanilla's own
+            // eReady→eThrow order; State(eThrow) restarts the anim regardless.
+            mis->OnStateSwitch(CMissile::eThrow, cur);
+        }
+        return;
+    }
+
+    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!w) return;
 
     switch (weapon_state)
     {
@@ -462,17 +473,27 @@ void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate)
         break;
 
     case CWeapon::eSwitch:
-        // GL toggle: route through vanilla's own OnStateSwitch → SwitchMode →
-        // PerformSwitchGL (flip) + positional sndSwitch — deterministic replay,
-        // idempotent barrel state. The sender only fires eSwitch from idle
-        // (its own SwitchMode precondition), and reliable+ordered delivery replays
-        // the reload edges before it, so the avatar weapon is normally idle when
-        // this lands; any flip SwitchMode's idle-gate still drops is reconciled by
-        // apply_equipped's silent gl_mode absolute on the next equip. No-op cast
-        // for a non-GL weapon. Reached through the public CHudItem base like the
-        // reload path; virtual dispatch runs CWeaponMagazinedWGrenade's override.
-        if (smart_cast<CWeaponMagazinedWGrenade*>(w))
-            static_cast<CHudItem*>(w)->OnStateSwitch(CWeapon::eSwitch, w->GetState());
+        // GL toggle, carried as an ABSOLUTE: aux = the sender's POST-flip
+        // m_bGrenadeMode (the sender relays from OnStateSwitch's SwitchMode()
+        // success branch, so an edge exists iff the sender actually flipped).
+        // Prefer vanilla's own entry — OnStateSwitch → SwitchMode →
+        // PerformSwitchGL + positional sndSwitch + switch anim — but SwitchMode's
+        // idle-gate (eIdle && !IsPending) silently drops the flip when the avatar
+        // is mid fire-replay / reload-puppet; in that case fall back to the
+        // silent SetGrenadeLauncherMode absolute (the same call apply_equipped
+        // uses) so the barrel mode NEVER stays inverted until the next equip —
+        // the pre-proto-38 failure ("avatar fires the rifle barrel instead of
+        // the GL"). Idempotent: an already-converged edge no-ops. No-op cast
+        // for a non-GL weapon.
+        if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
+        {
+            const bool want = (aux != 0);
+            if (glw->GetGrenadeLauncherMode() == want) break;
+            if (w->GetState() == CWeapon::eIdle && !w->IsPending())
+                static_cast<CHudItem*>(w)->OnStateSwitch(CWeapon::eSwitch, w->GetState());
+            if (glw->GetGrenadeLauncherMode() != want)
+                glw->SetGrenadeLauncherMode(want);
+        }
         break;
 
     case CWeapon::eBore:
@@ -785,15 +806,19 @@ void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
 
 void CXrrPeerAvatar::drive_throw_pose(pcstr section)
 {
-    // Proxy's drive_throw_animation minus the stalker torso call: force the
-    // held missile through eIdle → eThrow. State() plays the throw sound +
-    // arms the NPC motion_length timer (the eShowing g_player_hud attach is
-    // ParentIsLocalActor-gated); OnAnimationEnd advances eThrow → eThrowEnd →
-    // eShowing → eIdle on its own, and g_SetAnimation renders the swing from
-    // GetState() (all_attack_2 standing / fire_end moving). The eThrow motion
-    // mark still calls Throw(), but CMissile::Throw and CBolt::Throw early-out
-    // for mirror-registry members (dummies included) — the flying projectile
-    // is the PendingPeerGrenade spawn, never a second local launch.
+    // FALLBACK swing for the PLAYER_GRENADE_THROW projectile spawn. Live throws
+    // animate via the WPN_STATE_EDGE missile relay (apply_weapon_edge):
+    // eThrowStart/eThrow arrive when the sender's machine entered them, so by
+    // the time the spawn message lands (sent at the release motion-mark,
+    // mid-swing, same ordered reliable lane) the avatar's missile is normally
+    // already in eThrow — restarting the anim here is what used to chop it.
+    // State() plays the throw sound + arms the NPC motion_length timer;
+    // OnAnimationEnd advances eThrow → eThrowEnd → eShowing → eIdle on its own,
+    // and g_SetAnimation renders the swing from GetState() (all_attack_2
+    // standing / fire_end moving). The eThrow motion mark still calls Throw(),
+    // but CMissile::Throw and CBolt::Throw early-out for mirror-registry
+    // members (dummies included) — the flying projectile is the
+    // PendingPeerGrenade spawn, never a second local launch.
     if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
 
     CMissile* mis = smart_cast<CMissile*>(inventory().ActiveItem());
@@ -801,10 +826,27 @@ void CXrrPeerAvatar::drive_throw_pose(pcstr section)
     pcstr held_sec = mis->cNameSect().c_str();
     if (!held_sec || !section || 0 != xr_strcmp(held_sec, section)) return;
 
-    u32 cur = mis->GetState();
-    if (cur != CMissile::eIdle)
-        mis->OnStateSwitch(CMissile::eIdle, cur);
-    mis->OnStateSwitch(CMissile::eThrow, CMissile::eIdle);
+    const u32 cur = mis->GetState();
+    switch (cur)
+    {
+    case CMissile::eThrow:
+    case CMissile::eThrowEnd:
+    case CMissile::eShowing:
+        // Edge machine already running (or finished) this throw's swing.
+        return;
+    case CMissile::eThrowStart:
+    case CMissile::eReady:
+        // Wind-up landed but the eThrow edge hasn't yet (jitter) — release
+        // into the swing now, the projectile is spawning this tick.
+        mis->OnStateSwitch(CMissile::eThrow, cur);
+        return;
+    default:
+        // Cold: no edge ran (dropped by the slot-switch guard, or the missile
+        // equip landed late). Original behavior — normalize, then swing.
+        if (cur != CMissile::eIdle)
+            mis->OnStateSwitch(CMissile::eIdle, cur);
+        mis->OnStateSwitch(CMissile::eThrow, CMissile::eIdle);
+    }
 }
 
 // Torso bone-part index on the humanoid skeleton (partitions: 0=legs,

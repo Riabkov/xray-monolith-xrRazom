@@ -411,6 +411,32 @@ void CMissile::State(u32 state, u32 old_state)
 	}
 }
 
+// xrRazom: fan the LOCAL player's throw edges (wind-up begin / swing begin) out
+// to remote avatars on the reliable, ordered WPN_STATE_EDGE channel — the same
+// consolidation CWeapon::SwitchState applies for reload/GL/bore. CWeapon
+// overrides SwitchState wholesale, so this override sees only missile-family
+// items (grenades, bolts). The receiving avatar replays its own native machine
+// (CXrrPeerAvatar::apply_weapon_edge) so wind-up and swing start when the
+// sender's do — not when PLAYER_GRENADE_THROW lands (that message fires at the
+// release motion-mark, mid-swing, and stays the projectile-spawn authority).
+// eReady is NOT relayed: the avatar's own OnAnimationEnd(eThrowStart) advances
+// to the hold, mirroring the sender's timeline. sub_state carries the
+// XRR_WSE_SUB_MISSILE sentinel: CMissile and CWeapon extend the same base state
+// enum (eThrowStart/eThrow == eFire/eReload numerically), so an edge racing an
+// in-flight item switch must be droppable, never misread as a reload.
+// ParentIsLocalActor excludes avatars/mirrors (they are receivers); the bridge
+// send no-ops outside a session — solo behavior is unchanged.
+void CMissile::SwitchState(u32 S)
+{
+	if ((S == eThrowStart || S == eThrow) && ParentIsLocalActor())
+	{
+		CActor* actor = smart_cast<CActor*>(H_Parent());
+		if (actor && actor->inventory().ActiveItem() == this)
+			xrr_send_local_weapon_state_edge(u8(S), XRR_WSE_SUB_MISSILE, 0, 0, 0);
+	}
+	inherited::SwitchState(S);
+}
+
 void CMissile::OnStateSwitch(u32 S, u32 oldState)
 {
 	m_dwStateTime = 0;

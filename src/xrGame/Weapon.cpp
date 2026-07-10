@@ -2226,15 +2226,18 @@ void CWeapon::SwitchState(u32 S)
 	// avatar receives via CXrrPeerAvatar::apply_weapon_edge → OnStateSwitch.
 	// Read GetState()/IsPending() BEFORE the transition is applied on the receive
 	// side (SetNextState only set m_nextState; SetState runs later in OnStateSwitch).
-	// Allowlist: eReload / eSwitch (GL toggle) / eBore, plus the leave-reload eIdle
-	// release. eSwitch is additionally gated on SwitchMode's own idle precondition
-	// (eIdle && !IsPending) so ONLY a toggle the sender will actually perform fires
-	// an edge — a mid-reload GL keypress is dropped here exactly as SwitchMode
-	// drops it locally, keeping sender and avatar in step. eFire/eFire2 stay on
-	// ACTOR_SHOTS; eAim* stay flag-only (xrr_set_zoom_state); draw/holster ride
-	// PLAYER_EQUIPPED's slot. Gated ParentIsLocalActor + active-item so it never
-	// fires for NPC / mirror / peer-avatar weapons (those are receivers); the
-	// bridge no-ops outside a session (solo = byte-for-byte vanilla).
+	// Allowlist: eReload / eBore, plus the leave-reload eIdle release.
+	// eSwitch (GL toggle) does NOT relay from here: sampling cur==eIdle at
+	// SwitchState time raced the deferred GE self-echo — a toggle pressed right
+	// after firing flipped locally (state idle again by dispatch time) but never
+	// sent an edge. The toggle relays from CWeaponMagazinedWGrenade::
+	// OnStateSwitch's SwitchMode() SUCCESS branch instead, the point where the
+	// flip actually happens, carrying the post-flip mode as an absolute.
+	// eFire/eFire2 stay on ACTOR_SHOTS; eAim* stay flag-only
+	// (xrr_set_zoom_state); draw/holster ride PLAYER_EQUIPPED's slot. Gated
+	// ParentIsLocalActor + active-item so it never fires for NPC / mirror /
+	// peer-avatar weapons (those are receivers); the bridge no-ops outside a
+	// session (solo = byte-for-byte vanilla).
 	{
 		const u32 cur = GetState();   // state being left
 		bool relay_edge;
@@ -2242,7 +2245,6 @@ void CWeapon::SwitchState(u32 S)
 		{
 		case eReload:
 		case eBore:    relay_edge = true;                         break;
-		case eSwitch:  relay_edge = (cur == eIdle && !IsPending()); break;
 		case eIdle:    relay_edge = (cur == eReload);             break;
 		default:       relay_edge = false;                        break;
 		}

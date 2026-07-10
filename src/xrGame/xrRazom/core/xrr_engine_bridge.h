@@ -446,17 +446,27 @@ class CGameObject;
 // No-op outside a session, or for proxies / mirrors / non-stalker non-actor parents.
 void xrr_on_weapon_shot(CGameObject* parent);
 
-// Called from CWeapon::SwitchState for the LOCAL player's own active weapon
-// (the caller applies the ParentIsLocalActor + active-item + allowlist gate, so
-// this fires only for reload / GL-toggle / bore / leave-reload transitions on
-// the player's held weapon — never NPC/mirror/peer-avatar weapons). Fans the
-// state edge out to remote machines' avatars as reliable, ordered WPN_STATE_EDGE
-// (send_up_or_fanout: peer→host→peers / host→all), carrying vanilla's
-// GE_WPN_STATE_CHANGE 5-byte payload. The vanilla same-process GE_WPN_STATE_CHANGE
-// self-echo still drives the sender's own OnStateSwitch; this is the extra
-// remote fan-out. No-op outside an active session (solo = byte-for-byte vanilla).
+// Called from CWeapon::SwitchState and CMissile::SwitchState for the LOCAL
+// player's own active item (the caller applies the ParentIsLocalActor +
+// active-item + allowlist gate, so this fires only for reload / GL-toggle /
+// bore / leave-reload transitions on the player's held weapon, or the
+// eThrowStart / eThrow edges of a held grenade/bolt — never NPC/mirror/
+// peer-avatar items). Fans the state edge out to remote machines' avatars as
+// reliable, ordered WPN_STATE_EDGE (send_up_or_fanout: peer→host→peers /
+// host→all), carrying vanilla's GE_WPN_STATE_CHANGE 5-byte payload. The vanilla
+// same-process GE_WPN_STATE_CHANGE self-echo still drives the sender's own
+// OnStateSwitch; this is the extra remote fan-out. No-op outside an active
+// session (solo = byte-for-byte vanilla).
 void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
                                       u8 ammo_elapsed, u8 set_next);
+
+// WPN_STATE_EDGE sub_state sentinel marking a CMissile (grenade/bolt) edge.
+// CMissile and CWeapon extend the same base state enum, so their state values
+// collide numerically (eThrowStart==eFire, eThrow==eReload); the receiver
+// branches on this sentinel FIRST so an edge racing an in-flight item switch is
+// dropped instead of misread as the other family's state. Real CWeapon reload
+// substates are small (eSubstateReloadBegin..End) — 0xFF can't collide.
+constexpr u8 XRR_WSE_SUB_MISSILE = 0xFF;
 
 // Called from CGameObject::net_Spawn after the engine brings the object online.
 // On the host, broadcasts ALIFE_ENTITY_ONLINE for stalkers/monsters so peers can

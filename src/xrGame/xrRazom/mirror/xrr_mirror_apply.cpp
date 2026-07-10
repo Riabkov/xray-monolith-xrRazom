@@ -225,8 +225,9 @@ void fire_mirror_shells(XrrNetManager* mgr, CInventoryOwner* st, u8 shells)
     CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(st->inventory().ActiveItem());
     if (!w) return;  // knife / missile / no weapon — those never emit OnShot on the host
 
-    // Underbarrel GL rides this same channel, no special case: gl_mode
-    // (PLAYER_EQUIPPED) put the dummy's weapon in grenade mode, the refill
+    // Underbarrel GL rides this same channel, no special case: the WPN_STATE_EDGE
+    // eSwitch absolute put the dummy's weapon in grenade mode (join-seed:
+    // apply_equipped's gl_mode), the refill
     // below fills the (swapped-in) GL magazine + re-attaches the rocket, and
     // Action(kWPN_FIRE) resolves to a REAL local LaunchGrenade — the grenade
     // flies and explodes here, damage-gated at CExplosive::Explode by the

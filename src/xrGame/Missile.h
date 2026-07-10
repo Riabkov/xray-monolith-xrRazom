@@ -49,6 +49,7 @@ public:
 	virtual bool Action(u16 cmd, u32 flags);
 
 	virtual void State(u32 state, u32 old_state);
+	virtual void SwitchState(u32 S);   // xrRazom: relays local-player throw edges (WPN_STATE_EDGE)
 	virtual void OnStateSwitch(u32 S, u32 oldState);
 	virtual bool GetBriefInfo(II_BriefInfo& info);
 

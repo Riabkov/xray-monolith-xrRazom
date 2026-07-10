@@ -74,14 +74,22 @@ public:
     // eReload/eIdle cases (live) and the AI_WEAPON_STATE join-seed absolute.
     void apply_weapon_state(u8 weapon_state, u8 substate);
 
-    // WPN_STATE_EDGE receive — the consolidated weapon-state edge for the
-    // player's held weapon. Routes each allowlisted CWeapon::SwitchState state to
-    // the landed receive machinery: eReload/eIdle → apply_weapon_state (reload
-    // puppet / release, incl. the tri-state-shotgun shim); eSwitch → OnStateSwitch
-    // (SwitchMode → PerformSwitchGL flip + positional sndSwitch); eBore →
-    // OnStateSwitch (idle fidget). Replaces the per-tick AI_WEAPON_STATE reload
-    // trigger and the per-equip gl_mode apply as the LIVE driver.
-    void apply_weapon_edge(u8 weapon_state, u8 substate);
+    // WPN_STATE_EDGE receive — the consolidated state edge for the player's
+    // held item. CWeapon edges route each allowlisted SwitchState to the landed
+    // receive machinery: eReload/eIdle → apply_weapon_state (reload puppet /
+    // release, incl. the tri-state-shotgun shim); eSwitch → GL-mode ABSOLUTE
+    // (aux carries the sender's post-flip m_bGrenadeMode: native SwitchMode
+    // when idle for sound+anim, silent SetGrenadeLauncherMode fallback so a
+    // busy avatar never stays on the wrong barrel); eBore → OnStateSwitch
+    // (idle fidget). CMissile edges (substate == XRR_WSE_SUB_MISSILE, checked
+    // first — the two enums collide numerically) replay eThrowStart/eThrow
+    // through the held missile's native machine so the wind-up and swing start
+    // when the sender's did; the projectile spawn stays on
+    // PLAYER_GRENADE_THROW. Replaces the per-tick AI_WEAPON_STATE reload
+    // trigger, the per-equip gl_mode apply, and the FLAG_RELOAD missile
+    // wind-up repurpose as the LIVE driver. aux = the wire ammo_type byte,
+    // repurposed per-state (currently only eSwitch reads it).
+    void apply_weapon_edge(u8 weapon_state, u8 substate, u8 aux);
 
     // PLAYER_GRENADE_THROW: the spawn half of CProxyStalker::apply_grenade_throw
     // (PendingPeerGrenade enqueue — the grenade flies + explodes here, initiator
@@ -90,11 +98,13 @@ public:
     void apply_grenade_throw(pcstr section, u32 host_grenade_id,
                              const Fvector& origin, const Fvector& velocity);
 
-    // Native throw-arm swing: drive the held CMissile through eThrow — the
-    // proxy's missile-state puppet minus the stalker torso call. g_SetAnimation
-    // reads M->GetState() and plays the attack/all_attack_2 swing itself; the
-    // state machine self-advances on the NPC motion_length path
-    // (eThrow → eThrowEnd → eShowing → eIdle), and CMissile::Throw /
+    // FALLBACK throw-arm swing for the PLAYER_GRENADE_THROW spawn: live throws
+    // animate via the WPN_STATE_EDGE missile relay, so this no-ops when the
+    // held missile is already in (or past) eThrow and only drives the swing
+    // when the edges didn't run (slot switch in flight, late equip).
+    // g_SetAnimation reads M->GetState() and plays the attack/all_attack_2
+    // swing itself; the state machine self-advances on the NPC motion_length
+    // path (eThrow → eThrowEnd → eShowing → eIdle), and CMissile::Throw /
     // CBolt::Throw early-out for mirror-registry members so no second
     // projectile spawns. Host and peer receive paths both call this.
     void drive_throw_pose(pcstr section);
@@ -233,10 +243,6 @@ private:
     // pattern as m_xrr_use_end_ms; 0 = no gesture playing.
     MotionID m_xrr_full_body_motion;
     u32      m_xrr_full_body_end_ms{ 0 };
-
-    // Last PLAYER_STATE flags byte (AI_FLAGS packets only) — edge detection
-    // for the missile wind-up puppet (FLAG_RELOAD = sender's CMissile eReady).
-    u8 m_xrr_last_flags{ 0 };
 
     // Set from FLAG_STRAPPED in apply_player_state; see xrr_weapon_strapped().
     bool m_xrr_strapped{ false };

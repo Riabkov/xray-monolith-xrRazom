@@ -713,18 +713,31 @@ enum class XrrMsgType : u8
     JOIN_SQUAD_REGISTRY   = 0x99,
 
     // --- Player weapon-state edge ---
-    // WPN_STATE_EDGE — any↔any (reliable, ordered): one CWeapon::SwitchState edge
-    // for the LOCAL player's held weapon, carrying vanilla's GE_WPN_STATE_CHANGE
-    // 5-byte payload. Consolidated replacement for the per-tick AI_WEAPON_STATE
+    // WPN_STATE_EDGE — any↔any (reliable, ordered): one SwitchState edge for the
+    // LOCAL player's held item, carrying vanilla's GE_WPN_STATE_CHANGE 5-byte
+    // payload. Consolidated replacement for the per-tick AI_WEAPON_STATE
     // reload delta (PLAYER_STATE) and the per-equip gl_mode absolute
     // (PLAYER_EQUIPPED) — both of those retire from the steady-state stream into
     // join-seed absolutes (send_full weapon_state + apply_equipped/deferred-drain
     // gl_mode); live reload/GL-toggle/bore now ride this ONE edge. Allowlist
-    // (sender side, CWeapon::SwitchState): eReload, eSwitch (GL toggle, gated on
-    // the SwitchMode idle precondition so only a real toggle fires), eBore, and
-    // the leave-reload eIdle release. EXCLUDES eFire/eFire2 (ACTOR_SHOTS is the
-    // per-shell source of truth) and eAim* (xrr_set_zoom_state flag-only). Scope
-    // is the PLAYER's weapon only — mirror-NPC weapon state stays on
+    // (sender side, CWeapon::SwitchState): eReload, eBore, and the leave-reload
+    // eIdle release. eSwitch (GL toggle) relays from CWeaponMagazinedWGrenade::
+    // OnStateSwitch's SwitchMode() SUCCESS branch instead — the point where the
+    // flip actually happens (SwitchState-time cur==eIdle sampling raced the
+    // deferred GE self-echo and dropped post-fire toggles) — with the ammo_type
+    // byte repurposed to carry the POST-flip m_bGrenadeMode as an absolute; the
+    // receiver converges idempotently (native SwitchMode when idle, silent
+    // SetGrenadeLauncherMode fallback when busy). EXCLUDES eFire/eFire2
+    // (ACTOR_SHOTS is the per-shell source of truth) and eAim*
+    // (xrr_set_zoom_state flag-only).
+    // CMissile::SwitchState additionally relays the held grenade/bolt's
+    // eThrowStart/eThrow edges with sub_state = XRR_WSE_SUB_MISSILE — CMissile
+    // and CWeapon extend the same base enum, so the sentinel disambiguates the
+    // colliding state values (eThrowStart==eFire, eThrow==eReload); the avatar
+    // replays them through its missile's native machine, and the projectile
+    // spawn stays on PLAYER_GRENADE_THROW (same ordered lane, sent at the
+    // release motion-mark — by then the avatar is already mid-swing). Scope
+    // is the PLAYER's held item only — mirror-NPC weapon state stays on
     // ALIFE_NPC_STATE_BULK's AI_WEAPON_STATE (separate writer/reader), untouched.
     // Routing mirrors ACTOR_SHOTS: peer→host (host relays to the other peers via
     // relay_reliable_to_others), host→all. Receiver resolves the sender's avatar
