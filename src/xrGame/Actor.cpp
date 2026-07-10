@@ -2038,7 +2038,10 @@ void CActor::shedule_Update(u32 DT)
 			}
 			else if (!xrr_busy)
 			{
-				if (m_pPersonWeLookingAt && pEntityAlive && pEntityAlive->g_Alive() && m_pPersonWeLookingAt->IsTalkEnabled())
+				if (m_pPersonWeLookingAt && pEntityAlive && pEntityAlive->g_Alive() && m_pPersonWeLookingAt->IsTalkEnabled()
+					// xrRazom: a peer avatar (player-dummy proxy) is not a talkable NPC —
+					// suppress the "speak" interaction hint. Vanilla-inert outside a session.
+					&& !xrr_is_player_dummy(game_object->ID()))
 				{
 					m_sDefaultObjAction = m_sCharacterUseAction;
 				}

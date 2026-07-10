@@ -120,6 +120,9 @@ void CActor::TryToTalk()
 		CGameObject* GO = smart_cast<CGameObject*>(m_pPersonWeLookingAt);
 		if (GO && xrr_npc_is_busy(GO->ID()))
 			return;
+		// xrRazom: peer avatars (player-dummy proxies) are not talkable — no dialog exists.
+		if (GO && xrr_is_player_dummy(GO->ID()))
+			return;
 		RunTalkDialog(m_pPersonWeLookingAt, false);
 	}
 }
