@@ -232,6 +232,12 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
         N_A.State.quaternion          = phys_quat;
         N_A.State.previous_quaternion = phys_quat;
         N_A.State.enabled             = true;
+        // True peer body speed for the make_Interpolation velocity backstop.
+        // NEVER use N.p_velocity for this: the wire "vel" field is
+        // CActor::GetMovementSpeed() = NET_SavedAccel — the commanded control
+        // ACCELERATION (~10x the speed; Calculate derives max velocity as
+        // |accel|/10) kept on the wire for the Calculate drive.
+        m_xrr_wire_speed = phys_lin_vel.magnitude();
         // NET_A push + m_bInterpolate + Objects4CrPr registration — from here
         // PH_B/I/A_CrPr and make_Interpolation drive position natively.
         postprocess_packet(N_A);
@@ -269,6 +275,24 @@ void CXrrPeerAvatar::UpdateCL()
     // runs it at scheduler cadence, which reads as stepped motion.
     make_Interpolation();
 
+    // Anchor Position()/XFORM to the physics body every render frame — the
+    // retired proxy's translate_over(body_pos) tail (xrr_remote_phys_sync.cpp
+    // make_interpolation), restored. Vanilla only refreshes Position() from the
+    // body in g_Physics at scheduler cadence, and PH_B_CrPr captures
+    // IStart.Pos = Position() BEFORE that refresh (then restores the old value,
+    // Actor_Network.cpp:958/1002) — so a scheduler-stale Position() widens
+    // (IEnd − IStart) by the staleness and inflates make_Interpolation's
+    // SpeedVector by the same ratio (measured 2-6x at walk, hundreds of m/s on
+    // catch-up gaps). Collision damage to props is ~½·μ·v², so this anchor is
+    // what keeps the avatar from fracturing wooden boxes on contact. Also
+    // removes the avatar's visual position lag between scheduler ticks.
+    if (g_Alive())
+    {
+        Fvector body_pos;
+        character_physics_support()->movement()->GetPosition(body_pos);
+        Position().set(body_pos);
+    }
+
     // Advance the animated holster/draw gesture (re-assert eHiding/eShowing each
     // tick, sling/idle when the window elapses). Proxy parity.
     update_strap_transition();
@@ -302,6 +326,32 @@ void CXrrPeerAvatar::UpdateCL()
     {
         m_xrr_full_body_end_ms = 0;
         m_xrr_full_body_motion = MotionID();
+    }
+}
+
+void CXrrPeerAvatar::make_Interpolation()
+{
+    inherited::make_Interpolation();
+
+    // Only while a spline sample just wrote SetVelocity (the END branch
+    // set_States the body with the sane predicted linear_vel instead).
+    if (!m_bInInterpolation)
+        return;
+
+    // Cap = the peer's TRUE reported body speed (PHYS slice linear_vel,
+    // cached in apply_player_state — NOT NET_Last.p_velocity, which carries
+    // the control acceleration) + 25% headroom + a small absolute floor so
+    // residual gravity/settling never counts as a "ram". With the UpdateCL
+    // body anchor keeping IStart fresh, this backstop only fires on catch-up
+    // teleports (join seed, blocked-body divergence).
+    CPHMovementControl* mc = character_physics_support()->movement();
+    Fvector v = mc->GetVelocity();
+    const float vm  = v.magnitude();
+    const float cap = m_xrr_wire_speed * 1.25f + 0.5f;
+    if (vm > cap)
+    {
+        v.mul(cap / vm);
+        mc->SetVelocity(v);
     }
 }
 

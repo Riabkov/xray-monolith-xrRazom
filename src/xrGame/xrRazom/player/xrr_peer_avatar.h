@@ -152,6 +152,17 @@ protected:
     // must render as a full third-person body, so pin eacLookAt instead.
     void cam_Set(EActorCameras style) override;
 
+    // Interpolation-velocity backstop. The primary fix for inflated body
+    // velocity is the per-frame body→Position() anchor in UpdateCL (stale
+    // IStart widened the spline bracket — see the comment there); this
+    // override additionally clamps the SetVelocity(SpeedVector) the vanilla
+    // make_Interpolation writes to the peer's true reported body speed
+    // (m_xrr_wire_speed + headroom), so catch-up teleports (join seed,
+    // blocked-body divergence) can't ram fracture-grade velocity into prop
+    // contacts — box damage is ~½·μ·v² (E_NLD, Physics.cpp), threshold 5
+    // vs box health 1.0 makes any single spike a break.
+    void make_Interpolation() override;
+
     // Detector/PDA torso pose: g_SetAnimation calls this after its vanilla
     // torso selection and takes the returned clip when valid — the SAME
     // XrrDeviceTorso selector (and grafted overlay clips) the proxy's stalker
@@ -226,6 +237,12 @@ private:
 
     // Set from FLAG_STRAPPED in apply_player_state; see xrr_weapon_strapped().
     bool m_xrr_strapped{ false };
+
+    // |phys_lin_vel| of the last PLAYER_PHYS slice — the peer's TRUE body
+    // speed, cached for the make_Interpolation velocity backstop. (The wire
+    // "vel" field is NOT usable for this: it carries GetMovementSpeed() =
+    // NET_SavedAccel, the control acceleration, ~10x the speed.)
+    float m_xrr_wire_speed{ 0.f };
 
     // Holster/draw gesture state (apply_/update_strap_transition). kind: 0 = none,
     // 1 = holstering (→ sling at deadline), 2 = drawing (→ idle at deadline).
