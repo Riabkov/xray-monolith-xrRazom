@@ -411,6 +411,24 @@ void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
                 // observer's safemode.
                 hi->OnStateSwitch(CWeapon::eReload, old);
             }
+
+            // NPC-mirror parity (apply_firing_state's reload-edge top-up): the
+            // avatar never runs the owner's ammo economy, so force the magazine
+            // full on the reload edge. Load-bearing for launcher classes
+            // (RPG7/RG6/SSRS/underbarrel overrides): RefillMagazineForMirror
+            // also re-spawns the fake rocket, whose GE_OWNERSHIP_TAKE attach is
+            // ASYNC — fire_mirror_shells' same-tick refill spawns a rocket the
+            // immediate FireStart can't see (getRocketCount()==0 → the shot is
+            // silently skipped: the M79 fired-every-other-grenade bug), and the
+            // magazine path's autonomous ReloadMagazine only refills when the
+            // avatar's mirrored inventory happens to carry matching ammo (the
+            // RPG-7 empty-tube-after-reload bug). Refilling HERE, seconds before
+            // the next ACTOR_SHOTS, closes both. With the mag already full, the
+            // magazine path's anim-end ReloadMagazine no-ops (same ammo type →
+            // no unload, full mag → no top-up loop) instead of consuming
+            // mirrored inventory ammo.
+            if (auto* mgr = XrrNetManager::get())
+                mgr->mirrors().refill_weapon(this, /*force=*/true);
         }
     }
     else if (w->GetState() == CWeapon::eReload)

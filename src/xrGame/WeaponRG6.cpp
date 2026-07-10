@@ -175,6 +175,19 @@ void CWeaponRG6::FireStart()
 			u_EventSend(P);
 		}
 		dropCurrentRocket();
+
+		// xrRazom: mirror/avatar replay chambers the NEXT fake rocket now, while
+		// the inter-shot interval can absorb the async spawn→GE_OWNERSHIP_TAKE
+		// attach. The refill that runs in the same tick as the next replayed shot
+		// spawns too late for THAT FireStart's getRocketCount() gate, which would
+		// silently skip every other round of a no-reload burst (mag holds 6 —
+		// single-shot launchers re-chamber on the reload edge instead, hence the
+		// iAmmoElapsed > 1 gate). One spawn per real launch — no ID-pool pressure.
+		if (firer_is_mirror && iAmmoElapsed > 1 && !getCurrentRocket())
+		{
+			shared_str fake_grenade_name = pSettings->r_string(m_ammoTypes[m_ammoType].c_str(), "fake_grenade_name");
+			inheritedRL::SpawnRocket(*fake_grenade_name, this);
+		}
 	}
 }
 
