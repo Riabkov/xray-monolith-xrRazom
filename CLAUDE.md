@@ -162,7 +162,7 @@ Key engine files that call xrRazom: `Level_start.cpp`, `Actor.cpp`, `Actor_Netwo
 
 ## Message protocol
 
-**`XrrMsgType`** (enum class, u8) is defined in `src/xrGame/xrRazom/net/xrr_net_rpc.h`. The enum is grouped into logical sections and numbered contiguously (no gaps) — append a new type at the **end of its matching section**.
+**`XrrMsgType`** slots are declared one row each in `src/xrGame/xrRazom/net/xrr_msg_table.inc`; the enum in `xrr_net_rpc.h`, the RPC-stats log names and the join-flow set are macro expansions of that table. Rows are grouped into domain sections, so values are neither contiguous nor sorted — file a new row in the section it belongs to and give it the next free number. A retired number is never reused: a stale install would read the new message with the old handler.
 
 > **Don't cache slot numbers or the protocol version.** The next-free `XrrMsgType` slot is canonical **only** in `net/xrr_msg_table.inc`; `XRR_PROTOCOL_VERSION` only in `xrr_net_handshake.cpp`. They move nearly every feature — read them at the source.
 
