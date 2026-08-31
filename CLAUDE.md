@@ -164,7 +164,7 @@ Key engine files that call xrRazom: `Level_start.cpp`, `Actor.cpp`, `Actor_Netwo
 
 **`XrrMsgType`** (enum class, u8) is defined in `src/xrGame/xrRazom/net/xrr_net_rpc.h`. The enum is grouped into logical sections and numbered contiguously (no gaps) — append a new type at the **end of its matching section**.
 
-> **Don't cache slot numbers or the protocol version.** The next-free `XrrMsgType` slot is canonical **only** in `xrr_net_rpc.h`; `XRR_PROTOCOL_VERSION` only in `xrr_net_handshake.cpp`. They move nearly every feature — read them at the source.
+> **Don't cache slot numbers or the protocol version.** The next-free `XrrMsgType` slot is canonical **only** in `net/xrr_msg_table.inc`; `XRR_PROTOCOL_VERSION` only in `xrr_net_handshake.cpp`. They move nearly every feature — read them at the source.
 
 **Reuse before minting a slot:**
 
@@ -173,7 +173,7 @@ Key engine files that call xrRazom: `Level_start.cpp`, `Actor.cpp`, `Actor_Netwo
 
 **Adding a message — four symmetric changes:**
 
-1. `xrr_net_rpc.h` — enum entry (with comment)
+1. `net/xrr_msg_table.inc` — one table row: name, value, join-flow flag, short log name, comment. The enum, the RPC-stats log name and the join-flow set are all generated from it, so this is the only place a slot is declared; bump the row-count `static_assert` in `xrr_net_rpc.cpp` to match.
 2. `xrr_net_manager_send.cpp` (or `xrr_net_manager.cpp`) — writer (outbound RPC method)
 3. `xrr_net_rpc.cpp` — reader (`dispatch_one` switch case)
 4. `xrr_net_client.script` / `xrr_net_server.script` — Lua handler (if needed)

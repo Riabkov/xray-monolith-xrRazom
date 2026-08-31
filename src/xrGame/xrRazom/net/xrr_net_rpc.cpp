@@ -63,186 +63,72 @@ void xrr_handle_stalker_planner_edge(XrrReader& rd);
 // per-message branch check. Declared extern in xrr_engine_bridge.h for the cvar.
 int g_xrr_rpc_stats = 0;
 
-// ROT WARNING: this name table drifts silently as XrrMsgType grows — when a
-// message is missing, diff it against the enum in xrr_net_rpc.h (unmapped types
-// fall through to the "UNKNOWN" default).
+// ── Slot-table self-checks ───────────────────────────────────────────────────
+// The enum in xrr_net_rpc.h, the log names below and the join-flow set further
+// down are all generated from net/xrr_msg_table.inc, so they cannot disagree
+// with each other.  What generation cannot catch is a bad ROW — a value or a
+// log name written twice — and neither is visible to the eye in a table filed
+// by domain rather than sorted by value.
+
+#define XRR_MSG(name, value, jf, s) value,
+#define XRR_MSG_RETIRED(value)      value,
+static constexpr u8 k_all_values[] = {
+#include "xrr_msg_table.inc"
+};
+#undef XRR_MSG
+#undef XRR_MSG_RETIRED
+
+#define XRR_MSG(name, value, jf, s) s,
+#define XRR_MSG_RETIRED(value)
+static constexpr const char* k_all_shorts[] = {
+#include "xrr_msg_table.inc"
+};
+#undef XRR_MSG
+#undef XRR_MSG_RETIRED
+
+static constexpr size_t k_msg_row_count   = sizeof(k_all_values) / sizeof(k_all_values[0]);
+static constexpr size_t k_msg_short_count = sizeof(k_all_shorts) / sizeof(k_all_shorts[0]);
+
+static constexpr bool xrr_msg_values_unique()
+{
+    for (size_t i = 0; i < k_msg_row_count; ++i)
+        for (size_t j = i + 1; j < k_msg_row_count; ++j)
+            if (k_all_values[i] == k_all_values[j]) return false;
+    return true;
+}
+
+static constexpr bool xrr_msg_str_eq(const char* a, const char* b)
+{
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
+static constexpr bool xrr_msg_shorts_unique()
+{
+    for (size_t i = 0; i < k_msg_short_count; ++i)
+        for (size_t j = i + 1; j < k_msg_short_count; ++j)
+            if (xrr_msg_str_eq(k_all_shorts[i], k_all_shorts[j])) return false;
+    return true;
+}
+
+// The row count is also the tripwire for a broken expansion: an include guard
+// in the .inc, or a macro left undefined, empties every expansion after the
+// first and nothing else here would fail loudly.  Bump the number when you add
+// a row.
+static_assert(k_msg_row_count == 187,  "xrr_msg_table.inc: row count changed, or an expansion came out empty");
+static_assert(xrr_msg_values_unique(), "xrr_msg_table.inc: two rows claim the same wire value");
+static_assert(xrr_msg_shorts_unique(), "xrr_msg_table.inc: two rows claim the same RPC-stats name");
+
 static const char* xrr_msg_type_name(u8 t)
 {
     switch (static_cast<XrrMsgType>(t))
     {
-    case XrrMsgType::HELLO:                 return "HELLO";
-    case XrrMsgType::LOAD_LEVEL:            return "LOAD_LEVEL";
-    case XrrMsgType::CLIENT_READY:          return "CLIENT_READY";
-    case XrrMsgType::SHOW_START:            return "SHOW_START";
-    case XrrMsgType::PEER_CHARACTER_SELECT: return "PEER_CHAR_SELECT";
-    case XrrMsgType::PLAYER_TAG:            return "PLAYER_TAG";
-    case XrrMsgType::PLAYER_CHAT:           return "PLAYER_CHAT";
-    case XrrMsgType::INTERACT:              return "INTERACT";
-    case XrrMsgType::SOUND:                 return "SOUND";
-    case XrrMsgType::PEER_ANIM:             return "PEER_ANIM";
-    case XrrMsgType::EMISSION:              return "EMISSION";
-    case XrrMsgType::DESPAWN_REQUEST:       return "DESPAWN_REQ";
-    case XrrMsgType::TIME_SYNC:             return "TIME_SYNC";
-    case XrrMsgType::WEATHER_SYNC:          return "WEATHER_SYNC";
-    case XrrMsgType::TASK_UPDATE:           return "TASK_UPDATE";
-    case XrrMsgType::TASK_ENEMY_SPOT:       return "TASK_ENEMY_SP";
-    case XrrMsgType::TASK_SYNC_WITH:        return "TASK_SYNC_W";
-    case XrrMsgType::EMISSION_SYNC_WITH:    return "EMISSION_SW";
-    case XrrMsgType::FORCED_TASK:           return "FORCED_TASK";
-    case XrrMsgType::JOIN_TASK_BULK:        return "JOIN_TASK_B";
-    case XrrMsgType::JOIN_MAP_SPOTS:        return "JOIN_MAP_SP";
-    case XrrMsgType::JOIN_DIFFICULTY:       return "JOIN_DIFF";
-    case XrrMsgType::JOIN_ACTOR_PSTOR:      return "JOIN_PSTOR";
-    case XrrMsgType::JOIN_INFO_PORTIONS:    return "JOIN_INFOP";
-    case XrrMsgType::INFO_PORTION_DISABLE:  return "INFOP_DIS";
-    case XrrMsgType::ALIFE_ONLINE_BULK:     return "AL_ONL_BULK";
-    case XrrMsgType::ALIFE_ENTITY_ONLINE:   return "AL_ENT_ONL";
-    case XrrMsgType::ENTITY_RELEASED:       return "ENT_RELEASE";
-    case XrrMsgType::ENTITY_OFFLINE:        return "ENT_OFFLINE";
-    case XrrMsgType::PEER_NPC_KILLED:       return "PEER_NPC_K";
-    case XrrMsgType::ALIFE_NPC_STATE_BULK:  return "AI_STATE_B";
-    case XrrMsgType::ALIFE_NPC_SCRIPT_ANIM: return "AI_ANIM";
-    case XrrMsgType::ALIFE_NPC_WEAPON_CHANGE: return "AI_WEAP_CH";
-    case XrrMsgType::XRR_RETIRED_0x40:      return "RETIRED_40";
-    case XrrMsgType::GRENADE_THROW:         return "GRENADE";
-    case XrrMsgType::NPC_DIED:              return "NPC_DIED";
-    case XrrMsgType::PEER_NPC_HIT:          return "PEER_NPC_H";
-    case XrrMsgType::NPC_HIT_PEER:          return "NPC_HIT_P";
-    case XrrMsgType::PLAYER_STATE:          return "PLAYER_ST";
-    case XrrMsgType::PLAYER_EQUIPPED:       return "PLAYER_EQ";
-    case XrrMsgType::PLAYER_GRENADE_THROW:  return "PLAYER_GR";
-    case XrrMsgType::PLAYER_DIED:           return "PLAYER_DIE";
-    case XrrMsgType::PEER_ACTOR_HIT:        return "PEER_ACT_H";
-    case XrrMsgType::XRR_RETIRED_0x32:      return "RETIRED_32";
-    case XrrMsgType::XRR_RETIRED_0x33:      return "RETIRED_33";
-    case XrrMsgType::MAP_SPOT_DELTA:        return "MAP_SPOT_D";
-    case XrrMsgType::SQUAD_REGISTRY:        return "SQUAD_REG";
-    case XrrMsgType::JOIN_SQUAD_REGISTRY:   return "JOIN_SQD_R";
-    case XrrMsgType::JOIN_FACTION_SPOTS:    return "JOIN_FAC_S";
-    case XrrMsgType::JOIN_PRE_COMPLETE:     return "JOIN_PRE_C";
-    case XrrMsgType::JOIN_STASH_SPOTS:      return "JOIN_STASH";
-    case XrrMsgType::PEER_STASH_DEPLOY:     return "PEER_STASH";
-    case XrrMsgType::GAME_NEWS:             return "GAME_NEWS";
-    case XrrMsgType::WORLD_HUD_TIMER:       return "HUD_TIMER";
-    case XrrMsgType::WORLD_EFFECTOR:        return "W_EFFECTR";
-    case XrrMsgType::MONSTER_ABILITY_EFFECT:return "MONST_ABIL";
-    case XrrMsgType::JOIN_INTERACTABLES:    return "JOIN_INTER";
-    case XrrMsgType::DOOR_STATE:            return "DOOR_STATE";
-    case XrrMsgType::ANOMALY_ZONES_SYNC:    return "ANOM_ZONES";
-    case XrrMsgType::XRR_RETIRED_0x5B:      return "RETIRED_5B";
-    case XrrMsgType::XRR_RETIRED_0x5C:      return "RETIRED_5C";
-    case XrrMsgType::CONTAINER_SNAPSHOT:    return "CONT_SNAP";
-    case XrrMsgType::CONTAINER_OPEN:        return "CONT_OPEN";
-    case XrrMsgType::WOUNDED_STATE:         return "WOUNDED";
-    case XrrMsgType::HELLO_MODS_DIFF:       return "MODS_DIFF";
-    case XrrMsgType::MONEY_TRANSFER:        return "MONEY_XFER";
-    case XrrMsgType::COMMUNITY_RELATIONS:   return "COMM_RELS";
-    case XrrMsgType::NPC_COMMUNITY_CHANGE:  return "NPC_COMM";
-    case XrrMsgType::PEER_VAR:              return "PEER_VAR";
-    case XrrMsgType::NPC_FLAGS:             return "NPC_FLAGS";
-    case XrrMsgType::JOIN_WORLD_SEED:       return "JOIN_WSEED";
-    case XrrMsgType::WORLD_USE_INTENT:      return "WORLD_USE";
-    case XrrMsgType::ZONE_STATE:            return "ZONE_STATE";
-    case XrrMsgType::MCM_AUTHORITY:         return "MCM_AUTH";
-    case XrrMsgType::PEER_PSTOR:            return "PEER_PSTOR";
-    case XrrMsgType::WORLD_MDATA:           return "WORLD_MDATA";
-    case XrrMsgType::XRR_RETIRED_0x5D:      return "RETIRED_5D";
-    case XrrMsgType::XRR_RETIRED_0x5E:      return "RETIRED_5E";
-    case XrrMsgType::XRR_RETIRED_0x5F:      return "RETIRED_5F";
-    case XrrMsgType::XRR_RETIRED_0x60:      return "RETIRED_60";
-    case XrrMsgType::ITEM_SPAWN:            return "ITEM_SPAWN";
-    case XrrMsgType::ITEM_MOVE:             return "ITEM_MOVE";
-    case XrrMsgType::ITEM_REMOVE:           return "ITEM_REM";
-    case XrrMsgType::ITEM_STATE:            return "ITEM_STATE";
-    case XrrMsgType::XRR_RETIRED_0x3A:      return "RETIRED_3A";
-    case XrrMsgType::PEER_TELEPORT_REQUEST: return "TP_REQ";
-    case XrrMsgType::TELEPORT_ALL:          return "TP_ALL";
-    case XrrMsgType::JOIN_WORLD_ITEMS:      return "JOIN_W_ITM";
-    case XrrMsgType::JOIN_EXPLOSIVES_AUTH:  return "JOIN_EXPL_A";
-    case XrrMsgType::NPC_LOCK:              return "NPC_LOCK";
-    case XrrMsgType::NPC_LOCK_RESULT:       return "NPC_LOCK_R";
-    case XrrMsgType::NPC_UNLOCK:            return "NPC_UNLCK";
-    case XrrMsgType::XRR_RETIRED_0x4D:      return "RETIRED_4D";
-    case XrrMsgType::XRR_RETIRED_0x4E:      return "RETIRED_4E";
-    case XrrMsgType::XRR_RETIRED_0x4F:      return "RETIRED_4F";
-    case XrrMsgType::XRR_RETIRED_0x50:      return "RETIRED_50";
-    case XrrMsgType::TRADER_DELTA:          return "TRAD_DELTA";
-    case XrrMsgType::PEER_DESTROYABLE_HIT:  return "DESTR_HIT";
-    case XrrMsgType::DESTROYABLE_DESTROY:   return "DESTR_DEST";
-    case XrrMsgType::ID_LEASE_GRANT:        return "ID_LEASE_G";
-    case XrrMsgType::ID_LEASE_REFILL:       return "ID_LEASE_R";
-    case XrrMsgType::STATIC_RELEASED:       return "STATIC_REL";
-    case XrrMsgType::STATIC_LIVE_SET:       return "STATIC_SET";
-    case XrrMsgType::EXPLOSIVE_EXPLODE:     return "EXPL_EXPL";
-    case XrrMsgType::JOIN_DESTROYED_OBJECTS: return "JOIN_DESTR";
-    case XrrMsgType::PHYS_STATE_BULK:       return "PHYS_BULK";
-    case XrrMsgType::PHYS_IMPULSE:          return "PHYS_IMP";
-    case XrrMsgType::CORPSE_POSE:           return "CORPSE_POSE";
-    case XrrMsgType::CORPSE_DRAG:           return "CORPSE_DRAG";
-    case XrrMsgType::JOIN_PHYS_OBJECTS:     return "JOIN_PHYS";
-    case XrrMsgType::JOIN_ARTIFACT_PATHS:   return "JOIN_ART_P";
-    case XrrMsgType::ARTIFACT_POS:          return "ART_POS";
-    case XrrMsgType::ARTIFACT_REVEAL:       return "ART_REVEAL";
-    case XrrMsgType::DETECTOR_BEEP:         return "DET_BEEP";
-    case XrrMsgType::SESSION_RESET:         return "SESS_RESET";
-    case XrrMsgType::PLAYER_INVENTORY:      return "PL_INV";
-    case XrrMsgType::REQUEST_INVENTORY:     return "REQ_INV";
-    case XrrMsgType::PLAYER_QUICKSLOTS:     return "PL_QSLOTS";
-    case XrrMsgType::PEER_LEVEL_REQUEST:          return "PEER_LVL_R";
-    case XrrMsgType::PEER_QUICKSAVE_REQUEST:      return "PEER_QSAVE";
-    case XrrMsgType::PEER_LOAD_LAST_SAVE_REQUEST: return "PEER_LOAD";
-    case XrrMsgType::HOST_GAME_SAVED:              return "GAME_SAVED";
-    case XrrMsgType::TELE_GRAB:                    return "TELE_GRAB";
-    case XrrMsgType::TELE_RELEASE:                 return "TELE_RLSE";
-    case XrrMsgType::JOIN_TORRID_ZONES:            return "JOIN_TORRD";
-    case XrrMsgType::QUEST_LIST_REQUEST:           return "Q_LIST_REQ";
-    case XrrMsgType::QUEST_LIST_RESPONSE:          return "Q_LIST_RSP";
-    case XrrMsgType::QUEST_ACCEPT:                 return "Q_ACCEPT";
-    case XrrMsgType::QUEST_SKIP:                   return "Q_SKIP";
-    case XrrMsgType::QUEST_REWARD:                 return "Q_REWARD";
-    case XrrMsgType::RELATION_SYNC:                return "REL_SYNC";
-    case XrrMsgType::PEER_PROGRESS:                return "PEER_PROG";
-    case XrrMsgType::PEER_STATS:                   return "PEER_STAT";
-    case XrrMsgType::PEER_DISGUISE:                return "PEER_DISG";
-    case XrrMsgType::PEER_FACTION_CHANGE:         return "PEER_FACTION";
-    case XrrMsgType::HOST_FACTION_SET:            return "HOST_FACTION";
-    case XrrMsgType::PEER_DISGUISE_INPUT:          return "DISG_INPUT";
-    case XrrMsgType::DISGUISE_EXPOSE:              return "DISG_EXPOSE";
-    case XrrMsgType::DISGUISE_SUSPICION:           return "DISG_SUSP";
-    case XrrMsgType::DISGUISE_MIRROR:              return "DISG_MIRROR";
-    case XrrMsgType::DISGUISE_RESTORE:             return "DISG_RESTORE";
-    case XrrMsgType::PEER_SCREEN_MSG:              return "SCREEN_MSG";
-    case XrrMsgType::PEER_MINE_PLANT:              return "MINE_PLANT";
-    case XrrMsgType::ITEM_INTENT:                  return "ITEM_INTENT";
-    case XrrMsgType::JOIN_ACHIEVEMENTS:            return "JOIN_ACHV";
-    case XrrMsgType::ACHIEVEMENT_EARNED:           return "ACHV_EARN";
-    case XrrMsgType::JOIN_ROUTES:                  return "JOIN_ROUTE";
-    case XrrMsgType::ROUTE_OPENED:                 return "ROUTE_OPEN";
-    case XrrMsgType::JOIN_ENCYCLOPEDIA:            return "JOIN_ENCY";
-    case XrrMsgType::ENCYCLOPEDIA_UNLOCKED:        return "ENCY_UNLCK";
-    case XrrMsgType::PULSE_ANOMALY:                return "PULSE_ANOM";
-    case XrrMsgType::PEER_PUSH:                    return "PEER_PUSH";
-    case XrrMsgType::WORLD_OBJECT_SPAWN:           return "W_OBJ_SPW";
-    case XrrMsgType::WORLD_OBJECT_REMOVE:          return "W_OBJ_REM";
-    case XrrMsgType::XRR_RETIRED_0x13:             return "RETIRED_13";
-    case XrrMsgType::XRR_RETIRED_0x31:             return "RETIRED_31";
-    case XrrMsgType::MONSTER_CONTROL_EDGE:         return "MON_EDGE";
-    case XrrMsgType::STALKER_PLANNER_EDGE:         return "ST_PLAN";
-    case XrrMsgType::NPC_SHOTS:                    return "NPC_SHOTS";
-    case XrrMsgType::ACTOR_SHOTS:                  return "ACTOR_SHOTS";
-    case XrrMsgType::JOIN_BULK_COMPLETE:           return "JOIN_BULK_C";
-    case XrrMsgType::HELI_STATE:                   return "HELI_ST";
-    case XrrMsgType::HELI_LIFECYCLE:               return "HELI_LIFE";
-    case XrrMsgType::PEER_HELI_HIT:                return "HELI_HIT";
-    case XrrMsgType::HELI_SPAWN:                   return "HELI_SPWN";
-    case XrrMsgType::HELI_REMOVE:                  return "HELI_RMV";
-    case XrrMsgType::TRANSITION_PENDING:           return "TRANS_PEND";
-    case XrrMsgType::PLAYER_NAME_CHANGE:           return "NAME_CHG";
-    case XrrMsgType::NPC_EDGE_BATCH:               return "NPC_EDGE_B";
-    case XrrMsgType::PEER_PROGRESS_DELTA:          return "PROG_DELTA";
-    case XrrMsgType::RADIO_CHANNEL_STATE:          return "RADIO_CH";
-    case XrrMsgType::TIME_ADVANCE_REQUEST:         return "TIME_ADV_REQ";
-    default:                                       return "UNKNOWN";
+#define XRR_MSG(name, value, jf, s) case XrrMsgType::name: return s;
+#define XRR_MSG_RETIRED(value)      case XrrMsgType::XRR_RETIRED_##value: return "RETIRED_" #value;
+#include "xrr_msg_table.inc"
+#undef XRR_MSG
+#undef XRR_MSG_RETIRED
+    default: return "UNKNOWN";
     }
 }
 
@@ -974,52 +860,27 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
 
 // Type-membership half of the join-flow test — no world state, so enqueue()
 // may call it from the GNS poll thread to arm the m_join_flow_pending latch.
+// Built at compile time, not on first call: a lazily-initialised static would
+// put a thread-safe-init guard on exactly that path.  Why a given slot is in
+// or out of the set is documented with its row in xrr_msg_table.inc.
+struct XrrJoinFlowTable { bool v[256]; };
+
+static constexpr XrrJoinFlowTable xrr_make_join_flow_table()
+{
+    XrrJoinFlowTable t = {};
+#define XRR_MSG(name, value, jf, s) t.v[value] = (jf) != 0;
+#define XRR_MSG_RETIRED(value)
+#include "xrr_msg_table.inc"
+#undef XRR_MSG
+#undef XRR_MSG_RETIRED
+    return t;
+}
+
+static constexpr XrrJoinFlowTable k_join_flow = xrr_make_join_flow_table();
+
 static bool is_join_flow_candidate(u8 type_byte)
 {
-    switch (static_cast<XrrMsgType>(type_byte))
-    {
-    case XrrMsgType::SHOW_START:
-    case XrrMsgType::LOAD_LEVEL:
-    case XrrMsgType::SESSION_RESET:
-    case XrrMsgType::JOIN_INFO_PORTIONS:
-    case XrrMsgType::JOIN_ACTOR_PSTOR:
-    case XrrMsgType::JOIN_TASK_BULK:
-    case XrrMsgType::JOIN_PRE_COMPLETE:
-    // PEER_PSTOR RESTORE lands in Phase A, before the first-update gate — left
-    // off this list it would silently queue past first-update readers.
-    // Menu-time dispatch safety matches JOIN_ACTOR_PSTOR: the apply no-ops
-    // key-by-key until db.actor exists.
-    case XrrMsgType::PEER_PSTOR:
-    // JOIN_WORLD_SEED precedes LOAD_LEVEL on the wire and must precede it in
-    // dispatch: the world-create seam applies whatever is stashed by then.
-    // Left off this list, LOAD_LEVEL (whitelisted) overtakes the re-queued
-    // chunks and the world builds with an empty stash. Menu-time dispatch is
-    // safe: the handler buffers bytes, and its one world-touching path (the
-    // runtime delta) falls back to the same buffer when there is no world yet.
-    case XrrMsgType::JOIN_WORLD_SEED:
-    // MCM_AUTHORITY, for the same reason and one stronger: sent at HELLO accept,
-    // it must be in the peer's C++ before SHOW_START builds the world whose mods
-    // read those values at module load. Only dispatch_pending_join runs while the
-    // peer is at the menu, so left off this list it would sit queued until long
-    // after it mattered. Safe there: the handler only fills a map.
-    case XrrMsgType::MCM_AUTHORITY:
-        return true;
-
-    // The dead-statics reconcile IS join flow: it must run before any join sweep
-    // adopts an id, or those adopts probe ids still held by ghosts this message
-    // is about to free. Its extra world gate lives in is_join_flow_msg below.
-    case XrrMsgType::STATIC_LIVE_SET:
-        return true;
-
-    // WORLD_MDATA rides Phase A too but is deliberately absent from this list:
-    // falling through to the default is what makes it wait for the first-update
-    // gate, so the apply lands on the FINAL m_data — one the level load has
-    // already rebuilt. Per-key idempotent applies plus the 5 s rotation cover
-    // the rest, so it needs none of the stash + world-ready machinery
-    // PEER_PSTOR's MDATA_RESTORE carries.
-    default:
-        return false;
-    }
+    return k_join_flow.v[type_byte];
 }
 
 static bool is_join_flow_msg(u8 type_byte)
