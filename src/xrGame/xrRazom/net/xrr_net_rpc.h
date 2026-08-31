@@ -12,17 +12,20 @@ struct lua_State;
 
 // Wire message type (1 byte, prepended by XrrRpcDispatcher::send_*).  Values are
 // an internal contract between this build's writers and readers only — never
-// persisted, never seen by Lua (dispatch routes to named OnXxx callbacks).  They
-// were regrouped + renumbered 2026-05-28; a renumbered build cannot interop with
-// an older one, which is fine since both installs are always rebuilt together.
+// persisted, never seen by Lua (dispatch routes to named OnXxx callbacks), so
+// the table does not spell them and the compiler assigns them in row order.
 enum class XrrMsgType : u8
 {
-#define XRR_MSG(name, value, jf, s) name = value,
-#define XRR_MSG_RETIRED(value)      XRR_RETIRED_##value = value,
+#define XRR_MSG(name, jf, s) name,
 #include "xrr_msg_table.h"
 #undef XRR_MSG
-#undef XRR_MSG_RETIRED
 };
+
+// Hash of the slot table's row order, carried in HELLO.  Two builds whose
+// tables differ number the same message differently, so the host rejects such a
+// peer before parsing anything.  Nobody maintains this by hand — that is the
+// point.  Defined in xrr_net_rpc.cpp.
+u32 xrr_msg_table_fingerprint();
 
 // Reason byte for TIME_ADVANCE_REQUEST — debounce key + log tag.
 enum XrrTimeAdvanceReason : u8
