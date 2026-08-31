@@ -19,7 +19,7 @@ enum class XrrMsgType : u8
 {
 #define XRR_MSG(name, value, jf, s) name = value,
 #define XRR_MSG_RETIRED(value)      XRR_RETIRED_##value = value,
-#include "xrr_msg_table.inc"
+#include "xrr_msg_table.h"
 #undef XRR_MSG
 #undef XRR_MSG_RETIRED
 };
