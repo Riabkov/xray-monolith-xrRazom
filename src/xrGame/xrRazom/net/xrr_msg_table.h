@@ -17,11 +17,13 @@
 //     a value that was live once.  Pastes to XRR_RETIRED_<VALUE> and logs as
 //     "RETIRED_<VALUE>"; carries no join-flow or log name of its own.
 //
-// Every include site #defines both macros and #undefs them straight after.
-// There is deliberately NO include guard: a guard would empty every expansion
-// past the first, and that failure is only warning-level (an empty switch, an
-// all-false join-flow table).  The k_msg_row_count static_assert in
-// xrr_net_rpc.cpp is what turns a broken expansion into a build error.
+// Not a header you can include on its own: every site #defines both macros
+// first and #undefs them straight after, and including it without them is a
+// syntax error.  There is deliberately NO include guard either — a guard would
+// empty every expansion past the first, and that failure is only warning-level
+// (an empty switch, an all-false join-flow table).  The k_msg_row_count
+// static_assert in xrr_net_rpc.cpp is what turns a broken expansion into a
+// build error.
 
 // --- Session & lifecycle ---
 XRR_MSG( HELLO,                   0x00, 0, "HELLO"         )

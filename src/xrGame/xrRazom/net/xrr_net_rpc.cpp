@@ -65,7 +65,7 @@ int g_xrr_rpc_stats = 0;
 
 // ── Slot-table self-checks ───────────────────────────────────────────────────
 // The enum in xrr_net_rpc.h, the log names below and the join-flow set further
-// down are all generated from net/xrr_msg_table.inc, so they cannot disagree
+// down are all generated from net/xrr_msg_table.h, so they cannot disagree
 // with each other.  What generation cannot catch is a bad ROW — a value or a
 // log name written twice — and neither is visible to the eye in a table filed
 // by domain rather than sorted by value.
@@ -73,7 +73,7 @@ int g_xrr_rpc_stats = 0;
 #define XRR_MSG(name, value, jf, s) value,
 #define XRR_MSG_RETIRED(value)      value,
 static constexpr u8 k_all_values[] = {
-#include "xrr_msg_table.inc"
+#include "xrr_msg_table.h"
 };
 #undef XRR_MSG
 #undef XRR_MSG_RETIRED
@@ -81,7 +81,7 @@ static constexpr u8 k_all_values[] = {
 #define XRR_MSG(name, value, jf, s) s,
 #define XRR_MSG_RETIRED(value)
 static constexpr const char* k_all_shorts[] = {
-#include "xrr_msg_table.inc"
+#include "xrr_msg_table.h"
 };
 #undef XRR_MSG
 #undef XRR_MSG_RETIRED
@@ -115,9 +115,9 @@ static constexpr bool xrr_msg_shorts_unique()
 // in the .inc, or a macro left undefined, empties every expansion after the
 // first and nothing else here would fail loudly.  Bump the number when you add
 // a row.
-static_assert(k_msg_row_count == 187,  "xrr_msg_table.inc: row count changed, or an expansion came out empty");
-static_assert(xrr_msg_values_unique(), "xrr_msg_table.inc: two rows claim the same wire value");
-static_assert(xrr_msg_shorts_unique(), "xrr_msg_table.inc: two rows claim the same RPC-stats name");
+static_assert(k_msg_row_count == 187,  "xrr_msg_table.h: row count changed, or an expansion came out empty");
+static_assert(xrr_msg_values_unique(), "xrr_msg_table.h: two rows claim the same wire value");
+static_assert(xrr_msg_shorts_unique(), "xrr_msg_table.h: two rows claim the same RPC-stats name");
 
 static const char* xrr_msg_type_name(u8 t)
 {
@@ -125,7 +125,7 @@ static const char* xrr_msg_type_name(u8 t)
     {
 #define XRR_MSG(name, value, jf, s) case XrrMsgType::name: return s;
 #define XRR_MSG_RETIRED(value)      case XrrMsgType::XRR_RETIRED_##value: return "RETIRED_" #value;
-#include "xrr_msg_table.inc"
+#include "xrr_msg_table.h"
 #undef XRR_MSG
 #undef XRR_MSG_RETIRED
     default: return "UNKNOWN";
@@ -862,7 +862,7 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
 // may call it from the GNS poll thread to arm the m_join_flow_pending latch.
 // Built at compile time, not on first call: a lazily-initialised static would
 // put a thread-safe-init guard on exactly that path.  Why a given slot is in
-// or out of the set is documented with its row in xrr_msg_table.inc.
+// or out of the set is documented with its row in xrr_msg_table.h.
 struct XrrJoinFlowTable { bool v[256]; };
 
 static constexpr XrrJoinFlowTable xrr_make_join_flow_table()
@@ -870,7 +870,7 @@ static constexpr XrrJoinFlowTable xrr_make_join_flow_table()
     XrrJoinFlowTable t = {};
 #define XRR_MSG(name, value, jf, s) t.v[value] = (jf) != 0;
 #define XRR_MSG_RETIRED(value)
-#include "xrr_msg_table.inc"
+#include "xrr_msg_table.h"
 #undef XRR_MSG
 #undef XRR_MSG_RETIRED
     return t;

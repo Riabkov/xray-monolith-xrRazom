@@ -322,7 +322,7 @@
     <ClInclude Include="net\xrr_steam.h" />
     <ClInclude Include="net\xrr_transport.h" />
     <ClInclude Include="net\xrr_net_manager.h" />
-    <ClInclude Include="net\xrr_msg_table.inc" />
+    <ClInclude Include="net\xrr_msg_table.h" />
     <ClInclude Include="net\xrr_net_rpc.h" />
     <ClInclude Include="net\xrr_perf_probe.h" />
     <ClInclude Include="net\xrr_rpc_monster_ability.h" />
