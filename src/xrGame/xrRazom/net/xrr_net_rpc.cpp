@@ -65,37 +65,18 @@ int g_xrr_rpc_stats = 0;
 
 // ── Slot-table self-checks ───────────────────────────────────────────────────
 // The enum in xrr_net_rpc.h, the log names below and the join-flow set further
-// down are all generated from net/xrr_msg_table.h, so they cannot disagree
-// with each other.  What generation cannot catch is a bad ROW — a value or a
-// log name written twice — and neither is visible to the eye in a table filed
-// by domain rather than sorted by value.
+// down are all generated from net/xrr_msg_table.h, so they cannot disagree with
+// each other, and the compiler owns the values.  Two hazards survive that: a log
+// name written twice, which would silently merge two counters in the stats dump,
+// and an expansion that comes out empty, which warns rather than fails.
 
-#define XRR_MSG(name, value, jf, s) value,
-#define XRR_MSG_RETIRED(value)      value,
-static constexpr u8 k_all_values[] = {
-#include "xrr_msg_table.h"
-};
-#undef XRR_MSG
-#undef XRR_MSG_RETIRED
-
-#define XRR_MSG(name, value, jf, s) s,
-#define XRR_MSG_RETIRED(value)
+#define XRR_MSG(name, jf, s) s,
 static constexpr const char* k_all_shorts[] = {
 #include "xrr_msg_table.h"
 };
 #undef XRR_MSG
-#undef XRR_MSG_RETIRED
 
-static constexpr size_t k_msg_row_count   = sizeof(k_all_values) / sizeof(k_all_values[0]);
-static constexpr size_t k_msg_short_count = sizeof(k_all_shorts) / sizeof(k_all_shorts[0]);
-
-static constexpr bool xrr_msg_values_unique()
-{
-    for (size_t i = 0; i < k_msg_row_count; ++i)
-        for (size_t j = i + 1; j < k_msg_row_count; ++j)
-            if (k_all_values[i] == k_all_values[j]) return false;
-    return true;
-}
+static constexpr size_t k_msg_row_count = sizeof(k_all_shorts) / sizeof(k_all_shorts[0]);
 
 static constexpr bool xrr_msg_str_eq(const char* a, const char* b)
 {
@@ -105,29 +86,46 @@ static constexpr bool xrr_msg_str_eq(const char* a, const char* b)
 
 static constexpr bool xrr_msg_shorts_unique()
 {
-    for (size_t i = 0; i < k_msg_short_count; ++i)
-        for (size_t j = i + 1; j < k_msg_short_count; ++j)
+    for (size_t i = 0; i < k_msg_row_count; ++i)
+        for (size_t j = i + 1; j < k_msg_row_count; ++j)
             if (xrr_msg_str_eq(k_all_shorts[i], k_all_shorts[j])) return false;
     return true;
 }
 
-// The row count is also the tripwire for a broken expansion: an include guard
-// in the .inc, or a macro left undefined, empties every expansion after the
-// first and nothing else here would fail loudly.  Bump the number when you add
-// a row.
-static_assert(k_msg_row_count == 187,  "xrr_msg_table.h: row count changed, or an expansion came out empty");
-static_assert(xrr_msg_values_unique(), "xrr_msg_table.h: two rows claim the same wire value");
+// A floor, not a count: an include guard in the table, or a macro left
+// undefined, empties every expansion after the first, and nothing else here
+// would fail loudly.  Deliberately not an equality — the whole point of the
+// table is that adding a row costs one row.
+static_assert(k_msg_row_count >= 100,  "xrr_msg_table.h: an expansion came out empty or partial");
 static_assert(xrr_msg_shorts_unique(), "xrr_msg_table.h: two rows claim the same RPC-stats name");
+
+// Fingerprint of the row ORDER, which is what the values are.  FNV-1a over the
+// enumerator names; any row added, removed or moved changes it, and HELLO
+// carries it so a peer built from a different table is rejected up front.
+static constexpr u32 xrr_msg_fnv1a(const char* s, u32 h)
+{
+    while (*s) { h = (h ^ static_cast<u32>(static_cast<unsigned char>(*s++))) * 16777619u; }
+    return h;
+}
+
+static constexpr u32 xrr_msg_table_hash()
+{
+    u32 h = 2166136261u;
+#define XRR_MSG(name, jf, s) h = xrr_msg_fnv1a(#name, h);
+#include "xrr_msg_table.h"
+#undef XRR_MSG
+    return h;
+}
+
+u32 xrr_msg_table_fingerprint() { return xrr_msg_table_hash(); }
 
 static const char* xrr_msg_type_name(u8 t)
 {
     switch (static_cast<XrrMsgType>(t))
     {
-#define XRR_MSG(name, value, jf, s) case XrrMsgType::name: return s;
-#define XRR_MSG_RETIRED(value)      case XrrMsgType::XRR_RETIRED_##value: return "RETIRED_" #value;
+#define XRR_MSG(name, jf, s) case XrrMsgType::name: return s;
 #include "xrr_msg_table.h"
 #undef XRR_MSG
-#undef XRR_MSG_RETIRED
     default: return "UNKNOWN";
     }
 }
@@ -851,7 +849,8 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     case XrrMsgType::PEER_PROGRESS_DELTA:         xrr_handle_peer_progress_delta(rd, L); break;
     case XrrMsgType::WORLD_MDATA:                 xrr_world_mdata_handle(rd, L); break;
     default:
-        Msg("[xrRazom][RPC] Unhandled message type 0x%02X", static_cast<u8>(type));
+        Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
+            xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
         break;
     }
 }
@@ -868,11 +867,9 @@ struct XrrJoinFlowTable { bool v[256]; };
 static constexpr XrrJoinFlowTable xrr_make_join_flow_table()
 {
     XrrJoinFlowTable t = {};
-#define XRR_MSG(name, value, jf, s) t.v[value] = (jf) != 0;
-#define XRR_MSG_RETIRED(value)
+#define XRR_MSG(name, jf, s) t.v[static_cast<u8>(XrrMsgType::name)] = (jf) != 0;
 #include "xrr_msg_table.h"
 #undef XRR_MSG
-#undef XRR_MSG_RETIRED
     return t;
 }
 
