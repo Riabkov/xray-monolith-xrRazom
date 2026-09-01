@@ -11,10 +11,11 @@
 #include <cstring>   // memcpy — raw spawn-header decode (world fingerprint)
 #include <algorithm> // sort — wire-received manifest order is untrusted
 
-// Protocol version. Bump on any change to HELLO's own shape so a stale peer
-// install refuses the handshake cleanly instead of mis-parsing. Adding or
-// moving a message no longer needs a bump — HELLO's message-table fingerprint
-// covers that on its own.
+// Protocol version. Bump on any wire-format change to an existing message's
+// payload — or to HELLO's own shape — so a stale peer install refuses the
+// handshake cleanly instead of mis-parsing. Only the message SET needs no
+// bump: adding, removing or moving a message is covered by HELLO's
+// message-table fingerprint on its own.
 static constexpr u8 XRR_PROTOCOL_VERSION = 90;   // 90: HELLO carries the
                                                  // message-table fingerprint
 

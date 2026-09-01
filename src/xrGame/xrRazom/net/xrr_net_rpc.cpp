@@ -99,6 +99,13 @@ static constexpr bool xrr_msg_shorts_unique()
 static_assert(k_msg_row_count >= 100,  "xrr_msg_table.h: an expansion came out empty or partial");
 static_assert(xrr_msg_shorts_unique(), "xrr_msg_table.h: two rows claim the same RPC-stats name");
 
+// The fingerprint check rides INSIDE HELLO, so the receive loop recognizes a
+// HELLO by raw first byte before any check can run — and every build ever
+// shipped sends it as 0x00. A row filed above HELLO would land a mismatched
+// peer's HELLO on whatever message owns byte 0 instead of the clean reject.
+static_assert(static_cast<u8>(XrrMsgType::HELLO) == 0,
+              "HELLO is matched by raw byte before the fingerprint check can run - row 0 is its wire value, forever");
+
 // Fingerprint of the row ORDER, which is what the values are.  FNV-1a over the
 // enumerator names; any row added, removed or moved changes it, and HELLO
 // carries it so a peer built from a different table is rejected up front.
@@ -117,7 +124,9 @@ static constexpr u32 xrr_msg_table_hash()
     return h;
 }
 
-u32 xrr_msg_table_fingerprint() { return xrr_msg_table_hash(); }
+static constexpr u32 k_msg_table_hash = xrr_msg_table_hash();
+
+u32 xrr_msg_table_fingerprint() { return k_msg_table_hash; }
 
 static const char* xrr_msg_type_name(u8 t)
 {
