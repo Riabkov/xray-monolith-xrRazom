@@ -45,10 +45,10 @@ static void handle_container_open(lua_State* L, XrrReader& rd, HSteamNetConnecti
 
     if (kind == static_cast<u8>(XrrSnapKind::Npc))
     {
-        // Former TRADER_STOCK arm. The interaction lock arbitrates access to
-        // this NPC — taken by the dialog, or by the trade open itself
-        // (xrr_trade_acquire_lock). Either way the peer holds it before asking
-        // for stock; a request without it is stale.
+        // The interaction lock arbitrates access to this NPC — taken by the
+        // dialog, or by the trade open itself (xrr_trade_acquire_lock). Either
+        // way the peer holds it before asking for stock; a request without it
+        // is stale.
         if (!xrr_npc_lock_is_held_by(id32, sender))
         {
             Msg("![xrRazom] container_open: peer does not hold lock for npc=%u", id32);
@@ -114,8 +114,7 @@ static void handle_container_open(lua_State* L, XrrReader& rd, HSteamNetConnecti
 }
 
 // Container intent ops (op consumed by the ITEM_INTENT dispatcher in
-// xrr_net_rpc.cpp): TAKE / PUT / DETACH_ADDON / UNLOAD — the former
-// CONTAINER_DELTA actions 0-3, payloads unchanged after the op byte.
+// xrr_net_rpc.cpp): TAKE / PUT / DETACH_ADDON / UNLOAD.
 void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetConnection sender)
 {
     const u8  kind    = rd.r_u8();
@@ -191,8 +190,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
 
     if (op == XRR_INTENT_TAKE)
     {
-        // 4b wire: frame-coalesced batch, id + section per item (§4.3) — the
-        // full snapshot is gone, the reader only ever used these two fields.
+        // Frame-coalesced batch: id + section per item.
         const u16 count = rd.r_u16();
         xr_vector<std::pair<u16, xr_string>> items;
         items.reserve(count);
@@ -221,24 +219,14 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
 
 // ── NPC lock handlers ────────────────────────────────────────────────────────
 
-// Host-authoritative test: may the peer behind `sender` open dialog with the
-// NPC identified by host id `npc_host_id`? Alive + per-peer hostility are
-// checked in C++; the full vanilla usability rule (xr_meet `use` condlist:
-// squad leader only, wounded, combat, 3m range) is evaluated in Lua with the
-// peer's PROXY substituted for the actor, so actor-relative predicates like
-// dist_to_actor_le measure against where the peer actually stands.
-//
-// We deliberately do NOT consult CInventoryOwner::IsTalkEnabled(): xr_meet
-// drives that flag from the HOST actor's proximity (the default `use` condlist
-// is essentially `{=dist_to_actor_le(3)} true, false`), so a perfectly friendly
-// NPC reads talk-disabled whenever the host is more than a few metres away —
-// which is almost always the case when a *peer* is the one walking up. Using it
-// here wrongly refused nearly every peer-side conversation with idle friendlies.
-//
-// The usability half is a CONVERSATION rule, so it applies to XRR_LOCK_TALK
-// only: `use` is that same 3 m proximity condlist, and trading at range is the
-// point of the mods that open trade without a dialog. Alive and not-hostile
-// still gate both.
+// Host-authoritative test: may the peer behind `sender` open dialog with this
+// NPC? Alive + per-peer hostility are checked in C++; the vanilla usability rule
+// (xr_meet's `use` condlist) is evaluated in Lua with the peer's PROXY
+// substituted for the actor, so dist_to_actor_le measures where the peer stands.
+// Deliberately NOT IsTalkEnabled(): xr_meet drives it from the HOST actor's
+// proximity, so a friendly NPC reads talk-disabled whenever a *peer* is the one
+// walking up. The usability half is a CONVERSATION rule, so XRR_LOCK_TALK only —
+// trading at range is the point of the mods that open trade without a dialog.
 static bool host_can_peer_interact(lua_State* L, u32 npc_host_id,
                                    HSteamNetConnection sender, XrrLockPurpose purpose)
 {
@@ -604,12 +592,24 @@ static void handle_npc_unlock(lua_State* /*L*/, XrrReader& rd, HSteamNetConnecti
 
 // ── Trader sync handlers ─────────────────────────────────────────────────────
 
-// Trader intent ops BUY / SELL (op consumed by the ITEM_INTENT dispatcher) —
-// the former TRADER_BUY / TRADER_SELL, payloads unchanged after the op byte.
+// The avatar of the peer whose trade intent this is. A trade is a possession
+// change now, so the host needs somewhere to move its entity to — same resolve
+// xrr_handle_container_intent does for a container take. u16(-1) when the
+// peer's avatar has not materialised yet: the intent is still honoured, it
+// just degrades to destroy / spawn.
+static u16 sender_avatar_id(XrrNetManager* mgr, HSteamNetConnection sender)
+{
+    if (!mgr || !mgr->is_host()) return u16(-1);
+    const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
+    const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+    return hid ? static_cast<u16>(hid) : u16(-1);
+}
+
+
+// Trader intent ops BUY / SELL (op consumed by the ITEM_INTENT dispatcher).
 // PeerDb tracking: trader transactions fire CActor::OnItemTake on the peer, so
-// xrr_on_actor_item_take emits ITEM_INTENT ADD with full state. No direct
-// PeerDb call here — the section-keyed on_trader_buy/sell were retired with
-// the delta-arch rewire.
+// xrr_on_actor_item_take emits ITEM_INTENT ADD with full state — no direct
+// PeerDb call here.
 void xrr_handle_trader_intent(u8 op, XrrReader& rd, HSteamNetConnection sender)
 {
     u32 npc_host_id = rd.r_u32();
@@ -741,10 +741,6 @@ bool xrr_dispatch_npc_trade_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
     case XrrMsgType::NPC_LOCK_RESULT:     handle_npc_lock_result(L, rd); return true;
     case XrrMsgType::NPC_UNLOCK:          handle_npc_unlock(L, rd, sender); return true;
     case XrrMsgType::NPC_FLAGS:           handle_npc_flags(rd); return true;
-    // TRADER_DELTA: unused — trade facts ride ITEM_MOVE + the stock bulk; a
-    // copy can only arrive from a pre-refactor host, and the handshake rejects
-    // those on protocol mismatch. TRADER_STOCK/_RESP + CONTAINER_REQUEST/
-    // _CONTENTS folded into CONTAINER_OPEN / CONTAINER_SNAPSHOT above.
     default: return false;
     }
 }

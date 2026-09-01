@@ -386,13 +386,13 @@ function xrr_host_dispatch_box_open(box_id, avatar_id)
 end
 
 -- Host: true if this box is a treasure that has/had content. Sources the
--- CONTAINER_CONTENTS is_treasure bit.
+-- CONTAINER_SNAPSHOT TREASURE flag bit.
 function xrr_is_treasure_box(box_id)
     return (treasure_manager and treasure_manager.caches
         and treasure_manager.caches[box_id] == true) or false
 end
 
--- Host: refresh stock before serving a peer's TRADER_STOCK request — vanilla only
+-- Host: refresh stock before serving a peer's CONTAINER_OPEN kind=Npc — vanilla only
 -- restocks traders near the HOST actor. trade_manager.update self-gates on resupply_time.
 function xrr_prepare_trader_stock(npc_id)
     local npc = level.object_by_id(npc_id)
@@ -402,7 +402,7 @@ function xrr_prepare_trader_stock(npc_id)
 end
 
 -- Host: the trader's live trade cfg path (items\trade\*.ltx), sent inside
--- TRADER_STOCK_RESP; peer mirrors never run xr_logic. "" = no profile known.
+-- CONTAINER_SNAPSHOT kind=Npc; peer mirrors never run xr_logic. "" = no profile known.
 function xrr_get_trader_cfg(npc_id)
     return trade_manager.get_trade_profile(npc_id, "cfg_ltx") or ""
 end

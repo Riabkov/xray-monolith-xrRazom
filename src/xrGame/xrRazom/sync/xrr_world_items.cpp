@@ -39,7 +39,8 @@
 
 // ── Suppression map ─────────────────────────────────────────────────────────
 // Prevents duplicate ITEM_SPAWN when reject + net_Spawn fire for the same
-// item, and prevents echo-back to the peer who sent PLAYER_ITEM_DROP/PICKUP.
+// item, and prevents echo-back to the peer whose DROP / TAKE_GROUND intent
+// caused it.
 
 struct WorldItemSuppress
 {
@@ -92,13 +93,12 @@ static u32 pop_world_item_exclude(u16 item_id)
 
 // ── Authoritative-consume arm ───────────────────────────────────────────────
 // Upgrades one removal to XRR_ITEM_REMOVE_CONSUME, which an item's owner obeys
-// where it refuses DESTROY (see xrr_handle_item_remove). A WINDOW, not a per-id
-// mark: quest families remove by id from vanilla Lua, so only WHEN is known.
-//
-// ⚠ It destroys a player's item with no recourse. Host-only, avatar-parented only
-// (removal_cause_for), self-closing, armed from exactly two sites (the Lua
-// task_callback wrap, xrr_consume_party_section). Widening any of those lets the
-// host edit inventories that are not its own.
+// where it refuses DESTROY. A WINDOW, not a per-id mark: quest families remove
+// by id from vanilla Lua, so only WHEN is known.
+// ⚠ It destroys a player's item with no recourse. Host-only, avatar-parented
+// only, self-closing, armed from exactly two sites (the Lua task_callback wrap,
+// xrr_consume_party_section). Widening any of those lets the host edit
+// inventories that are not its own.
 static u32 s_consume_window_until = 0;
 static constexpr u32 CONSUME_WINDOW_MS = 2000;
 
@@ -1285,15 +1285,10 @@ void xrr_on_world_item_destroy(u16 item_id, u16 parent_at_destroy)
                  || parent_is_container(parent_at_destroy)))
     {
         // An item destroyed inside a player or a box/corpse — peers hold live
-        // copies of both and nothing else reports those destroys (a section swap
-        // clones the weapon at a new id and destroys the old one, which would
-        // otherwise linger as a ghost). Live NPCs stay out: the snapshot channel
-        // owns that inventory.
-        //
-        // Avatar TEARDOWN is excluded: a disconnect destroys the avatar and its
-        // inventory in one recursive cascade that ENTITY_RELEASED already mirrors.
-        // The avatar's own in-flight release is the discriminator, getDestroy the
-        // tail of the same cascade.
+        // copies of both and nothing else reports those destroys. Live NPCs stay
+        // out: the snapshot channel owns that inventory. Avatar TEARDOWN is
+        // excluded too, being one recursive cascade ENTITY_RELEASED already
+        // mirrors; the avatar's own in-flight release discriminates it.
         CObject* pobj = Level().Objects.net_Find(parent_at_destroy);
         const bool parent_dying = xrr_release_in_flight(parent_at_destroy)
                                || (pobj && pobj->getDestroy());

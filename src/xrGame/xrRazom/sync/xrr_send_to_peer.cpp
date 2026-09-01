@@ -15,9 +15,9 @@
 // ── In-flight transfer suppression ──────────────────────────────────────────
 // Mirrors xrr_is_trade_transfer in xrr_trade_sync.cpp.  The actor's
 // OnItemDrop bridge fires during local destruction of the gifted item; the
-// world-spawn channel (PLAYER_ITEM_DROP) must be skipped because the item
-// isn't dropping to the ground.  ITEM_INTENT REMOVE still fires from the
-// alife-release bridge so host's PeerDb stays consistent.
+// DROP intent must be skipped because the item isn't dropping to the ground.
+// ITEM_INTENT REMOVE still fires from the alife-release bridge so host's
+// PeerDb stays consistent.
 
 static xr_map<u16, u32> s_suppressed_items;  // item_id → timestamp
 static constexpr u32 SEND_TO_SUPPRESS_TTL_MS = 2000;
@@ -76,22 +76,14 @@ bool xrr_spawn_gift_into_actor(const XrrItemSnapshot& snap, u16* out_id)
                 return true;
             }
 
-    // Bake the snapshot into the spawn packet (condition/ammo/addon_state/GL/
-    // upgrades) so the item materialises fully-formed. A plain spawn would come
-    // online at the section default, and the actor's OnItemTake fires from_item →
-    // ITEM_INTENT ADD *before* the deferred apply_to runs — recording the default
-    // into the host's PeerDb. The live weapon still gets corrected by apply_to,
-    // but the peer's next rejoin restores the (default) PeerDb entry, so a gifted
-    // modified weapon reverts to its section default (attachments + upgrades lost).
-    // Same race the container/corpse loot path already bakes around.
-    //
-    // Adopt the shared id the snapshot carries. The host moves ONE entity from
-    // the giver's avatar into ours, and every later ITEM_INTENT we send about
-    // this item keys on our local object id — so unless the two agree, the
-    // host's copy is a phantom nothing can address. A failed probe is loud
-    // (xrr_adopt_host_id logs the occupant) and falls back to an identity-less
-    // local item, with the host-side copy untracked until the avatar is torn
-    // down at the next transition.
+    // Bake the snapshot into the spawn packet so the item materialises
+    // fully-formed: a plain spawn comes online at the section default, and
+    // OnItemTake sends ITEM_INTENT ADD from that default BEFORE the deferred
+    // apply_to runs — so the peer's next rejoin restores a gifted modified weapon
+    // stripped of its attachments. Adopt the shared id the snapshot carries: the
+    // host moves ONE entity into our avatar and every later ITEM_INTENT keys on
+    // our local object id, so unless the two agree the host's copy is a phantom.
+    // A failed probe is loud and falls back to an identity-less local item.
     const u16 adopt = xrr_adopt_host_id(snap.item_id, snap.section.c_str());
     CSE_Abstract* se = xrr_spawn_item_with_snapshot(alife, snap, pos, lvid, gvid,
                                                     parent_id, adopt);
@@ -106,11 +98,10 @@ bool xrr_spawn_gift_into_actor(const XrrItemSnapshot& snap, u16* out_id)
         Msg("![xrRazom][send-to] gift %s: host id %u could not be adopted (local %u) — "
             "identity not shared for this gift", snap.section.c_str(), snap.item_id, se->ID);
 
-    // Mark the freshly-spawned id so the actor's OnItemTake treats it as an
-    // in-flight gift (xrr_on_actor_item_take) — skip the world-item PICKUP channel
-    // (there is no ground item to destroy; an unmapped host_id=0 would trip the
-    // host's position/section search-and-destroy) and emit only the ITEM_INTENT
-    // ADD, which now carries the baked-correct state.
+    // Mark the freshly-spawned id in-flight so the actor's OnItemDrop bridge
+    // skips the DROP intent if the gift leaves the inventory inside the window
+    // — there is no ground item here. The take bridge needs no mark: it reports
+    // the gift as ITEM_INTENT ADD either way, carrying the baked-correct state.
     xrr_mark_send_to_peer_transfer(static_cast<u16>(se->ID));
     if (out_id) *out_id = static_cast<u16>(se->ID);
 
