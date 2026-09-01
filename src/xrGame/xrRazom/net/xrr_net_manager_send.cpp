@@ -17,6 +17,7 @@
 #include "../sync/xrr_news_i18n.h"
 #include "../sync/xrr_pstor_serialize.h"
 #include "../sync/xrr_pstor_types.h"
+#include "../player/xrr_player_sync.h"  // xrr_enqueue_parts_resync / xrr_tick_pending_parts_resync decls
 #include "Level.h"
 #include "ai_space.h"
 #include "game_graph.h"

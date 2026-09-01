@@ -50,8 +50,12 @@ static const float YAW_THRESH     = 0.035f; // ~2 deg in radians
 static const float HEALTH_THRESH  = 0.01f;  // normalized 0..1 health (1.0f made the delta unreachable)
 static const float RADIATION_THRESH = 0.05f;
 
-// State baseline lives on XrrNetManager::m_player_sync so end_session / level reload
-// reset it cleanly. See xrr_player_sync.h for the struct definition.
+// The outbound baseline. Its storage lasts the process, so the session
+// boundary is xrr_player_sync_reset() (end_session / level reload), never
+// construction. See xrr_player_sync.h for the struct definition.
+static XrrPlayerSyncState s_player_sync;
+
+XrrPlayerSyncState& xrr_player_sync_state() { return s_player_sync; }
 
 // ── Helper: derive vtier from actor input intent ────────────────────────────
 // vtier on the wire is informational for player proxies — receivers derive
@@ -155,8 +159,7 @@ struct AvatarWeaponView { CInventoryItem* item = nullptr; u8 slot = NO_ACTIVE_SL
 
 static void remember_inhand_slot(u8 slot)
 {
-    if (auto* mgr = XrrNetManager::get())
-        mgr->m_player_sync.last_inhand_slot = slot;
+    s_player_sync.last_inhand_slot = slot;
 }
 
 static AvatarWeaponView resolve_avatar_weapon(CActor* actor)
@@ -194,9 +197,7 @@ static AvatarWeaponView resolve_avatar_weapon(CActor* actor)
     }
 
     // 3) Holstered → sling the last-held weapon in place (only if strappable).
-    u8 last = NO_ACTIVE_SLOT;
-    if (auto* mgr = XrrNetManager::get())
-        last = mgr->m_player_sync.last_inhand_slot;
+    const u8 last = s_player_sync.last_inhand_slot;
     if (last != NO_ACTIVE_SLOT)
     {
         CWeapon* w = smart_cast<CWeapon*>(inv.ItemFromSlot(last));
@@ -564,7 +565,7 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     // dereference a null g_pGameLevel.
     if (!g_pGameLevel) return;
 
-    auto& st = mgr->m_player_sync;
+    auto& st = s_player_sync;
 
     // Send-rate cap (g_xrr_player_sync_ms). First send bypasses the cap so a
     // fresh-spawned actor pushes its initial snapshot immediately. The cvar's
@@ -787,7 +788,7 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
     ws.slot      = static_cast<u8>(actor->inventory().GetActiveSlot());
     // send_full ships at session-join; no time history yet, so use last known
     // vtier verbatim (typically 0 = Stand for a just-joined peer).
-    ws.vtier  = mgr->m_player_sync.vtier;
+    ws.vtier  = s_player_sync.vtier;
     ws.mstate = derive_player_mstate(actor);
 
     // Weapon-state join-seed absolute: the steady-state stream no longer carries
@@ -870,15 +871,13 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
 
 void xrr_player_sync_reset()
 {
-    if (auto* mgr = XrrNetManager::get())
-        mgr->m_player_sync = XrrPlayerSyncState{};
+    s_player_sync = XrrPlayerSyncState{};
     Msg("[xrRazom][player-sync] reset");
 }
 
 bool xrr_player_sync_is_afk()
 {
-    auto* mgr = XrrNetManager::get();
-    return mgr && mgr->m_player_sync.afk_ms >= XRR_PUSH_AFK_MS;
+    return s_player_sync.afk_ms >= XRR_PUSH_AFK_MS;
 }
 
 // ── Helper: read active detector/PDA section from actor ──────────────────────
@@ -996,7 +995,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     // changes detection latency (≤250 ms, imperceptible on a REMOTE avatar),
     // never correctness.
     {
-        auto& stt = mgr->m_player_sync;
+        auto& stt = s_player_sync;
         const u32 now = Device.dwTimeGlobal;
         if (now < stt.equipped_next_poll_ms) return;
         stt.equipped_next_poll_ms = now + 250;
@@ -1009,7 +1008,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     if (!actor) return;
 
-    auto& st = mgr->m_player_sync;
+    auto& st = s_player_sync;
 
     // Read current state.
     pcstr visual_pc = actor->cNameVisual().c_str();
@@ -1212,7 +1211,7 @@ void xrr_player_inventory_tick(XrrNetManager* mgr)
     if (!mgr->is_game_loaded()) return;
     if (mgr->has_pending_restore()) return;  // restore in progress — wait
 
-    XrrPlayerSyncState& st = mgr->m_player_sync;
+    XrrPlayerSyncState& st = s_player_sync;
     if (!st.inv_force_send) return;          // recovery-only — no periodic heartbeat
 
     send_inventory_snapshot(mgr);
@@ -1221,7 +1220,7 @@ void xrr_player_inventory_tick(XrrNetManager* mgr)
 
 void xrr_player_inventory_send_now(XrrNetManager* mgr)
 {
-    mgr->m_player_sync.inv_force_send = true;
+    s_player_sync.inv_force_send = true;
     xrr_player_inventory_tick(mgr);
 }
 
@@ -1232,7 +1231,7 @@ void xrr_player_quickslots_poll(XrrNetManager* mgr)
     if (!mgr || mgr->is_host()) return;
     if (!mgr->is_session_active() || !mgr->is_game_loaded()) return;
 
-    auto& st = mgr->m_player_sync;
+    auto& st = s_player_sync;
 
     if (!st.quick_slots_baseline_valid)
     {

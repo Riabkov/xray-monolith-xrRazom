@@ -10,7 +10,6 @@
 #include "../mirror/xrr_mirror_registry.h"
 #include "../mirror/xrr_npc_inventory_queue.h"
 #include "../sync/xrr_online_bulk.h"
-#include "../player/xrr_player_sync.h"  // XrrPlayerSyncState (m_player_sync)
 #include "../sync/xrr_physics_sync.h"  // XrrPhysBroadcast (m_phys_broadcast)
 #include "../sync/xrr_corpse_sync.h"   // XrrCorpseBroadcast (m_corpse_broadcast)
 #include "xrr_transport.h"           // transport accessors + Steam interface types
@@ -1075,10 +1074,6 @@ private:
     MirrorRegistry                m_mirrors;
 
 public:
-    // Player-sync state — outbound delta baseline + addon-poll baseline. Defined in
-    // xrr_player_sync.h. Owned here so reset is tied to session lifecycle (end_session).
-    XrrPlayerSyncState m_player_sync;
-
     // Peer-side rate cap for ITEM_INTENT condition mutates, keyed by item id
     // (see xrr_on_item_condition_set in xrr_net_manager_send.cpp). Member — not
     // function-static — so end_session clears it: a recycled id must not inherit

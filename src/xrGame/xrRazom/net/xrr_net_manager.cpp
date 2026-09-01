@@ -963,7 +963,7 @@ void XrrNetManager::update(lua_State* L)
             }
         }
 
-        m_pending_restore.tick(m_player_sync);
+        m_pending_restore.tick(xrr_player_sync_state());
         xrr_probe_zone_begin(XPZ_DISPATCH);
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
@@ -1103,7 +1103,7 @@ void XrrNetManager::update(lua_State* L)
     // tick and it never sees the actor alive, so no edge fires, the stream
     // freezes, and the host is left with a standing avatar.
     if (m_join_died && !m_is_host && game_live && !m_pending_world_sync
-        && m_player_sync.last_alive)
+        && xrr_player_sync_state().last_alive)
     {
         CActor* actor = Actor();
         if (actor && actor->g_Alive())
