@@ -805,10 +805,9 @@ static void handle_request_inventory()
 }
 
 // ── ITEM_INTENT (delta inventory) ────────────────────────────────────────────
-// Peer-originated per-item ADD / REMOVE / MUTATE.  Replaces the
-// PLAYER_ITEM_DROP/PICKUP pair (still alive in Commit 3 — retired in Commit 4)
-// and lets host track magazine / addon / upgrade / condition / uses mutations
-// the snapshot heartbeat can't reach in time.
+// Peer-originated per-item ADD / REMOVE / MUTATE.  Lets the host track
+// magazine / addon / upgrade / condition / uses mutations the snapshot
+// heartbeat can't reach in time.
 //
 // Wire layout:
 //   u8  op                          // 0=ADD, 1=REMOVE, 2=MUTATE

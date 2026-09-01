@@ -72,8 +72,8 @@ enum XrrItemRemoveReason : u8
     XRR_ITEM_REMOVE_DESTROY = 0,  // entity genuinely destroyed → peer releases its copy
     XRR_ITEM_REMOVE_OFFLINE = 1,  // switched offline by distance → peer keeps entity AND id
     XRR_ITEM_REMOVE_RETIRE  = 2,  // dropper's local copy is a phantom (drop id not preserved)
-    // CONSUME (stage 8a) — DESTROY plus the authority to reach an item in the
-    // OWNER'S OWN hands, the one holder DESTROY deliberately refuses (duty 7).
+    // CONSUME — DESTROY plus the authority to reach an item in the
+    // OWNER'S OWN hands, the one holder DESTROY deliberately refuses.
     // The host's quest machinery consumes turn-in items wherever they are, and
     // under shared ids "wherever" includes a peer's own inventory. Emitted only
     // for an AVATAR-held item inside the host's self-closing quest-consume
@@ -81,7 +81,7 @@ enum XrrItemRemoveReason : u8
     XRR_ITEM_REMOVE_CONSUME = 3,
 };
 
-// ITEM_MOVE destination sentinel (stage 5b): "the destination is YOU". A gift
+// ITEM_MOVE destination sentinel: "the destination is YOU". A gift
 // recipient cannot resolve its own avatar's host id — avatars are host-side
 // entities with no local mirror of oneself — so the host rewrites the
 // destination per-recipient, the way vanilla MP flags a spawn
@@ -91,18 +91,18 @@ enum XrrItemRemoveReason : u8
 // 0xFFFF stays "the world".
 static constexpr u16 XRR_ITEM_DEST_SELF = 0xFFFE;
 
-// Parent/destination sentinel (stage 6, §2.2b): "the HOST's actor". `0` is a
+// Parent/destination sentinel: "the HOST's actor". `0` is a
 // RELATIVE id — it names "this machine's actor" on every machine (AC_ID = 0 by
 // engine spawn order) — so a bare 0 on the wire is ambiguous by construction:
 // a host naming its own actor and a peer reading its own actor produce the
-// same number. It bit twice (the §7.14 gift-to-host swallow, the device_pda
+// same number. It bit twice (the gift-to-host swallow, the device_pda
 // id collisions). The host substitutes this sentinel wherever it names its own
 // actor as a parent or destination; peers resolve it through the dummy
 // registry they already have (the host player registers there at host id 0).
 // A raw 0 arriving on the wire is now a bug, and readers say so.
 static constexpr u16 XRR_PARENT_HOST_ACTOR = 0xFFFD;
 
-// Op byte for ITEM_INTENT (0x37). Ops 0-2 are the peer's reports about its own
+// Op byte for ITEM_INTENT. Ops 0-2 are the peer's reports about its own
 // inventory (PeerDb half); 3+ are action verbs whose entity half the host
 // performs. Payloads per op are documented at the enum entry.
 enum XrrItemIntentOp : u8
@@ -110,16 +110,16 @@ enum XrrItemIntentOp : u8
     XRR_INTENT_ADD          = 0,
     XRR_INTENT_REMOVE       = 1,
     XRR_INTENT_MUTATE       = 2,
-    XRR_INTENT_TAKE_GROUND  = 3,   // was PLAYER_ITEM_PICKUP
-    XRR_INTENT_DROP         = 4,   // was PLAYER_ITEM_DROP
-    XRR_INTENT_TAKE         = 5,   // was CONTAINER_DELTA action 0
-    XRR_INTENT_PUT          = 6,   // was CONTAINER_DELTA action 1
-    XRR_INTENT_DETACH_ADDON = 7,   // was CONTAINER_DELTA action 2
-    XRR_INTENT_UNLOAD       = 8,   // was CONTAINER_DELTA action 3
-    XRR_INTENT_BUY          = 9,   // was TRADER_BUY
-    XRR_INTENT_SELL         = 10,  // was TRADER_SELL
-    XRR_INTENT_GIVE         = 11,  // was PEER_GIVE_ITEM (host relays to recipient)
-    XRR_INTENT_DISASSEMBLE  = 12,  // stage-6 commit 4c (§5/B): container-item disassembly
+    XRR_INTENT_TAKE_GROUND  = 3,   // pick up a free-standing world item
+    XRR_INTENT_DROP         = 4,   // drop to the ground
+    XRR_INTENT_TAKE         = 5,   // out of a container
+    XRR_INTENT_PUT          = 6,   // into a container
+    XRR_INTENT_DETACH_ADDON = 7,   // off a container-held weapon
+    XRR_INTENT_UNLOAD       = 8,   // a container-held weapon
+    XRR_INTENT_BUY          = 9,
+    XRR_INTENT_SELL         = 10,
+    XRR_INTENT_GIVE         = 11,  // host relays to the recipient
+    XRR_INTENT_DISASSEMBLE  = 12,  // a container-held item
 };
 
 // Kind byte for MONEY_TRANSFER.
@@ -139,7 +139,7 @@ enum XrrNameChangeSub : u8
 
 // LOAD_LEVEL's role byte, written straight after `faction` and always present
 // (the inventory block that follows is optional). Widened from a plain
-// authoritative-replace bool at proto 62 so a save load can say which of its TWO
+// authoritative-replace bool so a save load can say which of its TWO
 // LOAD_LEVELs this is: the reader used to have to infer that from "auth was set
 // but no bundle followed", which is exactly the kind of guess a message should
 // not require.
@@ -191,7 +191,7 @@ enum XrrMutantLootSub : u8
     XRR_MLOOT_LOOTED  = 0x03,  // host → all peers
 };
 
-// Reason byte on ITEM_INTENT REMOVE (Wave 2 Stage 1, §1.5). Telemetry +
+// Reason byte on ITEM_INTENT REMOVE. Telemetry +
 // settlement input: the host's decision to destroy the avatar-held entity is
 // taken from the entity's PARENT (still this peer's avatar → destroy), not
 // from this byte — a channel that already re-homed the entity (Stage 2-4
@@ -273,7 +273,7 @@ enum AiStateMask : u16
     PLAYER_RADIATION = 0x0200, // player-specific: radiation level (f32)
     PLAYER_LEAN      = 0x0400, // player-specific: torso roll (Q/E peek lean) — f32 radians
     AI_INVULN        = 0x0800, // NPC invulnerability flag (u8 0/1) — mirrors engine invulnerable()
-    PLAYER_SHOTS     = 0x1000, // RETIRED 2026-05-29 — kept reserved (do not reuse the bit).
+    PLAYER_SHOTS     = 0x1000, // RETIRED — kept reserved (do not reuse the bit).
                                // Was the sampled shots-fired delta on PLAYER_STATE / NPC bulk.
                                // ALL bullet fire (player + NPC) now uses the reliable per-shell
                                // ACTOR_SHOTS / NPC_SHOTS commands. Neither stream sets this bit.
@@ -296,8 +296,8 @@ enum AiStateMask : u16
 // A peer has no local object for its own proxy (the join bulk skips it — no
 // mirror of yourself — and it is never in the local dummy registry), so the raw
 // proxy host id is unresolvable exactly when an NPC aims at that peer, and the
-// mirror fell back to bulk-rate wire angles instead of per-frame tracking
-// (doc-100 §9.3.1a). The host substitutes this value per receiver in the bulk
+// mirror fell back to bulk-rate wire angles instead of per-frame tracking.
+// The host substitutes this value per receiver in the bulk
 // writer; xrr_resolve_aim_target maps it to the local Actor(). Older peers that
 // don't know the sentinel fail resolve and keep the previous wire-angle
 // fallback, so the change is degradation-safe. 0xFFFF stays "no object target".
@@ -371,14 +371,14 @@ private:
     std::queue<XrrRawMessage>   m_queue;
     // Guarded by m_mutex. Armed by enqueue() when a join-flow-candidate type
     // lands; lets dispatch_pending_join early-out in steady state instead of
-    // re-splicing the whole queue every frame (plan 81 W8).
+    // re-splicing the whole queue every frame.
     bool                        m_join_flow_pending{ false };
 
     // Guarded by m_mutex. A world-gated candidate (STATIC_LIVE_SET) is parked
     // in m_queue waiting for ai().get_alife(). Kept separate from
     // m_join_flow_pending so the parked message re-arms only a cheap world
     // check per frame, not the full swap-and-resplice, during the peer's
-    // world-build window (plan 83 item 4).
+    // world-build window.
     bool                        m_world_gated_pending{ false };
 
     // Messages deferred from previous frame's budget-limited dispatch.

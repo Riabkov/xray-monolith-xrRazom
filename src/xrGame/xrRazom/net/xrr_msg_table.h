@@ -67,10 +67,6 @@ XRR_MSG( JOIN_WORLD_SEED,         1, "JOIN_WSEED"    )  // every parentless runt
 XRR_MSG( JOIN_PRE_COMPLETE,       1, "JOIN_PRE_C"    )  // empty: end of Phase A; opens the peer's first-update gate
 XRR_MSG( JOIN_BULK_COMPLETE,      0, "JOIN_BULK_C"   )  // Phase B + mirror spawns delivered: the peer's world-ready signal
 
-// Gone from this section: JOIN_ENTITIES_BULK (a loot-flag census the peer never
-// read), JOIN_FACTION_SPOTS (the squad map spots come off SQUAD_REGISTRY), and
-// the world-object auth bulk (JOIN_WORLD_SEED owns that ground).
-
 // --- World / environment ---
 XRR_MSG( TIME_SYNC,               0, "TIME_SYNC"     )  // host → peers: the authoritative game clock
 XRR_MSG( TIME_ADVANCE_REQUEST,    0, "TIME_ADV_REQ"  )  // peer → host: forward an action's time cost; TIME_SYNC carries it back
@@ -100,8 +96,8 @@ XRR_MSG( QUEST_SKIP,              0, "Q_SKIP"        )  // peer → host: declin
 XRR_MSG( QUEST_REWARD,            0, "Q_REWARD"      )  // host → all peers: reward distribution on completion
 XRR_MSG( TASK_ENEMY_SPOT,         0, "TASK_ENEMY_SP" )  // host → peers: the assault "Unknown enemy" spot, 5 s keepalive
 
-// Gone from this section: QUEST_FETCH_UPDATE — the host reads party fetch
-// counts straight out of peer_db.
+// No fetch-count message: the host reads party fetch counts straight out of
+// peer_db.
 
 // --- Player sync ---
 XRR_MSG( PLAYER_STATE,            0, "PLAYER_ST"     )  // player position/state delta stream
@@ -147,9 +143,8 @@ XRR_MSG( PEER_FACTION_CHANGE,     0, "PEER_FACTION"  )  // peer → host: TRUE f
 XRR_MSG( HOST_FACTION_SET,        0, "HOST_FACTION"  )  // host → peer: set your TRUE faction (host-delegated faction task)
 XRR_MSG( DISGUISE_RESTORE,        0, "DISG_RESTORE"  )  // host → peer at respawn: seed the disguise and arm the reporter
 
-// Gone from this section: PLAYER_GRENADE_LINK (the thrower adopts the host id,
-// so there is nothing to translate), and PLAYER_ITEM_DROP / PLAYER_ITEM_PICKUP
-// / PEER_GIVE_ITEM, which are ITEM_INTENT ops DROP / TAKE_GROUND / GIVE.
+// Drops, pickups and gifts are ITEM_INTENT ops (DROP / TAKE_GROUND / GIVE); a
+// thrown grenade needs no id-link message — the thrower adopts the host id.
 
 // --- NPC / alife sync ---
 XRR_MSG( ALIFE_ENTITY_ONLINE,     0, "AL_ENT_ONL"    )  // entity went online on host level → create mirror on client
@@ -172,8 +167,8 @@ XRR_MSG( SOUND,                   0, "SOUND"         )  // NPC sound replication
 XRR_MSG( CORPSE_POSE,             0, "CORPSE_POSE"   )  // host → peers: ragdoll pose while awake, then one SETTLED frame
 XRR_MSG( CORPSE_DRAG,             0, "CORPSE_DRAG"   )  // peer → host: grab/release; the peer's proxy does the dragging
 
-// Gone from this section: ALIFE_NPC_INVENTORY — a mirror NPC gets its inventory
-// as CONTAINER_SNAPSHOT kind=NPC.
+// A mirror NPC gets its inventory as CONTAINER_SNAPSHOT kind=NPC — no
+// dedicated slot.
 
 // --- NPC interaction (lock / trade / relations) ---
 XRR_MSG( NPC_LOCK,                0, "NPC_LOCK"      )  // exclusive claim on one NPC; purpose (TALK/TRADE) splits the gate
@@ -184,9 +179,9 @@ XRR_MSG( RELATION_SYNC,           0, "REL_SYNC"      )  // host → peer: commun
 XRR_MSG( COMMUNITY_RELATIONS,     0, "COMM_RELS"     )  // host → peer: the c2c matrix, full snapshot or one delta
 XRR_MSG( NPC_COMMUNITY_CHANGE,    0, "NPC_COMM"      )  // host → peers: a live NPC's community changed; mirror + CSE
 
-// Gone from this section: the five trader slots. Stock request and response are
-// CONTAINER_OPEN / CONTAINER_SNAPSHOT kind=NPC, buy and sell are ITEM_INTENT
-// ops, and a trade transfer is stated as ITEM_MOVE like any other.
+// Trade needs no slots of its own: stock rides CONTAINER_OPEN /
+// CONTAINER_SNAPSHOT kind=NPC, buy and sell are ITEM_INTENT ops, and a trade
+// transfer is stated as ITEM_MOVE like any other.
 
 // --- Map / PDA / notifications ---
 XRR_MSG( MAP_SPOT_DELTA,          0, "MAP_SPOT_D"    )  // host → peers: role/sterrain/stash spot add + remove
@@ -225,12 +220,6 @@ XRR_MSG( STATIC_RELEASED,         0, "STATIC_REL"    )  // host → peers: stati
 // lives in is_join_flow_msg.
 XRR_MSG( STATIC_LIVE_SET,         1, "STATIC_SET"    )  // bitset of the host's live spawn ids; the peer frees the ghosts
 
-// Gone from this section: CONTAINER_REQUEST / CONTAINER_CONTENTS (now
-// CONTAINER_OPEN / CONTAINER_SNAPSHOT), CONTAINER_DELTA (ITEM_INTENT ops),
-// WORLD_ITEM_SPAWN / _REMOVE (ITEM_SPAWN / ITEM_MOVE / ITEM_REMOVE, because a
-// pickup is a move), WORLD_ITEM_LINK_LOCAL (a drop keeps its id) and
-// PARTY_ITEM_CONSUME (the host destroys by id and ITEM_REMOVE follows).
-
 // --- Physics / destroyable / artifact / telekinesis ---
 XRR_MSG( PHYS_STATE_BULK,         0, "PHYS_BULK"     )  // host → peer: batched physics correction (unreliable, 10 Hz)
 XRR_MSG( PHYS_IMPULSE,            0, "PHYS_IMP"      )  // bidirectional: physics impulse event (reliable)
@@ -243,8 +232,6 @@ XRR_MSG( ARTIFACT_REVEAL,         0, "ART_REVEAL"    )  // bidirectional: detect
 XRR_MSG( DETECTOR_BEEP,           0, "DET_BEEP"      )  // bidirectional: detector beeped (unreliable)
 XRR_MSG( TELE_GRAB,               0, "TELE_GRAB"     )  // host → all: physics object grabbed by telekinesis (reliable)
 XRR_MSG( TELE_RELEASE,            0, "TELE_RLSE"     )  // host → all: object released or fired (reliable)
-
-// Gone from this section: MINE_SYNC — peers no longer run mine trigger loops.
 
 // --- AI helicopter sync (host-authoritative kinematic mirror) ---
 // A heli is a kinematic CEntity riding a shared all.spawn id, so these key on
