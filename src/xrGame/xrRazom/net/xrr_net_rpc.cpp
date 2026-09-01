@@ -521,7 +521,7 @@ static void handle_host_game_saved(XrrReader& rd)
     Msg("[xrRazom] HOST_GAME_SAVED: %s", s_name.c_str());
 }
 
-// ── PEER_GIVE_ITEM handler ────────────────────────────────────────────────────
+// ── ITEM_INTENT GIVE (peer-to-peer gift) handler ─────────────────────────────
 // Source side already destroyed the item. The host consumes locally when target
 // is 0 (host-as-sender sentinel) or matches its own snetid, and otherwise
 // forwards unchanged to the target peer. A peer always consumes — by arrival the
@@ -609,8 +609,8 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
 
         // Host is the recipient when target == 0 (sender-side host-as-host
         // sentinel) OR when target equals the host's own snetid (peer-side
-        // takes the host's netid from its dummy registry — see PEER_GIVE_ITEM
-        // log line "register dummy peer=<host_snetid> host=0 …").
+        // takes the host's netid from its dummy registry — see the
+        // "register dummy peer=<host_snetid> host=0 …" log line).
         if (host_is_recipient)
         {
             // The transfer already put the entity in the host actor's hands;

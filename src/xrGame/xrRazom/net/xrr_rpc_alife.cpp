@@ -313,8 +313,6 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         }
         return true;
     }
-    // ALIFE_NPC_INVENTORY (0x40): unused — join NPC inventory rides
-    // CONTAINER_SNAPSHOT kind=Npc (xrr_rpc_npc_trade.cpp) instead.
     case XrrMsgType::GRENADE_THROW:
     {
         u16        thrower_id      = rd.r_u16();   // host id of the throwing mirror

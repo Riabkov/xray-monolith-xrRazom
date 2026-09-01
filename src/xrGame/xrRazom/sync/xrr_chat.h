@@ -3,7 +3,7 @@
 
 struct XrrReader;
 
-// ── Co-op text chat (PLAYER_CHAT = 0x88) ─────────────────────────────────────
+// ── Co-op text chat (PLAYER_CHAT) ────────────────────────────────────────────
 //
 // A player opens a Lua input box (xrr_chat.script, via the kXRR_CHAT bind), types a line
 // and submits; the line appears in the C++ chat overlay (xrr_render_chat) on

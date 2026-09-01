@@ -2177,7 +2177,7 @@ void XrrNetManager::broadcast_game_saved(pcstr save_name)
     send_rpc_all(XrrMsgType::HOST_GAME_SAVED, w.buf);
 }
 
-// ── Peer-to-peer item gift (PEER_GIVE_ITEM = 0x6E) ──────────────────────────
+// ── Peer-to-peer item gift (ITEM_INTENT GIVE) ───────────────────────────────
 // Inventory RMB "Send To" submenu calls this on the source side.  Mirrors
 // container_release_item's destruction path (xrr_container_sync.cpp:362-385).
 
@@ -2242,7 +2242,7 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
     // FIRST, the gift message second. The send-first rationale above is about
     // the GIVER's own ITEM_INTENT REMOVE racing the gift — the host sends no
     // ITEM_INTENT to itself, so it doesn't apply here — while the recipient
-    // NEEDS the dest-self ITEM_MOVE ahead of PEER_GIVE_ITEM on the same
+    // NEEDS the dest-self ITEM_MOVE ahead of the gift message on the same
     // reliable lane, so its existing copy is re-parented before the gift
     // handler's presence check runs (else it adopt-squats and mints
     // identity-less).
@@ -2267,7 +2267,7 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
         // The transfer's own ownership seam states the ITEM_MOVE, with the
         // per-recipient dest-self rewrite done in broadcast_item_move — and it
         // fires during the transfer, so the fact still precedes the
-        // PEER_GIVE_ITEM relay below on the same reliable lane.
+        // gift relay below on the same reliable lane.
         const u32 avatar_h = player_dummy_host_id(target_netid);
         if (avatar_h != 0)
             moved = xrr_transfer_item(item_id, static_cast<u16>(avatar_h),
@@ -2343,7 +2343,7 @@ void XrrNetManager::send_gift_section_to_peer(u64 target_netid, pcstr section, f
     Msg("[xrRazom][use] gift-section %s cond=%.2f -> %llu", section, condition, target_netid);
 }
 
-// ── Player-to-player money transfer (MONEY_TRANSFER = 0xAC) ──────────────────
+// ── Player-to-player money transfer (MONEY_TRANSFER) ─────────────────────────
 // Sender side. Money is per-machine authoritative, so clamp + deduct happen
 // here and the wire only carries the delta; the receive/relay/refund half
 // lives in xrr_rpc_player_sync.cpp.
