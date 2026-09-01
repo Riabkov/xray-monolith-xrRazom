@@ -1188,9 +1188,7 @@ void XrrNetManager::update(lua_State* L)
 // — no wire traffic. When no session is active, clear so nothing lingers.
 void XrrNetManager::update_connection_health()
 {
-    const u32 now = Device.dwTimeGlobal;
-    if (now < m_net_health_next_ms) return;
-    m_net_health_next_ms = now + 1000;
+    if (!xrr::nethealth::due(Device.dwTimeGlobal)) return;
 
     xr_vector<xrr::nethealth::WatchedConn> conns;
     // Only watch links during a loaded session: the inbound-silence trigger
@@ -1568,7 +1566,6 @@ void XrrNetManager::end_session()
     // Drop the connection-health indicator so a stale warning never bleeds into
     // the main menu / next session.
     xrr::nethealth::clear();
-    m_net_health_next_ms = 0;
 
     // Notify connected peers that the session is ending before closing sockets.
     if (m_is_host && !m_players.peers().empty())
@@ -1665,7 +1662,6 @@ void XrrNetManager::end_session()
     m_pending_show_connecting = false;
     m_host_directed_level_change = false;  // host-directed transition can't outlive the session
     xrr_peer_report_session_reset();
-    m_local_peer_vars.clear();   // next session re-seeds from the host's restore push
     m_pending_actor_shots = 0;   // drop any un-flushed local-actor shells (ACTOR_SHOTS)
     // Level-transition load-screen hold + host broadcast-settle state.
     // Release the shroud BEFORE dropping the flag it derives from: update() may

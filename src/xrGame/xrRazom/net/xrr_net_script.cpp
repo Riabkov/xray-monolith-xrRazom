@@ -276,14 +276,14 @@ static void lua_players_set_peer_var(XrrPlayersFacade*, pcstr key, pcstr value)
         return;
     }
     XrrNetManager* mgr = M();
-    mgr->local_peer_var_store(key, value ? value : "");
+    xrr_local_peer_var_store(key, value ? value : "");
     if (!mgr->is_host() && mgr->is_session_active())
         mgr->rpc_peer_var_set(key, value ? value : "");
 }
 
 static pcstr lua_players_get_peer_var(XrrPlayersFacade*, pcstr key)
 {
-    return M()->local_peer_var(key);   // luabind copies before the next mutation
+    return xrr_local_peer_var(key);   // luabind copies before the next mutation
 }
 
 // Host-side seam over ANY peer's stored vars, keyed by nickname. A write to a

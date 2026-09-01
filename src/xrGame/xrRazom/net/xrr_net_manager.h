@@ -18,7 +18,6 @@
 #include <atomic>
 #include <mutex>
 #include <thread>
-#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -282,8 +281,6 @@ public:
     // sidecar) and echoed back at proxy (re)spawn. Consumers own key + format.
     void rpc_peer_var_set(pcstr key, pcstr value);                    // peer → host
     void rpc_peer_var_push(u64 peer_netid, pcstr key, pcstr value);   // host → peer
-    void  local_peer_var_store(pcstr key, pcstr value);  // local mirror write
-    pcstr local_peer_var(pcstr key) const;               // "" when unset
     // PEER_DISGUISE — peer → host: the local actor's disguise community changed.
     // `community` is the bare faction to apply now (disguise faction while disguised,
     // true faction when reverting). Peer-only; no-op on the host (host disguise is
@@ -1090,15 +1087,8 @@ private:
 
     // ~1 Hz local connection-health indicator (reuses vanilla max_ping_warn_*).
     // Gathers the connections this process owns (peer → host link; host → all peer
-    // links) and drives the on-screen warning. Throttled by m_net_health_next_ms.
+    // links) and drives the on-screen warning. Throttled by xrr::nethealth::due.
     void update_connection_health();
-    u32         m_net_health_next_ms{ 0 };
-
-    // PEER_VAR local mirror — this machine's own vars. On a peer it is seeded
-    // by the host's restore push at proxy spawn and updated on every set; the
-    // host may use it as a session-scoped scratch (not persisted for the host —
-    // its own state rides the actor pstor in the savegame).
-    std::map<xr_string, xr_string> m_local_peer_vars;
 
     xr_vector<PeerView>      m_sched_peer_views;
     XrrPlayerDummyRegistry   m_dummies;
