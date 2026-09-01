@@ -109,7 +109,9 @@ void xrr_set_local_stats_blob(XrrNetManager* mgr, pcstr blob);
 // Peer-side: same for survival condition (satiety/thirst/sleep).
 void xrr_set_local_condition_blob(XrrNetManager* mgr, pcstr blob);
 
-// Re-arm all three reporters for the next session. Called from end_session.
+// Re-arm the three reporters above and clear the PEER_VAR local mirror for the
+// next session. Called from end_session, and from nowhere else — it discards
+// live peer vars, so it is a session boundary, not a re-arm point.
 void xrr_peer_report_session_reset();
 
 // PEER_VAR: peer-authored key→value store. peer→host set (persist into PeerDb,
@@ -120,6 +122,13 @@ constexpr u32 XRR_PEER_VAR_KEY_MAX   = 64;
 constexpr u32 XRR_PEER_VAR_VALUE_MAX = 4096;
 constexpr u32 XRR_PEER_VAR_COUNT_MAX = 32;
 void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender);
+
+// This machine's own vars. On a peer, seeded by the host's restore push at
+// proxy spawn and updated on every set; the host may use it as session-scoped
+// scratch (its own state rides the actor pstor in the savegame instead).
+// Cleared by xrr_peer_report_session_reset().
+void  xrr_local_peer_var_store(pcstr key, pcstr value);  // empty value deletes
+pcstr xrr_local_peer_var(pcstr key);                     // "" when unset
 
 // Peer-side: mirror the local actor's rank/rep onto its alife server entity, which
 // the PDA ranking leaderboard reads (the peer never saves, so it'd stay stale).

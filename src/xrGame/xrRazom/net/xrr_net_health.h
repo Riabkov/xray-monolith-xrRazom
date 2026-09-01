@@ -29,13 +29,20 @@ namespace xrr::nethealth
         pcstr               label;  // may be null; not stored beyond evaluate()
     };
 
+    // ~1 Hz gate for the caller's gather loop, which is worth skipping whole.
+    // Returns false until the window elapses; returns true and arms the next
+    // one otherwise. Owned here so clear() can reset it.
+    bool due(u32 now_ms);
+
     // Evaluate the health of every connection we own and update the indicator
-    // state read by the render hook. Throttle the caller to ~1 Hz. Pass the
+    // state read by the render hook. Gate the caller with due(). Pass the
     // full set of locally-owned connection handles (may be empty → clears).
     void evaluate(const xr_vector<WatchedConn>& conns);
 
-    // Reset indicator state + per-connection stall tracking. Call on session
-    // end so a stale indicator never lingers into the main menu.
+    // Reset indicator state, per-connection stall tracking and the due() gate.
+    // Call on session end so a stale indicator never lingers into the main
+    // menu, and so the next session's first evaluate is not throttled by the
+    // previous one's window.
     void clear();
 
     // MCM "show_net_health": hide/show the on-screen warning. Detection and

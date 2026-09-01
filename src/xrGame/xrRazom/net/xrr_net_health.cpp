@@ -72,6 +72,9 @@ namespace
     // Lua setter (main thread) and read by the render hook (same thread).
     bool s_show = true;
 
+    // Next Device.dwTimeGlobal at which evaluate() is worth running (due()).
+    u32 s_next_ms = 0;
+
     // Unattributed (peer-side "CONNECTION:") lines render only from this tier
     // up — minor ping wobble is noise to a player who can't act on it. Host
     // lines stay unfiltered: the host is the session operator and the named
@@ -237,10 +240,18 @@ void evaluate(const xr_vector<WatchedConn>& conns)
     }
 }
 
+bool due(u32 now_ms)
+{
+    if (now_ms < s_next_ms) return false;
+    s_next_ms = now_ms + 1000;
+    return true;
+}
+
 void clear()
 {
     s_conns.clear();
     s_entry_count = 0;
+    s_next_ms     = 0;
 }
 
 void set_show(bool on)

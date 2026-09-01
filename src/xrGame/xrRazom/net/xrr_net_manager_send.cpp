@@ -539,22 +539,6 @@ void XrrNetManager::rpc_peer_var_push(u64 peer_netid, pcstr key, pcstr value)
     send_rpc_to(peer_netid, XrrMsgType::PEER_VAR, w.buf);
 }
 
-void XrrNetManager::local_peer_var_store(pcstr key, pcstr value)
-{
-    if (!key || !key[0]) return;
-    if (!value || !value[0])
-        m_local_peer_vars.erase(key);
-    else
-        m_local_peer_vars[key] = value;
-}
-
-pcstr XrrNetManager::local_peer_var(pcstr key) const
-{
-    if (!key || !key[0]) return "";
-    auto it = m_local_peer_vars.find(key);
-    return (it != m_local_peer_vars.end()) ? it->second.c_str() : "";
-}
-
 // PEER_DISGUISE — peer reports a disguise community change to the host (which
 // re-applies it to the peer's proxy). v1 is peer→host only: the host's own
 // disguise affects its real NPCs natively, so there's nothing to send for it,

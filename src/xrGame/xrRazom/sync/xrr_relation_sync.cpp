@@ -827,6 +827,30 @@ static void xrr_seed_peer_condition_baseline(pcstr blob)
     s_peer_condition_inited    = true;
 }
 
+// ── PEER_VAR local mirror ────────────────────────────────────────────────────
+// This machine's own vars — inbound only: written by the host's restore push
+// (see the PEER_VAR handler below) and polled from Lua. Lives here, next to the
+// session reset that clears it.
+static std::map<xr_string, xr_string> s_local_peer_vars;
+
+void xrr_local_peer_var_store(pcstr key, pcstr value)
+{
+    if (!key || !key[0]) return;
+    if (!value || !value[0])
+        s_local_peer_vars.erase(key);
+    else
+        s_local_peer_vars[key] = value;
+}
+
+pcstr xrr_local_peer_var(pcstr key)
+{
+    if (!key || !key[0]) return "";
+    auto it = s_local_peer_vars.find(key);
+    return (it != s_local_peer_vars.end()) ? it->second.c_str() : "";
+}
+
+// Drop everything the three reporters above and the peer-var mirror hold, so
+// the next session re-arms from its own RESTORE rather than the last one's.
 void xrr_peer_report_session_reset()
 {
     s_peer_progress_inited = false;  // re-arm: next session waits for its own RESTORE
@@ -842,6 +866,7 @@ void xrr_peer_report_session_reset()
     s_last_actor_ptr_condition = nullptr;
     s_local_condition_blob.clear();
     s_last_sent_condition_blob.clear();
+    s_local_peer_vars.clear();   // next session re-seeds from the host's restore push
 }
 
 // ── PEER_PROGRESS: peer-authored rank/rep, host-persisted ────────────────────
@@ -1065,7 +1090,6 @@ void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_St
 // Same shape both directions. Host: persist into PeerDb (sidecar v11); empty
 // value deletes. Peer: mirror the host's restore push locally — Lua polls via
 // XrrPlayers():GetPeerVar, no callback needed.
-
 void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
 {
     XrrStrView key = rd.r_str();
@@ -1098,7 +1122,7 @@ void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
         return;
     }
 
-    mgr->local_peer_var_store(k.c_str(), v.c_str());
+    xrr_local_peer_var_store(k.c_str(), v.c_str());
 }
 
 // ── PEER_DISGUISE: apply a peer's disguise community onto its proxy ───────────
