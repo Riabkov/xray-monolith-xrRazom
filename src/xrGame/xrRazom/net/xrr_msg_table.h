@@ -7,6 +7,10 @@
 // message is parsed. The one exception is HELLO itself: the receive loop
 // recognizes it by raw first byte before that check can run, so it must stay
 // row 0 — a static_assert in xrr_net_rpc.cpp pins it.
+// Free covers the message SET, not what a message carries: the fingerprint
+// hashes which rows exist in which order and never reads a payload, so
+// changing an existing message's wire format still needs the
+// XRR_PROTOCOL_VERSION bump (canonical in xrr_net_handshake.cpp).
 // JOINFLOW 1 = drained ahead of the peer's first-update gate; rows whose verdict
 // is not obvious say why. SHORT is the RPC-stats name. Not includable alone:
 // each site #defines XRR_MSG and #undefs it, and there is NO include guard.
