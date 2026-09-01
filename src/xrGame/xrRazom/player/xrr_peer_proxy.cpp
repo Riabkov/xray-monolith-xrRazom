@@ -679,13 +679,13 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     // Restore the peer's persisted PDA game_statistics counts onto its recreated
     // actor's game_statistics tables (peer-authored, same rationale as rank/rep).
     // Always send — even an empty blob — so the peer ARMS its periodic reporter
-    // (set_local_stats_blob stays disarmed until this RESTORE seeds the baseline).
+    // (xrr_set_local_stats_blob stays disarmed until this RESTORE seeds the baseline).
     if (pd)
         rpc_peer_stats_restore(peer_netid, pd->stats_blob.c_str());
 
     // Restore the peer's persisted survival condition (satiety/thirst/sleep) onto its
     // recreated actor. Always send — even an empty blob — so the peer ARMS its periodic
-    // reporter (set_local_condition_blob stays disarmed until this RESTORE seeds it).
+    // reporter (xrr_set_local_condition_blob stays disarmed until this RESTORE seeds it).
     if (pd)
         rpc_peer_condition_restore(peer_netid, pd->condition_blob.c_str());
 

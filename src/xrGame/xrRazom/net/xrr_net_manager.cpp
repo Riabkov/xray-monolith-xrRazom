@@ -41,7 +41,6 @@
 #include "Level.h"
 #include "Actor.h"
 #include "Actor_Flags.h"             // psActorFlags / AF_GODMODE_RT — hold-shroud god flag
-#include "InventoryOwner.h"
 #include "ai_object_location.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
@@ -872,7 +871,7 @@ void XrrNetManager::update(lua_State* L)
     // already tore the level down, and the menu keeps ticking us with the GNS link
     // alive (auto-rejoin) — so every in-session gate below must also see a live
     // level, or the ticks dereference a dead Level()/Actor() (2026-07-17 dual-peer
-    // CTD in poll_peer_progress). Read-side only: the flag itself is left intact
+    // CTD in xrr_poll_peer_progress). Read-side only: the flag itself is left intact
     // for the QuickLoad-reconnect logic that depends on it staying raised.
     const bool game_live = m_game_loaded && g_pGameLevel;
 
@@ -987,7 +986,7 @@ void XrrNetManager::update(lua_State* L)
         if (!m_is_host || !m_players.peers().empty())
             xrr_player_sync_poll_equipped(this);
         xrr_player_quickslots_poll(this);
-        poll_peer_progress();
+        xrr_poll_peer_progress(this);
         xrr_tick_gravi_waves();
         xrr_tick_container_refresh();
         xrr_tick_intent_takes();       // flush the frame-coalesced TAKE batches
@@ -1183,52 +1182,6 @@ void XrrNetManager::update(lua_State* L)
     m_had_peers = has_peers;
 }
 
-// Peer-side: report rank/reputation to the host when it changes. Rank/rep are
-// peer-authored (a dozen local game_statistics sources the host never sees), so
-// the host persists them via PEER_PROGRESS rather than recomputing on the proxy.
-// Throttled and change-gated — rank/rep move rarely, so this is near-silent.
-void XrrNetManager::poll_peer_progress()
-{
-    if (m_is_host || !m_client.is_connected()) return;
-
-    CActor* actor = Actor();
-
-    // Actor-identity guard: on any reload/rejoin (level transition, same-level
-    // QuickLoad, reconnect) the engine recreates the actor at its fresh-default
-    // rank/rep. Detect the new CObject and disarm reporting until the host's RESTORE
-    // re-seeds the baseline — otherwise a poll in that window ships the default and
-    // clobbers the persisted PeerDb value. seed_peer_progress_baseline records the
-    // restored actor pointer too, so the two orderings (poll-first / restore-first)
-    // both converge without a spurious disarm.
-    if (static_cast<const void*>(actor) != m_last_actor_ptr)
-    {
-        m_last_actor_ptr = static_cast<const void*>(actor);
-        m_peer_progress_inited = false;
-        return;
-    }
-    if (!m_peer_progress_inited) return;
-    if (++m_peer_progress_ctr < 30) return;   // ~0.5 s at 60 fps
-    m_peer_progress_ctr = 0;
-
-    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(actor);
-    if (!iown) return;
-
-    const s32 rank = iown->Rank();
-    const s32 rep  = iown->Reputation();
-
-    // Mirror the client rank/rep onto the alife server entity every tick the PDA
-    // could be read — the leaderboard reads the SE, which the peer never refreshes
-    // via save. Cheap; runs regardless of whether the value changed (the local kill
-    // cascade climbs the client between reports).
-    xrr_sync_actor_se_progress(rank, rep);
-
-    if (rank == m_last_sent_rank && rep == m_last_sent_rep) return;
-
-    m_last_sent_rank = rank;
-    m_last_sent_rep  = rep;
-    rpc_peer_progress_report(rank, rep);
-}
-
 // ~1 Hz: gather the connections this process owns and drive the local
 // connection-health indicator (reuses vanilla max_ping_warn_*). Peer watches its
 // single host link; host watches every peer link and shows the worst. Local-only
@@ -1271,77 +1224,6 @@ void XrrNetManager::update_connection_health()
     }
 
     xrr::nethealth::evaluate(conns);  // empty → clears the indicator
-}
-
-void XrrNetManager::seed_peer_progress_baseline(s32 rank, s32 rep)
-{
-    m_last_sent_rank = rank;
-    m_last_sent_rep  = rep;
-    m_last_actor_ptr = static_cast<const void*>(Actor());
-    m_peer_progress_inited = true;
-}
-
-// Peer-side: Lua pushes the freshly serialized game_statistics blob here (~1 s, and a
-// final flush on level-change). We own the arming + change-gate so the report mirrors
-// poll_peer_progress's race discipline: on actor recreation (level transition / rejoin)
-// the local game_statistics resets to zero before the host's RESTORE lands — detect the
-// new CObject and disarm until seed_peer_stats_baseline re-arms, else we'd ship zeros
-// and clobber the persisted PeerDb blob.
-void XrrNetManager::set_local_stats_blob(pcstr blob)
-{
-    if (m_is_host || !m_client.is_connected()) return;
-    m_local_stats_blob = blob ? blob : "";
-
-    const void* actor = static_cast<const void*>(Actor());
-    if (actor != m_last_actor_ptr_stats)
-    {
-        m_last_actor_ptr_stats = actor;
-        m_peer_stats_inited = false;
-        return;
-    }
-    if (!m_peer_stats_inited) return;
-    if (m_local_stats_blob.empty() || m_local_stats_blob == m_last_sent_stats_blob) return;
-
-    m_last_sent_stats_blob = m_local_stats_blob;
-    rpc_peer_stats_report(m_local_stats_blob.c_str());
-}
-
-void XrrNetManager::seed_peer_stats_baseline(pcstr blob)
-{
-    m_last_sent_stats_blob = blob ? blob : "";
-    m_last_actor_ptr_stats = static_cast<const void*>(Actor());
-    m_peer_stats_inited    = true;
-}
-
-// PEER_CONDITION reporter — identical arming/gating discipline as the stats blob:
-// the fresh new-game actor (level transition / rejoin) resets satiety/thirst/sleep
-// to defaults before the host's RESTORE lands, so detect the new CObject and stay
-// disarmed until seed_peer_condition_baseline re-arms — else we'd ship the default
-// (full satiety, zero thirst/sleep) and clobber the persisted PeerDb blob.
-void XrrNetManager::set_local_condition_blob(pcstr blob)
-{
-    if (m_is_host || !m_client.is_connected()) return;
-    m_local_condition_blob = blob ? blob : "";
-
-    const void* actor = static_cast<const void*>(Actor());
-    if (actor != m_last_actor_ptr_condition)
-    {
-        m_last_actor_ptr_condition = actor;
-        m_peer_condition_inited = false;
-        return;
-    }
-    if (!m_peer_condition_inited) return;
-    if (m_local_condition_blob.empty() || m_local_condition_blob == m_last_sent_condition_blob) return;
-
-    m_last_sent_condition_blob = m_local_condition_blob;
-    rpc_peer_condition_report(m_local_condition_blob.c_str());
-}
-
-void XrrNetManager::seed_peer_condition_baseline(pcstr blob)
-{
-    m_last_sent_condition_blob = blob ? blob : "";
-    m_last_actor_ptr_condition = static_cast<const void*>(Actor());
-    m_peer_condition_inited    = true;
 }
 
 void XrrNetManager::tick()
@@ -1782,19 +1664,7 @@ void XrrNetManager::end_session()
     m_pending_auto_rejoin     = false;  // else host-quit during a queued rejoin boots an unwanted new game
     m_pending_show_connecting = false;
     m_host_directed_level_change = false;  // host-directed transition can't outlive the session
-    m_peer_progress_inited = false;  // re-arm: next session waits for its own RESTORE
-    m_last_actor_ptr       = nullptr;
-    // Re-arm the stats + condition reporters the same way — the allocator can
-    // reuse the actor address on rejoin, defeating the actor-ptr guard, and a
-    // zeroed blob shipped before the host's RESTORE clobbers PeerDb.
-    m_peer_stats_inited        = false;
-    m_last_actor_ptr_stats     = nullptr;
-    m_local_stats_blob.clear();
-    m_last_sent_stats_blob.clear();
-    m_peer_condition_inited    = false;
-    m_last_actor_ptr_condition = nullptr;
-    m_local_condition_blob.clear();
-    m_last_sent_condition_blob.clear();
+    xrr_peer_report_session_reset();
     m_local_peer_vars.clear();   // next session re-seeds from the host's restore push
     m_pending_actor_shots = 0;   // drop any un-flushed local-actor shells (ACTOR_SHOTS)
     // Level-transition load-screen hold + host broadcast-settle state.

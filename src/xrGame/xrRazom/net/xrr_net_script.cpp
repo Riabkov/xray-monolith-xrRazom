@@ -961,6 +961,21 @@ static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_i
 // The local actor is moved only by OnTeleportApply, never here. "No look path"
 // rides a sentinel heading (>= 9e9) so the luabind arity stays at 9 instead of
 // needing a separate bool arg.
+// Peer-report blobs — Lua serializes, xrr_relation_sync.cpp owns the arming and
+// change gate. Adapters rather than direct binds: the domain functions should not
+// have their parameter order fixed by luabind's this-comes-first convention.
+static void lua_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
+{
+    if (!mgr) return;
+    xrr_set_local_stats_blob(mgr, blob);
+}
+
+static void lua_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
+{
+    if (!mgr) return;
+    xrr_set_local_condition_blob(mgr, blob);
+}
+
 static constexpr float XRR_TP_NO_DIR = 9.0e9f;
 
 static void lua_net_send_teleport_all(XrrNetManager* mgr,
@@ -1061,8 +1076,8 @@ void XrrNetManager::script_register(lua_State* L)
             .def("IsApplyingRemoteInfo",        &lua_IsApplyingRemoteInfo)
             .def("SendRouteOpened",             &lua_SendRouteOpened)
             .def("SendEncyclopediaUnlocked",    &lua_SendEncyclopediaUnlocked)
-            .def("SetLocalStatsBlob",           &XrrNetManager::set_local_stats_blob)
-            .def("SetLocalConditionBlob",       &XrrNetManager::set_local_condition_blob)
+            .def("SetLocalStatsBlob",           &lua_set_local_stats_blob)
+            .def("SetLocalConditionBlob",       &lua_set_local_condition_blob)
             .def("McmAuthoritySetBool",         &lua_McmAuthoritySetBool)
             .def("McmAuthoritySetNumber",       &lua_McmAuthoritySetNumber)
             .def("McmAuthoritySetString",       &lua_McmAuthoritySetString)

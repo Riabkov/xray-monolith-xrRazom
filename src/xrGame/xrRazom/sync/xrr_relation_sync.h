@@ -3,6 +3,7 @@
 #include <steam/steamnetworkingtypes.h>
 
 class XrrReader;
+class XrrNetManager;
 struct lua_State;
 struct PeerPlayerData;
 class CSE_Abstract;
@@ -87,6 +88,29 @@ void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State*
 // report (persist the opaque blob into PeerDb) or host→peer restore (apply onto the
 // recreated actor on spawn — faithful: SET the levels, checkpoints re-baseline).
 void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+
+// ── Peer-report senders: the outbound half of the three domains above ────────
+// All three share one discipline. The peer's actor is recreated on every level
+// transition, QuickLoad and rejoin at its fresh-default rank/rep/statistics/
+// condition, and that happens BEFORE the host's RESTORE lands. So each reporter
+// disarms when it sees a new CActor and stays disarmed until the matching
+// seed_*_baseline re-arms it — otherwise the poll in that window ships defaults
+// and clobbers the persisted PeerDb value. The seeds record the restored actor
+// pointer too, so poll-first and restore-first both converge.
+
+// Peer-side ~0.5 s poll: report rank/reputation to the host when it changes.
+// Driven from XrrNetManager::update. No-op on the host.
+void xrr_poll_peer_progress(XrrNetManager* mgr);
+
+// Peer-side: Lua pushes the freshly serialized game_statistics blob (~1 s, plus
+// a final flush on level change); this owns the arming and change gate.
+void xrr_set_local_stats_blob(XrrNetManager* mgr, pcstr blob);
+
+// Peer-side: same for survival condition (satiety/thirst/sleep).
+void xrr_set_local_condition_blob(XrrNetManager* mgr, pcstr blob);
+
+// Re-arm all three reporters for the next session. Called from end_session.
+void xrr_peer_report_session_reset();
 
 // PEER_VAR: peer-authored key→value store. peer→host set (persist into PeerDb,
 // sidecar v11; empty value deletes) or host→peer restore push (local mirror,
