@@ -97,11 +97,11 @@ static void finish_player_state(XrrNetManager* mgr, HSteamNetConnection sender,
     // Peer-side: on first PLAYER_STATE received from host, send our own
     // full state back reliably. Defer while inventory restore is pending —
     // sending now would report empty equipment and wipe the host's PeerDb.
-    if (!mgr->is_host() && !mgr->m_player_sync.sent_initial_full_to_host)
+    if (!mgr->is_host() && !xrr_player_sync_state().sent_initial_full_to_host)
     {
         if (!mgr->has_pending_restore())
         {
-            mgr->m_player_sync.sent_initial_full_to_host = true;
+            xrr_player_sync_state().sent_initial_full_to_host = true;
             xrr_player_sync_send_full(mgr, /*to_netid (unused on peer)*/ 0);
         }
     }
@@ -1084,7 +1084,7 @@ static void handle_peer_push(XrrReader& rd)
     // for PUSH_RESIDUAL_MS to produce a sustained nudge.
     constexpr u32 PUSH_RESIDUAL_MS = 250;
 
-    auto& st = mgr->m_player_sync;
+    auto& st = xrr_player_sync_state();
     const float inv = 1.0f / mag;
     st.push_residual_dir.set(dx * inv, 0.f, dz * inv);
     st.push_residual_ms = PUSH_RESIDUAL_MS;

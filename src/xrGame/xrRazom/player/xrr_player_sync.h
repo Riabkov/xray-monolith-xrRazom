@@ -33,9 +33,9 @@ class XrrNetManager;
 // g_cl_lvInterp, not arrival spacing), so host and peer may run different values
 // and nothing on the wire changes.
 
-// Local actor's last-broadcast snapshot. Owned by XrrNetManager::m_player_sync so it's
-// reset cleanly on end_session and persists for the session's lifetime; mutated only
-// from xrr_player_sync.cpp.
+// Local actor's last-broadcast snapshot. Defined in xrr_player_sync.cpp,
+// reached from other TUs through xrr_player_sync_state(), and cleared by
+// xrr_player_sync_reset() — which end_session calls.
 struct XrrPlayerSyncState
 {
     // Outbound delta-compression baseline (PLAYER_STATE)
@@ -207,6 +207,10 @@ void xrr_player_inventory_send_now(XrrNetManager* mgr);
 
 // Per-tick poll: detect quickslot changes and send PLAYER_QUICKSLOTS to host.
 void xrr_player_quickslots_poll(XrrNetManager* mgr);
+
+// The module's single instance of the state above. Non-const: several inbound
+// handlers write it (see xrr_rpc_player_sync.cpp, xrr_pending_restore.cpp).
+XrrPlayerSyncState& xrr_player_sync_state();
 
 // Reset baseline (on session end / level transition).
 void xrr_player_sync_reset();
