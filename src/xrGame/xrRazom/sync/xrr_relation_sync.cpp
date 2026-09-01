@@ -705,6 +705,145 @@ void xrr_sync_actor_se_progress(s32 rank, s32 rep)
     }
 }
 
+// ── Peer-report senders: rank/rep, PDA statistics, survival condition ────────
+// Outbound state for the three peer-authored domains below. Arming discipline
+// and the seed/poll convergence argument are in xrr_relation_sync.h.
+
+// PEER_PROGRESS
+static s32         s_last_sent_rank{ 0 };
+static s32         s_last_sent_rep{ 0 };
+static u32         s_peer_progress_ctr{ 0 };
+static bool        s_peer_progress_inited{ false };
+static const void* s_last_actor_ptr{ nullptr };  // detects actor recreation (reload/rejoin)
+
+// PEER_STATS
+static xr_string   s_local_stats_blob;
+static xr_string   s_last_sent_stats_blob;
+static bool        s_peer_stats_inited{ false };
+static const void* s_last_actor_ptr_stats{ nullptr };
+
+// PEER_CONDITION
+static xr_string   s_local_condition_blob;
+static xr_string   s_last_sent_condition_blob;
+static bool        s_peer_condition_inited{ false };
+static const void* s_last_actor_ptr_condition{ nullptr };
+
+// Rank and reputation are peer-authored — a dozen local game_statistics sources
+// the host never sees — so the host persists what the peer reports here rather
+// than recomputing them on the proxy. Throttled and change-gated; rank/rep move
+// rarely, so this is near-silent.
+void xrr_poll_peer_progress(XrrNetManager* mgr)
+{
+    if (mgr->is_host() || !mgr->is_session_active()) return;
+
+    CActor* actor = Actor();
+
+    if (static_cast<const void*>(actor) != s_last_actor_ptr)
+    {
+        s_last_actor_ptr = static_cast<const void*>(actor);
+        s_peer_progress_inited = false;
+        return;
+    }
+    if (!s_peer_progress_inited) return;
+    if (++s_peer_progress_ctr < 30) return;   // ~0.5 s at 60 fps
+    s_peer_progress_ctr = 0;
+
+    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(actor);
+    if (!iown) return;
+
+    const s32 rank = iown->Rank();
+    const s32 rep  = iown->Reputation();
+
+    // Mirror the client rank/rep onto the alife server entity every tick the PDA
+    // could be read — the leaderboard reads the SE, which the peer never refreshes
+    // via save. Cheap; runs regardless of whether the value changed (the local kill
+    // cascade climbs the client between reports).
+    xrr_sync_actor_se_progress(rank, rep);
+
+    if (rank == s_last_sent_rank && rep == s_last_sent_rep) return;
+
+    s_last_sent_rank = rank;
+    s_last_sent_rep  = rep;
+    mgr->rpc_peer_progress_report(rank, rep);
+}
+
+static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep)
+{
+    s_last_sent_rank = rank;
+    s_last_sent_rep  = rep;
+    s_last_actor_ptr = static_cast<const void*>(Actor());
+    s_peer_progress_inited = true;
+}
+
+void xrr_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
+{
+    if (mgr->is_host() || !mgr->is_session_active()) return;
+    s_local_stats_blob = blob ? blob : "";
+
+    const void* actor = static_cast<const void*>(Actor());
+    if (actor != s_last_actor_ptr_stats)
+    {
+        s_last_actor_ptr_stats = actor;
+        s_peer_stats_inited = false;
+        return;
+    }
+    if (!s_peer_stats_inited) return;
+    if (s_local_stats_blob.empty() || s_local_stats_blob == s_last_sent_stats_blob) return;
+
+    s_last_sent_stats_blob = s_local_stats_blob;
+    mgr->rpc_peer_stats_report(s_local_stats_blob.c_str());
+}
+
+static void xrr_seed_peer_stats_baseline(pcstr blob)
+{
+    s_last_sent_stats_blob = blob ? blob : "";
+    s_last_actor_ptr_stats = static_cast<const void*>(Actor());
+    s_peer_stats_inited    = true;
+}
+
+void xrr_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
+{
+    if (mgr->is_host() || !mgr->is_session_active()) return;
+    s_local_condition_blob = blob ? blob : "";
+
+    const void* actor = static_cast<const void*>(Actor());
+    if (actor != s_last_actor_ptr_condition)
+    {
+        s_last_actor_ptr_condition = actor;
+        s_peer_condition_inited = false;
+        return;
+    }
+    if (!s_peer_condition_inited) return;
+    if (s_local_condition_blob.empty() || s_local_condition_blob == s_last_sent_condition_blob) return;
+
+    s_last_sent_condition_blob = s_local_condition_blob;
+    mgr->rpc_peer_condition_report(s_local_condition_blob.c_str());
+}
+
+static void xrr_seed_peer_condition_baseline(pcstr blob)
+{
+    s_last_sent_condition_blob = blob ? blob : "";
+    s_last_actor_ptr_condition = static_cast<const void*>(Actor());
+    s_peer_condition_inited    = true;
+}
+
+void xrr_peer_report_session_reset()
+{
+    s_peer_progress_inited = false;  // re-arm: next session waits for its own RESTORE
+    s_last_actor_ptr       = nullptr;
+    // Re-arm the stats + condition reporters the same way — the allocator can
+    // reuse the actor address on rejoin, defeating the actor-ptr guard, and a
+    // zeroed blob shipped before the host's RESTORE clobbers PeerDb.
+    s_peer_stats_inited        = false;
+    s_last_actor_ptr_stats     = nullptr;
+    s_local_stats_blob.clear();
+    s_last_sent_stats_blob.clear();
+    s_peer_condition_inited    = false;
+    s_last_actor_ptr_condition = nullptr;
+    s_local_condition_blob.clear();
+    s_last_sent_condition_blob.clear();
+}
+
 // ── PEER_PROGRESS: peer-authored rank/rep, host-persisted ────────────────────
 
 // Forward the proxy's rank/rep drift since its baseline to the owning peer
@@ -854,7 +993,7 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
     iown->SetRank(rank);
     iown->SetReputation(rep);
     xrr_sync_actor_se_progress(rank, rep);  // keep PDA leaderboard current
-    mgr->seed_peer_progress_baseline(rank, rep);
+    xrr_seed_peer_progress_baseline(rank, rep);
 
     // Re-sync game_statistics' notification baseline (actual_rank/actual_rept) to the
     // restored values. The peer never loads a save, so the Lua baseline stays at the
@@ -890,7 +1029,7 @@ void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State*
     const xr_string blob_str(blob.ptr, blob.len);
     lua_pushlstring(L, blob.ptr, blob.len);
     xrr_lua_call_safe(L, "OnPeerStatsRestore", 1);
-    mgr->seed_peer_stats_baseline(blob_str.c_str());
+    xrr_seed_peer_stats_baseline(blob_str.c_str());
 }
 
 // ── PEER_CONDITION: peer-authored survival condition, host-persisted ─────────
@@ -919,7 +1058,7 @@ void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_St
     const xr_string blob_str(blob.ptr, blob.len);
     lua_pushlstring(L, blob.ptr, blob.len);
     xrr_lua_call_safe(L, "OnPeerConditionRestore", 1);
-    mgr->seed_peer_condition_baseline(blob_str.c_str());
+    xrr_seed_peer_condition_baseline(blob_str.c_str());
 }
 
 // ── PEER_VAR: peer-authored key→value store, host-persisted ──────────────────

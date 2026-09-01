@@ -271,23 +271,13 @@ public:
     // PEER_PROGRESS — peer-authored rank/rep, host-persisted (see XrrMsgType).
     void rpc_peer_progress_report(s32 rank, s32 rep);                 // peer → host
     void rpc_peer_progress_restore(u64 peer_netid, s32 rank, s32 rep); // host → peer
-    // Peer-side: called when a host RESTORE arrives. Seeds the report baseline (and
-    // the current actor identity) so poll_peer_progress only ships genuine
-    // post-restore changes — never the fresh-default value of a recreated actor.
-    void seed_peer_progress_baseline(s32 rank, s32 rep);
     // PEER_STATS — peer-authored PDA game_statistics counts, host-persisted (opaque blob).
     void rpc_peer_stats_report(pcstr blob);                   // peer → host
     void rpc_peer_stats_restore(u64 peer_netid, pcstr blob);  // host → peer
-    // Peer-side: Lua pushes its serialized counts blob (~1 s + level-change flush); we
-    // gate (arming + change) and report. seed_peer_stats_baseline arms on a host RESTORE.
-    void set_local_stats_blob(pcstr blob);
-    void seed_peer_stats_baseline(pcstr blob);
     // PEER_CONDITION — peer-authored survival condition (satiety/thirst/sleep), host-
-    // persisted (opaque blob). Same arming/gating discipline as the stats blob.
+    // persisted (opaque blob).
     void rpc_peer_condition_report(pcstr blob);                  // peer → host
     void rpc_peer_condition_restore(u64 peer_netid, pcstr blob); // host → peer
-    void set_local_condition_blob(pcstr blob);
-    void seed_peer_condition_baseline(pcstr blob);
     // PEER_VAR — small peer-authored key→value store, host-persisted (PeerDb
     // sidecar) and echoed back at proxy (re)spawn. Consumers own key + format.
     void rpc_peer_var_set(pcstr key, pcstr value);                    // peer → host
@@ -1098,32 +1088,11 @@ private:
     // that writes it both run on the main game thread, so no synchronisation needed.
     void refresh_sched_peer_views();
 
-    // Peer-side: report local actor rank/rep to the host on change (PEER_PROGRESS).
-    void poll_peer_progress();
-    s32         m_last_sent_rank{ 0 };
-    s32         m_last_sent_rep{ 0 };
-
     // ~1 Hz local connection-health indicator (reuses vanilla max_ping_warn_*).
     // Gathers the connections this process owns (peer → host link; host → all peer
     // links) and drives the on-screen warning. Throttled by m_net_health_next_ms.
     void update_connection_health();
     u32         m_net_health_next_ms{ 0 };
-    u32         m_peer_progress_ctr{ 0 };
-    bool        m_peer_progress_inited{ false };
-    const void* m_last_actor_ptr{ nullptr };  // detects actor recreation (reload/rejoin)
-
-    // PEER_STATS peer-authored game_statistics persistence (same arming/change-gate
-    // discipline as the rank/rep set above; Lua pushes the blob via set_local_stats_blob).
-    xr_string   m_local_stats_blob;
-    xr_string   m_last_sent_stats_blob;
-    bool        m_peer_stats_inited{ false };
-    const void* m_last_actor_ptr_stats{ nullptr };
-
-    // PEER_CONDITION reporter state (mirrors the stats reporter above).
-    xr_string   m_local_condition_blob;
-    xr_string   m_last_sent_condition_blob;
-    bool        m_peer_condition_inited{ false };
-    const void* m_last_actor_ptr_condition{ nullptr };
 
     // PEER_VAR local mirror — this machine's own vars. On a peer it is seeded
     // by the host's restore push at proxy spawn and updated on every set; the
