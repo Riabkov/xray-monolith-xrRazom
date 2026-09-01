@@ -1,0 +1,400 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+
+  Module: Anomaly Magazines Redux (Arti / RavenAscendant) — container verbs on
+  the use-intent seam, magazine contents on the per-item se_object carrier.
+
+  Two independent gaps, both about where the mod keeps things.
+
+  1. Its inventory verbs run wherever they are clicked, and several of them mint
+     or free an entity parented to the CONTAINER the item sits in — which the
+     peer's alife gate refuses. eject_magazine then indexes the nil it got back
+     (magazines.script `return se_mag.id`, outside its own guard) and the peer
+     dies with a Lua fatal; the drag-drop family instead duplicates or destroys
+     ammo silently. Eject, unload and the loot-panel drags now run on the host.
+     Retool is left alone: its create is guarded, so on a peer it fails safe.
+
+  2. A magazine's rounds live in magazine_binder's id-keyed table, saved into
+     m_data. m_data is machine-local, and a peer's save load is a fresh new game
+     — so magazines arrive empty after every reload and after every transfer
+     between machines. Mirroring each write onto se_object[id] puts them on the
+     generic per-item rider that every item channel already carries.
+
+  Design, evidence and verification plan: docs/gamma/mods/mags_redux.md
+]]
+
+-- se_object[item_id] key carrying the item's own mag_data table.
+local MAG_KEY = "mags_redux"
+
+-- Mirror debounce. prep_weapon rewrites the weapon's table on every shot and
+-- the C++ resync queue has no change gate, so the wire cost is ours to bound.
+local FLUSH_MS = 700
+
+local VERB_EJECT  = "mags:eject"
+local VERB_UNLOAD = "mags:unload"
+local VERB_DROP   = "mags:drop"
+
+local _applied = false
+
+-- Mod originals, captured in on_game_start.
+local _orig_set_data, _orig_get_data
+local _orig_eject, _orig_unload_ammo, _orig_fast_unload, _orig_fast_load, _orig_drag
+local _orig_se_save_var
+
+-- Mirror bookkeeping. `synced` is the last signature written to or read from
+-- se_object, so an unchanged rewrite costs nothing and an inbound apply cannot
+-- be voiced back at its sender.
+local dirty      = {}
+local synced     = {}
+local next_flush = 0
+local mirroring  = false
+local was_live   = false
+
+local function session_live()
+	return XrrIsHosted() or XrrIsConnected()
+end
+
+-- ══ MAGAZINE CONTENTS ════════════════════════════════════════════════════════
+
+local function signature(data)
+	if type(data) ~= "table" then return "" end
+	return tostring(data.section) .. "|" .. (data.is_weapon and "1" or "0")
+		.. "|" .. table.concat(data.loaded or {}, ",")
+end
+
+-- Who may state this item's contents. The mod mints defaults on whichever
+-- machine LOOKS at an item first — a FULL magazine for a weapon, an empty one
+-- for a magazine — so a peer hovering a corpse weapon holds fabricated data,
+-- and voicing it would overwrite the host's real contents. Same ownership rule
+-- the C++ resync drain applies, and the same shape as the
+-- item_parts.evaluate_parts gate in xrr_patch_client.
+-- nil means "not now, ask again" — an item mid-transfer is briefly not online.
+local function may_voice(id)
+	if XrrIsHost() then return true end
+	local obj = level.object_by_id(id)
+	if not obj then return nil end
+	local p = obj:parent()
+	return p ~= nil and p:id() == AC_ID
+end
+
+-- False when the id must stay dirty.
+local function flush(id)
+	local voice = may_voice(id)
+	if voice == nil then return false end
+	if not voice then return true end
+
+	local data = _orig_get_data(id)
+	local sig  = signature(data)
+	if synced[id] == sig then return true end
+
+	-- pcall, and the flag cleared on both arms: se_save_var reaches
+	-- MarkSeObjectDirty and alife_object, and a raise that left `mirroring` set
+	-- would silently swallow every inbound apply for the rest of the session.
+	mirroring = true
+	local ok, err = pcall(se_save_var, id, nil, MAG_KEY, (sig ~= "") and data or nil)
+	mirroring = false
+	if not ok then
+		printe("![xrRazom][mags] se_save_var failed for id %s: %s", id, tostring(err))
+		return true
+	end
+	synced[id] = sig
+	return true
+end
+
+-- Every transfer channel captures se_object at the moment of the transfer, so
+-- the debounce has to be closed at each seam where an item can leave this
+-- machine — otherwise the receiver gets the blob one flush behind.
+local function flush_all()
+	if not session_live() or not next(dirty) then return end
+	local keep
+	for id in pairs(dirty) do
+		if not flush(id) then
+			keep = keep or {}
+			keep[id] = true
+		end
+	end
+	dirty = keep or {}
+end
+
+-- The other machine's contents arrived. Straight into the mod's table through
+-- the ORIGINAL setter: our own wrap would mark it dirty and echo it back.
+local function hydrate(id, data)
+	synced[id] = signature(data)
+	dirty[id]  = nil
+	_orig_set_data(id, (type(data) == "table") and data or nil)
+end
+
+-- Everything the loaded save already knows about. After a save load
+-- magazine_binder.load_state holds a reference to this very table, so it is the
+-- live set — which is what covers magazines stashed before the session opened.
+local function seed_from_mdata()
+	local stored = alife_storage_manager.get_state().mags_storage
+	if type(stored) ~= "table" then return end
+	local n = 0
+	for id in pairs(stored) do
+		if type(id) == "number" then dirty[id] = true; n = n + 1 end
+	end
+	printf("[xrRazom][mags] session start: %s magazine record(s) queued for mirroring", n)
+end
+
+function actor_on_update()
+	local tg = time_global()
+	if tg < next_flush then return end
+	next_flush = tg + FLUSH_MS
+
+	local live = session_live()
+	if live and not was_live then seed_from_mdata() end
+	was_live = live
+	flush_all()
+end
+
+function actor_menu_on_item_before_move()
+	flush_all()
+end
+
+-- Both maps are id-keyed and ids recycle. The mod clears its own storage
+-- directly here (magazine_binder's se_item_on_unregister), bypassing the
+-- wrapped setter — so without this a re-minted magazine with the same section
+-- and rounds matches the dead one's signature and is never mirrored again.
+-- Same reason xrr_world_seed_forget exists on the C++ side.
+function server_entity_on_unregister(se_obj)
+	local id = se_obj and se_obj.id
+	if type(id) == "number" then
+		synced[id] = nil
+		dirty[id]  = nil
+	end
+end
+
+-- ══ CONTAINER VERBS ══════════════════════════════════════════════════════════
+
+-- The container an item sits in, or nil when it is loose or in our own pockets.
+local function container_of(obj)
+	local p = obj and obj:parent()
+	if not p or p:id() == AC_ID then return nil end
+	return p
+end
+
+-- Host validation: 0 = inventory box, 1 = corpse, nil = anything else. A live
+-- NPC, another player's avatar and the host's own actor all land on nil.
+local function container_kind(cont)
+	if not cont or cont:id() == AC_ID then return nil end
+	if IsInvbox(cont) then return 0 end
+	if (IsStalker(cont) or IsMonster(cont)) and not cont:alive() then return 1 end
+	return nil
+end
+
+local function host_refuse(verb, why, id)
+	printe("![xrRazom][mags] %s: %s (%s) — refused", verb, why, tostring(id))
+end
+
+-- Resolve one item and the box/corpse it must be sitting in.
+local function host_resolve(obj_id, verb)
+	local obj = obj_id and level.object_by_id(obj_id)
+	if not obj then
+		host_refuse(verb, "item not live host-side", obj_id)
+		return nil
+	end
+	local cont = container_of(obj)
+	local kind = container_kind(cont)
+	if not kind then
+		host_refuse(verb, "item is not inside a box or corpse", obj_id)
+		return nil
+	end
+	return obj, cont, kind
+end
+
+-- Flush first so the snapshot carries what the mod just wrote. Eject is the one
+-- exception and cannot be fixed here: the new magazine's rounds are written by
+-- timer_eject_magazine on the NEXT frame, so they ride the SE-mutation channel
+-- one flush later instead.
+local function host_settle(cont, kind)
+	flush_all()
+	XrrWorld():BroadcastContainerContents(cont:id(), kind)
+end
+
+local function host_eject(obj_id)
+	local wpn, cont, kind = host_resolve(obj_id, VERB_EJECT)
+	if not wpn then return end
+	_orig_eject(wpn)
+	host_settle(cont, kind)
+end
+
+-- fast_unload_magazine, not the mod's func_unload_ammo dispatcher: the
+-- dispatcher only picks the fast path for an inventory BOX, and its per-round
+-- fallback spawns onto db.actor — which host-side means the rounds land in the
+-- host's pockets on a click the peer made. Spawning them into the container the
+-- magazine sits in is what the box branch already does.
+local function host_unload(obj_id)
+	local mag, cont, kind = host_resolve(obj_id, VERB_UNLOAD)
+	if not mag then return end
+	-- The mod's own entry point gates on this; a weapon also carries loaded
+	-- rounds, and unloading one here would empty it without ejecting its
+	-- magazine — a state solo cannot produce.
+	if not magazine_binder.is_magazine(mag) then
+		host_refuse(VERB_UNLOAD, "not a magazine", obj_id)
+		return
+	end
+	local data = _orig_get_data(mag:id())
+	if not (type(data) == "table" and data.loaded and #data.loaded > 0) then
+		host_refuse(VERB_UNLOAD, "magazine is empty host-side", obj_id)
+		return
+	end
+	_orig_fast_unload(mag)
+	host_settle(cont, kind)
+end
+
+-- The whole drag-drop family (ammo→magazine, magazine→weapon, round→chamber):
+-- one verb, and the mod's own dispatcher decides which it was.
+local function host_drag(item_id, state, args)
+	local item, cont, kind = host_resolve(item_id, VERB_DROP)
+	if not item then return end
+
+	-- The loot panel is one container, so this is the whole constraint — and
+	-- without it a peer could name the HOST's equipped weapon as the target and
+	-- the dispatcher would eject its magazine mid-fight.
+	local target = tonumber(args) and level.object_by_id(tonumber(args))
+	if not (target and target:parent() and target:parent():id() == cont:id()) then
+		host_refuse(VERB_DROP, "drop target is not in the same container", args)
+		return
+	end
+
+	-- The dispatcher opens with do_interrupt(), which would cancel a reload the
+	-- host is in the middle of. Refuse instead; the peer can click again.
+	if magazines.action_in_progress() then
+		host_refuse(VERB_DROP, "host is mid-action", item_id)
+		return
+	end
+
+	-- Ammo→magazine is the one branch with a slow variant, and a corpse selects
+	-- it by default (load_behavior, not loadstash_behavior). Host-side that is a
+	-- multi-second loop gated on the HOST's movement, cancellable by the HOST's
+	-- keys and holding the mod's action lock throughout — so take the atomic
+	-- path for that branch only, with the dispatcher's own compatibility test.
+	if IsAmmo(item) and magazine_binder.is_magazine(target) then
+		local caliber  = magazine_binder.get_magazine_caliber(target)
+		local accepted = caliber and invert_table(caliber) or {}
+		if not accepted[item:section()] then
+			host_refuse(VERB_DROP, "ammo does not fit that magazine", item_id)
+			return
+		end
+		_orig_fast_load(target, item)
+	else
+		_orig_drag(item, target, EDDListType.iDeadBodyBag, EDDListType.iDeadBodyBag)
+	end
+	host_settle(cont, kind)
+end
+
+-- ══ PEER WRAPS ═══════════════════════════════════════════════════════════════
+
+local function peer_eject(weapon)
+	if not (XrrIsClient() and container_of(weapon)) then return _orig_eject(weapon) end
+	xrr_use_intent.request{ verb = VERB_EJECT, obj_id = weapon:id(), state = 1 }
+end
+
+-- Both container holders, not just the box the create gate refuses outright: for
+-- a magazine in a corpse the mod's per-round path succeeds locally — it empties
+-- a magazine the HOST owns and pays the peer for it, which is duplication.
+local function peer_unload_ammo(obj)
+	if not (XrrIsClient() and container_of(obj)) then return _orig_unload_ammo(obj) end
+	xrr_use_intent.request{ verb = VERB_UNLOAD, obj_id = obj:id(), state = 1 }
+end
+
+-- Both slots inside the loot panel is exactly the mod's own container branch,
+-- and the only one that touches entities the host owns. The actor-side pair it
+-- also accepts stays local.
+local function peer_drag_drop(item, weapon, from_slot, to_slot)
+	if XrrIsClient() and item and weapon
+		and from_slot == EDDListType.iDeadBodyBag
+		and to_slot   == EDDListType.iDeadBodyBag then
+		xrr_use_intent.request{
+			verb   = VERB_DROP,
+			obj_id = item:id(),
+			state  = 1,
+			args   = tostring(weapon:id()),
+		}
+		return
+	end
+	return _orig_drag(item, weapon, from_slot, to_slot)
+end
+
+-- ══ WIRING ═══════════════════════════════════════════════════════════════════
+
+local function install()
+	_orig_set_data    = magazine_binder.set_data
+	_orig_get_data    = magazine_binder.get_data
+	_orig_eject       = magazines.eject_magazine
+	_orig_unload_ammo = magazines.func_unload_ammo
+	_orig_fast_unload = magazines.fast_unload_magazine
+	_orig_fast_load   = magazines.fast_load_magazine
+	_orig_drag        = magazines.on_item_drag_dropped
+
+	-- ── host verbs ───────────────────────────────────────────────────────────
+	xrr_use_intent.register(VERB_EJECT, function(id) host_eject(id) end)
+	if _orig_fast_unload then
+		xrr_use_intent.register(VERB_UNLOAD, function(id) host_unload(id) end)
+	end
+	if _orig_drag and _orig_fast_load then
+		xrr_use_intent.register(VERB_DROP, host_drag)
+	end
+
+	-- ── verb wraps ───────────────────────────────────────────────────────────
+	-- eject_magazine is reachable three ways and two of them hold the function
+	-- VALUE: the RMB functor (registered at the mod's own on_game_start, which
+	-- runs first — every mod name sorts before xrr_*) and mags_patches' file-
+	-- scope alias. Re-registering under the same name overwrites the functor.
+	magazines.eject_magazine = peer_eject
+	if mags_patches then mags_patches.eject = peer_eject end
+	custom_functor_autoinject.add_functor("mags_load",
+		magazines.check_eject_magazine, magazines.check_eject_magazine,
+		nil, peer_eject, true)
+
+	if _orig_unload_ammo and _orig_fast_unload then
+		magazines.func_unload_ammo = peer_unload_ammo
+	end
+
+	-- ── contents mirror ──────────────────────────────────────────────────────
+	-- Every alias the mod took by value; the base setter alone would miss all
+	-- the hot writers.
+	local function set_data(id, data)
+		_orig_set_data(id, data)
+		if type(id) == "number" then dirty[id] = true end
+	end
+	magazine_binder.set_data = set_data
+	magazines.set_mag_data   = set_data
+	if mags_patches   then mags_patches.set_data   = set_data end
+	if magazines_loot then magazines_loot.set_data = set_data end
+	if ammo_check_mcm then ammo_check_mcm.set_data = set_data end
+
+	_orig_se_save_var = se_save_var
+	_G.se_save_var = function(id, name, varname, val)
+		_orig_se_save_var(id, name, varname, val)
+		if mirroring or varname ~= MAG_KEY or type(id) ~= "number" then return end
+		hydrate(id, val)
+	end
+
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("ActorMenu_on_item_before_move", actor_menu_on_item_before_move)
+	RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
+end
+
+function on_game_start()
+	if not (magazines and magazine_binder and custom_functor_autoinject
+		and magazines.eject_magazine and magazine_binder.set_data) then return end
+
+	if not _applied then
+		_applied = true
+		install()
+	end
+
+	-- Re-asserted on EVERY game start, not only the first. The drag-drop entry
+	-- is a registered callback, not a module field, and the mod re-registers its
+	-- own handler every time — while the Lua VM and the callback registry both
+	-- survive a save load, and the registry keys on the function object. Without
+	-- this both handlers are live from the second load onward, in solo too.
+	-- Unregister/Register are each idempotent, and magazines.on_item_drag_dropped
+	-- is deliberately left pointing at the original for the host to call.
+	if _orig_drag then
+		UnregisterScriptCallback("ActorMenu_on_item_drag_drop", _orig_drag)
+		RegisterScriptCallback("ActorMenu_on_item_drag_drop", peer_drag_drop)
+	end
+end
