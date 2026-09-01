@@ -5,7 +5,6 @@
 #include "../player/xrr_player_dummy_registry.h"
 #include "xrr_net_sockets.h"
 #include "xrr_net_rpc.h"
-#include "xrr_send_channel.h"
 #include "xrr_pending_join.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "../mirror/xrr_mirror_registry.h"
@@ -33,7 +32,7 @@ struct XrrNewsPart;      // sync/xrr_news_i18n.h — GAME_NEWS locale-ref parts
 // Owns all networking subsystems. Lifetime matches the engine session.
 // XrrPlayerManager pointer returned by get_player_manager() is valid for
 // the entire lifetime of this object — never store it past session end.
-class XrrNetManager : public XrrSendChannel
+class XrrNetManager
 {
 public:
     static XrrNetManager* instance();
@@ -52,7 +51,7 @@ public:
     bool                is_join_complete()   const noexcept;
     pcstr               get_nickname()       const;
     void                set_nickname(pcstr name);
-    u64                 get_my_snetid()      const override;
+    u64                 get_my_snetid()      const;
     XrrPlayerManager*   get_player_manager()       { return &m_players; }
     XrrServer*          get_server()               { return &m_server; }
     XrrClient*          get_client()               { return &m_client; }
@@ -487,7 +486,7 @@ public:
     void send_npc_prop_attach(u32 host_id, LPCSTR section, bool attached);
 
     // Called by XrrAiBroadcast to fan out the state-stream packet unreliably.
-    void send_rpc_all_unreliable(XrrMsgType type, const xr_vector<u8>& payload) override;
+    void send_rpc_all_unreliable(XrrMsgType type, const xr_vector<u8>& payload);
 
     // Player dummy NPC management — thin wrappers around XrrPlayerDummyRegistry
     // with cross-subsystem coordination (mirror, player manager, map markers).
@@ -822,8 +821,8 @@ public:
     bool    any_peer_proxy_beyond(float radius) const;
 
     // Generic send helpers — also used by grenade and player-sync send paths.
-    void    send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload) override;
-    void    send_rpc_to(u64 netid, XrrMsgType type, const xr_vector<u8>& payload) override;
+    void    send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload);
+    void    send_rpc_to(u64 netid, XrrMsgType type, const xr_vector<u8>& payload);
     void    send_rpc_to_conn(HSteamNetConnection conn, XrrMsgType type, const xr_vector<u8>& payload);
     // Broadcast to every connected peer INCLUDING one still joining. send_rpc_all
     // filters on is_ready, which a peer reaches only after its 15-60 s world
