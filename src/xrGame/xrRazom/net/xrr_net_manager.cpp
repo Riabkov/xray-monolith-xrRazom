@@ -1860,7 +1860,7 @@ void XrrNetManager::end_session()
     // Player dummy tracking — wipe host↔client ID maps.
     clear_player_dummy_maps();
     m_npc_inv_queue.clear();
-    m_item_condition_sent.clear();  // condition-mutate rate cap — item ids are session-scoped
+    xrr_item_condition_cap_clear();  // condition-mutate rate cap — item ids are session-scoped
 
     {
         std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
