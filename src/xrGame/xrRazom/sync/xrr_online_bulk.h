@@ -1,7 +1,7 @@
 #pragma once
 #include "../core/xrr_buf.h"
 
-class XrrSendChannel;
+class XrrNetManager;
 
 // Body yaw of a live object in rotateY convention (the same convention the AI
 // bulk ships in AI_YAW). getHPB heading is the negated rotateY angle for every
@@ -21,7 +21,7 @@ float xrr_spawn_body_yaw(class CObject* o);
 class OnlineBulkAccumulator
 {
 public:
-    explicit OnlineBulkAccumulator(XrrSendChannel& channel) : m_channel(channel) {}
+    explicit OnlineBulkAccumulator(XrrNetManager& mgr) : m_mgr(mgr) {}
 
     // Send-side
     void begin(u64 target_netid);
@@ -44,7 +44,7 @@ public:
 private:
     static constexpr u16 CHUNK_ENTITIES = 30;
 
-    XrrSendChannel& m_channel;
+    XrrNetManager& m_mgr;
     XrrWriter      m_writer;
     u16            m_count{ 0 };
     u64            m_target_netid{ 0 };

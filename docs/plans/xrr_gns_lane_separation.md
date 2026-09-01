@@ -84,8 +84,17 @@ Not a config flip:
    `broadcast_*`, plus the direct `SendMessageToConnection` calls in `xrr_net_manager.cpp` and
    `xrr_player_sync.cpp`) moves from `SendMessageToConnection` to `SendMessages` with a
    `SteamNetworkingMessage_t` carrying `m_idxLane`.
-2. `XrrSendChannel` (`xrr_send_channel.h`) — the interface all sends already funnel through — is
-   the natural place to add a lane parameter, so callers don't each pick a lane inline.
+2. There is no one seam to add a lane parameter to. `XrrSendChannel` was nominated here as "the
+   interface all sends already funnel through" — it was not: only 16 of `xrr_net_manager_send.cpp`'s
+   112 senders had a call set the four virtuals covered entirely, every other one reaching at least
+   one of `send_to_host_reliable`/`_unreliable`, `send_up_or_fanout`, `route_any_to_any`,
+   `send_rpc_to_conn`, `is_host` or a dummy/identity lookup — none of them on the interface. Four
+   primitives (`send_to_host_reliable`/`_unreliable`, `relay_player_state_to_all_except`,
+   `relay_raw_reliable_except`) also build their own packet against `SteamNetworkingSockets()`,
+   bypassing `m_rpc` entirely. The interface was deleted for that reason. Lanes would have to be
+   threaded through the ~14 routing primitives on `XrrNetManager` themselves, which is the bulk of
+   this step's cost — growing a send interface to cover them instead is the one-implementation
+   god-interface ADR-001's Option B rejects.
 3. `ConfigureConnectionLanes` runs once per connection, host side, right after connect (peer-side
    lanes are independent — GNS lanes are per-direction).
 4. Every `XrrMsgType` needs a lane assignment (§3) plus the ordering audit (§4).

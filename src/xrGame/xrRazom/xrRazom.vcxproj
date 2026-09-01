@@ -328,7 +328,6 @@
     <ClInclude Include="net\xrr_rpc_monster_ability.h" />
     <ClInclude Include="net\xrr_net_sockets.h" />
     <ClInclude Include="net\xrr_pending_join.h" />
-    <ClInclude Include="net\xrr_send_channel.h" />
     <!-- player/ -->
     <ClCompile Include="player\xrr_player_manager.cpp" />
     <ClCompile Include="player\xrr_peer_avatar.cpp" />
