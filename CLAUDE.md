@@ -174,7 +174,7 @@ Key engine files that call xrRazom: `Level_start.cpp`, `Actor.cpp`, `Actor_Netwo
 **Adding a message — four symmetric changes:**
 
 1. `net/xrr_msg_table.h` — one table row: name, join-flow flag, short log name, comment. The enum, the RPC-stats log name and the join-flow set are all generated from it, so this is the only place a slot is declared.
-2. `xrr_net_manager_send.cpp` (or `xrr_net_manager.cpp`) — writer (outbound RPC method)
+2. Writer — a **free function in the message's owning domain module**: `void xrr_<domain>_<verb>(XrrNetManager* mgr, …)`, declared in that module's header, defined in its `.cpp`, sending through `mgr->send_rpc_*()` / `mgr->send_to_host_*()`. Name it domain-first (`xrr_<domain>_*`; `xrr_send_<domain>_*` is equally established). The one hard naming rule: it must not collide with an `xrr_engine_bridge.h` entry point — a bridge function and its implementation sharing a name in one TU is a same-TU overload set, which is how `xrr_send_*` / `xrr_relay_*` / `xrr_on_*` names go wrong. It goes on `XrrNetManager` (`xrr_net_manager_send.cpp`, or `xrr_net_manager.cpp`) only if it must touch manager-private state — adding a public accessor to satisfy this rule does not count. Say which private, in the declaration comment.
 3. `xrr_net_rpc.cpp` — reader (`dispatch_one` switch case)
 4. `xrr_net_client.script` / `xrr_net_server.script` — Lua handler (if needed)
 
