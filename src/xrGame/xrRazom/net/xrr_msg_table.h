@@ -3,10 +3,21 @@
 // switch, the join-flow lookup and the self-checks are all expansions of it.
 // Rows carry NO wire value — the compiler numbers them in row order, so adding
 // or moving one is free: xrr_msg_table_fingerprint() hashes that order into
-// HELLO and the host rejects a peer whose table differs before parsing a byte.
+// HELLO and the host rejects a peer whose table differs before any other
+// message is parsed. The one exception is HELLO itself: the receive loop
+// recognizes it by raw first byte before that check can run, so it must stay
+// row 0 — a static_assert in xrr_net_rpc.cpp pins it.
 // JOINFLOW 1 = drained ahead of the peer's first-update gate; rows whose verdict
 // is not obvious say why. SHORT is the RPC-stats name. Not includable alone:
 // each site #defines XRR_MSG and #undefs it, and there is NO include guard.
+
+// IntelliSense parses this file standalone, where XRR_MSG is undefined and
+// every row would be flagged. Real compiles never take this branch: each
+// include site defines XRR_MSG first, and a site that forgets still gets the
+// hard error on the bare rows, as it should.
+#if defined(__INTELLISENSE__) && !defined(XRR_MSG)
+#define XRR_MSG(name, jf, s)
+#endif
 
 // --- Session & lifecycle ---
 XRR_MSG( HELLO,                   0, "HELLO"         )  // handshake: protocol version, identity, config fingerprint

@@ -162,9 +162,9 @@ Key engine files that call xrRazom: `Level_start.cpp`, `Actor.cpp`, `Actor_Netwo
 
 ## Message protocol
 
-**`XrrMsgType`** slots are declared one row each in `src/xrGame/xrRazom/net/xrr_msg_table.h`; the enum in `xrr_net_rpc.h`, the RPC-stats log names and the join-flow set are macro expansions of that table. **Rows carry no wire value** — the compiler numbers them in row order, so adding a message is one row filed in the section it belongs to, with nothing to look up and nothing to bump. Deleting or moving a row is equally free: `xrr_msg_table_fingerprint()` hashes the row order into `HELLO` and the host rejects a peer whose table differs, before a byte of it is parsed.
+**`XrrMsgType`** slots are declared one row each in `src/xrGame/xrRazom/net/xrr_msg_table.h`; the enum in `xrr_net_rpc.h`, the RPC-stats log names and the join-flow set are macro expansions of that table. **Rows carry no wire value** — the compiler numbers them in row order, so adding a message is one row filed in the section it belongs to, with nothing to look up and nothing to bump. Deleting or moving a row is equally free: `xrr_msg_table_fingerprint()` hashes the row order into `HELLO` and the host rejects a peer whose table differs at the handshake. One row is pinned: `HELLO` itself is matched by raw first byte before that check can run, so it stays row 0 (a `static_assert` in `xrr_net_rpc.cpp` enforces it).
 
-> **Don't cache the protocol version.** `XRR_PROTOCOL_VERSION` is canonical only in `xrr_net_handshake.cpp`, and it now guards only `HELLO`'s own shape — a changed message set needs no bump, because the table fingerprint covers it. Read it at the source.
+> **Don't cache the protocol version.** `XRR_PROTOCOL_VERSION` is canonical only in `xrr_net_handshake.cpp`. Changing the message *set* needs no bump (the table fingerprint covers it), but changing an existing message's payload — or `HELLO`'s own shape — still does. Read it at the source.
 
 **Reuse before minting a slot:**
 
