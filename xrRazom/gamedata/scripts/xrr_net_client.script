@@ -103,8 +103,8 @@ function OnPlayerChangedLevel(player_netid, se_obj, nickname)
     end
 end
 
--- sender_nick rides in PEER_GIVE_ITEM, so it resolves even for a giver the local
--- peer registry doesn't hold.
+-- sender_nick rides in the GIVE intent, so it resolves even for a giver the
+-- local peer registry doesn't hold.
 function OnPeerGiftReceived(sender_nick)
     if not db.actor then return end
     -- Empty nick = host-synthesized grant (a use-intent pickup): item arrives, no tip.
@@ -895,7 +895,7 @@ function OnJoinInteractable(obj_id, typea, state)
     end
 end
 
--- ── Trader trade profile (rides TRADER_STOCK_RESP) ──────────────────────────
+-- ── Trader trade profile (rides CONTAINER_SNAPSHOT kind=Npc) ────────────────
 -- Mirror NPCs never run xr_logic, so their trade_manager entry would default to
 -- trade_generic.ltx — wrong buy-category gates and prices. XrrTraderProfiles is remembered
 -- so the trade_manager.trade_init wrap in xrr_patch_client can't clobber the host's cfg.

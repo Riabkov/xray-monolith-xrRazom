@@ -32,9 +32,10 @@
 #include "xrServer_Objects_ALife_Items.h"
 
 // ── Suppression map ─────────────────────────────────────────────────────────
-// Items mid container-transfer, so the engine's OnItemDrop / OnItemTake stay
-// silent instead of broadcasting PLAYER_ITEM_DROP / PLAYER_ITEM_PICKUP. The 2 s
-// window also covers a follow-up auto-destruction (item_money → money balance).
+// Items mid container-transfer: the actor's OnItemDrop bridge skips the DROP
+// intent for them, and the host's container arrival hooks skip the item the
+// PUT arm already moved. The 2 s window also covers a follow-up
+// auto-destruction (item_money → money balance).
 
 static xr_map<u16, u32> s_suppressed_items;  // item_id → timestamp
 
@@ -1062,15 +1063,13 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
         s->section.clear();
     }
 
-    // Surplus host items: spawn, adopting the host id so the mirror
-    // shares identity from birth. A failed probe keeps the fresh mint,
-    // identity-less: lootable, but a take of it is refused rather than guessed.
-    //
-    // Deferred-props deadline: join-window frames stall for seconds, so the 2 s
-    // default expires before the objects exist. It can't go entirely either — a
-    // pending entry counts as "present" in later reconciles of its container
-    // (the pending_ids merge above), so a deadline-less dead entry would
-    // suppress that item's respawn forever.
+    // Surplus host items: spawn, adopting the host id so the mirror shares
+    // identity from birth. A failed probe keeps the fresh mint, identity-less —
+    // lootable, but a take of it is refused rather than guessed.
+    // Deferred-props deadline: join frames stall for seconds, so the 2 s default
+    // expires before the objects exist — but it cannot go entirely, since a
+    // pending entry counts as "present" in later reconciles and a deadline-less
+    // dead one would suppress that item's respawn forever.
     constexpr u32 RECONCILE_ITEM_PROPS_DEADLINE_MS = 120000;
     for (XrrItemSnapshot* s : unmatched_host)
     {
@@ -1375,7 +1374,7 @@ void xrr_apply_container_put(u8 kind, u16 local_cont_id,
     }
 }
 
-// ── Container addon detach (CONTAINER_DELTA action 2) ───────────────────────
+// ── Container addon detach (ITEM_INTENT DETACH_ADDON) ───────────────────────
 
 void xrr_send_container_detach_addon(u16 cont_local_id, u16 wpn_local_id, u8 typ)
 {
@@ -1473,7 +1472,7 @@ void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
     xrr_schedule_container_refresh(cont_id);
 }
 
-// ── Container weapon unload (CONTAINER_DELTA action 3) ──────────────────────
+// ── Container weapon unload (ITEM_INTENT UNLOAD) ────────────────────────────
 
 void xrr_send_container_unload(u16 cont_local_id, u16 wpn_local_id)
 {

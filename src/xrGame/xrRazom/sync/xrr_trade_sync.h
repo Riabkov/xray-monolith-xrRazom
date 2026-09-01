@@ -9,7 +9,7 @@ class  CInventoryOwner;
 
 // ── Outbound sends (peer → host) ────────────────────────────────────────────
 
-// Sends CONTAINER_OPEN kind=Npc (the former TRADER_STOCK request).
+// Sends CONTAINER_OPEN kind=Npc.
 void xrr_request_trader_stock(u16 local_npc_id);
 void xrr_send_trader_buy(u32 npc_host_id, const XrrItemSnapshot& snap);
 void xrr_send_trader_sell(u32 npc_host_id, const XrrItemSnapshot& snap);
@@ -17,16 +17,12 @@ void xrr_send_trader_sell(u32 npc_host_id, const XrrItemSnapshot& snap);
 // ── Npc-kind snapshot arrival (peer side) ───────────────────────────────────
 
 // Final-chunk hand-off from xrr_receive_container_snapshot.
-// stock=true (trade-stock semantics): cooldown-gated unless `corrective`
-// (recovery for an id-addressed intent the host could not honour, when the
-// peer's mirror is KNOWN wrong); resolves the shared id to a mirror or, for a
-// static CAI_Trader trader (never mirror-registered), to the trader itself;
-// queues on a miss and drives the trade-UI stock-pending handling.
-// stock=false (join full-list semantics): queued UNCONDITIONALLY on the
-// pending queue — its drain provides the 2/frame throttle and the
-// SETTLE window the mirror weapon arm waits on; an immediate apply here
-// mints duplicate weapons. No cooldown, no synced-trader latch, no
-// stock-pending consumption.
+// stock=true: cooldown-gated unless `corrective`; resolves the shared id to a
+// mirror, or to the trader itself for a static CAI_Trader (never
+// mirror-registered); queues on a miss and drives the trade-UI stock-pending.
+// stock=false (join full-list): queued UNCONDITIONALLY — the drain provides the
+// throttle and the SETTLE window the mirror weapon arm waits on, and applying
+// immediately mints duplicate weapons.
 void xrr_npc_snapshot_arrived(u32 host_id,
                               xr_vector<XrrItemSnapshot>&& items,
                               u32 money, const char* cfg, size_t cfg_len,
@@ -81,22 +77,22 @@ void xrr_host_process_buy(u32 npc_host_id, const XrrItemSnapshot& snap,
 
 // Peer sold an item to the NPC — host transfers the avatar-held entity into the
 // NPC (or promotes a never-shared peer-local id into one at the NPC). The
-// ownership seam states the transfer as ITEM_MOVE; TRADER_DELTA is retired —
-// see the note above xrr_host_process_buy's implementation.
+// ownership seam states the transfer as ITEM_MOVE — see the note above
+// xrr_host_process_buy's implementation.
 void xrr_host_process_sell(u32 npc_host_id, const XrrItemSnapshot& snap,
                            HSteamNetConnection seller, u16 seller_avatar_id = u16(-1));
 
 // ── Trade transfer notification (called from TransferItem) ──────────────────
 
 // Detects trade context (live NPC ↔ actor): marks the item as in-trade (so the
-// drop/pickup channels skip it) and, on a peer, sends the buy/sell intent up.
+// drop channel skips it) and, on a peer, sends the buy/sell intent up.
 void xrr_notify_trade_transfer(u16 from_id, u16 to_id, u16 item_id);
 
 // True for ~2 s after xrr_notify_trade_transfer marked item_id as in-trade.
-// Used by xrr_on_actor_item_drop/take to skip the world-item spawn channel
-// (PLAYER_ITEM_DROP/PICKUP) — otherwise the actor's OnItemDrop fires during
-// the trader transfer and host spawns a ground ghost under the seller.
-// ITEM_INTENT REMOVE/ADD still fires so PeerDb stays correct.
+// Used by xrr_on_actor_item_drop to skip the DROP intent — otherwise the
+// actor's OnItemDrop fires during the trader transfer and host spawns a ground
+// ghost under the seller. ITEM_INTENT REMOVE/ADD still fires so PeerDb stays
+// correct.
 bool xrr_is_trade_transfer(u16 item_id);
 
 // ── Open-pending flag for StartTrade re-entry ───────────────────────────────

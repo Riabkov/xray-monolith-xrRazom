@@ -266,8 +266,7 @@ void xrr_on_world_object_online(u16 object_id)
     // carries what it needs (the CSE state packet — a hanging lamp's light data
     // lives nowhere else — plus the se_object blob, and real level vertices).
     // This channel keeps transient physics debris, where its lossy-but-immediate
-    // shape is the right one. The seed owns the join half outright now that
-    // JOIN_OBJECTS_AUTH is retired.
+    // shape is the right one; the seed owns the join half outright.
     if (xrr_is_static_world_seed_se(se))
     {
         xrr_send_world_seed_delta(se);
@@ -342,15 +341,12 @@ static void apply_pending_fixups()
         CPhysicsShellHolder* psh = obj ? smart_cast<CGameObject*>(obj)->cast_physics_shell_holder() : nullptr;
         if (psh && psh->PPhysicsShell() && psh->PHGetSyncItemsNumber() > 0)
         {
-            // Position was already correct: alife->spawn_item(section, pivot,
-            // ...) wrote pivot into o_Position, and CPhysicObject::net_Spawn
-            // built the shell with body at pivot+mass_center.  We only need
-            // to apply the orientation override (default spawn is identity).
-            // SetGlTransformDynamic takes a BONE-space matrix (pivot pose);
-            // the engine derives body pose by adding mass_center internally.
-            // Do NOT call sync->set_State here — that writes the BODY to
-            // pivot pose (off by mass_center), and do NOT push_kinematic_
-            // snapshot with pivot — that snapshot buffer expects COM.
+            // Position is already correct — spawn_item wrote pivot into
+            // o_Position and net_Spawn built the shell at pivot+mass_center — so
+            // only the orientation override is left. SetGlTransformDynamic takes
+            // a BONE-space (pivot) matrix and adds mass_center internally.
+            // Do NOT use set_State here (it writes the BODY to pivot pose, off by
+            // mass_center) or push_kinematic_snapshot with pivot (it expects COM).
             Fmatrix m;
             m.mk_xform(r->quat, r->pos);
             psh->XFORM().set(m);
