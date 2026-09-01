@@ -1036,9 +1036,6 @@ private:
 public:
     void                mark_join_complete() noexcept { m_join_complete = true; }
 private:
-    // Wave 5 stage 3 — the host actor's peer-facing id. 0 = not minted yet for
-    // this world entry. See host_actor_wire_id().
-    u16                 m_host_actor_wire_id{ 0 };
     // Applied state of xrr_show_marks, not the authored value: the map spots are
     // added/removed on the edge, so set_draw_player_marks needs to know what is
     // currently drawn. The variable is the setting; this is the cache.
@@ -1074,12 +1071,6 @@ private:
     MirrorRegistry                m_mirrors;
 
 public:
-    // Peer-side rate cap for ITEM_INTENT condition mutates, keyed by item id
-    // (see xrr_on_item_condition_set in xrr_net_manager_send.cpp). Member — not
-    // function-static — so end_session clears it: a recycled id must not inherit
-    // the old session's baseline (suppressed sends + unbounded growth).
-    std::unordered_map<u16, float> m_item_condition_sent;
-
     bool has_pending_restore() const { return m_pending_restore.has_pending(); }
 
     // Physics object sync — host-side broadcast loop. Tracked objects are synced at
@@ -1236,3 +1227,10 @@ private:
 // handler (xrr_rpc_join.cpp, single deltas only). inbound = arrived from the
 // wire; is_disable = disable delta (vs give).
 void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable);
+
+// Drop the condition-mutate rate cap that xrr_on_item_condition_set applies on
+// both sides (host ITEM_STATE, peer ITEM_INTENT) — see xrr_net_manager_send.cpp.
+// Called from end_session: item ids are session-scoped, so a recycled id must
+// not inherit the old session's baseline, which would suppress real sends. The
+// map would also grow unbounded without it.
+void xrr_item_condition_cap_clear();

@@ -42,13 +42,15 @@
 // LTX picker), so they live together to keep that helper a translation-unit
 // static.
 
-// Wave 5 stage 3 — the host actor's peer-facing id. Contract and rationale in
-// xrr_net_manager.h; this is the mint and the two drop seams.
+// The host actor's peer-facing id. 0 = not minted yet for this world entry.
+// Contract and rationale in xrr_net_manager.h. The two functions below are the
+// only code that reads or writes it, so the cache sits with them.
+static u16 s_host_actor_wire_id = 0;
 
 u16 XrrNetManager::host_actor_wire_id()
 {
-    if (m_host_actor_wire_id != 0)
-        return m_host_actor_wire_id;
+    if (s_host_actor_wire_id != 0)
+        return s_host_actor_wire_id;
     if (!is_host() || !g_pGameLevel || !Level().Server)
         return 0;   // caller falls back to the actor's real id (pre-stage-3)
 
@@ -67,21 +69,21 @@ u16 XrrNetManager::host_actor_wire_id()
             "back to the relative id 0 this join");
         return 0;
     }
-    m_host_actor_wire_id = minted;
+    s_host_actor_wire_id = minted;
     Msg("[xrRazom][idspace][w5] host-actor wire id minted: %u (real actor id stays 0)",
-        u32(m_host_actor_wire_id));
-    return m_host_actor_wire_id;
+        u32(s_host_actor_wire_id));
+    return s_host_actor_wire_id;
 }
 
 void XrrNetManager::drop_host_actor_wire_id(const char* reason)
 {
-    if (!m_host_actor_wire_id)
+    if (!s_host_actor_wire_id)
         return;
     // Dropped, not freed — see the header. The reservation outlives the session
     // on purpose, and freeing one into a rebuilt generator is heap corruption.
     Msg("[xrRazom][idspace][w5] host-actor wire id dropped (%s): %u",
-        reason ? reason : "?", u32(m_host_actor_wire_id));
-    m_host_actor_wire_id = 0;
+        reason ? reason : "?", u32(s_host_actor_wire_id));
+    s_host_actor_wire_id = 0;
 }
 
 namespace {

@@ -33,6 +33,7 @@
 #include "Actor.h"
 #include "UIGameSP.h"        // xrr_infoportion_diag_event: talk-menu-shown check
 #include "ui/UITalkWnd.h"    // xrr_infoportion_diag_event: talk-menu-shown check
+#include <unordered_map>
 #include <steam/isteamnetworkingsockets.h>
 #include "eatable_item.h"
 #include "WeaponAmmo.h"
@@ -1881,13 +1882,21 @@ void xrr_tick_pending_parts_resync()
 // condition float — a one-part swap can leave the average below this cap — so
 // the seam that rewrites it queues it instead.
 
+// Session-scoped, cleared by xrr_item_condition_cap_clear() from end_session.
+static std::unordered_map<u16, float> s_item_condition_sent;
+
+void xrr_item_condition_cap_clear()
+{
+    s_item_condition_sent.clear();
+}
+
 void xrr_on_item_condition_set(u16 item_id, float new_condition, bool discrete)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active()) return;
     if (!xrr_own_item_to_voice(item_id)) return;
 
-    auto& last_sent = mgr->m_item_condition_sent;   // session-scoped, cleared in end_session
+    auto& last_sent = s_item_condition_sent;
     const float CONDITION_DELTA_THRESHOLD = 0.01f;
 
     auto it = last_sent.find(item_id);
