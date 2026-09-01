@@ -1,6 +1,10 @@
 # Step 2 design — shrink `XrrNetManager`
 
-**Status:** Design, re-derived against `architecture-cleanup` @ dcacad3ac (2026-08-31)
+**Status:** Design. Re-derived against `architecture-cleanup` @ dcacad3ac (2026-08-31);
+re-verified and corrected against @ f2aec5090 (2026-09-01), after the Step 4 merge moved
+several line refs. **Widened** — the six moves below are now inputs to the decoupling
+grounding in `xrr_step2_decoupling_grounding_task.md`, which asks the larger question
+this step declines to ask (§2.7).
 **Parent:** ADR-001 (`docs/plans/xrr_architecture_direction.md`), Action Items → Step 2
 **Scope:** the whole step as one unit — one branch, five commits on it. The ADR's
 2a/2b/2c lettering is abandoned: 2c ("do this regardless") is not a separate step,
@@ -53,8 +57,10 @@ The general shape is the one the codebase already uses ~70 times: **namespace-sc
 `static` in the owning `.cpp`, reached through the free functions that module already
 publishes.** Precedents in the exact form used below: `sync/xrr_world_items.cpp:52`
 (`static xr_vector<...> s_suppress`) and `net/xrr_rpc_world.cpp:29`
-(`static xr_string s_pending_news_sound`) — an `xr_string` at namespace scope, which
-is the only shape below with a non-obvious risk (§4).
+(`static xr_string s_pending_news_sound`). An allocating container at namespace scope
+runs its destructor against xrCore's allocator at process teardown, which is the one
+non-obvious hazard in the shape — but xrRazom already carries ~30 such statics
+(`xr_string`, `xr_map`, `xr_vector`, `unordered_map`), so no move below introduces it.
 
 ### 2.1 `m_player_sync` → `player/xrr_player_sync.cpp` *(re-aimed from the ADR)*
 
@@ -88,7 +94,7 @@ declared in `player/xrr_player_sync.h` beside the functions that already operate
 | 2 | `net/xrr_net_manager.cpp:1106` | read `.last_alive` | `xrr_player_sync_state().last_alive` |
 | 3 | `net/xrr_rpc_player_sync.cpp:100` | read `.sent_initial_full_to_host` | same, via free fn |
 | 4 | `net/xrr_rpc_player_sync.cpp:104` | write `.sent_initial_full_to_host` | " |
-| 5 | `net/xrr_rpc_player_sync.cpp:1151` | ref bind | " |
+| 5 | `net/xrr_rpc_player_sync.cpp:1087` | ref bind | " |
 | 6 | `player/xrr_player_sync.cpp:159` | write `.last_inhand_slot` | direct static |
 | 7 | `player/xrr_player_sync.cpp:199` | read `.last_inhand_slot` | " |
 | 8 | `player/xrr_player_sync.cpp:567` | ref bind | " |
@@ -106,9 +112,12 @@ file and become direct static access — 11 of the 16 stop being cross-module en
 Only sites 3–5 remain a cross-file call, and `net/xrr_rpc_player_sync.cpp` is the
 player-sync module's own inbound half.
 
-Note `xrr_net_manager.h:14` includes `../player/xrr_player_sync.h`; `m_pending_restore`'s
-type (`player/xrr_pending_restore.h:22`, `void tick(XrrPlayerSyncState&)`) keeps that
-include needed. The move does not attempt to remove it.
+`xrr_net_manager.h:14` includes `../player/xrr_player_sync.h` solely for this field —
+its own comment says so. `m_pending_restore` does not keep it alive:
+`player/xrr_pending_restore.h:5` forward-declares `struct XrrPlayerSyncState;`, so
+`void tick(XrrPlayerSyncState&)` (`:22`) needs no definition. After the move the include
+is dead, and exactly one file relies on it transitively — `player/xrr_peer_avatar.cpp`,
+which gains a direct include. Drop it: the header stops depending on player-sync at all.
 
 ### 2.2 `m_host_actor_wire_id` → `player/xrr_peer_proxy.cpp`
 
@@ -205,14 +214,15 @@ position (`:1798` is the line after `:1797`).
 
 ### 2.5 `m_net_health_next_ms` → `net/xrr_net_health.*`
 
-The weakest move of the six — one `u32` — and it is included for a specific reason:
-it deletes a line from `end_session` that Step 1 currently has to name as an exception.
+The smallest move of the six — one `u32`. *(Its original justification was that it
+deletes a line Step 1 §D4 has to name as an exception. Step 1 is deferred — `8c67fdeba`,
+"no live teardown bugs" — so that argument is void and the move stands on the one below.)*
 
-Today: `xrr_net_manager.cpp:1688-1689` runs `xrr::nethealth::clear();` and then
-`m_net_health_next_ms = 0;`, and Step 1 §D4 keeps that second line hand-written
-immediately after the `SS_EARLY` loop *precisely because* it is a manager field. Fold
-the throttle into the module and `nethealth::clear()` — already `SS_EARLY` row 6 —
-resets it, and the exception disappears.
+`net/xrr_net_health.h:33` tells its caller to "Throttle the caller to ~1 Hz": the module
+publishes a contract it makes someone else enforce, and the manager holds the field that
+enforces it. Today `xrr_net_manager.cpp:1688-1689` runs `xrr::nethealth::clear();` and
+then `m_net_health_next_ms = 0;` — the module's reset cannot reach its own throttle. Fold
+the throttle in and `nethealth::clear()` resets it, so the contract is self-contained.
 
 **Move:** namespace-scope `static u32 s_next_ms` in `net/xrr_net_health.cpp`; one new
 declaration in `net/xrr_net_health.h`:
@@ -231,15 +241,16 @@ line-for-line the same test-and-arm as `:1239-1240`.
 
 **Access sites (complete):** `xrr_net_manager.cpp:1239, 1240, 1689`. There are no others.
 
-**Droppable.** If review judges a one-`u32` move not worth a header line, drop it and
-leave Step 1 §D4's exception standing. Nothing else in this doc depends on it.
+**Droppable.** If review judges a one-`u32` move not worth a header line, drop it —
+nothing else in this doc depends on it, and the only cost is that `xrr_net_health.h`
+keeps telling its caller to enforce a throttle the module cannot reset.
 
-### 2.6 The two remaining public fields
+### 2.6 The remaining public fields
 
 `m_item_condition_sent` (`xrr_net_manager.h:1087`) is public for one reason: its only
-user, `xrr_on_item_condition_set` (`net/xrr_net_manager_send.cpp:1928-1951`), is a
+user, `xrr_on_item_condition_set` (`net/xrr_net_manager_send.cpp:1883-1907`), is a
 **free** bridge function, and a free function cannot reach a private member — even from
-the same TU. Sites: `xrr_net_manager_send.cpp:1934` and the `end_session` clear at
+the same TU. Sites: `xrr_net_manager_send.cpp:1889` and the `end_session` clear at
 `xrr_net_manager.cpp:1863`. Two sites, one file each.
 
 **Move:** namespace-scope `static std::unordered_map<u16, float>` in
@@ -256,17 +267,21 @@ helper — not mechanical, so not done.
 `m_applying_remote_info_portion` (`:252`) and `m_applying_remote_achievement` (`:259`)
 are reflexive-broadcast guards, set only by RAII scopes. They **stay on the manager**
 — there is no single owning module (each is written by one module and read by a
-different one) — and become private with a getter/setter pair each. Complete site list:
+different one) — and they **stay public**. Complete site list:
 
 | Field | Sites |
 | --- | --- |
-| `m_applying_remote_info_portion` | write `net/xrr_rpc_join.cpp:40, 44` (`InfoPortionApplyScope`); read `net/xrr_net_manager_send.cpp:1086, 1100`, `net/xrr_net_script.cpp:114` |
-| `m_applying_remote_achievement` | write `sync/xrr_achievement_sync.cpp:20, 24` (`AchievementApplyScope`); read `net/xrr_net_manager_send.cpp:1126`, `net/xrr_net_script.cpp:110` |
+| `m_applying_remote_info_portion` | write `net/xrr_rpc_join.cpp:40, 44` (`InfoPortionApplyScope`); read `net/xrr_net_manager_send.cpp:1076, 1090`, `net/xrr_net_script.cpp:114` |
+| `m_applying_remote_achievement` | write `sync/xrr_achievement_sync.cpp:20, 24` (`AchievementApplyScope`); read `net/xrr_net_manager_send.cpp:1116`, `net/xrr_net_script.cpp:110` |
 
-Four inline one-liners, eight call-site edits. **Lowest value in the step** — these are
-bools with documented RAII scopes and no failure history — and the only reason to do
-them is that they are what stands between the header and zero public data members.
-Droppable at review on the same terms as §2.5.
+An earlier revision made them private behind a getter/setter pair each — four inline
+one-liners, eight call-site edits. **Dropped at review**, on this doc's own reasoning:
+§2.1 rules that "an accessor that hands out a reference to the same member is a rename,
+not encapsulation, and this step does not do renames," and a getter/setter pair over a
+bool is exactly that. Its only motive was reaching zero public data members in the
+header, which is the kind of metric target §4 forbids. The coupling would be identical
+afterwards, spelled with parentheses. The two bools keep their documented RAII scopes
+and no failure history; leave them alone.
 
 ### 2.7 What §2.6/5b means for the method count
 
@@ -322,26 +337,28 @@ Candidates examined and **rejected**, with the evidence that disqualified them:
 
 ### Interaction with Step 1
 
-Both steps branch off `architecture-cleanup` and both edit `end_session()`. They do
-not conflict semantically, but they will conflict textually. **Land Step 1 first** —
-it is the one with an order-preservation proof that a rebase would invalidate. Then
-Step 2 rebases onto it, and:
+**Step 1 is deferred** (`8c67fdeba` — grounded, then shelved for want of a live
+teardown bug), so Step 2 goes first and this section is now a note for whoever revives
+Step 1: its §4 migration map is a list of `end_session` line refs, and Step 2 moves
+them. Re-run the extraction rather than trusting the map.
+
+The original ordering argument, kept because it still describes the overlap: both steps
+branch off `architecture-cleanup` and both edit `end_session()`. They do not conflict
+semantically, only textually.
 
 - §2.3's `xrr_peer_report_session_reset()` replaces `:1785-1797`, which sits in the
   member-reset region *between* the `m_is_host` flip and the `SS_MAIN` loop. It lands
   as a hand-written call at that exact position. Whether it later becomes a table row
   is a follow-up, argued separately — this step does not move it.
-- §2.5 removes Step 1 §D4's hand-written `m_net_health_next_ms = 0;` line.
+- §2.5 removes the `m_net_health_next_ms = 0;` line that Step 1 §D4 has to keep
+  hand-written; when Step 1 revives, that exception is already gone.
 - §2.1 changes nothing for Step 1: `xrr_player_sync_reset` is already `SS_LATE` row 1
   and keeps its signature.
 
-If Step 2 lands first instead, Step 1's §4 migration map needs re-grounding against
-the new `end_session` line numbers. That is the more expensive order.
-
 ## 5. Execution
 
-Branch `step2-netmanager` off `architecture-cleanup`. Five commits, ordered
-smallest-blast-radius-last so a bisect lands on the interesting one first.
+Branch `step2-netmanager` off `architecture-cleanup`. Five commits, each one move so a
+bisect lands on a single relocation.
 
 | # | Commit | Contents | Review method |
 | --- | --- | --- | --- |
@@ -349,10 +366,10 @@ smallest-blast-radius-last so a bisect lands on the interesting one first.
 | 2 | two fields move to the TUs that already hold their logic | §2.2 + §2.6's `m_item_condition_sent` | Both site lists are ≤8 entries and enumerated in full. Post-condition: `grep -rn m_host_actor_wire_id\|m_item_condition_sent src/xrGame` returns nothing. |
 | 3 | peer-report state moves to relation_sync | §2.3 | Largest diff. Two mechanical proofs: (i) the 13-row field table — every listed line accounted for, no unlisted line touched; (ii) `xrr_peer_report_session_reset()` diffed line-for-line against `git show HEAD~:.../xrr_net_manager.cpp` `:1785-1797`, including the two absent resets. Plus: the three privates→publics substitution table in §2.3 read against the actual guards, and `git diff --stat` showing no new `#include` in `xrr_relation_sync.cpp`. |
 | 4 | peer-var mirror moves to relation_sync | §2.4 | 5 field sites + 3 method callers, all listed. Confirm `net/xrr_net_script.cpp:279, 286` still bind free adapters (they already did — no Lua-facing change). |
-| 5 | encapsulation tail | §2.5 + §2.6's two bools | 3 + 8 sites, all listed. Post-condition, and the point of the whole commit: the class body contains **zero** public data members — verifiable by re-running the §1 claim-4 extraction over `:38-1233`. |
+| 5 | health throttle moves into its module | §2.5 | 3 sites, all listed. Post-condition: `grep -rn m_net_health_next_ms src/xrGame` returns nothing, and `update_connection_health`'s first two lines are one `xrr::nethealth::due(...)` test. Update the "Throttle the caller to ~1 Hz" line in `net/xrr_net_health.h` — the contract it describes has moved. |
 
-Commits 4 and 5 are each individually droppable if review rejects them (§2.5, §2.6);
-1–3 are the step.
+Commit 4 is individually droppable if review rejects it (§2.4); 1–3 are the step.
+§2.6's two bools are **not** a commit — dropped at review, reasoning in §2.6.
 
 **Static review gate, all commits:** the diff must be a move. For each commit, the set
 of deleted lines and the set of added lines should match under "prefix dropped /
@@ -374,7 +391,7 @@ world entry to show the reset half.
 | 2 | Peer joins — confirm the `host-actor wire id minted: N` log line; a level transition (mint must survive it); host quit to menu and re-host, then peer rejoins — confirm a *fresh* mint and a `dropped (session end)` line between. Separately: fire a weapon to depletion and do one workshop repair on each side. | A second `minted` line inside one world entry, or none at all on rejoin. For the condition cap: repairs not propagating, or per-shot spam on the wire. |
 | 3 | Peer earns a rank increase (a kill) and a reputation change; PDA statistics counts move; satiety/thirst/sleep move. Then a level transition, then quit-to-menu and rejoin. All three must come back from PeerDb, and must **not** be overwritten by the recreated actor's defaults. | The classic failure this cluster's arming guards exist for: peer rejoins at rank 0 / full satiety, and the host's PeerDb is clobbered with it. Check before/after in the peer's PDA, not only the log. |
 | 4 | Any Lua consumer of `SetPeerVar` / `GetPeerVar` — the sleep-party gate is the live one on GAMMA. Set a var, level-transition, rejoin: value restored from the host's push. | Var reads empty after rejoin, or the sleep gate stops recognising the party. |
-| 5 | Live link required, so it cannot be checked solo: induce a stall (pause the peer process, or a lossy link) and confirm the health indicator appears and then clears at the main menu. Separately, give the peer an info portion and have it earn an achievement — each must apply once, with no echo back to the sender. | Indicator lingering into the menu (throttle not reset), or a doubled info portion / achievement (reflexive guard not read). |
+| 5 | Live link required, so it cannot be checked solo: induce a stall (pause the peer process, or a lossy link) and confirm the health indicator appears, then quit to the main menu and confirm it clears. Re-host and stall again — the throttle must re-arm, not stay latched from the previous session. | Indicator lingering into the menu, or the second stall taking up to a second longer to appear than the first (throttle not reset by `nethealth::clear()`). |
 
 Merge to `architecture-cleanup` only after the gates pass. Per repo rule: no commit
 before the user has tested in-game.
