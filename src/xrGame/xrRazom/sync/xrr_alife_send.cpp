@@ -92,19 +92,13 @@ void XrrNetManager::rpc_entity_released(u32 host_id)
 
 void XrrNetManager::rpc_entity_offline(u32 host_id)
 {
-    // Same wire as rpc_entity_released (host_id), but sent UNGATED to every
-    // connected peer — including one still mid-rejoin. The is_ready-gated
-    // send_rpc_all would drop this in exactly the window the bug lives in: a
-    // save-load / transition offlines an entity that already rode the join snapshot
-    // (ALIFE_ONLINE_BULK, itself sent ungated) onto a not-yet-ready peer. Routing it
-    // the same ungated, reliable, in-order path as the snapshot lets the peer either
-    // switch the live mirror offline or — if its snapshot spawn hasn't drained yet —
-    // cancel it via queued_spawn_released. The entity still exists offline, so a
-    // re-online brings the same mirror back through ALIFE_ENTITY_ONLINE.
-    //
-    // Flags are NOT forgotten here (rpc_entity_released still does): the host keeps
-    // the entity, so a re-online carrying the default would overwrite the peer's
-    // still-correct copy — a trader mirror lost its XRR_NPC_TRADER bit that way.
+    // Same wire as rpc_entity_released but UNGATED, so it reaches a peer still
+    // mid-rejoin: the is_ready gate drops it in exactly the window where a
+    // transition offlines an entity that already rode the (equally ungated) join
+    // snapshot. The peer then offlines the live mirror or cancels an undrained
+    // snapshot spawn. Flags are NOT forgotten here, unlike rpc_entity_released:
+    // the host keeps the entity, so a re-online carrying defaults would overwrite
+    // the peer's still-correct copy — that is how a trader mirror loses TRADER.
     if (m_players.peers().empty()) return;
     XrrWriter w;
     w.w_u32(host_id);
@@ -203,7 +197,7 @@ void XrrNetManager::send_npc_prop_attach(u32 host_id, LPCSTR section, bool attac
 
 // Engine-bridge: called from CScriptGameObject::enable_attachable_item when
 // state_mgr_animation's {a=...}/{d=...} directive runs.  Host-only.  Filters
-// out actor-owned items (player anims handled by PEER_ANIM/PEER_EQUIPPED) and
+// out actor-owned items (player anims handled by PEER_ANIM/PLAYER_EQUIPPED) and
 // mirror-NPC-owned items (peer-side loopback prevention).
 void xrr_on_npc_prop_attach(u16 owner_id, pcstr section, bool attached)
 {
@@ -251,21 +245,13 @@ void xrr_on_object_net_spawn(CGameObject* obj)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active()) return;
 
-    // Peer: world-item / world-object mirrors spawn with flCanSave=FALSE on the
-    // SE (save-path exclusion, see spawn_ground_item), but net_Spawn just copied
-    // that into the CObject's m_server_flags cache — whose flCanSave bit
-    // CGrenade::Useful reads live (Actor_Feel pickup gating + grenade-danger
-    // reactions). Repair the cached bit so ground mirrors behave exactly like
-    // vanilla items; the save writer reads the SE, never this cache. Fires on
-    // the initial spawn and on every later offline→online cycle. No-op for
-    // identity-linked all.spawn items (their SE flag stays TRUE).
-    //
-    // Narrowed to inventory items: CGrenade::Useful is the only live consumer
-    // of this cache, and every other mirror class (avatars, NPCs, world
-    // objects, helis, anomaly zones) also spawns flCanSave=FALSE, so a blanket
-    // repair would just set bits nothing reads. Not gated on H_Parent()==nullptr
-    // either — the repair writes the CObject's cache, never the SE the save
-    // writer reads, so reaching a held item would be cosmetic either way.
+    // Peer: world mirrors spawn flCanSave=FALSE on the SE for save exclusion,
+    // but net_Spawn copies that into the CObject's m_server_flags cache — whose
+    // flCanSave bit CGrenade::Useful reads live for pickup gating and
+    // grenade-danger reactions. Repair the cached bit so ground mirrors behave
+    // like vanilla items; the save writer reads the SE, never this cache.
+    // Narrowed to inventory items because Useful is its only live consumer, and
+    // not gated on H_Parent() because writing a held item's cache is harmless.
     if (!mgr->is_host() && smart_cast<CInventoryItem*>(obj)
         && !obj->TestServerFlag(CSE_ALifeObject::flCanSave))
         obj->SetServerFlag(CSE_ALifeObject::flCanSave, TRUE);
@@ -333,7 +319,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
                 }
             }
 
-            // Queued initial weapon equip (formerly Path 1 — preserved).
+            // Queued initial weapon equip.
             u8        qslot = 0;
             xr_string qsec;
             if (mgr->consume_proxy_spawn_weapon(dummy_id, qslot, qsec))
@@ -347,9 +333,9 @@ void xrr_on_object_net_spawn(CGameObject* obj)
     // Crows: CEntity, not CCustomMonster — broadcast as entity, not world item.
     if (CAI_Crow* crow = smart_cast<CAI_Crow*>(obj))
     {
-        // The crow's own location, like every other entity here — the host actor's
-        // used to stand in, which filed the mirror under a vertex that has nothing
-        // to do with where the bird is.
+        // The crow's own location, like every other entity here — the host
+        // actor's would file the mirror under a vertex that has nothing to do
+        // with where the bird is.
         const Fvector& pos = obj->Position();
         const u32 lvid = crow->ai_location().level_vertex_id();
         const u16 gvid = crow->ai_location().game_vertex_id();
@@ -460,25 +446,13 @@ void xrr_on_object_net_spawn(CGameObject* obj)
 }
 
 // ── Engine bridge: a-life entity switched offline (host) ─────────────────────
-// Symmetric counterpart to xrr_on_object_net_spawn. Called from
-// CALifeSwitchManager::remove_online when the host's a-life switches an NPC /
-// monster / crow offline — which, with the per-player bubble, only happens once
-// it has left EVERY player's online radius.
-//
-// Host-authoritative offline edge: stops the per-tick broadcast AND sends
-// ENTITY_OFFLINE so each peer offlines its mirror. The old peer-autonomous model sent
-// NOTHING here, betting that the host offlines an NPC only once it has left EVERY
-// player's bubble — so each peer's actor would be far from its own mirror and the
-// peer engine would offline it by distance too. That bet loses on save-load /
-// level-transition: the engine's a-life reconciliation offlines entities INSIDE the
-// shared bubble (host + peer standing on them), and a mirror is an AI-gated
-// host-driven visual the peer cannot self-simulate, so it strands as a frozen,
-// unkillable orphan. The entity itself is NOT released here — it still exists
-// offline, so a re-online re-mirrors it at the same id; true teardown happens only
-// on real release() via xrr_on_alife_entity_release below.
-//
-// Player dummies are excluded (proxy teardown owns their lifecycle); items/boxes
-// flow through xrr_on_world_item_offline.
+// Counterpart to xrr_on_object_net_spawn, from CALifeSwitchManager::remove_online
+// — with the per-player bubble, only once the entity has left EVERY player's
+// radius. Stops the per-tick broadcast AND sends ENTITY_OFFLINE: leaving each
+// peer to offline by distance fails on save-load / transition, where a-life
+// offlines entities INSIDE the shared bubble and a host-driven mirror the peer
+// cannot self-simulate strands as a frozen, unkillable orphan. The entity is NOT
+// released — teardown is xrr_on_alife_entity_release.
 void xrr_on_alife_npc_offline(u16 id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -499,31 +473,20 @@ void xrr_on_alife_npc_offline(u16 id)
 }
 
 // ── Engine bridge: a-life entity truly released (host) ───────────────────────
-// Called from CALifeSimulatorBase::release for every alife object about to be
-// destroyed (corpse cleanup, scripted despawn / release_object, squad-member
-// removal, GE_DESTROY event processing). This is the REAL teardown — distinct
-// from offline (above), which keeps the entity. Filters to creatures (stalkers /
-// monsters / crows) via the CSE-side cast_creature_abstract() helper, so item /
-// physics / world-object releases (which have their own channels) are untouched.
-//
-// Broadcasts ENTITY_RELEASED so each peer drops the mirror's record + GE_DESTROYs
-// it. That message is also the peer-side invalidation edge for everything still
-// queued against this id (wave 5 stage 6) — it rides the ordered reliable stream
-// ahead of any re-mint of the id. No-op on peer / outside a session / for player
-// dummies (their teardown is the proxy path, which sends ENTITY_RELEASED itself).
-//
-// NOTE: `se` is the CSE_Abstract (server entity) being released — passed instead
-// of just the id so we can test cast_creature_abstract() without a live CObject
-// (the entity may be offline, so net_Find would miss it).
-// ── STATIC_RELEASED (§3.3.5): session-scoped list + broadcast ────────────────
-// Generic statics (non-creature spawn-registry objects: inventory boxes,
-// campfires, physic/climable objects, restrictors, ...) released host-side had
-// no channel — peers kept ghost copies squatting freed host IDs. Entries carry
-// the section as a fingerprint so a stale id can never kill an unrelated
-// successor object on the peer. List is session-scoped for join replay;
-// cleared at session end and on a host save load (the loaded world's timeline
-// never saw these releases). Deliberately NOT cleared on level change —
-// transitions continue one timeline, so the tombstones stay valid.
+// From CALifeSimulatorBase::release — the REAL teardown, distinct from offline
+// above, which keeps the entity. Creatures only, so item / physics /
+// world-object releases keep their own channels. ENTITY_RELEASED has each peer
+// drop the mirror's record and GE_DESTROY it, and doubles as the invalidation
+// edge for everything queued against the id, riding the ordered stream ahead of
+// any re-mint. `se` rather than the id, so the creature test works offline.
+
+// ── STATIC_RELEASED: session-scoped list + broadcast ─────────────────────────
+// Generic statics — non-creature spawn-registry objects (boxes, campfires,
+// physic objects, restrictors) — released host-side, so peers keep no ghost
+// copies squatting freed host ids. Entries carry the section as a fingerprint,
+// so a stale id can never kill an unrelated successor. Session-scoped for join
+// replay: cleared at session end and on a host save load, whose timeline never
+// saw these releases, but NOT on a level change, which continues one timeline.
 
 static xr_vector<std::pair<u16, xr_string>> s_released_statics;
 
@@ -560,15 +523,13 @@ void xrr_send_join_released_statics(HSteamNetConnection conn, u64 netid)
         (u32)s_released_statics.size(), netid);
 }
 
-// ── STATIC_LIVE_SET (Wave 2 Stage 0.5): dead-statics reconciliation ──────────
-// The join-time counterpart of STATIC_RELEASED for PRE-SESSION history: the
-// peer's fresh world carries every all.spawn static, including ones the host
-// released long before any co-op session — ghosts that squat freed host ids
-// (every deterministic adopt-fallback measured so far) and diverge the world
-// state. The host sends the set of live spawn-registry ids as a bitset; the
-// peer releases its non-creature spawn-registry objects that aren't in it.
-// Spawn-id keyed (m_tSpawnID), so the two alife id spaces are never compared
-// and no section fingerprint is needed.
+// ── STATIC_LIVE_SET: dead-statics reconciliation ─────────────────────────────
+// The join-time counterpart of STATIC_RELEASED for PRE-SESSION history: a peer's
+// fresh world carries every all.spawn static, including ones the host released
+// before any co-op session — ghosts squatting freed host ids. The host sends its
+// live spawn-registry ids as a bitset and the peer releases the non-creature
+// spawn-registry objects missing from it. Keyed on m_tSpawnID, so the two alife
+// id spaces are never compared and no section fingerprint is needed.
 
 u32 xrr_build_static_live_bitset(xr_vector<u8>& out_bits, u32& out_live)
 {
@@ -697,7 +658,7 @@ void xrr_apply_static_live_set(const u8* bits, u32 bit_count, const char* site)
     // invisible to the reconcile above, and squat exactly the ids a mature host
     // has recycled. Their contents are never authoritative on a peer — the
     // container channel overwrites them box by box — so release them all here;
-    // contents refill on first open via CONTAINER_REQUEST.
+    // contents refill on first open via CONTAINER_OPEN.
     // Excluded by construction: creature-parented inventories, free-standing
     // items, and runtime stashes (spawn_id -1 parent fails the registry-parent test).
     xr_vector<u16> children;
@@ -858,20 +819,17 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
     if (!g_pGameLevel) return;
 
     // Creatures only below — items/physics/world objects release through their
-    // own channels... except generic STATICS, which had none (§3.3.5). Statics
+    // own channels... except generic STATICS, which ride STATIC_RELEASED. Statics
     // are spawn-registry objects (m_tSpawnID != 0xffff; spawn_item dynamics set
     // 0xffff), discriminated here before the creature filter.
     if (!se->cast_creature_abstract())
     {
-        // m_tSpawnID lives on CSE_Abstract (xrServer_Object_Base.h:98).
-        // The seed-set widening: runtime-mint fixtures are the m_tSpawnID==-1
-        // complement — WORLD_OBJECT_REMOVE can't carry their destroy (peers
-        // ignore it for seed-owned identity copies, since that message
-        // conflates offline with destroy), and the non-PHSkeleton classes
-        // (inventory boxes, zones, level changers) never had a remove voice
-        // at all. A runtime PHSkeleton destroy now double-voices with
-        // WORLD_OBJECT_REMOVE — same fingerprinted-no-op redundancy all.spawn
-        // PHSkeleton destroys already have.
+        // Runtime-mint fixtures are the m_tSpawnID==-1 complement, and
+        // WORLD_OBJECT_REMOVE cannot carry their destroy: peers ignore it for
+        // seed-owned identity copies, since it conflates offline with destroy,
+        // and the non-PHSkeleton classes (boxes, zones, level changers) have no
+        // remove voice at all. A runtime PHSkeleton destroy therefore
+        // double-voices — the same fingerprinted no-op all.spawn ones already do.
         if (se->m_tSpawnID != ALife::_SPAWN_ID(-1) || xrr_is_static_world_seed_se(se))
             xrr_broadcast_static_released(static_cast<u16>(se->ID), se->s_name.c_str());
         return;

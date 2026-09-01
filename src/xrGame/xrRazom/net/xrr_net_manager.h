@@ -180,7 +180,7 @@ public:
                                 u32 shared_id);
     void request_entity_despawn(u16 se_id);
 
-    // ── Delta-inventory senders (ITEM_INTENT = 0x69, peer → host) ────────────
+    // ── Delta-inventory senders (ITEM_INTENT, peer → host) ───────────────────
     // No-op on host and outside an active session.  XrrItemSnapshot is the
     // ADD payload — same wire blob used by container / trader / NPC inventory.
     void rpc_inv_item_add   (u32 peer_item_id, const XrrItemSnapshot& snap,
@@ -208,7 +208,7 @@ public:
     // write — INV_F_SE_DATA only. See xrr_tick_pending_parts_resync.
     void rpc_inv_item_mutate_se            (u32 peer_item_id, const xr_vector<u8>& se_blob);
 
-    // ── Peer-to-peer item gift (PEER_GIVE_ITEM = 0x6E) ───────────────────────
+    // ── Peer-to-peer item gift (ITEM_INTENT GIVE) ────────────────────────────
     // Called from the Lua "Send To <Nickname>" RMB menu entry (see
     // xrr_patch_inventory.script) via XrrPlayers():SendGiveItem.  Captures
     // the XrrItemSnapshot, destroys the item locally (the alife-release
@@ -229,7 +229,7 @@ public:
     // item" — furniture pickup. Lua: XrrPlayers():SendGiftSection.
     void send_gift_section_to_peer(u64 target_netid, pcstr section, float condition);
 
-    // ── Player-to-player money transfer (MONEY_TRANSFER = 0xAC) ──────────────
+    // ── Player-to-player money transfer (MONEY_TRANSFER) ─────────────────────
     // "Send money" inventory button via XrrPlayers():SendMoneyTransfer.
     // Clamps to the local actor's balance (overdraft sends everything),
     // deducts, then sends — the host relays or refunds (handler in
@@ -242,7 +242,7 @@ public:
     // ownership seam's voice) does the per-recipient dest-self rewrite itself
     // — the vanilla-MP ASPLAYER trick — so the xrr_transfer_item inside the
     // gift handler is all it takes. The seam fires during the transfer, ahead
-    // of the PEER_GIVE_ITEM relay on the same reliable lane — order matters.
+    // of the gift relay on the same reliable lane — order matters.
 
     // Reflexive-broadcast guard. The info-portion receive handler sets this
     // around its local db.actor:give/disable_info_portion call so the engine
@@ -680,7 +680,7 @@ public:
     // cross-level transition (handle_load_level) and gates xrr_should_hold_load,
     // which keeps the peer on the engine load screen until the host's full join
     // bulk has arrived and its mirror NPCs have spawned. m_join_bulk_received is
-    // set by the JOIN_BULK_COMPLETE (0x82) handler. Both reset on reset_level_state
+    // set by the JOIN_BULK_COMPLETE handler. Both reset on reset_level_state
     // and end_session.
     void    set_pending_world_sync(bool v) noexcept { m_pending_world_sync = v; }
     bool    pending_world_sync()     const noexcept { return m_pending_world_sync; }

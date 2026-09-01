@@ -359,7 +359,7 @@ namespace
     constexpr u32 XRR_SEED_RETRY_FRAMES = 3000;
 
     // se_object mutations that could not be applied on arrival: no world yet
-    // (0xB1 is on the join-flow whitelist, so a batch can land at menu time),
+    // (JOIN_WORLD_SEED is join-flow, so a batch can land at menu time),
     // the fixture still parked in s_pending_retries behind the ghost sweep, or
     // the storage manager not up. Newest wins — a second mutation for a queued
     // id replaces the blob rather than queueing a generation nobody observes.

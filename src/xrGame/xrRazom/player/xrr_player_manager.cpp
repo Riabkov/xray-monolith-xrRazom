@@ -100,10 +100,10 @@ bool XrrPlayerManager::sync_join_all(u64 netid, lua_State* L)
     XrrJoinSync::tasks        (conn, netid, L);
     XrrJoinSync::actor_pstor  (conn, netid, L);
     // Right after the essentials, still before the gate opens: the peer's own
-    // bucket overlays a disjoint key set, so precedence is stream order (§5.5).
+    // bucket overlays a disjoint key set, so precedence is stream order.
     xrr_peer_pstor_send_restore(conn, netid);
-    // The stage-2 m_data blob rides Phase A too, but the peer only stashes it
-    // here — the load_state fire waits for the world-ready point (§7).
+    // The m_data blob rides Phase A too, but the peer only stashes it here —
+    // the load_state fire waits for the world-ready point.
     xrr_peer_mdata_send_restore(conn, netid);
     // The host's own world m_data goes the other way — on the wire in Phase A,
     // but dispatched only after the peer's first update, so it lands on the
@@ -131,7 +131,7 @@ bool XrrPlayerManager::sync_join_all(u64 netid, lua_State* L)
     XrrJoinSync::stash_spots    (conn, netid, L);
     // Squad registry: full snapshot on first join, delta-only catch-up on a
     // level-transition re-join (Phase B — peer-local state, doesn't feed the
-    // first-update gate; replaces the retired faction_spots emit).
+    // first-update gate).
     XrrSquadSync::emit_join_bulk(conn, netid);
     XrrJoinSync::interactables  (conn, netid, L);
     XrrJoinSync::anomaly_zones  (conn, netid, L);

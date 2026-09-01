@@ -556,14 +556,8 @@ bool xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* world_pos,
 }
 
 // ── Spike: xrr_spike_move ────────────────────────────────────────────────────
-//
-// Peer-side console exercise of xrr_move_item's detach-to-world arm.
-//
-//   xrr_spike_move            nearest mirror's first movable item
-//   xrr_spike_move <host_id>  move exactly this host id
-//
-// What it proves is not the success line but whether the item is STILL THERE on
-// the next frame — that is what the destroy exemption buys.
+// Peer-side console exercise of xrr_move_item's detach-to-world arm; argument
+// forms in docs/xrr_sync_reference.md, "xrr_spike_move console command".
 
 namespace
 {
@@ -855,8 +849,8 @@ namespace
 
     // The item's live object, but only when it is still held by `avatar_id`.
     // "Held by" is decided on the SERVER entity: the CObject keeps its
-    // H_Parent() a frame longer, and a peer's PLAYER_ITEM_DROP and the
-    // ITEM_INTENT REMOVE behind it land in the SAME dispatch drain.
+    // H_Parent() a frame longer, and a peer's ITEM_INTENT DROP and the REMOVE
+    // behind it land in the SAME dispatch drain.
     CInventoryItem* avatar_held_item(u16 avatar_id, u16 item_id)
     {
         if (!g_pGameLevel || avatar_id == u16(-1)) return nullptr;

@@ -1,5 +1,14 @@
 # Step 4 design — message-slot table
 
+> **Superseded in execution (2026-09-01).** The `step4-msg-table` branch went
+> further than this design: rows carry **no wire value** — the compiler numbers
+> them in row order — and `xrr_msg_table_fingerprint()` in `HELLO` rejects a
+> peer built from a different table. That deleted the VALUE column, all retired
+> rows, the value-uniqueness assert, the "never reuse a number" rule, and §3's
+> wire-neutrality proof (the transition rode a protocol bump to 90 instead).
+> §1's premises stand; §2–§4 describe the abandoned fixed-value variant. What
+> landed is `net/xrr_msg_table.h` and the branch commits.
+
 **Status:** Design, re-derived against `architecture-cleanup` @ dcacad3ac (2026-08-31);
 independently reviewed 2026-08-31 (adversarial pass with compile probes on the real
 v143 toolchain) — nine findings folded in, marked **[rev]** where they changed a claim.

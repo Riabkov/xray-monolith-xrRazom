@@ -3,14 +3,14 @@
 
 // Peer-to-peer "Send To" inventory gift — RMB context-menu feature.
 //
-// Wire path (PEER_GIVE_ITEM = 0x6E):
+// Wire path (ITEM_INTENT GIVE):
 //   1. Source side captures XrrItemSnapshot, marks the item id as in-flight
 //      via xrr_mark_send_to_peer_transfer, then destroys it locally.
 //   2. The OnItemDrop bridge fires during destruction; the suppression check
-//      below skips the PLAYER_ITEM_DROP world-spawn channel.  ITEM_INTENT
-//      REMOVE still fires from the alife-release bridge so host's PeerDb
-//      drops the entry naturally.
-//   3. Source sends PEER_GIVE_ITEM to host (or directly to target if source
+//      below skips the drop world-spawn channel.  ITEM_INTENT REMOVE still
+//      fires from the alife-release bridge so host's PeerDb drops the entry
+//      naturally.
+//   3. Source sends the gift to host (or directly to target if source
 //      is host).  Host either consumes locally (target == 0 || target ==
 //      own snetid) or relays unchanged to the target peer's connection.
 //   4. Recipient spawns the item into Actor()->inventory() via the shared

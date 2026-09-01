@@ -11,12 +11,13 @@
 #include <cstring>   // memcpy — raw spawn-header decode (world fingerprint)
 #include <algorithm> // sort — wire-received manifest order is untrusted
 
-// Protocol version. Bump on any wire-format change so a stale peer install
-// refuses the handshake cleanly instead of mis-parsing.
-static constexpr u8 XRR_PROTOCOL_VERSION = 89;   // 89: LOAD_LEVEL carries the static
-                                                 // live set, so the peer sweeps its
-                                                 // ghost statics at world-create,
-                                                 // before anything goes online
+// Protocol version. Bump on any wire-format change to an existing message's
+// payload — or to HELLO's own shape — so a stale peer install refuses the
+// handshake cleanly instead of mis-parsing. Only the message SET needs no
+// bump: adding, removing or moving a message is covered by HELLO's
+// message-table fingerprint on its own.
+static constexpr u8 XRR_PROTOCOL_VERSION = 90;   // 90: HELLO carries the
+                                                 // message-table fingerprint
 
 // Mod release version (semver-ish display string). Independent of
 // XRR_PROTOCOL_VERSION above — this is the human-facing "xrRazom v1.3" tag
@@ -330,6 +331,7 @@ void xrr_send_hello(HSteamNetConnection conn, u64 snetid, pcstr nickname)
     w.w_u64(snetid);
     w.w_str(nickname);
     w.w_u32(xrr_local_config_fingerprint());
+    w.w_u32(xrr_msg_table_fingerprint());  // slot-table row order — it IS the wire values
     w.w_u32(XrrPstorEssentials::sections_crc());  // task-ltx view — not covered by the fingerprint above
     w.w_u32(xrr_local_spawn_fingerprint());
     xrr_write_config_manifest(w);  // ~tens of KB, once per join attempt
@@ -341,6 +343,7 @@ void xrr_handshake_log_identity()
     Msg("[xrRazom] mod v%s, protocol %u", XRR_MOD_VERSION, XRR_PROTOCOL_VERSION);
     Msg("[xrRazom] config fingerprint: %08x (%u files in manifest)",
         xrr_local_config_fingerprint(), (u32)xrr_local_config_manifest().size());
+    Msg("[xrRazom] message table fingerprint: %08x", xrr_msg_table_fingerprint());
     XrrPstorEssentials::sections_crc();  // logs its own line
     xrr_local_spawn_fingerprint();  // logs its own line
 }
@@ -397,6 +400,7 @@ void xrr_on_hello_received(lua_State* L, HSteamNetConnection conn,
     u64        peer_id   = rd.r_u64();
     XrrStrView nickname  = rd.r_str();
     u32        cfg_hash  = rd.r_u32();
+    u32        tbl_hash  = rd.r_u32();
     u32        task_ltx_crc = rd.r_u32();
     u32        spawn_hash = rd.r_u32();
     xr_vector<XrrCfgFileEntry> peer_manifest;
@@ -413,6 +417,21 @@ void xrr_on_hello_received(lua_State* L, HSteamNetConnection conn,
     xr_string nick_str(nickname.ptr, nickname.len);
     // Host-local notice text only — an unnamed peer still deserves a tip.
     pcstr notice_nick = nick_str.empty() ? "player" : nick_str.c_str();
+
+    // Slot-table skew. The version byte above only moves when someone bumps it;
+    // this one is derived from the table itself, so a build that added or moved
+    // a message cannot forget it. Every message after HELLO would be numbered
+    // differently, so there is nothing safe to do but refuse — and the peer
+    // needs the same wording it gets for a version skew, because from where the
+    // player sits that is exactly what this is.
+    if (tbl_hash != xrr_msg_table_fingerprint())
+    {
+        Msg("[xrRazom] HELLO rejected: message table mismatch (peer=%08x host=%08x)",
+            tbl_hash, xrr_msg_table_fingerprint());
+        mgr.queue_join_notice(notice_nick, "reject", "ui_xrr_version_mismatch");
+        SteamNetworkingSockets()->CloseConnection(conn, 0, "ui_xrr_version_mismatch", false);
+        return;
+    }
 
     if (cfg_hash != xrr_local_config_fingerprint())
     {

@@ -2,7 +2,7 @@
   xrRazom — STALKER Anomaly Co-op
   Module: Inventory Patch — a "Send to <Nickname>" RMB context entry per nearby
           peer, and a send-money button beside the money counter. Wire side is
-          PEER_GIVE_ITEM / MONEY_TRANSFER.
+          ITEM_INTENT GIVE / MONEY_TRANSFER.
 
   Anomaly's Lua inventory (ui_inventory) builds the context menu from
   `self.properties`, bypassing C++ CUIActorMenu entirely — hence the

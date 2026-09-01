@@ -45,7 +45,7 @@ public:
     void store_inventory(pcstr nickname, u32 money,
                          const xr_vector<PeerInventoryItem>& items);
 
-    // Delta API (ITEM_INTENT 0x69).
+    // Delta API (ITEM_INTENT).
     void on_item_add   (pcstr nickname, u32 peer_item_id,
                         const PeerInventoryItem& item);
     void on_item_remove(pcstr nickname, u32 peer_item_id);

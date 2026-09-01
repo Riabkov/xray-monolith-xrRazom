@@ -4,7 +4,7 @@
 
 struct XrrReader;
 
-// ── Co-op ping/tag sync (PLAYER_TAG = 0x84) ──────────────────────────────────
+// ── Co-op ping/tag sync (PLAYER_TAG) ─────────────────────────────────────────
 //
 // A player aims at an NPC/monster or a world spot and presses the kXRR_TAG
 // bind; every machine in the session shows a floating tag there.  Rules:
