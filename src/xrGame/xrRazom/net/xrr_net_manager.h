@@ -40,11 +40,10 @@ public:
     bool                is_host()            const { return m_is_host; }
     bool                is_session_active()  const { return m_is_host || m_client.is_connected(); }
     bool                has_active_peers()   const { return m_client.is_connected() || !m_players.peers().empty(); }
-    // True when peer-side join sync has fully landed (Phase A bulk applied;
-    // JOIN_PRE_COMPLETE received). Returns true unconditionally for solo
-    // (no session) and host (no bulk to wait for) — peers gate on the actual
-    // flag. Used by C++ subsystems (XrrPdaSync etc.) that should defer work
-    // until the host's snapshot is in place.
+    // True once peer-side join sync landed (JOIN_PRE_COMPLETE); unconditionally
+    // true for solo/host (no bulk to wait for) — only peers gate on the flag.
+    // C++ subsystems (XrrPdaSync etc.) use it to defer work until the host's
+    // snapshot is in place.
     bool                is_join_complete()   const noexcept;
     pcstr               get_nickname()       const;
     void                set_nickname(pcstr name);
@@ -75,21 +74,16 @@ public:
     void join_host_lan(pcstr addr_port);
     void connect(pcstr input);
 
-    // Picks Steam P2P vs LAN and starts hosting in one call — collapses the
-    // DLL->Lua->DLL transport-selection round-trip the MCM auto-host block used
-    // to do. want_steam is intent only; falls back to LAN when the Steam
-    // transport isn't actually up. Fires OnConnected(true) on the cached Lua
-    // state (same as the old manual xrr_net_client.OnConnected(true) call) so
-    // Lua's tip dialog still appears. Returns 0=failed, 1=LAN, 2=Steam so the
-    // caller can show the right "started" tip without re-deriving the decision.
+    // Picks Steam P2P vs LAN and starts hosting in one call (want_steam is
+    // intent only — falls back to LAN if Steam isn't up), and fires
+    // OnConnected(true) on the cached Lua state so the tip dialog still
+    // appears. Returns 0=failed, 1=LAN, 2=Steam.
     int start_host_auto(u16 port, bool want_steam);
 
-    // Graceful teardown of the current session.
-    // Peer: closes connection to host (GNS signals close immediately vs TCP timeout).
-    // Host: closes listen socket so no new peers connect.
-    // Both: destroys poll group, clears session-scoped state (mirrors, pending join,
-    //       flags).  Preserves user-scoped state (LAN id, nickname).
-    // Idempotent: safe to call when not connected / not hosting.
+    // Graceful teardown: peer closes connection to host (GNS signals close
+    // immediately vs TCP timeout), host closes its listen socket. Both destroy
+    // the poll group and clear session-scoped state (mirrors, pending join,
+    // flags) but preserve user-scoped state (LAN id, nickname). Idempotent.
     void end_session();
 
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
@@ -117,44 +111,36 @@ public:
     void rpc_custom_sound(pcstr name, const Fvector& pos, u16 se_id);
     void rpc_time_changed();
     void rpc_weather_changed(bool changed);
-    // Single info-portion delta. originator = the connection that sent the
-    // change to us; when locally originated, pass k_HSteamNetConnection_Invalid.
-    // On host: broadcasts to all peers except originator. On peer: sends to host.
-    // Suppressed when m_applying_remote_info_portion is set (reflexive guard
-    // during the receive handler's local apply).
+    // Single info-portion delta. originator = the connection the change came
+    // from (Invalid = locally originated); host broadcasts to all peers except
+    // originator, peer sends to host. Suppressed while
+    // m_applying_remote_info_portion guards the receive handler's local apply.
     void rpc_info_portion(pcstr name,
                           HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
     void rpc_info_portion_disabled(pcstr name,
                                    HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // The names both refuse to put on the wire live in net/xrr_info_filter.h —
-    // one policy point, shared with the join bulk.
-    // Single achievement delta.  originator: connection that sent the change
-    // to us (or Invalid when locally originated).  On host: broadcasts to all
-    // peers except originator.  On peer: sends to host.  Suppressed when
-    // m_applying_remote_achievement is set (reflexive guard during the
-    // receive handler's local apply).
+    // Filtered names (both info-portion RPCs) live in net/xrr_info_filter.h —
+    // shared with the join bulk.
+    // Single achievement delta; same fan-out as rpc_info_portion, guarded by
+    // m_applying_remote_achievement during the receive handler's local apply.
     void rpc_achievement_earned(pcstr name,
                                 HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Single route-open delta (level-transition discovery).  originator: the
-    // connection that sent the change to us (or Invalid when locally originated).
-    // On host: broadcasts ROUTE_OPENED to all peers except originator.  On peer:
-    // sends to host.  No reflexive guard needed — the Lua apply path calls the
-    // saved original open_route, so it never re-enters the outbound wrapper.
+    // Single route-open delta (level-transition discovery); same fan-out as
+    // rpc_info_portion. No reflexive guard needed — the Lua apply path calls
+    // the saved original open_route, so it never re-enters the outbound
+    // wrapper.
     void rpc_route_opened(pcstr map1, pcstr map2,
                           HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Single encyclopedia-unlock delta (craft recipe/manual note or article).
-    // originator: the connection that sent the unlock to us (or Invalid when
-    // locally originated).  On host: broadcasts ENCYCLOPEDIA_UNLOCKED to all
-    // peers except originator.  On peer: sends to host.  No reflexive guard
-    // needed — the Lua apply path calls the saved original
-    // unlock_note/unlock_article, so it never re-enters the outbound wrapper.
+    // Single encyclopedia-unlock delta (craft recipe/manual note or article);
+    // same fan-out as rpc_info_portion. No reflexive guard needed — the Lua
+    // apply path calls the saved original unlock_note/unlock_article, so it
+    // never re-enters the outbound wrapper.
     void rpc_encyclopedia_unlocked(pcstr section,
                                    HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // "The Pulse" sky-thunderbolt strike event (anomaly domain).  originator: the
-    // connection that sent the strike to us (or Invalid when locally generated).
-    // On host: broadcasts PULSE_ANOMALY to all peers except originator.  On peer:
-    // sends to host.  Recipients replay it locally (level + proximity gated in
-    // Lua), so there is no reflexive guard — a replayed pulse is not re-announced.
+    // "The Pulse" sky-thunderbolt strike (anomaly domain); same fan-out as
+    // rpc_info_portion. Recipients replay it locally (level + proximity gated
+    // in Lua), so there is no reflexive guard — a replayed pulse is not
+    // re-announced.
     void rpc_pulse_anomaly(pcstr level, float x, float y, float z,
                            HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
     // Co-op ping/tag (PLAYER_TAG, see xrr_net_rpc.h).  Same fan-out as
@@ -205,53 +191,37 @@ public:
     void rpc_inv_item_mutate_se            (u32 peer_item_id, const xr_vector<u8>& se_blob);
 
     // ── Peer-to-peer item gift (ITEM_INTENT GIVE) ────────────────────────────
-    // Called from the Lua "Send To <Nickname>" RMB menu entry (see
-    // xrr_patch_inventory.script) via XrrPlayers():SendGiveItem.  Captures
-    // the XrrItemSnapshot, destroys the item locally (the alife-release
-    // bridge emits ITEM_INTENT REMOVE so host's PeerDb stays consistent),
-    // then sends the gift.  Host caller routes directly to target_netid;
-    // peer caller routes via the host, which either consumes (target is
-    // 0 or matches own snetid) or relays unchanged to the target peer.
-    // Bails if item_id isn't in the local actor's inventory.
+    // From the "Send To <Nickname>" RMB menu (XrrPlayers():SendGiveItem).
+    // Destroys the item locally (alife-release emits ITEM_INTENT REMOVE to
+    // keep host's PeerDb consistent); host routes directly, peer routes via host.
     void send_peer_give_item(u64 target_netid, u16 item_id);
 
-    // Host-sourced SYNTHESIZED gift: deliver a fresh item (section + condition,
-    // no live source entity, item_id stays 0xFFFF) to one peer through the same
-    // ITEM_INTENT GIVE leg — the recipient takes the transfer-failed fallback
-    // path and spawns its own copy, reporting it back via ITEM_INTENT ADD.
-    // Empty nick on the wire = quiet grant (recipient suppresses the gift tip).
-    // Intended for simple items (a section + condition captures them fully);
-    // used by use-intent verbs whose actor half is "the requester receives an
-    // item" — furniture pickup. Lua: XrrPlayers():SendGiftSection.
+    // Host-sourced SYNTHESIZED gift: delivers a fresh item (section+condition,
+    // no source entity, item_id stays 0xFFFF) via the same ITEM_INTENT GIVE leg
+    // — recipient takes the transfer-failed fallback path and spawns its own
+    // copy, reporting back via ITEM_INTENT ADD. Empty nick = quiet grant.
     void send_gift_section_to_peer(u64 target_netid, pcstr section, float condition);
 
     // ── Player-to-player money transfer (MONEY_TRANSFER) ─────────────────────
-    // "Send money" inventory button via XrrPlayers():SendMoneyTransfer.
-    // Clamps to the local actor's balance (overdraft sends everything),
-    // deducts, then sends — the host relays or refunds (handler in
-    // xrr_rpc_player_sync.cpp). A host caller verifies the target's connection
-    // BEFORE deducting, since no refund leg exists for its own sends.
-    // Returns the amount actually deducted and sent (0 = nothing happened).
+    // Clamps to the local balance, deducts, then sends; returns what was
+    // actually sent, 0 = nothing happened. A host caller verifies the target's
+    // connection BEFORE deducting: its own sends have no refund leg.
     u32  send_money_transfer(u64 target_netid, u32 amount);
 
     // The gift no longer states its own ITEM_MOVE: broadcast_item_move (the
-    // ownership seam's voice) does the per-recipient dest-self rewrite itself
-    // — the vanilla-MP ASPLAYER trick — so the xrr_transfer_item inside the
-    // gift handler is all it takes. The seam fires during the transfer, ahead
-    // of the gift relay on the same reliable lane — order matters.
+    // ownership seam) does the per-recipient dest-self rewrite itself (the
+    // vanilla-MP ASPLAYER trick), so xrr_transfer_item inside the gift handler
+    // is all it takes. It fires ahead of the gift relay on the same lane — order matters.
 
-    // Reflexive-broadcast guard. The info-portion receive handler sets this
-    // around its local db.actor:give/disable_info_portion call so the engine
-    // hook fired during the apply doesn't re-send back to the wire. Main-tick
-    // dispatch is single-threaded; a plain bool is sufficient. RAII helper
-    // recommended at call sites — see InfoPortionApplyScope in xrr_rpc_join.cpp.
+    // Reflexive-broadcast guard: the info-portion receive handler sets this
+    // around its local give/disable_info_portion call so the engine hook fired
+    // during the apply doesn't re-send back to the wire. Single-threaded
+    // main-tick dispatch, so a plain bool suffices — see InfoPortionApplyScope.
     bool                m_applying_remote_info_portion{ false };
 
-    // Reflexive-broadcast guard for ACHIEVEMENT_EARNED.  Set by the
-    // achievement-sync receive handler (AchievementApplyScope in
-    // xrr_achievement_sync.cpp) around the Lua apply so the
-    // actor_on_achievement_earned hook fired during the local apply doesn't
-    // re-send back to the wire.
+    // Reflexive-broadcast guard for ACHIEVEMENT_EARNED, same pattern as
+    // m_applying_remote_info_portion — set by AchievementApplyScope
+    // (xrr_achievement_sync.cpp) around the Lua apply.
     bool                m_applying_remote_achievement{ false };
 
     // Quest sync RPCs
@@ -362,10 +332,9 @@ public:
     void send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section,
                             Fvector origin, Fvector vel);
     // Send player grenade throw event. Sender is the local actor; receiver
-    // resolves the player dummy via sender_netid (same scheme as PLAYER_STATE),
-    // except the thrower itself, which has no avatar of itself to resolve.
-    // grenade_id is the host's flying-missile id on every hop that carries
-    // meaning; peer→host it is vestigial (the host rewrites it before relay).
+    // resolves the player dummy via sender_netid (same scheme as PLAYER_STATE) —
+    // except the thrower, which has no avatar of itself to resolve. grenade_id
+    // is the host's flying-missile id; peer→host it's vestigial (host rewrites before relay).
     void send_player_grenade_throw(pcstr section, u32 grenade_id,
                                    Fvector origin, Fvector vel);
 
@@ -376,22 +345,10 @@ public:
     MirrorRegistry&       mirrors()       { return m_mirrors; }
     const MirrorRegistry& mirrors() const { return m_mirrors; }
 
-    // `kind` (XrrLoadKind, xrr_net_rpc.h) tells the peer what this LOAD_LEVEL is
-    // for — an ordinary transition, a save load carrying the gear bundle, or a
-    // save load's detach notice that precedes the bundle. It rides the wire byte
-    // that used to be a bare authoritative-replace bool.
-    // pd is non-const: send_load_level re-keys its inventory map onto freshly
-    // minted shared ids (xrr_mint_peer_gear_ids) as the bundle is written.
-    // health is SEPARATE from pd on purpose. pd gates the gear bundle, and two
-    // senders deliberately pass nullptr for it — a cross-level transition (the
-    // engine restores the inventory) and the save-load DETACH (its generator
-    // belongs to the world being discarded). Both still need to carry the
-    // peer's health, so deriving it from pd would heal the peer to full on
-    // every level change.
-    // with_seed gates the world-seed burst: true only when the peer builds a
-    // fresh world after this LOAD_LEVEL. A cross-level transition is NOT that —
-    // the peer's ChangeLevel autosave persists every seed entry. No default:
-    // every caller states intent.
+    // kind (XrrLoadKind) says what this LOAD_LEVEL is for: transition, save-load
+    // gear bundle, or its DETACH notice. pd is non-const — re-keyed onto fresh
+    // ids as written; two senders pass pd=nullptr yet still need health kept
+    // separate (else level change heals to full). with_seed: true only on a fresh world build.
     void send_load_level(u64 peer_netid, pcstr level_name, u32 lvid, u32 gvid,
                          float x, float y, float z, pcstr faction,
                          bool with_seed,
@@ -404,12 +361,10 @@ public:
                          float x, float y, float z, u8 game_mode_flags, u8 eco_tier);
     void send_client_ready(pcstr visual, pcstr faction, float x, float y, float z, u32 lvid, u32 gvid);
 
-    // Engine hook called from CActor::net_Spawn (local actor only). Sends
-    // CLIENT_READY if peer + no pending join. No-op
-    // for solo, host, or when the gates fail. Replaces the Lua block in
-    // xrr_callbacks.script's actor_on_first_update — fires at level-load
-    // completion so host's bulk has the full RTT window to arrive before
-    // the actor's first update tick runs.
+    // Engine hook from CActor::net_Spawn (local actor only): sends CLIENT_READY
+    // if peer + no pending join, no-op otherwise. Fires at level-load completion
+    // so the host's bulk has the full RTT window to arrive before the actor's
+    // first update tick runs.
     void on_local_actor_net_spawned();
     XrrPendingRestore&       pending_restore()       { return m_pending_restore; }
     const XrrPendingRestore& pending_restore() const { return m_pending_restore; }
@@ -437,11 +392,10 @@ public:
     float  pending_join_z()    const { return m_pending_join.z(); }
     float  pending_join_health() const { return m_pending_join.health(); }
 
-    // Peer joined into a death: the host's stored health was 0 (the mark
-    // handle_player_died writes). The actor is NOT spawned dead — see
-    // xrr_override_actor_level — it spawns at the floor and is killed once the
-    // world is genuinely live. Latched here because clear_pending_join() runs at
-    // the end of the world-create hook, long before the kill seam.
+    // Peer joined into a death: host's stored health was 0 (handle_player_died's
+    // mark). Actor is NOT spawned dead (xrr_override_actor_level spawns at the
+    // floor, killed once the world is live) — latched here because
+    // clear_pending_join() runs before the kill seam.
     void   set_join_died(bool v)  { m_join_died = v; }
     bool   join_died() const      { return m_join_died; }
     pcstr  pending_join_faction() const { return m_pending_faction.c_str(); }
@@ -502,46 +456,17 @@ public:
                              float x, float y, float z, u32 lvid, u32 gvid);
     void    release_peer_proxy(u64 peer_netid);
 
-    // The host actor's PEER-FACING identity.
-    //
-    // The engine hard-assigns id 0 to the actor at world creation, on every
-    // machine. So the host broadcasting its own avatar as `Actor()->ID()` puts a
-    // RELATIVE id on the wire: 0 means "the host's actor" to the sender and "my
-    // own actor" to every receiver. It is the one creature identity that can
-    // never be adopted, and it collides with the 0 that `player_dummy_host_id`
-    // already returns for "no dummy".
-    //
-    // So the host mints a stand-in — an ordinary generator reservation, bounded
-    // above the peer frontier by host_mint_possession_id so the adopt probe
-    // clears — and broadcasts THAT as its avatar's id. Same move
-    // XRR_PARENT_HOST_ACTOR made for item parentage: a relative id stops
-    // appearing on the wire.
-    //
-    // Minted lazily on first use (the generator and the peer's frontier must
-    // both exist), cached per world entry, dropped at session end and at
-    // xrr_on_alife_load. Dropped, never freed: the reservation is worth keeping
-    // for the world's life so the number can never be re-minted for something
-    // else, and freeing across a rebuilt generator is the unchecked-vfFreeID
-    // heap corruption. Costs one id per session, bounded by sessions per world
-    // entry.
-    //
-    // Host-side only. Returns 0 when there is no server yet — callers fall back
-    // to the actor's real id, the behaviour before this wire id was minted.
+    // The host actor's PEER-FACING id: the engine hard-assigns real id 0 to the
+    // actor locally on every machine, so Actor()->ID() on the wire is ambiguous.
+    // Host mints a stand-in instead (bounded generator reservation) — dropped,
+    // never freed: freeing across a rebuilt generator is unchecked-vfFreeID heap corruption.
     u16     host_actor_wire_id();
     void    drop_host_actor_wire_id(const char* reason);
 
-    // The peer-side counterpart: WHICH registered avatar is the host's.
-    //
-    // Since the host's avatar id is minted (see host_actor_wire_id) rather than
-    // fixed, no id value marks it out — but the join bulk names the host
-    // twice — once as the avatar entry's owner_netid (which the dummy registry
-    // keeps) and once as the bulk header's sender (which the peer keeps in
-    // inbound_source_netid). Agreement between the two is what "this is the
-    // host's avatar" means now.
-    //
-    // 0 = unknown, and callers must read it as "not yet", never as an id: a
-    // host receives no bulk at all, and a peer has not drained the host's
-    // avatar mirror until Phase A gets to it.
+    // The peer-side counterpart: WHICH registered avatar is the host's. Since
+    // the host's id is minted (not fixed), agreement between the dummy
+    // registry's owner_netid and the bulk header's inbound_source_netid is
+    // what "this is the host's avatar" means. 0 = "not yet", never a real id.
     u32     host_avatar_host_id()                  const
             { const u64 h = m_online_bulk.inbound_source_netid();
               return h ? m_dummies.host_id(h) : 0; }
@@ -563,19 +488,10 @@ public:
     // sends SESSION_RESET (reason=1) to peers without data, and resets state.
     void    on_host_save_load(pcstr save_name);
 
-    // A save-load's LOAD_LEVEL is sent from the xrr_on_alife_load seam, not from
-    // on_host_save_load: the gear bundle it carries is minted as it is written,
-    // and minting before the load takes ids from the world we are LEAVING while
-    // the world we are about to load owns some of them.
-    //
-    // This was tried the other way once and reverted: a cross-level save-load
-    // used to reach the peer as an engine ChangeLevel, so the peer arrived
-    // carrying its whole session world and the host's freshly-minted ids landed
-    // inside it, colliding (CTD). It is correct now only because a save load
-    // also takes the peer's fresh rejoin path (handle_load_level's
-    // fresh_rejoin), which makes the peer's occupancy exactly all.spawn again —
-    // the world host_mint_possession_id's frontier bound is defined against.
-    // The two changes are one mechanism and must not be separated.
+    // A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not
+    // on_host_save_load: the gear bundle mints its ids as written, from the
+    // world being left, not the one being entered. Once tried as an engine
+    // ChangeLevel and reverted (colliding ids caused a CTD) — depends on the peer's fresh_rejoin path too; the two are one mechanism, do not separate.
     struct PendingSaveLoadNotify
     {
         u64       netid;
@@ -594,9 +510,8 @@ public:
 
     // PeerDb world seam — THE single (re)load point. Clears PeerDb, re-reads
     // the .xrr_peers sidecar (save loads only), re-binds live peer connections.
-    // Called from CALifeUpdateManager::load via the xrr_on_alife_load bridge
-    // on every world creation, and from on_host_save_load. Sidecar = single
-    // source of truth; PeerDb lifetime == world lifetime (never session).
+    // Called from CALifeUpdateManager::load (xrr_on_alife_load) on every world
+    // creation, and from on_host_save_load. PeerDb lifetime == world lifetime.
     void    on_alife_load(pcstr game_name, bool loaded_from_save);
 
     // Disarms the level-transition "keep PeerDb live" latch (xrr_net_level_change.cpp)
@@ -610,20 +525,17 @@ public:
                                      const Fvector& pos, const Fvector& angles);
 
     // Host-side: handle incoming PEER_LEVEL_REQUEST by injecting M_CHANGE_LEVEL
-    // into the local engine pipeline (triggers on_host_level_change naturally).
-    // Returns true when the request was accepted (M_CHANGE_LEVEL injected).
-    // `requester` is the sender connection — a refusal is reported back to it
-    // alone via PEER_SCREEN_MSG.
+    // into the engine pipeline (triggers on_host_level_change naturally).
+    // Returns true when accepted; `requester` is the sender connection — a
+    // refusal is reported back to it alone via PEER_SCREEN_MSG.
     bool    handle_peer_level_request(u16 gvid, u32 lvid,
                                       const Fvector& pos, const Fvector& angles,
                                       HSteamNetConnection requester);
 
-    // Host-side readiness barrier: true when some connected peer already has a
-    // character but has not reported CLIENT_READY for the current world yet.
-    // Blocks the host from starting a transition or a save load out from under
-    // it. Peers still on the faction screen (no character) never block — their
-    // join resumes against the new world on its own, and waiting on a loadout
-    // browser would hold the host hostage. Yields the first such nickname.
+    // Host-side readiness barrier: true when a connected peer has a character
+    // but hasn't reported CLIENT_READY yet — blocks the host from starting a
+    // transition or save load out from under it. Peers still on the faction
+    // screen never block (their join resumes on its own). Yields the first such nickname.
     bool    any_peer_in_flight(xr_string& out_nick) const;
 
     // Host-side: consecutive level-mismatch redirects issued to one peer from
@@ -644,12 +556,9 @@ public:
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
 
     // ── Level-transition load-screen hold (peer side) ─────────────────────────
-    // m_pending_world_sync is armed when the peer begins a host-directed
-    // cross-level transition (handle_load_level) and gates xrr_should_hold_load,
-    // which keeps the peer on the engine load screen until the host's full join
-    // bulk has arrived and its mirror NPCs have spawned. m_join_bulk_received is
-    // set by the JOIN_BULK_COMPLETE handler. Both reset on reset_level_state
-    // and end_session.
+    // m_pending_world_sync arms on a host-directed cross-level transition
+    // (handle_load_level) and gates xrr_should_hold_load until the host's full
+    // join bulk + mirror spawns land. Both flags reset on reset_level_state/end_session.
     void    set_pending_world_sync(bool v) noexcept { m_pending_world_sync = v; }
     bool    pending_world_sync()     const noexcept { return m_pending_world_sync; }
     void    mark_join_bulk_received()      noexcept { m_join_bulk_received = true; }
@@ -658,19 +567,15 @@ public:
     bool    world_sync_ready() const noexcept
             { return m_join_bulk_received && !m_mirrors.has_pending_spawns(); }
 
-    // Hold shroud: while the load screen is held the world behind it is live,
-    // so the peer's player is sealed off from it — input locked, actor
-    // invulnerable, sound muted. Derived state of m_pending_world_sync,
-    // asserted every tick by shroud_reconcile. shroud_release is idempotent and
-    // is also called from the hold's own release branch (so the effects lift in
-    // the same frame that hands the player the prompt) and from end_session
-    // (where update() may never run again).
+    // Hold shroud: while the load screen is held the live world behind it is
+    // sealed off from the player (input locked, invulnerable, sound muted).
+    // Derived from m_pending_world_sync, asserted every tick by
+    // shroud_reconcile. Idempotent — also called from end_session, where update() may never run again.
     void    shroud_release(pcstr reason);
 
-    // Host-side: true while inside the post-transition settle window (the host's
-    // new level just went live and entities are still being placed). Defined in
-    // the .cpp where Device.dwTimeGlobal is visible. Used to defer CLIENT_READY
-    // handling and the AI/physics broadcast so the host doesn't snapshot entities
+    // Host-side: true during the post-transition settle window (new level just
+    // went live, entities still being placed) — defers CLIENT_READY handling
+    // and the AI/physics broadcast so the host doesn't snapshot entities
     // mid-placement and race its own engine.
     bool    host_broadcast_settling() const noexcept;
     // Stash a CLIENT_READY packet received during the settle window; replayed
@@ -701,25 +606,16 @@ public:
     bool    is_auto_rejoin_pending() const   { return m_pending_auto_rejoin; }
 
     // Peer: a fresh rejoin is between "we left the old world" and "the new one
-    // is live". A save load sends TWO LOAD_LEVELs — a bare one to evict us now,
-    // then the gear bundle once the host's world exists — and the second lands
-    // while we are already booting, where consume_pending_auto_rejoin has
-    // cleared the guard that would otherwise stop handle_load_level booting a
-    // SECOND time. Set when the rejoin is armed, cleared when the world goes
-    // live (set_game_loaded(true)) and on session teardown.
+    // is live". A save load sends TWO LOAD_LEVELs — a bare evict, then the gear
+    // bundle once the host's world exists — and the second lands mid-boot,
+    // after consume_pending_auto_rejoin cleared the guard that would otherwise stop a second handle_load_level boot.
     void    set_fresh_rejoin_in_flight(bool v) noexcept { m_fresh_rejoin_in_flight = v; }
     bool    fresh_rejoin_in_flight()     const noexcept { return m_fresh_rejoin_in_flight; }
 
-    // Peer: a world build issued by the join flow is between "we asked the
-    // engine for it" and "the new world is live". Spans all three boot shapes —
-    // auto-rejoin StartGame, pre-game StartGame, host-directed ChangeLevel —
-    // which is what makes it the gate for deferring a LOAD_LEVEL that lands
-    // mid-build. Neither existing flag covers that span:
-    // m_fresh_rejoin_in_flight is armed only by a save-load DETACH, and
-    // m_pending_world_sync is re-armed and cleared per LOAD_LEVEL (every
-    // reset_level_state drops it), so it reads "closed" precisely on the
-    // arriving message that must be deferred. Cleared at set_game_loaded(true)
-    // and on teardown.
+    // Peer: a world build from the join flow, between "asked the engine for
+    // it" and "new world live" — spans all 3 boot shapes (auto-rejoin,
+    // pre-game StartGame, host-directed ChangeLevel), which neither
+    // m_fresh_rejoin_in_flight (DETACH-only) nor m_pending_world_sync (reset per LOAD_LEVEL) covers.
     void    arm_boot_in_flight() noexcept { m_boot_in_flight = true; }
     bool    boot_in_flight() const noexcept { return m_boot_in_flight; }
 
@@ -731,10 +627,9 @@ public:
     bool    has_deferred_load_level() const { return !m_deferred_load_level.empty(); }
 
     // One-shot: a co-op REJOIN boot was issued. Consumed at the first live
-    // frame; if the session is gone by then and the actor is standing in
-    // fake_start, the boot's level override never ran and the player is in the
-    // void. Deliberately NOT cleared by end_session — a session dying mid-boot
-    // is the case this exists to catch.
+    // frame; if the session is gone by then and the actor is in fake_start, the
+    // level override never ran. Deliberately NOT cleared by end_session — a
+    // session dying mid-boot is the case this exists to catch.
     void    arm_coop_boot_latch() noexcept { m_coop_boot_latch = true; }
 
     // Peer-side: set in connect() when a new client connection handle is
@@ -743,11 +638,9 @@ public:
     bool    consume_show_connecting()        { bool v = m_pending_show_connecting; m_pending_show_connecting = false; return v; }
 
     // Level-state teardown, phase 1: releases mirror attachments + clears
-    // per-level sync caches + pending restore. The mirror/dummy ID maps are
+    // per-level sync caches + pending restore. Mirror/dummy ID maps are
     // deliberately KEPT — xrr_is_mirror_npc()/xrr_is_player_dummy() must stay
-    // true for live mirror CObjects until the engine destroys them, or their
-    // un-gated vanilla UpdateCL crashes during teardown. Phase 2 below drops
-    // the maps once the objects are gone.
+    // true until the engine destroys the CObjects, or un-gated vanilla UpdateCL crashes. Phase 2 drops the maps once objects are gone.
     void    reset_level_state();
 
     // Level-state teardown, phase 2: called via the xrr_on_level_objects_removed
@@ -774,13 +667,9 @@ public:
     xr_string player_dummy_community(u64 netid)      const { return m_dummies.community(netid); }
 
     // Per-frame snapshot of a connected peer's avatar: world position + facing
-    // (XZ-normalized; a stand-in for the peer's camera yaw). Read by the object
-    // scheduler's peer-aware hooks: shedule_Scale uses pos (think-rate bubble) and
-    // the crow override uses pos + fwd (per-frame UpdateCL view wedge). Refreshed in
-    // update() (host + peers only); empty otherwise. fwd is zero when facing is
-    // unknown/degenerate (crow side then falls back to an omnidirectional sphere).
-    // hid = the proxy's host object id — stable identity for per-(peer, NPC)
-    // caches (the vector index is NOT stable: it follows unordered_set order).
+    // (XZ-normalized camera-yaw stand-in). Read by scheduler hooks (shedule_Scale:
+    // pos; crow override: pos+fwd); fwd zero = degenerate (omnidirectional
+    // fallback). hid = proxy's host id — stable cache key (vector index is NOT, it follows unordered_set order).
     struct PeerView { Fvector pos; Fvector fwd; bool scoped; u32 hid; };
     const xr_vector<PeerView>& sched_peer_views() const { return m_sched_peer_views; }
 
@@ -793,15 +682,10 @@ public:
     void    send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload);
     void    send_rpc_to(u64 netid, XrrMsgType type, const xr_vector<u8>& payload);
     void    send_rpc_to_conn(HSteamNetConnection conn, XrrMsgType type, const xr_vector<u8>& payload);
-    // Broadcast to every connected peer INCLUDING one still joining. send_rpc_all
-    // filters on is_ready, which a peer reaches only after its 15-60 s world
-    // build — so a message a mid-join peer must not miss is silently dropped for
-    // exactly the peer that needs it. Only for messages whose peer-side handler
-    // tolerates arriving before the world exists (JOIN_WORLD_SEED's delta stashes
-    // in that case); anything else must keep using send_rpc_all.
-    // Returns false if any recipient's send failed (or true when there is no
-    // peer to send to) — see XrrRpcDispatcher::send_reliable for why an
-    // edge-triggered sender needs to know.
+    // Broadcast to every connected peer INCLUDING one still joining — send_rpc_all
+    // filters on is_ready (reached only after the 15-60s world build), silently
+    // dropping messages a mid-join peer must not miss. Only for handlers that
+    // tolerate arriving before the world exists (e.g. JOIN_WORLD_SEED); else use send_rpc_all. Returns false if any send failed.
     bool    send_rpc_all_incl_joining(XrrMsgType type, const xr_vector<u8>& payload);
     // Unreliable single-peer send — used by the per-peer AI bulk broadcast so each
     // peer receives only the NPC subset relevant to its view.
@@ -893,11 +777,9 @@ private:
     XrrNetManager();
 
     // The recipient set every fan-out is built from: connected peers, optionally
-    // minus one (the originator) and optionally including those still joining.
-    // Returns a capacity-retaining scratch buffer — main-thread-only (see
-    // on_connection_changed's threading note). Private, and the reference dies at
-    // the next call: the send helpers hand it straight to a broadcast and keep it
-    // no longer, which is the only use that stays safe if a send ever nests.
+    // minus one (originator) and optionally including those still joining.
+    // Returns a capacity-retaining scratch buffer, main-thread-only; the
+    // reference dies at the next call — send helpers must not hold it across a nested send.
     const xr_vector<HSteamNetConnection>& ready_conns(
         HSteamNetConnection exclude = k_HSteamNetConnection_Invalid,
         bool include_joining = false);
@@ -913,29 +795,20 @@ private:
     // the host-directed transition as a new level-changer request.
     bool                m_host_directed_level_change{ false };
     // Dedup latch for the TRANSITION_PENDING fade notice. Set by
-    // notify_transition_pending() (seam A: Lua ChangeLevel wrap; seam A2:
-    // ui_sr_teleport OnMsgOk wrap for manual map-edge accepts; seam B:
-    // PEER_LEVEL_REQUEST backstop — all accept-time). Consumed + cleared in
-    // on_host_level_change() so seam C there only fires for host-initiated
-    // transitions that reached NO earlier seam (silent engine changers /
-    // change_level_now).
+    // notify_transition_pending() at any accept-time seam (Lua ChangeLevel
+    // wrap, ui_sr_teleport OnMsgOk, PEER_LEVEL_REQUEST backstop). Consumed in
+    // on_host_level_change() so its own seam only fires when no earlier seam fired (silent engine changers).
     bool                m_transition_notice_sent{ false };
     // A host level change is injected and not yet live. Guards
     // handle_peer_level_request so only ONE changer request is acted on per
-    // transition: set at inject time (catches a second peer hitting the same
-    // changer in the same dispatch batch) and in on_host_level_change (the
-    // host's own direct changer). A request that instead sat in the inbound
-    // queue THROUGH the transition load is dropped separately by purging the
-    // queue in set_game_loaded — the queue survives the load and drains only
-    // after the gate reopens, which re-ran a transition the group already made
-    // (double load screen for everyone). Cleared when the new level goes live.
+    // transition. A request that instead sat in the inbound queue THROUGH the
+    // load is purged separately in set_game_loaded (else a stale request re-runs the transition — double load screen for everyone).
     bool                m_level_change_in_flight{ false };
     u32                 m_peer_save_load_cooldown_ms{ 0 };
     // Save-load LOAD_LEVELs waiting for the target world's generator to exist.
     // Filled by on_host_save_load, drained by flush_pending_save_load_notify at
     // the xrr_on_alife_load seam. Cleared before every early return in
-    // on_host_save_load so a load that reaches no seam cannot replay a stale
-    // placement into the next world.
+    // on_host_save_load so a load reaching no seam can't replay a stale placement.
     xr_vector<PendingSaveLoadNotify> m_pending_save_load_notify;
 
     XrrPendingJoin      m_pending_join;
@@ -970,19 +843,15 @@ private:
     bool                m_join_bulk_received{ false };
 
     // Once-per-world-entry decision latch: consumed the first ready frame in
-    // update() whether or not we host, so a failed auto-start doesn't retry every
-    // tick AND a connected peer that skips hosting still closes the window. Re-armed
-    // only on a fresh local-actor net_Spawn (on_local_actor_net_spawned), NOT in
-    // end_session — a mid-game disconnect must not re-host (a peer that just left a
-    // session would otherwise grab port 27015 and time out its own reconnect).
+    // update() regardless of hosting, so a failed auto-start doesn't retry
+    // every tick. Re-armed only on a fresh net_Spawn, NOT end_session — a
+    // mid-game disconnect must not re-host (would grab port 27015, blocking its own reconnect).
     bool                m_host_auto_attempted{ false };
 
-    // Host-side post-transition broadcast settle. m_host_post_transition is set
-    // in on_host_level_change (distinguishes a transition from an initial join);
-    // when the host's new level goes live (set_game_loaded(true)) it arms
-    // m_broadcast_resume_at = Device.dwTimeGlobal + TRANSITION_SETTLE_MS. The AI/
-    // physics/artifact broadcast block and deferred CLIENT_READY handling wait
-    // for that deadline so the host doesn't snapshot entities mid-placement.
+    // Host-side post-transition broadcast settle. Set in on_host_level_change
+    // (distinguishes a transition from an initial join); when the new level
+    // goes live it arms m_broadcast_resume_at = now + TRANSITION_SETTLE_MS —
+    // AI/physics broadcast and CLIENT_READY handling wait for that deadline.
     bool                m_host_post_transition{ false };
     u32                 m_broadcast_resume_at{ 0 };
     // CLIENT_READY packets received while host_broadcast_settling(); replayed in
@@ -1052,10 +921,9 @@ public:
     XrrAiBroadcast&         ai_broadcast()         { return m_ai_broadcast; }
 
     // ── Actor (player) per-shell fire (ACTOR_SHOTS) ──────────────────────────
-    // The local actor's CWeaponMagazined::OnShot hook (xrr_on_weapon_shot) bumps
-    // this; flush_actor_shots drains it once per tick as a reliable ACTOR_SHOTS
-    // (peer → host → other peers, or host → all). Main-thread only (OnShot + the
-    // flush both run on the game tick), so no synchronisation needed.
+    // CWeaponMagazined::OnShot (xrr_on_weapon_shot) bumps this; flush_actor_shots
+    // drains it once per tick as reliable ACTOR_SHOTS (peer→host→others, or
+    // host→all). Both run on the game tick, so no synchronisation needed.
     void note_actor_shot() { ++m_pending_actor_shots; }
     void flush_actor_shots();
 private:
@@ -1135,11 +1003,9 @@ private:
     static void s_on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
     void        on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
 
-    // Steam overlay "Join Game" → fires on the Steam callback thread (see
-    // mt_SteamCallbackThread in device.cpp). Parses "+connect <id>" and stashes
-    // into m_pending_join_steam64; the main thread runs the connect.
-    // Registered via CCallbackManual::Register in the ctor, but only if
-    // SteamAPI_Init succeeded (xrr_steam_ready()).
+    // Steam overlay "Join Game" → fires on the Steam callback thread
+    // (mt_SteamCallbackThread, device.cpp). Parses "+connect <id>" into
+    // m_pending_join_steam64; main thread runs the connect. Registered only if SteamAPI_Init succeeded (xrr_steam_ready()).
     STEAM_CALLBACK_MANUAL(XrrNetManager, on_join_requested,
                           GameRichPresenceJoinRequested_t,
                           m_cb_join_requested);
@@ -1157,19 +1023,13 @@ private:
 };
 
 // ── Info-portion channel diagnostics ─────────────────────────────────────────
-// Permanent, rate-limited tracing of actor info-portion sync traffic. Every
-// give/disable applied while the local talk window is open rebuilds the dialog
-// question list and silently breaks in-flight option clicks (see the
-// esc_skip_angry precedent in xrr_patch_quests.script), so any tester log must
-// be able to name a churning portion after the fact. Fed by the outbound
-// senders (xrr_net_manager_send.cpp, locally-originated only) and the receive
-// handler (xrr_rpc_join.cpp, single deltas only). inbound = arrived from the
-// wire; is_disable = disable delta (vs give).
+// Permanent, rate-limited tracing: a give/disable applied while the local talk
+// window is open rebuilds the dialog question list and silently breaks
+// in-flight option clicks (see esc_skip_angry, xrr_patch_quests.script). inbound = arrived from the wire; is_disable = disable delta (vs give).
 void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable);
 
-// Drop the condition-mutate rate cap that xrr_on_item_condition_set applies on
-// both sides (host ITEM_STATE, peer ITEM_INTENT) — see xrr_net_manager_send.cpp.
-// Called from end_session: item ids are session-scoped, so a recycled id must
-// not inherit the old session's baseline, which would suppress real sends. The
-// map would also grow unbounded without it.
+// Drop the condition-mutate rate cap xrr_on_item_condition_set applies on both
+// sides (host ITEM_STATE, peer ITEM_INTENT). Called from end_session: item ids
+// are session-scoped, so a recycled id must not inherit the old session's
+// baseline (would suppress real sends) — the map would also grow unbounded otherwise.
 void xrr_item_condition_cap_clear();

@@ -60,10 +60,9 @@ void xrr_proxy_apply_quest_goodwill(pcstr gw_blob);
 // disagree, this log exposes the host half.
 
 // Log the npc→proxy attitude breakdown (personal / community-goodwill / c2c /
-// rank+rep residual) — the exact sum the engine's enemy evaluation uses.
-// Throttled per (npc, proxy) pair; called when an NPC hit lands on a proxy —
-// a permanent canary: NPCs shooting a proxy the sum says they shouldn't is
-// exactly the bug class this subsystem keeps growing.
+// rank+rep residual) — the exact sum the engine's enemy evaluation uses. Throttled
+// per (npc, proxy) pair; called on NPC-hits-proxy — a permanent canary since NPCs
+// shooting a proxy the sum says they shouldn't is exactly the bug class this subsystem keeps growing.
 void xrr_debug_log_npc_attitude(u16 npc_id, u16 proxy_id);
 
 // PEER_PROGRESS: peer-authored rank/rep. peer→host report (persist into PeerDb +
@@ -89,14 +88,10 @@ void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State*
 // recreated actor on spawn — faithful: SET the levels, checkpoints re-baseline).
 void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
 
-// ── Peer-report senders: the outbound half of the three domains above ────────
-// All three share one discipline. The peer's actor is recreated on every level
-// transition, QuickLoad and rejoin at its fresh-default rank/rep/statistics/
-// condition, and that happens BEFORE the host's RESTORE lands. So each reporter
-// disarms when it sees a new CActor and stays disarmed until the matching
-// seed_*_baseline re-arms it — otherwise the poll in that window ships defaults
-// and clobbers the persisted PeerDb value. The seeds record the restored actor
-// pointer too, so poll-first and restore-first both converge.
+// Peer-report senders (outbound half of the three domains above): the peer's actor is
+// recreated at fresh defaults on every level transition/QuickLoad/rejoin, BEFORE the
+// host's RESTORE lands. Each reporter disarms on seeing a new CActor and stays disarmed
+// until seed_*_baseline re-arms it — else the poll ships defaults and clobbers PeerDb.
 
 // Peer-side ~0.5 s poll: report rank/reputation to the host when it changes.
 // Driven from XrrNetManager::update. No-op on the host.
@@ -178,11 +173,10 @@ void xrr_handle_disguise_expose(XrrReader& rd, lua_State* L);
 // re-applies a non-empty one via vanilla set_comm and arms the disguise reporter.
 void xrr_handle_disguise_restore(XrrReader& rd, lua_State* L);
 
-// Host-side accessors for the Lua suspicion evaluator (xrr_patch_disguise host
-// branch). All resolve PeerPlayerData from a proxy's host-side object id.
-//   *_faction      — bare community ("" if not disguised / unknown)
-//   *_item_factor  — last reported 100−weighted-avg equipment factor (default 100)
-//   *_spike        — last reported sudden-action spike (default 0)
+// Host-side accessors for the Lua suspicion evaluator (xrr_patch_disguise host branch);
+// all resolve PeerPlayerData from a proxy's host-side object id. *_faction = bare
+// community ("" if undisguised); *_item_factor = last reported 100-weighted-avg equip
+// factor (default 100); *_spike = last reported sudden-action spike (default 0).
 const char* xrr_proxy_disguise_faction(u32 proxy_id);
 const char* xrr_proxy_true_faction(u32 proxy_id);
 u8          xrr_proxy_disguise_item_factor(u32 proxy_id);
@@ -219,12 +213,8 @@ void xrr_disguise_set_factors(bool distance_en, float distance_factor,
 void xrr_disguise_set_awareness(float a0, float a1, float a2,
                                 float a3, float a4, float a5);
 
-// Host per-tick evaluator (self-throttled to ~4 Hz), called from
-// XrrNetManager::update. For every disguised proxy it runs vanilla's
-// calculate_npc_suspicion against each online stalker that sees it, keeps the
-// per-proxy per-NPC suspicion memory, pins ally goodwill (host actor +
-// companions see through a teammate's disguise), and on break_point calls the
-// Lua penalty half (XrrDisguiseExposePenalty — faction-matrix hits are
-// game_relations Lua) before xrr_expose_proxy. No-op off host, without peers,
-// or before the config push.
+// Host per-tick evaluator (self-throttled ~4 Hz), called from XrrNetManager::update.
+// Per disguised proxy runs vanilla calculate_npc_suspicion against each seeing stalker,
+// keeps per-proxy per-NPC memory, pins ally goodwill, and on break_point calls the Lua
+// penalty half (XrrDisguiseExposePenalty) before xrr_expose_proxy. No-op off host/no peers/pre-config.
 void xrr_disguise_host_tick();

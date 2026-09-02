@@ -1,28 +1,16 @@
 #pragma once
 #include "xrr_transport.h"  // ISteamNetworkingSockets types + HSteamNetConnection
 
-// xrRazom local connection-health indicator.
-//
-// Detection: GNS/Steam real-time connection status (ping, link quality, reliable
-// backlog stall). Local-only: each end watches the connections IT owns (peer →
-// its single host link; host → every peer link) and shows the worst tier on its
-// own screen. No wire messages.
-//
-// Presentation: direct CGameFont draw from Level::OnRender (same pattern as
-// xrr_render_nameplates) — top-center text, color escalating with severity,
-// blinking at the top tier. The vanilla MP "max_ping_warn_*" custom statics were
-// tried first but their texture (ui\ui_cm_connection_error) isn't shipped in
-// Anomaly, leaving a bare dark quad.
-//
-// Both transport backends (Steam SDK and standalone GNS) expose the same
-// ISteamNetworkingSockets::GetConnectionRealTimeStatus, so one path covers both.
+// xrRazom local connection-health indicator: GNS/Steam real-time connection
+// status (ping, quality, reliable backlog), local-only per end, rendered via
+// direct CGameFont draw from Level::OnRender — the vanilla MP "max_ping_warn_*"
+// statics were tried first but their texture isn't shipped in Anomaly.
 namespace xrr::nethealth
 {
-    // One connection to watch. label attributes the line on screen: the host
-    // passes each peer's nickname ("kulya: 1002 ms"), the peer passes null for
-    // its single host link (rendered as "CONNECTION: 1002 ms" — it is always
-    // "my link"). With names per line the host can also tell one wedged peer
-    // (one name lit) from its own uplink dying (every name lit).
+    // One connection to watch. label attributes the line on screen: host passes
+    // each peer's nickname ("kulya: 1002 ms"), peer passes null for its single
+    // host link ("CONNECTION: 1002 ms"). Per-name lines let the host tell one
+    // wedged peer (one name lit) from its own uplink dying (all lit).
     struct WatchedConn
     {
         HSteamNetConnection conn;
