@@ -2,8 +2,10 @@
 
 Design doc, rev 2 (2026-09-02, after design review). Status: **DESIGNED, nothing built.**
 Closes [issue #42](https://github.com/Riabkov/xray-monolith-xrRazom/issues/42).
-Lands on its own branch, separate from the Mags patch work on `fix/gamma-mags-redux`; the
-patch's collapse (§5 item 3) follows once the carrier has merged.
+Lands on `feat/item-mdata`, stacked on `fix/gamma-mags-redux`, so the carrier and the
+patch's collapse (§5 item 3) are tested in one session against the tester's build. Two
+commits on that branch: the carrier, then the patch — a structural fix and a mod patch
+never share a commit.
 
 Rev 2 changes: the prime is keyed on the `m_data` table's identity, not the session (§4.3);
 absent declared entries are written as explicit nils so deletion propagates (§3, §4.3); the
@@ -334,8 +336,8 @@ mod's next-frame write is what G10 verifies.
    half is untouched. `docs/gamma/mods/mags_redux.md` §5.2 gets a superseded note
    pointing here; its "unflushed seams" row in §7 closes structurally (capture reads live
    at transfer; no debounce exists to be behind) and its "host deletions" row closes
-   through the explicit-nil pairs (§3). This item is the follow-up on the Mags branch,
-   after the carrier has merged — a structural fix and a mod patch never share a commit.
+   through the explicit-nil pairs (§3). This item is the second commit on the branch,
+   after the carrier — a structural fix and a mod patch never share a commit.
 4. `docs/modding_guide.md` — §5.5 gains a row *"`m_data` table keyed by item id →
    `se_save_var`, or declare the key in `xrr_item_mdata`"*; new §5.7 says: put per-item
    state in `se_object` via `se_save_var`/`se_load_var` and it rides for free; if the
