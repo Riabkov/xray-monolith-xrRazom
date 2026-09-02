@@ -3,21 +3,16 @@
 
 class XrrNetManager;
 
-// Body yaw of a live object in rotateY convention (the same convention the AI
-// bulk ships in AI_YAW). getHPB heading is the negated rotateY angle for every
-// class we mirror — stalker XFORM is rotateY(m_body.current.yaw), monsters and
-// the actor likewise. Used by every ALIFE_ENTITY_ONLINE / ALIFE_ONLINE_BULK
-// writer so mirrors spawn already facing the host's heading.
+// Body yaw of a live object in rotateY convention (same as the AI bulk's AI_YAW).
+// getHPB heading is the negated rotateY angle for every class we mirror — stalker
+// XFORM is rotateY(m_body.current.yaw), monsters and actor likewise. Used by every
+// ALIFE_ENTITY_ONLINE / ALIFE_ONLINE_BULK writer so mirrors spawn facing the host's heading.
 float xrr_spawn_body_yaw(class CObject* o);
 
-// ALIFE_ONLINE_BULK accumulator.
-// Send-side: caller calls begin(target_netid), add_entity(...) per online entity,
-// flush() to send the final chunk. Mid-flushes happen automatically when the
-// chunk reaches CHUNK_ENTITIES — the wire protocol allows multiple bulk packets
-// per peer, and chunking keeps each one under a safe per-message size.
-//
-// Recv-side: stores the host's snetid pulled from the bulk header so
-// drain_pending_mirror_spawns can key player-dummy registration to the right peer.
+// ALIFE_ONLINE_BULK accumulator. Send-side: begin(target_netid), add_entity(...) per
+// online entity, flush() for the final chunk — mid-flushes fire automatically at
+// CHUNK_ENTITIES to keep each packet under a safe size. Recv-side: stores the host's
+// snetid from the bulk header so drain_pending_mirror_spawns can key dummy registration.
 class OnlineBulkAccumulator
 {
 public:

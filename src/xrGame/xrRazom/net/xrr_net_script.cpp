@@ -777,11 +777,10 @@ static void lua_alife_send_quest_reward(XrrAlifeFacade*, pcstr task_id, s32 mone
                                         pcstr items_blob, pcstr gw_blob)
 { M()->rpc_quest_reward(task_id, money, items_blob, gw_blob); }
 
-// HOST: Σ of all CONNECTED peers' holdings of `section` from peer_db, which
-// already mirrors every peer's full inventory. Returns 0 off the host.
-// UNIT: uses for a multiuse section, instances otherwise — vanilla measures and
-// consumes fetch progress in that unit, so instances under-report multiuse
-// sections. remaining_uses 0 predates the item's eatable state; count it as 1.
+// HOST: Σ of all CONNECTED peers' holdings of `section` from peer_db (0 off host).
+// UNIT: counts uses for a multiuse section, instances otherwise — vanilla
+// measures fetch progress in that unit, so instances alone under-report.
+// remaining_uses 0 predates the item's eatable state; treated as 1.
 static u32 lua_alife_party_item_count(XrrAlifeFacade*, pcstr section)
 {
     XrrNetManager* m = M();
@@ -959,12 +958,12 @@ static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_i
 { M()->rpc_mutant_looted_edge(static_cast<u16>(host_corpse_id), looted); }
 
 // ── Teleport sync (intra-level quest/dialog actor teleport) ──
-// The local actor is moved only by OnTeleportApply, never here. "No look path"
-// rides a sentinel heading (>= 9e9) so the luabind arity stays at 9 instead of
-// needing a separate bool arg.
-// Peer-report blobs — Lua serializes, xrr_relation_sync.cpp owns the arming and
-// change gate. Adapters rather than direct binds: the domain functions should not
-// have their parameter order fixed by luabind's this-comes-first convention.
+// The local actor moves only via OnTeleportApply. "No look path" rides a
+// sentinel heading (>= 9e9) so luabind arity stays 9, not a separate bool.
+
+// Peer-report blobs: Lua serializes, xrr_relation_sync.cpp owns arming/gate.
+// Adapters, not direct binds — domain functions shouldn't have parameter
+// order fixed by luabind's this-comes-first convention.
 static void lua_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
 {
     if (!mgr) return;

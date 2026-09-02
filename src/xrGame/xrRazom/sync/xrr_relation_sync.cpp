@@ -48,11 +48,10 @@ void xrr_snapshot_proxy_relations(u16 proxy_id, PeerPlayerData& pd)
     {
         for (auto it = proxy_rel->communities.begin(); it != proxy_rel->communities.end(); ++it)
         {
-            // Capture POSITIVE (quest-earned) goodwill only. The proxy's per-actor
-            // community-goodwill overlay is never negative: enemy hostility is
-            // community_to_community's job (the -2000 base matrix), not this overlay —
-            // mirroring the host actor, whose overlay sits at 0 for enemy factions.
-            // (Persist is also guarded in XrrPeerDb::save for peers not re-snapshotted.)
+            // Capture POSITIVE (quest-earned) goodwill only — the overlay is never
+            // negative (enemy hostility is community_to_community's job, the -2000
+            // base matrix), mirroring the host actor. Persist is also guarded in
+            // XrrPeerDb::save for peers not re-snapshotted.
             if (it->second.Goodwill() > 0)
             {
                 PeerCommunityGoodwill cg;
@@ -231,31 +230,16 @@ bool xrr_proxy_goodwill_fallback(u16 from, u16 to, int& goodwill)
 
     int gw = it->second.Goodwill();
 
-    // Rebase the inherited entry for the proxy. Actor entries are routinely
-    // ForceSetGoodwill OFFSETS (squad_descr `relationship`, quest force-sets):
-    // the stored number bakes in −commGW(npc_comm→actor) −c2c(npc_comm→actor_comm)
-    // so the attitude SUM lands on the intended relation for the ACTOR. Handing it
-    // to the proxy raw re-sums it against the proxy's own (smaller) overlay and can
-    // cross the enemy threshold — a merc host at the +3000 killer-overlay cap made
-    // the Pripyat merc base (`relationship = friend`, stored −3300) read its own
-    // merc peer as enemy.
-    //
-    // Only the community-GOODWILL term is swapped (actor's overlay out, proxy's
-    // in). The c2c difference is deliberately NOT compensated: GetAttitude already
-    // evaluates c2c against the PROXY's community, so a peer of a different
-    // faction keeps its own faction-matrix standing — full actor-parity would
-    // judge it by the HOST's faction on exactly the NPCs with actor entries.
-    // Same-faction peers see no difference (both c2c terms are equal).
-    //
-    // Community resolution is live-first with a CSE fallback: both RELATION_SYNC
-    // send paths run inside spawn frames where the client CObject doesn't exist
-    // yet (proxy spawn sends before Process_spawn drains; the per-online push
-    // runs inside the NPC's own net_Spawn), and a net_Find-only rebase silently
-    // degraded to the raw value there — the peer's crosshair went red over NPCs
-    // the host counts neutral/friendly.
-    // GetCommunityGoodwill never calls GetGoodwill — no recursion.
+    // Rebase the inherited entry: actor entries are routinely ForceSetGoodwill
+    // OFFSETS baked against the actor's own community overlay, so raw hand-off to
+    // the proxy's overlay can cross the enemy threshold. Only the community-
+    // GOODWILL term is swapped — c2c stays evaluated against the proxy's own faction.
     if (const CALifeSimulator* alife = ai().get_alife())
     {
+        // Live-first with a CSE fallback: RELATION_SYNC sends can run inside spawn
+        // frames before the client CObject exists, and a net_Find-only rebase
+        // degraded to the raw value there (peer crosshair red over friendly NPCs).
+        // GetCommunityGoodwill never calls GetGoodwill — no recursion here.
         CHARACTER_COMMUNITY_INDEX comm = NO_COMMUNITY_INDEX;
         if (g_pGameLevel)
             if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(from)))
@@ -299,10 +283,9 @@ void xrr_send_relation_sync(u16 proxy_id)
              it != proxy_rel->communities.end() && comm_count < 255; ++it)
         {
             // Positive (quest-earned) goodwill only — never push a negative overlay to
-            // the peer's actor. Enemy hostility comes from community_to_community, and
-            // a negative overlay is the goodwill-overpenalty corruption we must not
-            // propagate (a disguised peer would read as hostile to a faction the host
-            // stays neutral to).
+            // the peer. Enemy hostility comes from community_to_community; a negative
+            // overlay here is corruption that would read a disguised peer as hostile
+            // to a faction the host stays neutral to.
             if (it->second.Goodwill() > 0)
             {
                 w.w_u8(static_cast<u8>(it->first));
@@ -313,16 +296,10 @@ void xrr_send_relation_sync(u16 proxy_id)
     }
     w.buf[count_pos] = comm_count;
 
-    // ── Personal goodwill: each NPC's relation toward the proxy ──────────────────
-    // The community block above can't carry per-NPC aggro: provoking one stalker
-    // drops the victim SQUAD's PERSONAL goodwill toward the proxy (community goodwill
-    // is sympathy-gated = 0, so it never moves on a hit). The peer's mirror NPCs never
-    // run that cascade locally — CCustomMonster::Hit skips
-    // CEntityAlive::Hit (and its RELATION_REGISTRY::Action) for invulnerable mirrors —
-    // so the peer's crosshair (HUDRecon GetRelationType) stays neutral over an NPC that
-    // is in fact shooting it. Mirror the host-authoritative npc→proxy personal goodwill
-    // so the peer can apply it as mirror→actor. Capped to keep the per-hit reliable
-    // packet small (only provoked NPCs carry non-zero gw).
+    // Personal goodwill: community goodwill is sympathy-gated to 0 so it never
+    // carries per-NPC aggro. Mirror NPCs never run the hit cascade locally
+    // (CCustomMonster::Hit skips it for invulnerable mirrors), so without this the
+    // peer's crosshair stays neutral over an NPC that is in fact shooting it.
     u16 pers_count = 0;
     const size_t pers_pos = w.buf.size();
     w.w_u16(0); // placeholder
@@ -354,14 +331,10 @@ void xrr_send_relation_sync(u16 proxy_id)
     mgr->send_rpc_to(peer_netid, XrrMsgType::RELATION_SYNC, w.buf);
 }
 
-// ── Per-hit RELATION_SYNC coalescing ─────────────────────────────────────────
-// Full-auto peer fire lands one PEER_NPC_HIT per bullet, and every
-// xrr_send_relation_sync is an O(Level().Objects) sweep + a reliable packet.
-// Leading edge sends immediately (single-shot latency unchanged); further hits
-// inside the window only mark the proxy dirty and the flush tick sends one
-// coalesced update per window. Join/quest call sites keep calling
-// xrr_send_relation_sync directly — they must never be suppressed by a recent
-// hit-triggered send.
+// Per-hit RELATION_SYNC coalescing: full-auto fire lands one PEER_NPC_HIT per
+// bullet, and each xrr_send_relation_sync is an O(Level().Objects) sweep. Leading
+// edge sends immediately; further hits in the window just mark dirty for one
+// coalesced flush. Join/quest call sites bypass this and must never be suppressed.
 namespace
 {
     constexpr u32 REL_SYNC_WINDOW_MS = 250;
@@ -414,12 +387,10 @@ void xrr_relation_sync_flush_tick()
     }
 }
 
-// Host-side: crosshair parity for late-online NPCs. Reuses the RELATION_SYNC
-// wire (comm_count=0 is valid; the reader's community loop just doesn't run).
-// Sent even when the goodwill is 0: the peer's per-id cache survives mirror
-// offline/online cycles and is replayed on mirror setup, so a zero must be able
-// to overwrite a stale non-zero from an earlier incarnation. GetGoodwill is the
-// effective value — the rebased actor-inherit fallback reaches the peer too.
+// Host-side: crosshair parity for late-online NPCs. Reuses the RELATION_SYNC wire
+// (comm_count=0 is valid). Sent even when goodwill is 0: the peer's per-id cache
+// survives mirror offline/online cycles, so a zero must overwrite a stale non-zero
+// from an earlier incarnation. GetGoodwill is effective value incl. actor-fallback.
 void xrr_send_npc_goodwill_on_online(u16 npc_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -442,13 +413,10 @@ void xrr_send_npc_goodwill_on_online(u16 npc_id)
     }
 }
 
-// ── COMMUNITY_RELATIONS: host → peer c2c-matrix sync ─────────────────────────
-// The matrix (communities_relations) is runtime-mutable — quests and goodwill
-// thresholds call set_community_relation over a playthrough — and it feeds every
-// relation evaluation on both machines. A joining peer starts from ltx defaults,
-// so its crosshair math diverges from host behaviour: loners the host's live
-// matrix holds at ~0 toward actor_killer showed red on a merc peer whose local
-// default row still said -2000.
+// COMMUNITY_RELATIONS: host -> peer c2c-matrix sync. The matrix is runtime-mutable
+// (quests/goodwill thresholds call set_community_relation over a playthrough) and
+// feeds every relation evaluation, so a joining peer starting from ltx defaults
+// diverges — loners the host holds at ~0 showed red on a peer's stale -2000 row.
 
 void xrr_send_community_relations_snapshot(u64 peer_netid)
 {
@@ -617,13 +585,10 @@ void xrr_handle_relation_sync(XrrReader& rd)
         }
     }
 
-    // Personal goodwill: host-authoritative npc→proxy relation, applied as mirror→actor
-    // so the crosshair (HUDRecon GetRelationType(mirror, actor)) matches the host. A
-    // stale (pre-format) sender omits this section; r_u16 reads 0 past the end (XrrReader
-    // EOF-safe), so the loop is skipped. set_actor_goodwill caches by id and applies
-    // immediately if the mirror is online — and is replayed when a not-yet-online mirror
-    // finishes setup (drain_pending_mirror_setups), which is the join/rejoin case where
-    // this RELATION_SYNC arrives before the bulk has spawned the mirrors.
+    // Personal goodwill: host-authoritative npc->proxy relation applied as
+    // mirror->actor so the crosshair matches the host. A pre-format sender omits
+    // this section; XrrReader is EOF-safe so r_u16 reads 0 and the loop is skipped.
+    // set_actor_goodwill caches by id and replays for a not-yet-online mirror.
     XrrNetManager* mgr = XrrNetManager::get();
     u16 pers_count = rd.r_u16();
     for (u16 i = 0; i < pers_count; ++i)
@@ -683,12 +648,10 @@ void xrr_proxy_apply_quest_goodwill(pcstr gw_blob)
         apply_goodwill_blob_to_one_proxy(static_cast<u16>(proxy_id), gw_blob);
 }
 
-// ── Peer-side: keep the alife server-entity actor rank/rep current ───────────
-// The PDA ranking leaderboard (pda.script: sim:actor():rank()) and other SE-based
-// displays read the server-entity rank/rep, which on a normal player is refreshed
-// from the client actor on SAVE. The co-op peer never saves its own game, so its
-// SE rank stays frozen at the spawn value while the client climbs — the PDA shows
-// a stale rank. Mirror the client values onto the SE so the displays match.
+// Peer-side: keep the alife server-entity actor rank/rep current. SE-based
+// displays (PDA leaderboard) normally refresh from the client actor on SAVE, but
+// the co-op peer never saves — its SE rank stays frozen at spawn while the client
+// climbs. Mirror the client values onto the SE so the displays match.
 void xrr_sync_actor_se_progress(s32 rank, s32 rep)
 {
     const CALifeSimulator* alife = ai().get_alife();
@@ -867,15 +830,10 @@ void xrr_peer_report_session_reset()
 
 // ── PEER_PROGRESS: peer-authored rank/rep, host-persisted ────────────────────
 
-// Forward the proxy's rank/rep drift since its baseline to the owning peer
-// (PEER_PROGRESS_DELTA). The engine cascades credit the PROXY — per-hit ATTACK
-// rep, per-kill KILL rep + rank_kill_points (deferred to the victim's next
-// update tick, so no hit-scoped capture can see it), fight-help rep — and the
-// peer cannot run any of them locally (its mirror hit path relays-and-returns;
-// mirror deaths are self-Die). Called from the periodic host tick and, with
-// identical semantics, right before a PEER_PROGRESS report overwrites the
-// proxy — credit landing between ticks must be forwarded before the absolute
-// write erases it.
+// Forward the proxy's rank/rep drift since baseline to the owning peer
+// (PEER_PROGRESS_DELTA). Engine cascades (per-hit ATTACK rep, per-kill rep +
+// rank_kill_points, fight-help rep) credit the PROXY, which the peer can't run
+// locally. Called on the host tick and before an absolute PEER_PROGRESS overwrite.
 static void forward_progress_delta(XrrNetManager* mgr, u64 netid,
                                    PeerPlayerData* pd, CInventoryOwner* iown)
 {
@@ -896,12 +854,10 @@ static void forward_progress_delta(XrrNetManager* mgr, u64 netid,
     pd->fwd_rank_base = cur_rank;
     pd->fwd_rep_base  = cur_rep;
 
-    // Bank the forwarded amount immediately. The peer's echo would carry it back
-    // in its next absolute report, but a peer that drops in between never sends
-    // one — and the base has already moved past it, so nothing downstream could
-    // recover it. Banking here makes PeerDb hold host-side truth at all times;
-    // the echo then writes the same total (or the peer's clamped version of it,
-    // which is the value that should win).
+    // Bank the forwarded amount immediately: a peer that drops before its next
+    // report would otherwise lose it (the base has already moved past it). This
+    // keeps PeerDb holding host-side truth at all times; the peer's later echo
+    // just writes the same (or its clamped) total back on top.
     pd->rank       += dr;
     pd->reputation += dp;
 
@@ -954,11 +910,10 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
 
     if (mgr->is_host())
     {
-        // Report from a peer (always absolute): persist into PeerDb (the save sidecar
-        // / rejoin seed) and mirror onto the proxy so AI strength + the pre-save
-        // snapshot match. This absolute lands FIRST, so the delta forward below
-        // banks any cascade credit the peer had not seen yet on top of it — the
-        // peer's next report then echoes that same total back here.
+        // Report from a peer (always absolute): persist into PeerDb (save sidecar /
+        // rejoin seed) and mirror onto the proxy so AI strength matches. This lands
+        // FIRST so the delta-forward below banks credit the peer hadn't seen yet on
+        // top of it; the peer's next report echoes that same total back.
         u64 netid = 0;
         PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender, &netid);
         if (pd)
@@ -1016,11 +971,10 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
     xrr_sync_actor_se_progress(rank, rep);  // keep PDA leaderboard current
     xrr_seed_peer_progress_baseline(rank, rep);
 
-    // Re-sync game_statistics' notification baseline (actual_rank/actual_rept) to the
-    // restored values. The peer never loads a save, so the Lua baseline stays at the
-    // new-game default (0/0); without this, the first rank/rep increment of the session
-    // sees tier(restored) > tier(0) and pops a spurious "your rank/reputation has
-    // improved" PDA news.
+    // Re-sync game_statistics' notification baseline to the restored values: the
+    // peer never loads a save, so the Lua baseline stays at the new-game default
+    // (0/0). Without this, the first increment sees tier(restored) > tier(0) and
+    // pops a spurious "rank/reputation improved" PDA news.
     if (L) xrr_lua_call_safe(L, "OnPeerProgressRestore", 0);
 }
 
@@ -1121,12 +1075,10 @@ void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
     xrr_local_peer_var_store(k.c_str(), v.c_str());
 }
 
-// ── PEER_DISGUISE: apply a peer's disguise community onto its proxy ───────────
-// The disguise EFFECT is just a community swap (vanilla gameplay_disguise.set_comm
-// → set_character_community); after it, each NPC's own brain re-evaluates hostility
-// through the engine relation system. For a peer, those NPCs run on the HOST against
-// the peer's proxy, so the host must mirror the swap onto the proxy. This is the C++
-// equivalent of CScriptGameObject::SetCharacterCommunity, applied to the proxy.
+// PEER_DISGUISE: apply a peer's disguise community onto its proxy. The disguise
+// effect is just a community swap (vanilla gameplay_disguise.set_comm); NPCs then
+// re-evaluate hostility through the relation system, but those NPCs run on the
+// HOST against the proxy — so the host must mirror the swap onto it here.
 
 void xrr_apply_disguise_community(u16 obj_id, pcstr bare_community)
 {
@@ -1151,13 +1103,10 @@ void xrr_apply_disguise_community(u16 obj_id, pcstr bare_community)
     ent->ChangeTeam(community.team(), ent->g_Squad(), ent->g_Group());
 }
 
-// Spawn-time counterpart of xrr_apply_disguise_community, for a proxy CSE that is
-// not online yet. The client CObject is created asynchronously (switch_online routes
-// the spawn through the game-event queue), so a live-entity apply from the spawn call
-// stack always misses. Seeding m_community_index before switch_online lets
-// CharacterInfo().Init pick the community up natively during net_Spawn
-// (InitSpecificCharacter only falls back to the profile community when the index is
-// unset); s_team feeds CEntity::net_Spawn's id_Team the same value ChangeTeam applies.
+// Spawn-time counterpart of xrr_apply_disguise_community, for a proxy CSE not
+// online yet: switch_online creates the client CObject asynchronously, so a
+// live-entity apply from the spawn call stack always misses. Seeding
+// m_community_index/s_team here lets net_Spawn pick the community up natively.
 void xrr_seed_cse_community(CSE_Abstract* se, pcstr bare_community)
 {
     if (!se || !bare_community || !bare_community[0]) return;
@@ -1209,12 +1158,10 @@ void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
     mgr->rpc_disguise_mirror(netid, bare.c_str());
 }
 
-// ── PEER_FACTION_CHANGE: persist a peer's permanent true-faction change ───────
-// A disguise (PEER_DISGUISE) is a temporary live-community swap stored runtime-only.
-// A true-faction change (vanilla set_actor_true_community, fired by a faction-leader
-// task/dialog) is permanent — it must update the PERSISTED PeerPlayerData::faction so
-// the proxy respawns from it after save/load, level transition or rejoin. The sidecar
-// already serializes `faction`, so writing it here is the whole persistence story.
+// PEER_FACTION_CHANGE: persist a peer's permanent true-faction change. Unlike a
+// disguise (runtime-only), a true-faction change (vanilla set_actor_true_community)
+// is permanent — it must update PeerPlayerData::faction so the proxy respawns
+// from it after save/load or rejoin. The sidecar already serializes it here.
 
 void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
 {
@@ -1246,11 +1193,10 @@ void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
     }
 }
 
-// ── HOST_FACTION_SET: peer applies a host-commanded true-faction change ───────
-// Peer-side. The host redirected a DRX cf-task's faction change here (so the host's
-// own actor stays unchanged). Hand the community to Lua, which applies it via vanilla
-// gameplay_disguise.update_default; the peer's faction poll then reports it back so the
-// host persists + proxies + mirrors through the normal PEER_FACTION_CHANGE path.
+// HOST_FACTION_SET: peer applies a host-commanded true-faction change. The host
+// redirects a DRX cf-task's faction change here so its own actor stays unchanged;
+// Lua applies it via vanilla gameplay_disguise.update_default, and the peer's
+// faction poll reports it back through the normal PEER_FACTION_CHANGE path.
 void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L)
 {
     XrrStrView comm = rd.r_str();
@@ -1258,11 +1204,10 @@ void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L)
     xrr_lua_call_safe(L, "OnHostFactionSet", 1);
 }
 
-// ── Disguise v2: host-authoritative suspicion / exposure ─────────────────────
-// The host evaluates vanilla's suspicion formula against each disguised proxy. The
-// per-NPC half (awareness/distance/stay_time/best_enemy) and speed run host-side in
-// Lua (xrr_patch_disguise) against the real host NPCs that see the proxy; the
-// actor-owned half (item_factor + spike) arrives here via PEER_DISGUISE_INPUT.
+// Disguise v2: host-authoritative suspicion / exposure. The host evaluates
+// vanilla's suspicion formula against each disguised proxy: awareness/distance/
+// stay_time/best_enemy run host-side (Lua, xrr_patch_disguise) against the real
+// NPCs; the actor-owned half (item_factor + spike) arrives via PEER_DISGUISE_INPUT.
 
 static PeerPlayerData* peer_data_for_proxy(u32 proxy_id)
 {
@@ -1389,18 +1334,10 @@ void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion)
         mgr->rpc_disguise_suspicion(netid, suspicion);
 }
 
-// ── Disguise v2 host suspicion evaluator ──────────────────────────────────────
-// Promoted from the Lua host branch of xrr_patch_disguise (heavy sync belongs in
-// C++): a ~4 Hz O(disguised proxies × online stalkers) loop with per-NPC engine
-// crossings that Lua paid for one binding call at a time, plus fragile deref
-// chains that needed a pcall shield. Inputs (PeerPlayerData disguise fields) and
-// outputs (xrr_expose_proxy / xrr_send_disguise_suspicion) were already C++ —
-// only the middle moves. The faction-matrix penalty stays Lua
-// (XrrDisguiseExposePenalty): game_relations' tables have no C++ representation.
-//
-// Timing note: the Lua port measured stay/memory in game-seconds and divided by
-// the time factor everywhere, which cancels to real seconds — so this port
-// tracks Device.dwTimeGlobal (real ms) directly and drops time_factor.
+// Disguise v2 host suspicion evaluator: promoted from Lua (xrr_patch_disguise)
+// for perf — a ~4 Hz O(proxies x stalkers) loop paid per binding call there.
+// Faction-matrix penalty stays Lua (XrrDisguiseExposePenalty; no C++ table).
+// Timing: tracks Device.dwTimeGlobal (ms) directly; the Lua game-seconds/time_factor math cancelled to the same real-second value.
 
 namespace
 {
@@ -1644,10 +1581,9 @@ namespace
         const float spike        = static_cast<float>(xrr_proxy_disguise_spike(proxy_id));
 
         // Iterate the AI broadcaster's alive-NPC registry instead of all of
-        // Level().Objects — the same stalker population (player dummies never
-        // enter the registry, monsters are filtered by the cached
-        // classification), a fraction of the entries and no per-object
-        // smart_cast chain.
+        // Level().Objects: same stalker population (dummies never enter it,
+        // monsters filtered by the cached classification) but a fraction of
+        // the entries and no per-object smart_cast chain.
         for (const auto& kv : mgr->ai_broadcast().alive_npcs())
         {
             const u16 id = static_cast<u16>(kv.first);

@@ -180,10 +180,9 @@ static void handle_player_state(XrrReader& rd, HSteamNetConnection sender,
     if (!mgr || !g_pGameLevel) return;
 
     // Wounded is absolute state on this stream. Recorded BEFORE the avatar
-    // lookup below, which fails while that player's mirror spawn is still
-    // queued — anything recorded after the lookup loses that race at join.
-    // The party HUD and rescue targeting read this set; the crawl clip
-    // reads the mstate bit straight out of g_SetAnimation's own argument.
+    // lookup below — recording after it would lose the race while the
+    // mirror spawn is still queued. Party HUD and rescue targeting read
+    // this set; the crawl clip reads mstate via g_SetAnimation directly.
     if (mask & AI_FLAGS)
         xrr_wounded_observe(sender_netid, (mstate & XRR_MSTATE_WOUNDED) != 0);
 
@@ -307,10 +306,9 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
 }
 
 // ── PLAYER_GRENADE_THROW ─────────────────────────────────────────────────────
-// The host is the only minter: it spawns the flying missile and relays the
-// re-stamped packet to EVERY peer, the originator included, so the thrower is
-// just another receiver. Wire layout and the grenade_id direction rule in
-// docs/xrr_sync_reference.md, "PLAYER_GRENADE_THROW wire".
+// Host is the only minter: it spawns the flying missile and relays the
+// re-stamped packet to EVERY peer (originator included), so the thrower
+// is just another receiver.
 
 static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sender,
                                         const xr_vector<u8>& raw)
@@ -366,12 +364,9 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     }
 
     // ── Host path ──────────────────────────────────────────────────────────
-    // The inbound grenade_id is vestigial — the originator destroyed its in-hand
-    // fake instead of launching it.  Spawn the one authoritative missile
-    // synchronously so we know its id for the relay re-stamp.  Enqueue a
-    // Phase-2-only PendingPeerGrenade so the drain activates the physics shell
-    // once net_Find resolves the new entity.  Throw animation drives
-    // independently via the native missile-state pose.
+    // inbound grenade_id is vestigial (originator destroyed its in-hand fake).
+    // Spawn the one authoritative missile synchronously to get its id for the
+    // relay re-stamp; enqueue a Phase-2-only PendingPeerGrenade for the drain.
 
     avatar->drive_throw_pose(sec_buf);
 
@@ -404,11 +399,10 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
     // picked back up inside the window still owes them its ITEM_MOVE.
     xrr_suppress_world_item(se->ID, 0, /*spawn_only=*/true);
 
-    // Vanilla's thrown missile is flCanSave FALSE (spawn_fake_missile), and this
-    // twin stands in for it. Without the clear, a host autosave inside the ~45 s
-    // destroy_time window persists a bolt vanilla would have dropped, and it
-    // resurrects on load holding an id nothing owns. Same exclusion the drain's
-    // peer-side spawn applies.
+    // Vanilla's thrown missile is flCanSave FALSE (spawn_fake_missile); this
+    // twin stands in for it. Without the clear, a host autosave inside the
+    // ~45s destroy_time window persists a bolt vanilla would have dropped,
+    // resurrecting on load with an id nothing owns.
     if (auto* ao = smart_cast<CSE_ALifeObject*>(se))
         ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 
@@ -453,12 +447,10 @@ static void handle_player_grenade_throw(XrrReader& rd, HSteamNetConnection sende
         // originator included, in one pass over the already-stamped packet.
         mgr->relay_raw_reliable_except(k_HSteamNetConnection_Invalid, relay);
     }
-    // mark_interesting deferred to drain Phase 2 — at this point spawn_item has
-    // created the alife record but the CObject hasn't materialized yet (alife
-    // update brings it online on a later tick).  mark_interesting'ing now would
-    // immediately get erased by the on_host_tick broadcast loop because
-    // net_Find returns nullptr.  Drain Phase 2 runs after the CObject is
-    // online + shell active, the correct moment to begin tracking.
+    // mark_interesting deferred to drain Phase 2: spawn_item has created the
+    // alife record but the CObject isn't online yet, so marking now would be
+    // erased immediately by the on_host_tick broadcast loop (net_Find null).
+    // Drain Phase 2 runs once the CObject is online + shell active.
 }
 
 // ── PLAYER_DIED ──────────────────────────────────────────────────────────────
@@ -474,13 +466,9 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
     if (mgr->is_host())
     {
         // Death is the one health edge PLAYER_STATE cannot carry: the sender
-        // fires this message and then STOPS the state stream
-        // (xrr_player_sync_tick's !is_alive arm), so the last AI_HEALTH the
-        // host ever saw is the tick before the killing blow. Without this the
-        // stored health stays at that pre-death value and the peer resurrects
-        // at it on the next join. Zero is the mark, and it is not floored on
-        // the way out — the peer seeds it onto its actor's CSE and comes back
-        // dead.
+        // stops the state stream on death (xrr_player_sync_tick's !is_alive
+        // arm), so the last AI_HEALTH seen predates the killing blow. Zeroing
+        // it here stops the peer from resurrecting at pre-death health on join.
         const xr_string nick = mgr->get_player_manager()->peer_nickname(sender_netid);
         if (PeerPlayerData* pd = mgr->peer_db().find(nick.c_str()))
             pd->health = 0.f;
@@ -496,13 +484,9 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
 }
 
 // ── ITEM_INTENT DROP ─────────────────────────────────────────────────────────
-// A drop is a possession change, not a spawn. The SHARED id picks one of two
-// arms: the avatar already holds the entity → refresh from the snapshot and move
-// it to the world, id unchanged; or no entity yet, the peer having minted the
-// item from its own lease pool → the id is a bare host reservation, so promote
-// it. ITEM_SPAWN to the OTHER peers comes from the reject hook (transfer arm)
-// and the online hook (promotion arm), both consuming the sender-scoped
-// suppression entry below so the dropper, who has it locally, is excluded.
+// A drop is a possession change, not a spawn: SHARED id picks the arm —
+// avatar holds it → move in place; else promote the peer's lease id.
+// Each arm excludes the dropper's ITEM_SPAWN via sender-scoped suppression.
 
 void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
 {
@@ -532,11 +516,10 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
         xrr_suppress_world_item(item_id, static_cast<u32>(sender));
         if (xrr_transfer_item(item_id, u16(-1), &pos, &snap, lvid, gvid))
             return;
-        // Nothing was moved, so nothing will consume the suppression entry and
-        // no SPAWN goes out. The ITEM_INTENT REMOVE right behind this message
-        // then finds the item still parented to the avatar and destroys it —
-        // consistent with the peer (which no longer has it), but the dropper's
-        // own local copy is left untracked, exactly like the renumber case below.
+        // Nothing was moved, so the suppression entry goes unconsumed and no
+        // SPAWN goes out. The ITEM_INTENT REMOVE right behind this then finds
+        // the item still parented to the avatar and destroys it — consistent
+        // with the peer, but the dropper's local copy is left untracked.
         Msg("![xrRazom][possess] drop: %s(%u) is held by avatar %u but the transfer failed — "
             "the paired REMOVE will destroy it and the dropper keeps an untracked copy",
             snap.section.c_str(), item_id, avatar_id);
@@ -561,14 +544,10 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
         return;
     }
 
-    // The id could not be preserved, so the peer cannot re-learn it from the
-    // transfer echo and the dropper's local copy is a phantom nothing can
-    // reach. Retire it explicitly and leave the standing ITEM_SPAWN
-    // unsuppressed, so the dropper re-adopts the host's id as an ordinary
-    // ground mirror. The RETIRE goes out now, the SPAWN when the entity
-    // onlines, so they arrive in that order — this is ITEM_REMOVE's one
-    // targeted cause, the dropper's copy really must die, unlike a pickup,
-    // which is a MOVE.
+    // The id could not be preserved, so the peer can't re-learn it from the
+    // transfer echo — its local copy is a phantom nothing can reach. Retire
+    // it explicitly and leave ITEM_SPAWN unsuppressed so the dropper re-adopts
+    // the host's id as an ordinary ground mirror; RETIRE arrives before SPAWN.
     XrrWriter rm;
     rm.w_u16(item_id);
     rm.w_u8(XRR_ITEM_REMOVE_RETIRE);
@@ -578,13 +557,9 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
 }
 
 // ── ITEM_INTENT op TAKE_GROUND ───────────────────────────────────────────────
-// A pickup is a possession change, keyed on the SHARED id. The intent is ROUTED,
-// leaving SendPickUpEvent before any local take, so the peer's world does not
-// change and the dest-self ITEM_MOVE this handler states IS the picker's take.
-// Every refusal below therefore refuses for EVERYONE, destroying nothing to
-// match a take that never happened, and a named id the host does not have means
-// "not my entity" — there is no section+distance fallback. shared_id == 0 is
-// unreachable from any build the handshake admits; the tripwire below names it.
+// A pickup is a possession change keyed on SHARED id, ROUTED before any local
+// take — the dest-self ITEM_MOVE this handler states IS the picker's take, so
+// every refusal below refuses for EVERYONE. shared_id==0 is unreachable.
 
 void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
 {
@@ -620,11 +595,10 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     CSE_Abstract* se = alife->objects().object(static_cast<u16>(shared_id), true);
     if (!se)
     {
-        // A thrown missile is the fake missile — spawned straight onto the
-        // server by spawn_fake_missile, never registered in alife — and the
-        // host's own thrown bolt is retrievable for ~45 s. Resolve it the way
-        // vanilla's pickup did, through the server entity, which is what
-        // GE_OWNERSHIP validates against anyway.
+        // A thrown missile is spawned straight onto the server by
+        // spawn_fake_missile, never registered in alife — the host's own
+        // thrown bolt stays retrievable for ~45s. Resolve it through the
+        // server entity, same as GE_OWNERSHIP validates against.
         se = xrr_server_entity(static_cast<u16>(shared_id));
     }
     if (!se)
@@ -655,16 +629,15 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     CSE_ALifeDynamicObject* best = smart_cast<CSE_ALifeDynamicObject*>(se);
     if (!best) return;
 
-    // Colocation. id + class + section can all agree by ACCIDENT — a peer's
-    // bootstrap loadout sits on numbers the host handed to unrelated entities —
-    // and such a collision would move an unrelated host item into the sender's
-    // avatar. A genuine pickup is always colocated, so the radius only has to
-    // reject gross mismatches, not adjudicate near-ties. The live object is
-    // resolved unconditionally: m_bOnline is meaningless on an entity alife never
-    // held, and its o_Position is the throw origin, metres from the resting spot.
+    // Colocation: id + class + section can agree by ACCIDENT (a peer's
+    // bootstrap loadout sits on numbers the host gave unrelated entities),
+    // which would move an unrelated host item. A genuine pickup is always
+    // colocated, so the radius only needs to reject gross mismatches.
     CObject* live = Level().Objects.net_Find(static_cast<u16>(best->ID));
     {
         constexpr float NAMED_ID_MATCH_DIST_SQ = 16.f * 16.f;
+        // live first: o_Position is the spawn pos and goes stale the moment
+        // anything carries or moves the item.
         Fvector host_pos = live ? live->Position() : best->o_Position;
         const Fvector pickup_pos{x, y, z};
         const float   d2 = pickup_pos.distance_to_sqr(host_pos);
@@ -678,23 +651,18 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     }
 
     // No sender exclusion: the picker predicted nothing, so the ITEM_MOVE the
-    // ownership seam states IS its take.
-    //
-    // `live` stands beside m_bOnline because it states the real precondition:
-    // Process_event_ownership validates both ends against live client objects
-    // (is_object_valid_on_svclient), and a non-registry entity has no online
-    // flag to consult. Failing it is a REFUSAL, never a destroy — the picker's
-    // feel-deny expires and it retries.
+    // ownership seam states IS its take. `live` stands beside m_bOnline
+    // because Process_event_ownership validates against live client objects,
+    // and failing it is a REFUSAL (picker's feel-deny expires), never a destroy.
     if (avatar_h != 0 && (best->m_bOnline || live))
     {
         const u16 item_id = static_cast<u16>(best->ID);
         if (xrr_transfer_item(item_id, static_cast<u16>(avatar_h), nullptr, nullptr))
         {
-            // A reparent fires no engine take callback, so id-trackers (the
-            // aged-item GC, spawned-artefact tables) would keep the id forever.
-            // Lua fans this out on xrRazom's own xrr_on_peer_item_take rather
-            // than a vanilla take contract — each of those describes an NPC or
-            // the local player, and this taker is neither.
+            // A reparent fires no engine take callback, so id-trackers (aged-
+            // item GC, spawned-artefact tables) would keep the id forever.
+            // Lua fans this out via xrRazom's own xrr_on_peer_item_take, not
+            // a vanilla take contract — this taker is neither NPC nor player.
             lua_pushnumber(L, avatar_h);
             lua_pushnumber(L, item_id);
             if (!xrr_lua_call_safe(L, "xrr_host_on_peer_item_take", 2))
@@ -774,10 +742,9 @@ static void handle_request_inventory()
 }
 
 // ── ITEM_INTENT (delta inventory) ────────────────────────────────────────────
-// Peer-originated per-item ADD / REMOVE / MUTATE, letting the host track the
-// magazine / addon / upgrade / condition / uses mutations the snapshot heartbeat
-// cannot reach in time. Wire layout in
-// docs/xrr_sync_reference.md, "ITEM_INTENT wire layout".
+// Peer-originated per-item ADD / REMOVE / MUTATE, letting the host track
+// magazine / addon / upgrade / condition / uses mutations the snapshot
+// heartbeat cannot reach in time.
 
 // Line cap for the REMOVE no-op diagnostic below — the same shape as the
 // creation/state drop caps in xrr_world_items.cpp. Session-scoped: this is a
@@ -822,14 +789,10 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
         mgr->peer_db().on_item_add(nick.c_str(), pid, it);
         if (item_id != u16(-1) && avatar_id != u16(-1))
         {
-            // Whether the ENTITY is already here decides which half runs. Held —
-            // another channel moved it into the avatar, so this is the record
-            // half alone; without it the item dies with the avatar at the next
-            // transition and the equip channel fallback-spawns a duplicate. Not
-            // held — the peer made it inside its own inventory, so promote it or
-            // the avatar's real inventory falls behind; the promotion writes the
-            // record itself, its entity being still queued. Except a bolt, which
-            // is machine-local, so the promote can only refuse loudly.
+            // Whether the ENTITY is already here decides which half runs. Held
+            // (another channel moved it into the avatar) → record half alone,
+            // else it dies at the next transition. Not held → promote it or the
+            // avatar falls behind — except a bolt, machine-local, refuses loudly.
             if (xrr_avatar_holds_item(avatar_id, item_id))
                 xrr_record_avatar_item(sender_netid, avatar_id, item_id, it);
             else if (!xrr_section_is_bolt(snap.section.c_str()))
@@ -845,11 +808,10 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
         // this becomes a no-op by design.
         if (item_id != u16(-1))
         {
-            // The no-op leg is diagnosed, not silent: it is the expected outcome
-            // when a preceding intent already re-homed the entity (a drop
-            // transfer, a container put), but it is indistinguishable from a
-            // stale id unless something logs — nothing on this path does
-            // otherwise.
+            // The no-op leg is diagnosed, not silent: it's the expected outcome
+            // when a preceding intent already re-homed the entity (drop
+            // transfer, container put), but indistinguishable from a stale id
+            // unless something logs it — nothing else on this path does.
             if (!xrr_destroy_avatar_item(avatar_id, item_id, reason)
                 && avatar_id != u16(-1)
                 && s_inv_remove_noop_lines < XRR_INV_REMOVE_MAX_LINES)
@@ -885,21 +847,17 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
         const bool unknown = pd && pd->inventory.find(pid) == pd->inventory.end();
         if (unknown)
         {
-            // …except that an item ENTERING the inventory is always placed before
-            // its owner is told: CInventory::Take runs Ruck()/Slot()/Belt(), each
-            // firing MUTATE(SLOT|PLACE), and only then OnItemTake, which sends the
-            // ADD. So a mutate for an unknown id is not drift when every field it
-            // carries is one the ADD one message behind it states itself — SLOT,
-            // PLACE and SE_DATA. Dropping those loses nothing; every OTHER field
-            // is a real disagreement and falls through to the detector below.
+            // An item ENTERING inventory is placed before its owner is told:
+            // CInventory::Take fires MUTATE(SLOT|PLACE) before OnItemTake's ADD.
+            // So a mutate for an unknown id naming only SLOT/PLACE/SE_DATA isn't
+            // drift — those the ADD restates. Any other field is real drift.
             if (0 == (mask & ~u16(INV_F_SLOT | INV_F_PLACE | INV_F_SE_DATA)))
                 return;
 
-            // The detector is a host-side CACHE-MISS report, not a repair of the
-            // peer: PeerDb mirrors state the peer owns, so the authority restates
-            // it wholesale. Rate-limited against a burst, and the suppressed
-            // count is carried into the next line — without it a steady stream
-            // and a single event read identically.
+            // A host-side CACHE-MISS report, not a repair of the peer: PeerDb
+            // mirrors state the peer owns, so the authority restates it
+            // wholesale. Rate-limited against a burst; the suppressed count
+            // carries into the next line so a stream reads differently.
             static std::unordered_map<HSteamNetConnection, u32> s_last_recover_ms;
             static std::unordered_map<HSteamNetConnection, u32> s_suppressed;
             const u32 now = Device.dwTimeGlobal;
@@ -936,14 +894,10 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
             xrr_broadcast_item_state(item_id, mask, static_cast<u32>(sender));
         }
 
-        // …and the possession record, the one thing a CROSS-LEVEL transition
-        // re-materialises the avatar from without a gear re-mint; without this,
-        // drift accumulates and the entities come back at their last-mint state.
-        // PeerDb has just applied `diff` under the same shared id, so copying its
-        // entry avoids transcribing the field list a third time — but it cannot
-        // replace the record, its lifetime being the WORLD, not the session.
-        // Gated on the same "no applicable field" test xrr_mutate_avatar_item
-        // uses — snapshot_of() carries neither SLOT nor PLACE.
+        // The possession record is what a CROSS-LEVEL transition re-materialises
+        // the avatar from; without updating it, drift accumulates and entities
+        // come back at last-mint state. Copies PeerDb's just-applied `diff`
+        // rather than replacing it — the record's lifetime is the WORLD, not the session.
         if (item_id != u16(-1) && avatar_id != u16(-1) && pd
             && (mask & ~u16(INV_F_SLOT | INV_F_PLACE)))
         {
@@ -1038,10 +992,9 @@ static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection se
 }
 
 // ── PEER_PUSH ────────────────────────────────────────────────────────────────
-// Host consumes locally if target == my snetid, otherwise relays to the target
-// peer's connection (same routing pattern as the GIVE intent).  Target applies
-// the push to its local actor only when AFK; the next PLAYER_STATE broadcasts
-// the displacement.
+// Host consumes locally if target == my snetid, else relays to the target's
+// connection. Target applies the push to its local actor only when AFK; the
+// next PLAYER_STATE broadcasts the displacement.
 
 static void handle_peer_push(XrrReader& rd)
 {
@@ -1090,12 +1043,9 @@ static void handle_peer_push(XrrReader& rd)
 }
 
 // ── MONEY_TRANSFER ───────────────────────────────────────────────────────────
-// Receive/relay/refund half — the sender already clamped and deducted (see
-// send_money_transfer in xrr_net_manager_send.cpp). Host: credit own actor
-// when it is the target, else relay to the target's connection; a target
-// missing from the registry gets the amount back as kind=refund on the
-// sender's own connection. Registry lookups only — no entity derefs, so a
-// mid-dialog disconnect can't crash the host.
+// Receive/relay/refund half — sender already clamped and deducted (see
+// send_money_transfer). Host credits its own actor when it's the target,
+// else relays; a missing target gets amount back as kind=refund.
 
 static void credit_local_actor_money(u32 amount)
 {
@@ -1186,12 +1136,9 @@ static void handle_money_transfer(lua_State* L, XrrReader& rd, HSteamNetConnecti
 }
 
 // ── ACTOR_SHOTS ──────────────────────────────────────────────────────────────
-// Reliable per-shell fire for a player's dummy — the player counterpart to
-// NPC_SHOTS, routed like PLAYER_STATE. Each receiver resolves the sender's dummy
-// and replays the exact count. The whole chain is native: inventory Action →
-// FireStart → state_Fire for muzzle flash / sound / shells / tracers, bullets
-// damage-free via SendHitAllowed's non-control-actor gate, fire torso pose via
-// g_SetAnimation's eFire case.
+// Reliable per-shell fire for a player's dummy — player counterpart to
+// NPC_SHOTS, routed like PLAYER_STATE. Each receiver resolves the sender's
+// dummy and replays the count through the native FireStart → state_Fire chain.
 static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
                                const xr_vector<u8>& raw)
 {
@@ -1217,13 +1164,9 @@ static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
 }
 
 // ── WPN_STATE_EDGE ───────────────────────────────────────────────────────────
-// The consolidated state edge for the player's held item: one reliable ordered
-// SwitchState transition — CWeapon (reload / GL-toggle / bore) or CMissile
-// (throw edges, sub_state = XRR_WSE_SUB_MISSILE) — carrying vanilla's
-// GE_WPN_STATE_CHANGE payload, routed like ACTOR_SHOTS and applied through
-// OnStateSwitch on the sender's avatar. AI_WEAPON_STATE and the gl_mode absolute
-// survive only as join-seed values. ammo_type/ammo_elapsed/set_next travel for
-// vanilla-shape fidelity but are not applied — the inventory channel owns the mag.
+// Consolidated state edge for the player's held item: one reliable ordered
+// SwitchState transition (CWeapon reload/GL-toggle/bore, or CMissile throw).
+// ammo_type/ammo_elapsed/set_next travel for wire fidelity but aren't applied.
 static void handle_weapon_state_edge(XrrReader& rd, HSteamNetConnection sender,
                                      const xr_vector<u8>& raw)
 {

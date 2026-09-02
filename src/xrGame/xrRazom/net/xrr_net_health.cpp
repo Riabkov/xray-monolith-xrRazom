@@ -27,15 +27,10 @@ namespace
     constexpr float QUAL_T3 = 0.50f;
     constexpr float QUAL_T4 = 0.30f;
 
-    // Stall detection: the symptom we actually care about — link stays "Connected"
-    // but real traffic stops moving. Two independent triggers, because the two
-    // ends of a dying link see different halves of the problem: one end's
-    // backlog can trip while the other's sends are fine and it simply stops
-    // receiving, seeing nothing itself:
-    //   outbound: our reliable backlog climbs and never drains
-    //   inbound:  the remote streams constantly during a live session (player
-    //             state / AI bulk / acks), so multi-second receive silence on a
-    //             "Connected" link means their traffic is being eaten in flight
+    // Stall = link stays "Connected" but real traffic stops. Two independent
+    // triggers because each end sees only its own half of a dying link:
+    // outbound reliable backlog climbs and never drains; inbound, the remote
+    // streams constantly during a session, so receive silence means eaten traffic.
     constexpr int   BACKLOG_BYTES   = 2048;   // pending + sent-unacked reliable
     constexpr u32   STALL_MS        = 3000;
     constexpr float RECV_PPS_FLOOR  = 0.5f;   // below this = effectively silent
@@ -50,11 +45,10 @@ namespace
     };
     std::unordered_map<HSteamNetConnection, ConnState> s_conns;
 
-    // Display list, written by evaluate() (main tick) and read by
-    // xrr_render_net_health() (CLevel::OnRender). Both run on the primary
-    // thread — the engine's secondary thread is the alife update, which never
-    // touches this — so plain data is safe; no synchronisation needed. (The
-    // nameplates atomic guards a Lua-fed value, a different hazard.)
+    // Display list: written by evaluate() (main tick), read by
+    // xrr_render_net_health() (OnRender). Both run on the primary thread —
+    // the alife update thread never touches this — so plain data needs no
+    // synchronisation (unlike the nameplates atomic, which guards a Lua-fed value).
     struct Entry
     {
         int      tier;
@@ -101,15 +95,10 @@ namespace
         return 0;
     }
 
-    // Stall post-mortem into the game log, once per episode. The detailed dump
-    // is GNS's own multi-line report — current route (direct P2P vs which SDR
-    // relay), MTU, loss both ways, send buffer depth. Captured at the moment
-    // the stall trips so the friend's log answers "what was the link doing"
-    // without anyone reproducing it on demand. Reading it:
-    //   pending_reliable climbing while quality ~1.0 → MTU blackhole +
-    //     reliable head-of-line wedge (big packets dropped, keepalives pass)
-    //   route flapping relay↔direct                  → NAT/ICE path death
-    //   ping in the thousands                        → uplink saturation
+    // Stall post-mortem into the game log, once per episode: GNS's own
+    // multi-line report (route, MTU, loss both ways, send buffer depth),
+    // captured at the moment the stall trips. Reading it: backlog climbing
+    // with quality ~1.0 = MTU blackhole; route flapping = NAT/ICE death; ping in thousands = uplink saturation.
     void dump_stall_diagnostics(ISteamNetworkingSockets* sockets,
                                 HSteamNetConnection conn, pcstr label, pcstr reason,
                                 const SteamNetConnectionRealTimeStatus_t& st)
@@ -261,11 +250,9 @@ void set_show(bool on)
 }
 
 // Render hook — called from CLevel::OnRender right after xrr_render_nameplates.
-// Top-center warning text, one line per problematic connection: the peer sees
-// its own host link ("CONNECTION: 1002 ms"), the host sees each affected peer
-// by name ("kulya: 1002 ms") — one name lit = that peer's problem, all names
-// lit = the host's own uplink. Severity-colored, blinking at the top tier.
-// Never touches GNS or Lua from the render slot.
+// One line per problematic connection: peer sees its host link, host sees each
+// affected peer by name (one lit = that peer's problem, all lit = host's own
+// uplink). Never touches GNS or Lua from the render slot.
 void xrr_render_net_health()
 {
     using namespace xrr::nethealth;

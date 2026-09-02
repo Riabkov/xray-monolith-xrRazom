@@ -41,11 +41,9 @@
 #include "entity_alive.h"     // xrr_host_container_held_item (corpse check)
 
 // ── Actor (player) per-shell fire flush (ACTOR_SHOTS) ─────────────────────────
-// Drains the local actor's accumulated shells (note_actor_shot, fed by the
-// CWeaponMagazined::OnShot hook) once per tick into a single reliable ACTOR_SHOTS.
-// Routing mirrors PLAYER_STATE: host fans out to all peers, peer sends to host
-// (which relays to the other peers). Reliable + coalesced = exact shell count on
-// every proxy. No-op when nothing fired.
+// Drains accumulated shells (note_actor_shot, fed by CWeaponMagazined::OnShot)
+// once per tick. Routing mirrors PLAYER_STATE: host fans out, peer sends to host.
+// Reliable + coalesced = exact shell count on every proxy; no-op if nothing fired.
 void XrrNetManager::flush_actor_shots()
 {
     if (m_pending_actor_shots == 0) return;
@@ -60,11 +58,10 @@ void XrrNetManager::flush_actor_shots()
     send_up_or_fanout(XrrMsgType::ACTOR_SHOTS, w.buf);
 }
 
-// Engine-bridge sender for the consolidated weapon-state edge. The caller
-// (CWeapon::SwitchState) has already applied the ParentIsLocalActor + active-item
-// + allowlist gate, so this just wraps the wire + routing. Reliable + ordered
-// (send_up_or_fanout → the same reliable GNS channel PLAYER_EQUIPPED rides, so
-// the equip that draws a weapon and a state edge for it can't reorder).
+// Engine-bridge sender for the weapon-state edge. Caller (CWeapon::SwitchState)
+// already applied the ParentIsLocalActor + active-item + allowlist gate; this just
+// wraps wire + routing. Reliable + ordered on the same channel PLAYER_EQUIPPED
+// rides, so the equip and its state edge can't reorder.
 void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
                                       u8 ammo_elapsed, u8 set_next)
 {
@@ -82,11 +79,9 @@ void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
 }
 
 // ── Difficulty re-push (mid-game host settings change) ───────────────────────
-// Gameplay/economy difficulty is a session rule: the peer's options sections are
-// blocked by xrr_patch_difficulty, so the host's values are the only source.
-// Re-sends the JOIN_DIFFICULTY blob (whole diff_game/diff_eco tables + trader
-// condition override) to every ready peer — the peer applies it through the
-// same OnJoinDifficulty handler the join bulk uses.
+// Difficulty is a session rule: peer options are blocked by xrr_patch_difficulty,
+// so host values are the only source. Re-sends the JOIN_DIFFICULTY blob to every
+// ready peer; applied through the same OnJoinDifficulty handler the join bulk uses.
 void XrrNetManager::resync_difficulty()
 {
     if (!m_is_host || !is_session_active() || !m_L) return;
@@ -144,11 +139,10 @@ void XrrNetManager::send_rpc_to(u64 netid, XrrMsgType type, const xr_vector<u8>&
             return;
         }
     }
-    // Unknown netid = the message is DROPPED. Silently, until now — which makes
-    // a genuinely lost payload indistinguishable from a delivered one. It is a
-    // real possibility for anything sent across a peer's own level teardown
-    // (the save-load gear bundle is sent ~3 s after its detach notice), so say
-    // so rather than leaving the next investigation to infer it from absence.
+    // Unknown netid = message DROPPED. Logged because it's a real possibility for
+    // anything sent across a peer's own level teardown (e.g. save-load gear bundle
+    // sent ~3s after its detach notice) — silence would make a lost payload
+    // indistinguishable from a delivered one in the next investigation.
     Msg("![xrRazom] send_rpc_to: no connected peer %llu — msg 0x%02X dropped (%u bytes)",
         netid, (u32)static_cast<u8>(type), (u32)payload.size());
 }
@@ -306,13 +300,10 @@ void XrrNetManager::rpc_radio_channel_state(u8 channel, u8 kind, pcstr name)
     send_rpc_all(XrrMsgType::RADIO_CHANNEL_STATE, w.buf);
 }
 
-// Dynamic tasks keep their generated parameters (radio frequency, target map, item
-// sections) in the actor pstor under the task_id key — written host-side by the
-// task's on_init effect while the offer is built. The peer's give_task replays the
-// task but never runs that effect, so its title/description functors
-// (task_functor.general_fate_name & friends) find no var and render an EMPTY name.
-// Ship the host's entry with the task; this is the same data JOIN_ACTOR_PSTOR
-// carries.
+// Dynamic tasks keep generated params (radio freq, target map, item sections) in
+// the actor pstor under task_id, written by the task's on_init effect. Peer's
+// give_task never runs that effect, so title/descr functors find no var and
+// render EMPTY — ship the host's pstor entry with the task (same data as JOIN_ACTOR_PSTOR).
 static void write_task_pstor_var(XrrWriter& w, pcstr task_id)
 {
     lua_State* L = task_id ? ai().script_engine().lua() : nullptr;
@@ -345,11 +336,10 @@ void XrrNetManager::rpc_get_task(pcstr task, u32 giver_id, u16 stage, u32 target
     w.w_u8(0);  // state=0 means "in progress / newly acquired"
     w.w_u32(anchor);  // peer-mirrorable anchor for host's current_target; 0 = no target
     XrrJoinSync::write_task_shadow_meta(w, anchor);
-    // The host's already-resolved text. Without it the peer re-runs the task's
-    // title/descr functors against its own machine-local state — wrong for any
-    // functor that reads what only the giving machine has, and nil for some,
-    // which reaches CGameTask::SetTitle_script as a NULL pcstr. "" means the
-    // host had none either; the peer's functor wrap floors it.
+    // The host's already-resolved text: without it, the peer re-runs title/descr
+    // functors against its own machine-local state, which reads wrong or nil for
+    // functors that depend on the giving machine (CGameTask::SetTitle_script gets
+    // a NULL pcstr). "" means the host had none either; the peer's wrap floors it.
     w.w_str(title ? title : "");
     w.w_str(descr ? descr : "");
     write_task_pstor_var(w, task);
@@ -538,11 +528,10 @@ void XrrNetManager::rpc_peer_var_push(u64 peer_netid, pcstr key, pcstr value)
     send_rpc_to(peer_netid, XrrMsgType::PEER_VAR, w.buf);
 }
 
-// PEER_DISGUISE — peer reports a disguise community change to the host (which
-// re-applies it to the peer's proxy). v1 is peer→host only: the host's own
-// disguise affects its real NPCs natively, so there's nothing to send for it,
-// and multi-peer mirror cosmetics are deferred to v2. No-op off a session so
-// vanilla/solo behaviour is byte-for-byte unchanged.
+// PEER_DISGUISE — peer reports a disguise community change to the host, which
+// re-applies it to the peer's proxy. v1 is peer→host only: host's own disguise
+// affects its real NPCs natively; multi-peer mirror cosmetics deferred to v2.
+// No-op off a session so vanilla/solo behaviour is byte-for-byte unchanged.
 void XrrNetManager::rpc_peer_disguise_report(pcstr community, bool is_disguised)
 {
     if (is_host()) return;              // host disguise is native; v2 handles mirrors
@@ -639,11 +628,10 @@ void XrrNetManager::rpc_peer_disguise_input(u8 item_factor, u8 spike)
     send_to_host_unreliable(XrrMsgType::PEER_DISGUISE_INPUT, w.buf);
 }
 
-// DISGUISE_EXPOSE — host tells the owning peer its disguise was seen through. The
-// host has already reverted the proxy community + applied the faction-matrix hits;
-// the peer runs the LOCAL half of vanilla expose_actor (revert actor community,
-// reputation hit, banner). Reliable — a missed exposure would desync the peer's
-// disguise state from the host's.
+// DISGUISE_EXPOSE — host tells the owning peer its disguise was seen through. Host
+// already reverted the proxy community + applied faction-matrix hits; peer runs the
+// LOCAL half of vanilla expose_actor (community revert, reputation hit, banner).
+// Reliable — a missed exposure would desync the peer's disguise state from host's.
 void XrrNetManager::rpc_disguise_expose(u64 peer_netid, u8 is_enem, s32 rep_hit,
                                         pcstr npc_community)
 {
@@ -834,11 +822,10 @@ void XrrNetManager::rpc_rf_bind(const char* blob, size_t blob_len)
 void XrrNetManager::rpc_emission_psy(bool is_psy, bool active, u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s,
                                      u32 delta, u32 ay, u32 amo, u32 ad, u32 ah, u32 ami, u32 as)
 {
-    // Two independent halves. The inited_time anchor (y..s) resumes a running
-    // emission at the host's phase; the schedule (delta + the last_*_time anchor
-    // ay..as) is the countdown to the next one and ships even at rest — ay == 0
-    // means "no schedule". Components only (no clock arithmetic) — generate_time()
-    // can't take a negative second offset.
+    // Two independent halves: inited_time anchor (y..s) resumes a running emission
+    // at the host's phase; schedule (delta + last_*_time anchor ay..as) is the
+    // countdown to the next one, ships even at rest (ay==0 = no schedule).
+    // Components only, no clock arithmetic — generate_time() rejects negative offsets.
     XrrWriter w;
     w.w_bool(is_psy);
     w.w_bool(active);
@@ -969,14 +956,10 @@ void XrrNetManager::rpc_weather_changed(bool changed)
     send_rpc_all(XrrMsgType::WEATHER_SYNC, w.buf);
 }
 
-// True when the PEER is applying a condlist section that runs a host-only spawn
-// effect whose section also sets a self-latch +info. The story-effects layer
-// raises the flag inside pick_section and the info sync runs synchronously from
-// give_info_portion, so it is current here. Such a latch guards an effect the
-// HOST re-derives itself; syncing it back lets the peer's near-actor restrictor
-// close the host's `-info` gate before its distance-throttled one spawns. Only
-// these sections: the peer→host sync otherwise carries peer-only world state to
-// host restrictors that are not peer-aware, so it cannot be dropped wholesale.
+// True when the PEER applies a condlist section with a host-only spawn effect
+// that also self-latches +info (flag set in pick_section, current when
+// give_info_portion's sync runs). Lets the peer's restrictor close the host's
+// -info gate before its own throttled spawn — limited to these sections only.
 static bool xrr_peer_suppress_condlist_info()
 {
     lua_State* L = ai().script_engine().lua();
@@ -988,10 +971,9 @@ static bool xrr_peer_suppress_condlist_info()
 }
 
 // ── Info-portion channel diagnostics (see decl in xrr_net_manager.h) ─────────
-// Bounded output by construction: per-name 10s logging window (3 lines, 10 when
-// the talk window is open — those arrivals are the click-breaking ones), excess
-// collapsed into one summary line on the next event after rollover; oscillation
-// warning at >=4 events per name in 5s, muted 60s per name after firing.
+// Bounded by construction: per-name 10s window (3 lines, 10 while the talk window
+// is open — those are the click-breaking arrivals), excess collapsed to one summary
+// line on rollover; oscillation warning at >=4 events/name in 5s, muted 60s after.
 namespace
 {
     struct InfoPDiagRec
@@ -1160,11 +1142,10 @@ void XrrNetManager::rpc_player_item_drop(const XrrItemSnapshot& snap, float x, f
     w.w_u32(lvid);
     w.w_u16(gvid);
     w.w_u32(shared_id);
-    // Full item snapshot LAST (variable length). Carries section, condition,
-    // addons, upgrades, ammo AND the per-item se_object blob (from_item captured
-    // it), so the host's materialised world copy is CSE-baked fully-formed —
-    // a bare section+condition wire made every peer-dropped item revert to its
-    // section default on the host (naked weapon after save-load).
+    // Full item snapshot LAST (variable length): section, condition, addons,
+    // upgrades, ammo AND the per-item se_object blob, so the host's materialised
+    // copy is CSE-baked fully-formed. A bare section+condition wire made peer-
+    // dropped items revert to their section default on the host (naked weapon after save-load).
     snap.write(w);
     send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 }
@@ -1328,11 +1309,9 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     if (!actor) return;
 
     // xrRazom: PeerDb tracks ONLY the local player's inventory. CActor::OnItemDrop
-    // fires for a peer avatar too (CXrrPeerAvatar is a CActor, no override), so an
-    // avatar drop would mis-attribute an ITEM_INTENT REMOVE to the peer's PeerDb
-    // (unknown-pid drift-recovery storm). Skip only a KNOWN non-actor owner — at
-    // drop time H_Parent may already be cleared, and a null owner must still fall
-    // through so a legit local drop is never suppressed.
+    // also fires for a peer avatar (CXrrPeerAvatar is a CActor, no override), which
+    // would mis-attribute an ITEM_INTENT REMOVE (unknown-pid drift storm). Skip only
+    // a KNOWN non-actor owner — H_Parent may be cleared at drop time, so null must fall through.
     if (CObject* parent = item->object().H_Parent())
         if (Actor() && parent->ID() != Actor()->ID()) return;
 
@@ -1361,14 +1340,10 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
         }
     }
 
-    // Emptied ammo box (drained by a reload / ammo-type switch) — like the
-    // eatable husk above, the engine ejects the spent box via SetDropManual.
-    // This is inventory churn, not a real ground drop: routing it through the
-    // world-spawn channel made the host materialise a phantom (full, default
-    // box_size) ammo box under the peer that the peer never sees, and the next
-    // switch's OnItemTake fuzzy-pickup then destroyed it — the "box keeps
-    // respawning under the peer on every ammo switch" bug. Skip the world-spawn
-    // channel; just drop the spent box from PeerDb.
+    // Emptied ammo box (drained by reload/ammo-type switch) — engine ejects it via
+    // SetDropManual. Inventory churn, not a ground drop: routing through world-spawn
+    // made the host materialise a phantom full box under the peer, which the next
+    // switch's fuzzy-pickup destroyed ("box respawns on every ammo switch" bug).
     if (CWeaponAmmo* ammo = smart_cast<CWeaponAmmo*>(&item->object()))
     {
         if (ammo->m_boxCurr == 0)
@@ -1378,12 +1353,10 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
         }
     }
 
-    // Trade or container transfer: the item moved to another owner, not onto the
-    // ground. The mark went down just before TransferItem fired the
-    // GE_TRADE_SELL that triggers this OnItemDrop, and that channel's own intent
-    // already carries the move. Skip the DROP, but still emit ITEM_INTENT REMOVE
-    // so PeerDb drops the item — otherwise it lingers there and the peer's next
-    // rejoin restores it to the actor as well as leaving it in the container.
+    // Trade or container transfer: item moved to another owner, not the ground.
+    // Mark went down just before TransferItem's GE_TRADE_SELL triggered this
+    // OnItemDrop; that channel's own intent already carries the move. Skip DROP,
+    // but emit REMOVE — else PeerDb keeps it and rejoin restores it to the actor too.
     if (xrr_is_trade_transfer(obj_id) || xrr_is_container_transfer(obj_id))
     {
         mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
@@ -1399,25 +1372,20 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
         return;
     }
 
-    // The verb is detaching this item from our own actor because the HOST said
-    // so (a gift we sent, now answered; any future host-stated move out of our
-    // inventory). It is a possession change, not a drop — answering with a DROP
-    // intent would ask the host to put on the ground the item it just handed to
-    // someone else. PeerDb still needs the REMOVE: the item has left this peer's
-    // inventory either way.
+    // The HOST is detaching this item from our actor (a gift we sent, now
+    // answered; any future host-stated move out). Possession change, not a drop —
+    // a DROP intent would ask the host to ground the item it just handed to
+    // someone else. PeerDb still needs the REMOVE: it has left our inventory either way.
     if (xrr_verb_is_moving_own_item(obj_id))
     {
         mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
         return;
     }
 
-    // We are DESTROYING this entity ourselves: the detach being answered is the
-    // GE_OWNERSHIP_REJECT the teardown emits on its way out, not a drop, and a
-    // DROP intent would ask the host to ground the very item being destroyed.
-    // The guard is the general predicate rather than a consume-specific mark —
-    // ANY local release of an actor-held item lands here, and a consumed quest
-    // item hits none of the earlier early-outs. No REMOVE is emitted: the release
-    // itself fires xrr_on_alife_actor_item_release, which sends it.
+    // We are DESTROYING this entity: the detach is the GE_OWNERSHIP_REJECT the
+    // teardown emits, not a drop — DROP would ask the host to ground the item being
+    // destroyed. General predicate (not consume-specific): any local release lands
+    // here. No REMOVE emitted — xrr_on_alife_actor_item_release sends it.
     if (xrr_release_in_flight(obj_id))
         return;
 
@@ -1426,35 +1394,26 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     u32 lvid = go ? go->ai_location().level_vertex_id() : 0;
     u16 gvid = go ? go->ai_location().game_vertex_id() : 0;
 
-    // Once on the ground the item is host-authoritative: the host spawns its own
-    // copy below and re-sends it (JOIN_WORLD_ITEMS / ITEM_SPAWN) after
-    // every transition / rejoin. Exclude the local copy from the peer's saves —
-    // otherwise the cross-level transition autosave resurrects it alongside the
-    // host's re-send (ground-item dupe on return). The live CObject's cached
-    // m_server_flags copy is untouched (no respawn happens here), so grenade
-    // Useful()/pickup behaviour is unchanged; xrr_on_actor_item_take restores
-    // the SE flag if this peer picks the item back up.
+    // Once on the ground the item is host-authoritative: host re-spawns it
+    // (JOIN_WORLD_ITEMS/ITEM_SPAWN) after every transition/rejoin. Exclude the local
+    // copy from the peer's saves, or the cross-level autosave resurrects it alongside
+    // the host's re-send (ground-item dupe). xrr_on_actor_item_take restores the flag on pickup.
     if (const CALifeSimulator* alife = ai().get_alife())
         if (CSE_Abstract* se = alife->objects().object(obj_id, true))
             if (CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se))
                 ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 
-    // World-item channel: the id is the SHARED id, so the host
-    // transfers its avatar-held entity out to the world — or, for an item this
-    // peer minted itself, promotes the leased id into one. The full snapshot is
-    // the mandatory refresh applied before the move becomes visible (and the
-    // spawn payload on the promotion arm), so a dropped modified weapon keeps
-    // addons/upgrades/ammo through a host save-load. No host→dropper echo is
-    // needed: the id never changed, so a later ITEM_MOVE / ITEM_REMOVE
-    // for it resolves against our own entity through the handler's identity path.
+    // World-item channel: id is the SHARED id, so host transfers its avatar-held
+    // entity to the world — or promotes a peer-minted leased id into one. Full
+    // snapshot is the mandatory refresh so a dropped modified weapon keeps
+    // addons/upgrades/ammo through a host save-load. No host→dropper echo needed.
     mgr->rpc_player_item_drop(XrrItemSnapshot::from_item(item), pos.x, pos.y, pos.z,
                               lvid, gvid, peer_item_id);
 
-    // Delta-inventory channel: host updates PeerDb entry for this peer.
-    // TRANSFERRED is literal here — the DROP intent rides ahead of this on the
-    // same reliable stream, so by the time the host handles the REMOVE the
-    // entity is re-parented to the world and the handler's parent test makes the destroy
-    // a no-op. Only consumed / depleted still destroy the avatar's copy.
+    // Delta-inventory channel: host updates PeerDb for this peer. TRANSFERRED is
+    // literal — DROP rides ahead on the same reliable stream, so by the time host
+    // handles REMOVE the entity is re-parented to the world and the handler's parent
+    // test makes the destroy a no-op. Only consumed/depleted still destroy the copy.
     mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
 }
 
@@ -1478,37 +1437,29 @@ void xrr_on_actor_item_take(CInventoryItem* item)
     // window, the copy outlives the animation as a phantom in PeerDb.
     if (xrr_section_is_anim_prop(section)) return;
 
-    // xrRazom: PeerDb tracks ONLY the local player's inventory. CXrrPeerAvatar is
-    // a CActor and does NOT override OnItemTake, so CActor::OnItemTake fires for a
-    // peer avatar too — without this owner check the avatar's fallback-spawned
-    // weapon/detector is mis-attributed here as the local peer's item, poisoning
-    // PeerDb and duplicating the host's gear into the peer's inventory on every
-    // rejoin. Same owner guard the mutation bridges use (xrr_actor_owned_item).
+    // xrRazom: PeerDb tracks ONLY the local player's inventory. CXrrPeerAvatar is a
+    // CActor with no OnItemTake override, so this also fires for a peer avatar —
+    // without the owner check its fallback-spawned gear is mis-attributed here,
+    // poisoning PeerDb (duplicated gear on rejoin). Same guard as xrr_actor_owned_item.
     CObject* parent = item->object().H_Parent();
     if (!parent || !Actor() || parent->ID() != Actor()->ID()) return;
 
     const u16 obj_id       = item->object().ID();
     const u32 peer_item_id = static_cast<u32>(obj_id);
 
-    // Entering the actor's inventory: make the SE saveable again. Ground-item
-    // mirrors and re-picked own drops carry flCanSave=FALSE from the world-item
-    // channel (host-authoritative while on the ground); left FALSE, the item
-    // would silently vanish from the peer's own saves (inventory children are
-    // can_save-filtered too). No-op for items that never went through the
-    // ground channel.
+    // Entering the actor's inventory: make the SE saveable again. Ground items
+    // carry flCanSave=FALSE from the world-item channel (host-authoritative while
+    // on the ground); left FALSE, the item silently vanishes from the peer's own
+    // saves. No-op for items that never went through the ground channel.
     if (const CALifeSimulator* alife = ai().get_alife())
         if (CSE_Abstract* se = alife->objects().object(obj_id, true))
             if (CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se))
                 ao->m_flags.set(CSE_ALifeObject::flCanSave, TRUE);
 
-    // This seam does not send TAKE_GROUND: a routed pickup's intent leaves
-    // SendPickUpEvent before any local take (this hook then fires when the
-    // dest-self ITEM_MOVE applies), a local pickup of a peer-local item has
-    // nothing to tell the host, and trade / container / gift acquisitions each
-    // carry their own intent. Their markers remain, read by the drop bridge and
-    // the container arrival hooks. What remains here is ITEM_INTENT ADD, giving
-    // PeerDb the entry with full per-item state — without it anything acquired
-    // mid-session vanishes on the peer's next rejoin.
+    // This seam does not send TAKE_GROUND: a routed pickup's intent already left
+    // via SendPickUpEvent, and trade/container/gift acquisitions carry their own
+    // intent (markers read by the drop bridge / container hooks). What remains here
+    // is ITEM_INTENT ADD — without it, anything acquired mid-session vanishes on rejoin.
     const XrrItemSnapshot snap = XrrItemSnapshot::from_item(item);
     const u8 slot  = static_cast<u8>(std::min(item->CurrSlot(), u16(0xFE)));
     const u8 place = static_cast<u8>(item->CurrPlace());
@@ -1516,13 +1467,9 @@ void xrr_on_actor_item_take(CInventoryItem* item)
 }
 
 // ── Inventory-mutation bridge guard ─────────────────────────────────────────
-// True when item_id is a CInventoryItem parented to the local actor. The
-// mutation seams fire for any inventory owner — actor, NPC, proxy mirror — but
-// PeerDb tracks only the local actor's, so a MUTATE for an NPC item either
-// no-ops host-side or trips the unknown-pid drift recovery. Returns the item so
-// the upgrade bridge can reuse the lookup. Every seam below is symmetric: a PEER
-// reports its own upward as ITEM_INTENT MUTATE, the HOST states its own downward
-// as ITEM_STATE, and without that half a host-side repair never reaches mirrors.
+// True when item_id is a CInventoryItem parented to the local actor. Seams fire
+// for any inventory owner (actor, NPC, mirror), but PeerDb tracks only the
+// actor's — peer reports MUTATE upward, host states ITEM_STATE downward to mirrors.
 static CInventoryItem* xrr_actor_owned_item(u16 item_id)
 {
     CObject* obj = Level().Objects.net_Find(item_id);
@@ -1534,13 +1481,10 @@ static CInventoryItem* xrr_actor_owned_item(u16 item_id)
     return itm;
 }
 
-// The gate above answers "is this mine"; this one answers "is this mine to
-// SAY". They differ for the length of one host-issued verb apply: the peer is
-// then replaying an instruction, and everything the replay writes — the
-// refresh's condition, the slot CInventory::Take assigns — was authored by the
-// host. Reporting it back is noise, and it lands ahead of the ADD that
-// registers the item, which is the false "drift" the recovery resend answers.
-// Inert on the host: only the peer's move verb arms the flag.
+// The gate above answers "is this mine"; this one answers "is this mine to SAY".
+// They differ for one host-issued verb apply: the peer is replaying an instruction
+// authored by the host, so reporting it back is noise that lands ahead of the ADD
+// (false "drift"). Inert on the host: only the peer's move verb arms the flag.
 static CInventoryItem* xrr_own_item_to_voice(u16 item_id)
 {
     if (xrr_verb_applying()) return nullptr;
@@ -1552,12 +1496,10 @@ static CInventoryItem* xrr_own_item_to_voice(u16 item_id)
     return itm;
 }
 
-// Host-only widening of the gate above for the ADDON seams: the host can flip a
-// weapon's addon bitfield while the weapon sits in a BOX or CORPSE, since
-// vanilla Detach fires wherever the weapon lives. Peers mirror both holder
-// classes, so the fact channel must cover them — the actor-owned gate alone
-// drops an in-place GL detach, leaving every peer with the launcher still
-// attached. Live NPCs stay excluded: that class converges on its own channel.
+// Host-only widening of the gate above for ADDON seams: the host can flip a
+// weapon's addon bitfield while it sits in a BOX or CORPSE (vanilla Detach fires
+// wherever the weapon lives). The actor-owned gate alone drops an in-place GL
+// detach, leaving peers with the launcher attached. Live NPCs stay excluded.
 static bool xrr_host_container_held_item(u16 item_id)
 {
     CObject* obj = Level().Objects.net_Find(item_id);
@@ -1609,14 +1551,10 @@ void xrr_on_weapon_reload(u16 weapon_id, u16 new_ammo_elapsed, u8 ammo_type,
         return;
     }
 
-    // A reload commits a pending ammo-type switch (m_set_next_ammoType_on_reload),
-    // so the loaded type can change here too — sync count + type together.
-    //
-    // GL weapons: reloading in grenade mode fills the underbarrel via the same
-    // ReloadMagazine path, but PerformSwitchGL's swap means the new_ammo_elapsed/
-    // ammo_type the engine passed are actually the GL magazine, not the primary.
-    // Recompute both from the live weapon so host PeerDb tracks the true primary
-    // AND the loaded GL grenade — otherwise a "load GL, then transition" loses it.
+    // A reload commits a pending ammo-type switch (m_set_next_ammoType_on_reload) —
+    // sync count + type together. GL weapons: PerformSwitchGL's swap means the
+    // engine-passed new_ammo_elapsed/ammo_type are the GL magazine, not primary —
+    // recompute both from the live weapon or "load GL, then transition" loses it.
     if (CObject* o = Level().Objects.net_Find(weapon_id))
     {
         if (CWeaponMagazinedWGrenade* glw = smart_cast<CWeaponMagazinedWGrenade*>(o))
@@ -1688,9 +1626,8 @@ void xrr_on_weapon_addon_change(u16 weapon_id, u8 new_state)
 
 // ── Engine-bridge: weapon addon attached (CWeaponMagazined::Attach) ─────────
 // SP attach chokepoint — the addon item is DestroyObject'd from the actor's
-// inventory and absorbed into the weapon's addon_state bitfield.  Both deltas
-// need to reach host atomically: addon_state mutation on the weapon and
-// removal of the consumed item.
+// inventory and absorbed into the weapon's addon_state bitfield. Both deltas
+// must reach host atomically: bitfield mutation and removal of the consumed item.
 
 void xrr_on_weapon_addon_attached(u16 weapon_id, u8 new_addon_state,
                                    u16 consumed_item_id)
@@ -1699,11 +1636,10 @@ void xrr_on_weapon_addon_attached(u16 weapon_id, u8 new_addon_state,
     if (!mgr || !mgr->is_session_active()) return;
     if (mgr->is_host())
     {
-        // Only the bitfield: the consumed addon's disappearance rides the
-        // destroy hook (ITEM_REMOVE(DESTROY)) — its container arm covers the
-        // in-box/corpse case the same way the actor/avatar arm covers a player.
-        // Actor-held OR box/corpse-held: an in-place attach onto a weapon
-        // inside a container is the detach seam's mirror image.
+        // Only the bitfield: the consumed addon's disappearance rides the destroy
+        // hook (ITEM_REMOVE(DESTROY)) — its container arm covers in-box/corpse the
+        // same way the actor/avatar arm covers a player. Actor-held OR box/corpse-
+        // held: in-place attach onto a weapon inside a container mirrors the detach seam.
         if (xrr_own_item_to_voice(weapon_id) || xrr_host_container_held_item(weapon_id))
             xrr_broadcast_item_state(weapon_id, INV_F_ADDON_STATE);
         return;
@@ -1715,11 +1651,9 @@ void xrr_on_weapon_addon_attached(u16 weapon_id, u8 new_addon_state,
 }
 
 // ── Engine-bridge: weapon addon detached (CWeaponMagazined::Detach) ─────────
-// The attach seam's mirror image. Just the bitfield: the addon the base class
-// spawns back into the owner is a creation, and both machines already have a
-// channel for that (the peer's OnItemTake → ITEM_INTENT ADD, the host's own
-// creation seam). This is why the SECTION-SWAP detach and the IN-PLACE detach
-// need different plumbing.
+// Mirror of the attach seam. Just the bitfield: the addon spawning back into the
+// owner is a creation, and both machines already have a channel for that (peer's
+// OnItemTake→ADD, host's own creation seam) — SECTION-SWAP and IN-PLACE detach differ here.
 
 void xrr_on_weapon_addon_detached(u16 weapon_id, u8 new_addon_state)
 {
@@ -1782,13 +1716,9 @@ void xrr_on_remaining_uses_changed(u16 item_id, u8 new_uses)
 }
 
 // ── Deferred per-item parts (se_object) resync ──────────────────────────────
-// An item's Lua-side se_object table (per-part condition, mod state) is invisible
-// to the engine item sync, so a plain condition MUTATE leaves it stale on the
-// other machine. The se_save_var wrap routes every item write here, whatever
-// wrote it. The capture is deferred ~100 ms rather than taken at the seam:
-// writers rewrite the table across several calls on one frame, so one capture
-// after they settle is cheaper and correct. Whether a queued id may be voiced is
-// the drain's call, not the enqueue's — the owner of the item decides.
+// The Lua-side se_object table (per-part condition, mod state) is invisible to
+// engine item sync, so a plain condition MUTATE leaves it stale. se_save_var routes
+// every write here, deferred ~100ms to coalesce a frame's rewrites into one capture.
 struct XrrPendingPartsResync { u16 item_id; u32 ready_at_ms; };
 static xr_vector<XrrPendingPartsResync> s_pending_parts_resync;
 
@@ -1817,11 +1747,10 @@ void xrr_tick_pending_parts_resync()
     }
 
     const u32 now = Device.dwTimeGlobal;
-    // Index-based, and each entry is COPIED before it is acted on: capturing a
-    // blob runs Lua (the parts mint), whose se_save_var write re-enters
-    // xrr_enqueue_parts_resync and can reallocate this very vector. The
-    // compaction still holds — write never overtakes read, and an entry appended
-    // mid-pass is simply visited by this pass.
+    // Index-based; each entry is COPIED before acting on it: capturing a blob runs
+    // Lua (the parts mint), whose se_save_var write re-enters xrr_enqueue_parts_resync
+    // and can reallocate this very vector. Compaction still holds — write never
+    // overtakes read; an entry appended mid-pass is simply visited by this pass.
     size_t write = 0;
     for (size_t read = 0; read < s_pending_parts_resync.size(); ++read)
     {
@@ -1831,15 +1760,10 @@ void xrr_tick_pending_parts_resync()
             s_pending_parts_resync[write++] = e;   // not ready — keep
             continue;
         }
-        // Ownership decides the voice. Host: its own inventory OR a box/corpse
-        // item — the same widening xrr_host_container_held_item gives the ADDON
-        // seams, because a peer mirrors both holder classes and cannot evaluate
-        // what it doesn't own.
-        // Peer: its own inventory only; everything else is the host's to state.
-        // The rest drops silently and by design — a live NPC's stock converges
-        // through its own channel, ground items through world-items, and an item
-        // dropped / traded / destroyed inside the defer window has no pid left
-        // (a MUTATE for a gone pid trips host drift-recovery).
+        // Ownership decides the voice. Host: its own inventory OR box/corpse (same
+        // widening as the ADDON seams). Peer: its own inventory only. The rest drops
+        // silently by design — live NPC stock converges via its own channel, ground
+        // items via world-items; a gone pid inside the defer window would trip drift-recovery.
         const u16 id = e.item_id;
         if (mgr->is_host())
         {
@@ -1858,13 +1782,9 @@ void xrr_tick_pending_parts_resync()
 }
 
 // ── Engine-bridge: CInventoryItem condition set ─────────────────────────────
-// Both the Lua chokepoint (discrete=true: workshop / field repair / degrade) and
-// per-shot ChangeCondition (discrete=false) funnel here, as do Anomaly's periodic
-// tickers. A per-item rate-cap keeps all but meaningful jumps (>= 1%) off the
-// wire, so workshop writes propagate and battery drift catches up gradually.
-// The per-part table is NOT queued from here: it moves independently of the
-// condition float — a one-part swap can leave the average below this cap — so
-// the seam that rewrites it queues it instead.
+// The Lua chokepoint (workshop/field repair/degrade), per-shot ChangeCondition,
+// and periodic tickers all funnel here. Rate-capped to jumps >=1% off the wire so
+// workshop writes propagate and drift catches up; per-part table queues separately.
 
 // Session-scoped, cleared by xrr_item_condition_cap_clear() from end_session.
 static std::unordered_map<u16, float> s_item_condition_sent;
@@ -1901,24 +1821,19 @@ void xrr_on_item_condition_set(u16 item_id, float new_condition, bool discrete)
 }
 
 // ── Engine-bridge: alife release for an actor-owned item ────────────────────
-// Walks the alife parent chain so attached scopes (parent = weapon, weapon's
-// parent = actor) still resolve through their carrier. Catches workshop
-// ingredient consumption, depleted toolkits, attached addons, degrade-to-zero
-// — all server-side destructions that bypass CActor::OnItemDrop.
+// Walks the alife parent chain so attached scopes (parent=weapon, weapon's
+// parent=actor) resolve through their carrier. Catches workshop ingredient
+// consumption, depleted toolkits, addons, degrade-to-zero — bypasses OnItemDrop.
 
 void xrr_on_alife_actor_item_release(u16 item_id, u16 parent_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active()) return;
 
-    // Host arm: an alife release is the OTHER way an item dies, and it never
-    // reaches Process_event_destroy — so the destroy hook's container arm
-    // cannot see it. The section-swap detach is exactly this path:
-    // alife_clone_weapon ends in `alife_release(se_obj)` (_g_patches.script),
-    // which destroys the pre-swap weapon inside its container — without this
-    // arm every other machine keeps the old scoped weapon as a ghost next to
-    // the new clone. Same holder set as the destroy hook — players and
-    // containers, never a live NPC.
+    // Host arm: an alife release is the OTHER way an item dies — never reaches
+    // Process_event_destroy, so the destroy hook's container arm can't see it.
+    // Exactly the section-swap detach path (alife_clone_weapon ends in alife_release,
+    // _g_patches.script) — without this arm, other machines keep the old weapon as a ghost.
     if (mgr->is_host())
     {
         xrr_on_host_alife_item_release(item_id, parent_id);
@@ -1945,11 +1860,10 @@ void xrr_on_alife_actor_item_release(u16 item_id, u16 parent_id)
             // degrade-to-zero, absorbed addon, the pre-swap weapon a
             // `menu_scope` detach clones away from) — the entity genuinely died.
             mgr->rpc_inv_item_remove(static_cast<u32>(item_id), XRR_INV_RM_DEPLETED);
-            // The send side of the ghost-tracking question. The host logs the
-            // REMOVE only when it destroys something, so "no line" there was
-            // ambiguous between "never sent" and "arrived and no-op'd"; this
-            // half disambiguates it. Capped — an ammo aggregation pass releases
-            // boxes in bursts.
+            // Send-side of the ghost-tracking question: host logs REMOVE only when
+            // it destroys something, so "no line" there was ambiguous between "never
+            // sent" and "arrived and no-op'd" — this half disambiguates it. Capped:
+            // an ammo aggregation pass releases boxes in bursts.
             static u32 s_release_lines = 0;
             if (s_release_lines < 40)
             {
@@ -2178,13 +2092,9 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
     xrr_mark_send_to_peer_transfer(item_id);
 
     // ── Send BEFORE the local teardown ───────────────────────────────────────
-    // Destroy-then-send destroys the very entity the gift is meant to move: our
-    // GE_DESTROY is processed inline → ITEM_INTENT REMOVE, which reaches the host
-    // AHEAD of this message and finds the item still on our avatar. Sending first
-    // has the host re-parent it, so the REMOVE behind us no-ops.
-    // Host-as-giver EXCEPTION: the transfer and its ITEM_MOVE go FIRST. The host
-    // sends no ITEM_INTENT to itself, and the recipient NEEDS the dest-self
-    // ITEM_MOVE ahead of the gift, or its presence check adopt-squats a copy.
+    // Destroy-then-send destroys the entity the gift is meant to move: our inline
+    // GE_DESTROY → REMOVE would reach the host ahead of this message and find the
+    // item still ours. Host-as-giver EXCEPTION: transfer + ITEM_MOVE go FIRST, or recipient's presence check adopt-squats a copy.
     bool moved = false;
     if (m_is_host)
     {
@@ -2199,11 +2109,9 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
         }
 
         // Host as giver: this IS the shared entity, so hand it to the recipient's
-        // avatar instead of destroying it — same entity, id intact, which is what
-        // lets the recipient keep it. Only a recipient avatar that is not live
-        // falls back to a destroy. The transfer's ownership seam states the
-        // ITEM_MOVE with its per-recipient dest-self rewrite, and fires during the
-        // transfer, so that fact still precedes the gift relay on the same lane.
+        // avatar instead of destroying it — same entity, id intact. Only a non-live
+        // recipient avatar falls back to a destroy. The transfer's ownership seam
+        // states the ITEM_MOVE during the transfer, preceding the gift relay on the same lane.
         const u32 avatar_h = player_dummy_host_id(target_netid);
         if (avatar_h != 0)
             moved = xrr_transfer_item(item_id, static_cast<u16>(avatar_h),
@@ -2220,12 +2128,10 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
         send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
     }
 
-    // HOST ONLY: the host's fallback for a transfer it tried and could not
-    // complete — it owns the entity, so destroying it is its decision to make.
-    // A peer must never land here. It does NOTHING locally, sending the intent
-    // and applying the ITEM_MOVE that comes back; destroying its copy at click
-    // time would leave the giver with no entity for an item it still has to
-    // mirror, and every later fact about that id refused.
+    // HOST ONLY: fallback for a transfer it tried and could not complete — it owns
+    // the entity, so destroying it is its decision. A peer must never land here: it
+    // does NOTHING locally, only sends the intent and applies the returning
+    // ITEM_MOVE — destroying its copy at click time would orphan later facts about that id.
     if (m_is_host && !moved)
     {
         if (const CALifeSimulator* alife_const = ai().get_alife())

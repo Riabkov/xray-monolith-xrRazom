@@ -40,11 +40,10 @@
 // default lives in the cvar block at the top of xrr_player_sync.h; read it
 // before changing this.
 int g_xrr_player_sync_ms = 60;
-// Heartbeat interval: every 8th tick ships the full absolute instead of the
-// delta. Pose ships every tick regardless, so what the heartbeat still buys is
-// a periodic re-statement of the threshold-gated scalars — health, radiation,
-// lean, velocity — which a dropped packet otherwise leaves wrong on the
-// receiver until they next change. Costs ~24 B over a pose packet.
+// Heartbeat interval: every 8th tick ships the full absolute so threshold-gated
+// scalars (health, radiation, lean, velocity) that a dropped packet leaves stale
+// get periodically re-stated — pose already ships every tick regardless. Costs
+// ~24 B over a pose packet.
 static const u32  HEARTBEAT_TICKS = 8;
 static const float YAW_THRESH     = 0.035f; // ~2 deg in radians
 static const float HEALTH_THRESH  = 0.01f;  // normalized 0..1 health (1.0f made the delta unreachable)
@@ -58,23 +57,15 @@ static XrrPlayerSyncState s_player_sync;
 XrrPlayerSyncState& xrr_player_sync_state() { return s_player_sync; }
 
 // ── Helper: derive vtier from actor input intent ────────────────────────────
-// vtier on the wire is informational for player proxies — receivers derive
-// movement_type locally from a NET-deque velocity window in CAI_Stalker::
-// UpdateCL so animation cadence tracks body ground speed exactly. Sender
-// still ships intent so AI broadcast / wire format stays consistent and
-// future receivers (HUD indicators, etc.) have access to player intent.
-//
-// Anomaly's mstate semantics: mcAccel toggled by AF_WALK_TOGGLE — vanilla
-// has it CLEAR for run, SET for walk. isActorAccelerated() resolves the
-// inversion + handles aim/lookout overrides.
+// Informational only — receivers derive movement_type locally from a NET-deque
+// velocity window (CAI_Stalker::UpdateCL) for exact cadence; sender still ships
+// intent for wire compat. mcAccel is inverted (CLEAR=run); isActorAccelerated() resolves that plus aim/lookout overrides.
 
 extern bool isActorAccelerated(u32 mstate, bool ZoomMode);
 
-// Anomaly has two distinct flashlight classes:
-//   • Head torch — CTorch (TORCH_SLOT). NVG also lives in TORCH_SLOT but isn't
-//     a CTorch, so smart_cast filters NVG-only out.
-//   • Hand torch — CFlashlight, CCustomDevice-derived (DETECTOR_SLOT, shared
-//     with detectors which aren't CFlashlight either).
+// Two distinct flashlight classes: head torch (CTorch, TORCH_SLOT — NVG also
+// lives there but isn't CTorch, filtered by smart_cast) and hand torch
+// (CFlashlight, DETECTOR_SLOT — shared with detectors, also filtered by cast).
 // Either or both can be active; mirror torch state is on if either is on.
 static bool xrr_actor_torch_on(CActor* actor)
 {
@@ -125,36 +116,18 @@ static u8 derive_player_vtier_from_intent(CActor* actor)
 }
 
 // ── Helper: body yaw for the wire ─────────────────────────────────────────────
-// Wire convention is the NEGATION of the actor-native r_model_yaw (the XFORM is
-// built with rotateY(-r_model_yaw); the receiver flips it back).
-//
-// Deliberately NOT taken from Direction()/XFORM: that already carries
-// g_Orientate's r_model_yaw_delta strafe lean, and the receiving avatar's own
-// g_Orientate adds its own delta on top from the synced mstate — a strafing peer
-// came out rotated by twice the actor_animation strafe yaw. Normalized because
-// the vehicle-exit path seeds r_model_yaw from the holder camera's unbounded yaw
-// accumulator (Actor.cpp, use_HolderEx detach).
+// Wire is the NEGATION of r_model_yaw (XFORM = rotateY(-r_model_yaw)). NOT taken
+// from Direction()/XFORM: that already carries g_Orientate's strafe-lean delta,
+// which the receiver's own g_Orientate would double. Normalized: vehicle-exit seeds an unbounded yaw accumulator (Actor.cpp, use_HolderEx).
 static float derive_body_yaw(CActor* actor)
 {
     return -angle_normalize_signed(actor->xrr_model_yaw());
 }
 
 // ── Helper: resolve the weapon the avatar should show ─────────────────────────
-// The avatar slings its ACTIVE weapon via strapped_mode (object_handler.cpp
-// weapon_bones: strapped → strap_bone0/1 = back). Three cases:
-//
-//   1. Weapon/grenade in hand → shown in hand (PDA/detector pose flows via
-//      XrrDeviceTorso instead). Remember the slot as the last-held.
-//   2. Mid weapon-switch → ActiveItem is briefly null while the next weapon is
-//      drawn, but GetNextActiveSlot stays set for the whole switch. Show the
-//      INCOMING weapon in hand — NEVER sling here, or the avatar does a spurious
-//      strap/draw "dance" of a different weapon before the switch lands.
-//   3. Genuinely holstered (no pending switch) → sling the LAST weapon held. The
-//      avatar already has that weapon active, so it straps IN PLACE (no switch, no
-//      draw). If the last-held can't be strapped (pistol/knife) nothing is shown —
-//      we never switch to a *different* weapon just to sling it (that was the dance).
-//
-// can_be_strapped() is mandatory: weapon_bones THROW3s on a non-strappable weapon.
+// Avatar slings its ACTIVE weapon via strapped_mode (weapon_bones: strap_bone0/1
+// = back). Mid-switch shows the INCOMING weapon, never slings, to avoid a
+// spurious strap/draw dance. can_be_strapped() is mandatory — weapon_bones THROW3s otherwise.
 struct AvatarWeaponView { CInventoryItem* item = nullptr; u8 slot = NO_ACTIVE_SLOT; bool strapped = false; };
 
 static void remember_inhand_slot(u8 slot)
@@ -250,12 +223,10 @@ u8 derive_player_flags(CActor* actor)
         active = nullptr;
     if (CWeapon* w = smart_cast<CWeapon*>(active))
     {
-        // CWeaponKnife::FireStart() never calls CShootingObject::FireStart() so
-        // bWorking stays false during melee attacks — use GetState() for knives.
-        // Ranged weapons must NOT use GetState()==eFire: the eFire state persists
-        // for the full fire-animation duration after the trigger is released
-        // (~100 ms for MP5 @ 600 RPM), which causes FLAG_FIRING to stay set too
-        // long and turns a single tap on the peer into a short burst on the proxy.
+        // Knives: CWeaponKnife::FireStart() never calls CShootingObject::FireStart(),
+        // so bWorking stays false during melee — use GetState() instead. Ranged
+        // weapons must NOT use GetState()==eFire: it persists ~100 ms after trigger
+        // release (MP5 @600 RPM), turning a single peer tap into a proxy burst.
         bool is_knife = smart_cast<CWeaponKnife*>(w) != nullptr;
         if (w->IsWorking() || (is_knife && (w->GetState() == CWeapon::eFire || w->GetState() == CWeapon::eFire2)))
             flags |= FLAG_FIRING;
@@ -273,11 +244,10 @@ u8 derive_player_flags(CActor* actor)
     }
     else if (smart_cast<CMissile*>(active))
     {
-        // Grenade/bolt in hand — ready pose. Wind-up/swing state no longer
-        // rides this sampled stream: CMissile::SwitchState relays the
-        // eThrowStart/eThrow edges on the reliable, ordered WPN_STATE_EDGE
-        // (XRR_WSE_SUB_MISSILE sentinel), which the avatar replays through its
-        // own native missile machine in real time.
+        // Grenade/bolt in hand — ready pose. Wind-up/swing no longer rides this
+        // sampled stream: CMissile::SwitchState relays eThrowStart/eThrow edges on
+        // the reliable WPN_STATE_EDGE (XRR_WSE_SUB_MISSILE sentinel), replayed by
+        // the avatar's own native missile machine in real time.
         flags |= FLAG_MENTAL_LO;
     }
     else if (active)
@@ -302,10 +272,9 @@ u8 derive_player_flags(CActor* actor)
 // xrr_on_weapon_shot → flush_actor_shots), matching the NPC NPC_SHOTS path.
 
 // ── Helper: wire copy of the actor's movement word ───────────────────────────
-// MovingState() plus xrRazom's own high-bit extensions. BOTH PLAYER_STATE
-// writers must go through this — the delta poll and send_full's join-time
-// absolute — or a joiner receives the extensions cleared and only converges on
-// the next delta that happens to carry AI_FLAGS.
+// MovingState() plus xrRazom's high-bit extensions. Both PLAYER_STATE writers
+// (delta poll, send_full's join absolute) must go through this, or a joiner gets
+// the extensions cleared until the next delta happens to carry AI_FLAGS.
 static u32 derive_player_mstate(CActor* actor)
 {
     u32 mstate = actor->MovingState();
@@ -338,19 +307,10 @@ static u16 compute_player_delta_mask(const XrrPlayerSyncState& st, bool is_heart
 
     u16 mask = 0;
 
-    // Pose ships every tick, moving or not. The receiver's interpolation
-    // pipeline (postprocess_packet → Objects4CrPr → PH_*_CrPr →
-    // make_Interpolation) arms off the PLAYER_PHYS slice, and PHYS is only
-    // coherent paired with AI_POS — so delta-gating position on a threshold
-    // left a STANDING avatar with no interpolation at all, its torso tracking
-    // the camera in raw 60 ms steps. Vanilla MP shipped position in every
-    // update for the same reason. An idle actor now streams the full 70 B pose
-    // packet every tick (~1.2 KB/s at the default period) instead of falling
-    // silent.
-    //
-    // Known gap this does NOT close: make_Interpolation never lerps o_model
-    // (Actor_Network.cpp leaves that line commented out), so a standing turn's
-    // legs still step at send cadence.
+    // Pose ships every tick, moving or not: the receiver's interpolation pipeline
+    // arms off PLAYER_PHYS, which is only coherent paired with AI_POS — delta-
+    // gating position left a standing avatar with no interpolation (camera-
+    // tracked in raw 60ms steps). Known gap: make_Interpolation never lerps o_model, so a standing turn's legs still step at send cadence.
     mask |= AI_POS | AI_YAW | AI_AIM | PLAYER_PHYS;
 
     if (std::fabsf(health - st.health) > HEALTH_THRESH)
@@ -377,11 +337,9 @@ static u16 compute_player_delta_mask(const XrrPlayerSyncState& st, bool is_heart
 }
 
 // ── AFK push detection ───────────────────────────────────────────────────────
-// Local actor walks into another peer's proxy capsule → if contact is sustained
-// for PUSH_CONTACT_MS, send PEER_PUSH(target, dx, dz) so the target peer can
-// nudge its own actor via AddControlVel.  The target's next PLAYER_STATE
-// broadcasts the displacement to everyone naturally.  Receiver-side AFK gate
-// (XRR_PUSH_AFK_MS) lives in the PEER_PUSH handler.
+// Local actor walks into a peer's proxy capsule → sustained contact for
+// PUSH_CONTACT_MS sends PEER_PUSH(target, dx, dz), nudged via AddControlVel;
+// the target's next PLAYER_STATE broadcasts it naturally. AFK gate lives in the PEER_PUSH handler.
 
 static constexpr u32   XRR_PUSH_AFK_MS       = 30000;   // 30 s
 static constexpr float PUSH_DIST_MAX         = 1.2f;    // m (actor + stalker capsule radii + slop)
@@ -482,11 +440,9 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
 }
 
 // ── Shared PLAYER_STATE wire serializer ───────────────────────────────────────
-// Single writer for the per-tick sender AND the join-time send_full so the two
-// can never drift again (send_full used to re-implement this by hand and had
-// already diverged on the velocity source). Writes snetid + mask, then each
-// mask-gated field in canonical wire order — symmetric with the reader in
-// xrr_rpc_player_sync.cpp (handle_player_state).
+// Single writer for the tick sender AND join-time send_full so the two can never
+// drift again (send_full used to hand-reimplement this and diverged on velocity
+// source). Symmetric with the reader in xrr_rpc_player_sync.cpp (handle_player_state).
 struct XrrPlayerStateWire
 {
     Fvector pos{ 0, 0, 0 };
@@ -612,14 +568,10 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     update_afk_counter(actor, st, tick_dt_ms);
     push_detection_tick(actor, mgr, st, tick_dt_ms);
 
-    // Per-tick application of inbound push residual.  PHSimpleCharacter's
-    // ApplyAcceleration normalises the magnitude into one frame of standard
-    // walking force.  The vAccel magnitude only matters for PHMovementControl::
-    // Calculate where it sets SetMaximumVelocity(mAccel / 10) — a cap on the
-    // physics body's speed.  We need this cap to exceed the pusher's walking
-    // speed (~5 m/s) so the target actually outruns the pusher; otherwise both
-    // move forward at walking pace, collision-locked, and the shove is invisible
-    // from the pusher's POV.  PUSH_VEL_CAP=150 → SetMaximumVelocity≈15 m/s.
+    // Per-tick application of inbound push residual. PHSimpleCharacter's
+    // ApplyAcceleration normalises magnitude into one walking-force frame; vAccel
+    // only sets PHMovementControl::Calculate's SetMaximumVelocity(mAccel/10) cap,
+    // which must exceed the pusher's ~5 m/s or the shove is invisible. PUSH_VEL_CAP=150 → ≈15 m/s.
     if (st.push_residual_ms > 0)
     {
         constexpr float PUSH_VEL_CAP = 150.f;
@@ -632,22 +584,10 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
 
     // Read current state
     Fvector pos = actor->Position();
-    // Path C (vanilla-MP pattern): transmit peer's COMMANDED ACCELERATION,
-    // not achieved velocity.  NET_SavedAccel is populated each frame by
-    // g_cl_CheckControls — world-space accel vector derived from input
-    // (mstate_wishful) + camera direction + walk/run/sprint LTX magnitudes.
-    // It is the same accel the local actor feeds to g_Physics → Calculate.
-    //
-    // Why not velocity: when peer's actor is locally blocked (e.g. against
-    // a kinematic mirror crate copy), GetCharacterVelocity collapses to ~0
-    // even though the player is pressing W.  Mirror would receive 0 and have
-    // no force to push host's prop.  Acceleration reflects intent regardless
-    // of whether peer is currently blocked — control_force is constant.
-    //
-    // Wire field name stays "vel" for legacy wire format compatibility; the
-    // receiver (apply_remote_velocity / ai_stalker drive) treats this vector
-    // as ACCELERATION and feeds it directly into CPHMovementControl::Calculate.
-    // Public accessor — NET_SavedAccel is protected.
+    // Path C: ships COMMANDED ACCELERATION (NET_SavedAccel, from g_cl_CheckControls),
+    // not achieved velocity — GetCharacterVelocity collapses to ~0 when the peer is
+    // locally blocked (e.g. a mirror crate) even while pressing W, starving the
+    // push. Wire field stays "vel" for compat; receiver applies it as accel directly into CPHMovementControl::Calculate.
     Fvector vel = actor->GetMovementSpeed();
 
     float body_yaw = derive_body_yaw(actor);
@@ -690,14 +630,10 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     u16 mask = compute_player_delta_mask(st, is_heartbeat, vel, torso_roll, health,
                                          radiation, flags, slot, vtier, mstate);
 
-    // Loss armor for the unreliable delta stream: every packet re-states the
-    // animation word (AI_FLAGS: flags/slot/vtier/mstate, 7 bytes), so a dropped
-    // movement edge heals on the NEXT packet instead of waiting out the
-    // heartbeat with the avatar sliding or running in place. The receive side is
-    // edge-guarded throughout (apply_strap_transition state checks, slot-compare
-    // before Activate), so re-stating is idempotent. Unconditional now:
-    // compute_player_delta_mask ships pose every tick, so the mask is never
-    // empty and there is no quiet stream left to arm against.
+    // Loss armor for the unreliable stream: every packet re-states AI_FLAGS
+    // (flags/slot/vtier/mstate, 7 B) so a dropped movement edge heals on the next
+    // packet instead of waiting out the heartbeat. Receive side is edge-guarded
+    // (idempotent). Unconditional: delta mask now ships pose every tick, never empty.
     mask |= AI_FLAGS;
 
     // Serialize via the shared writer (see write_player_state above).
@@ -791,11 +727,10 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
     ws.vtier  = s_player_sync.vtier;
     ws.mstate = derive_player_mstate(actor);
 
-    // Weapon-state join-seed absolute: the steady-state stream no longer carries
-    // AI_WEAPON_STATE (it moved to the reliable WPN_STATE_EDGE), so a peer joining
-    // while this actor is mid-reload / in a non-idle weapon state needs the current
-    // GetState()+GetReloadState() here as a one-shot. The receiver applies it via
-    // apply_weapon_state; a non-reload state is a harmless no-op on the fresh avatar.
+    // Weapon-state join-seed: steady-state no longer carries AI_WEAPON_STATE
+    // (moved to reliable WPN_STATE_EDGE), so a peer joining mid-reload needs the
+    // current GetState()+GetReloadState() as a one-shot, applied via
+    // apply_weapon_state — a non-reload state is a harmless no-op on the fresh avatar.
     ws.weapon_state = ws.weapon_substate = 0;
     if (CWeapon* aw = smart_cast<CWeapon*>(actor->inventory().ActiveItem()))
     {
@@ -844,17 +779,15 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
         Msg("[xrRazom][player-sync] send_full to host (reliable)");
     }
 
-    // Join-time equipped sync — fire a full PLAYER_EQUIPPED so the receiver
-    // gets visual/outfit/weapon/slot AND the bitfield-style state (addon_state,
-    // fire_mode_index, gl_mode, detector_sec, torch_on/torch_sec) that
-    // poll_equipped only emits on change. Without this, a peer joining with
-    // any of those already non-default would never broadcast the initial state.
+    // Join-time equipped sync: fires a full PLAYER_EQUIPPED so the receiver gets
+    // visual/outfit/weapon/slot AND the bitfield state (addon/fire-mode/gl/
+    // detector/torch) that poll_equipped only emits on change — without this, a
+    // peer joining with any of those already non-default never broadcasts it.
     {
-        // Same resolution as poll_equipped: the in-hand weapon/grenade, or the
-        // slung weapon when holstered / holding a PDA (so a join-while-holstered
-        // shows the weapon on the back immediately, not weaponless). PDAs are
-        // filtered out by resolve (their pose flows through detector_sec).
-        // visual/armor are read live inside send_equipped.
+        // Same resolution as poll_equipped: in-hand weapon/grenade, or the slung
+        // weapon when holstered/holding a PDA (join-while-holstered shows it
+        // immediately, not weaponless). PDAs are filtered out (pose flows via
+        // detector_sec); visual/armor are read live inside send_equipped.
         xr_string        weapon_sec;
         AvatarWeaponView wv          = resolve_avatar_weapon(actor);
         u8               active_slot = wv.slot;
@@ -896,11 +829,10 @@ static xr_string read_active_detector_section(CActor* actor)
         if (hud && hud->GetState() != CHUDState::eHidden)
             return binoc->object().cNameSect().c_str();
     }
-    // PDA pose source for the torso machine. Detect via ActiveItem() rather than
-    // ItemFromSlot(PDA_SLOT): the equipped PDA is the active item when open, and a
-    // PDA looted from the ruck is also ActiveItem() but never occupies PDA_SLOT
-    // (the equipped PDA holds it). ensure_detector maps any "pda" section to
-    // XrrDeviceTorso::ePDA — left-hand dev_pda model + pda torso anims.
+    // PDA pose source for the torso machine. Detect via ActiveItem(), not
+    // ItemFromSlot(PDA_SLOT): a PDA looted from the ruck is ActiveItem() but never
+    // occupies PDA_SLOT (the equipped PDA holds it). ensure_detector maps any
+    // "pda" section to XrrDeviceTorso::ePDA (left-hand dev_pda model + torso anims).
     if (PIItem active = actor->inventory().ActiveItem())
     {
         // Read the section off the CInventoryItem (active->object() is
@@ -989,11 +921,10 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     if (!mgr || !mgr->is_session_active()) return;
     if (!g_pGameLevel) return;  // session may be active before/after a level
 
-    // 4 Hz throttle: the poll builds half a dozen section strings and
-    // runs several smart_casts — per-frame was pure waste for changes that
-    // happen at human speed. Poll-based = last-state-wins, so the throttle
-    // changes detection latency (≤250 ms, imperceptible on a REMOTE avatar),
-    // never correctness.
+    // 4 Hz throttle: the poll builds several section strings and smart_casts —
+    // per-frame was waste for changes at human speed. Poll-based = last-state-
+    // wins, so the throttle only changes detection latency (≤250 ms, imperceptible
+    // on a remote avatar), never correctness.
     {
         auto& stt = s_player_sync;
         const u32 now = Device.dwTimeGlobal;
@@ -1022,11 +953,10 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     if (PIItem helm = actor->inventory().ItemFromSlot(HELMET_SLOT))
         helmet_sec = helm->object().cNameSect().c_str();
 
-    // The weapon channel shows the in-hand weapon/grenade, OR — when the peer is
-    // holstered or holding a PDA/detector — the weapon slung on the back (see
-    // resolve_avatar_weapon). The PDA's own left-hand pose still flows through
-    // detector_sec → XrrDeviceTorso::ePDA independently. A stalker can't hold a
-    // PDA as a weapon, so PDAs are never routed here (resolve filters them out).
+    // The weapon channel shows the in-hand weapon/grenade, or — holstered/holding
+    // a PDA/detector — the slung weapon (see resolve_avatar_weapon). The PDA's own
+    // left-hand pose flows through detector_sec → XrrDeviceTorso::ePDA
+    // independently; a stalker can't hold a PDA as a weapon, so it's never routed here.
     AvatarWeaponView wv = resolve_avatar_weapon(actor);
     CInventoryItem* witem = wv.item;
     u8              slot  = wv.slot;
@@ -1043,9 +973,8 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
 
         // Slot/active-item race guard: holster/equip is async, so GetActiveSlot()
         // can update before ActiveItem() catches up (or vice versa). Sending now
-        // produces (weapon, slot) pairs the peer can't satisfy. Wait for the next
-        // tick when they're consistent. (Slung weapons come from ItemFromSlot(slot)
-        // so this holds for them by construction.)
+        // would send a (weapon, slot) pair the peer can't satisfy — wait for the
+        // next consistent tick. (Slung weapons hold by construction via ItemFromSlot.)
         if (slot > 0)
         {
             PIItem slot_item = actor->inventory().ItemFromSlot(slot);
@@ -1073,10 +1002,9 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     xr_string torch_sec = "device_torch";
 
     // First valid poll seeds the baseline without sending — actor spawn already
-    // pushes initial state through xrr_player_sync_send_full. A pending
-    // equipped_force_send (post-restore) falls through to the send below:
-    // send_full's snapshot predates the restore, so seeding silently here
-    // would leave the pre-restore (naked) state as the last one on the wire.
+    // pushed initial state via xrr_player_sync_send_full. A pending
+    // equipped_force_send (post-restore) falls through to send below: send_full's
+    // snapshot predates the restore, so seeding silently would leave pre-restore state on the wire.
     if (!st.equipped_baseline_valid)
     {
         st.last_visual           = visual;
@@ -1105,11 +1033,10 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     bool torch_changed      = (st.last_torch_on         != torch_on)
                            || (st.last_torch_sec        != torch_sec);
 
-    // gl_mode is deliberately NOT a send trigger: a pure GL toggle rides the
-    // reliable WPN_STATE_EDGE (eSwitch) now, not a PLAYER_EQUIPPED resend — that
-    // per-equip gl_mode absolute retired to avoid two channels for one event. The
-    // current gl_mode is still WRITTEN into every equip snapshot send_equipped
-    // builds (join-seed + reconcile absolute); it just no longer triggers one.
+    // gl_mode is deliberately NOT a send trigger: a pure GL toggle now rides the
+    // reliable WPN_STATE_EDGE (eSwitch), not a PLAYER_EQUIPPED resend — retired to
+    // avoid two channels for one event. It's still WRITTEN into every equip
+    // snapshot (join-seed + reconcile absolute); it just no longer triggers a send.
     if (!st.equipped_force_send
         && !visual_changed && !outfit_changed && !helmet_changed && !weapon_changed
         && !slot_changed && !addon_changed && !detector_changed
@@ -1137,10 +1064,9 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
 }
 
 // ── Inventory snapshot (peer → host) ────────────────────────────────────────
-// Recovery / rekey channel only after the delta-arch landed: fires once
-// post-restore (XrrPendingRestore flips inv_force_send) and on host's
-// REQUEST_INVENTORY when MUTATE for an unknown pid is detected.  No
-// periodic heartbeat — ITEM_INTENT carries every per-item change live.
+// Recovery/rekey channel only, post delta-arch: fires once post-restore
+// (XrrPendingRestore flips inv_force_send) and on host's REQUEST_INVENTORY when
+// MUTATE for an unknown pid is detected. No periodic heartbeat — ITEM_INTENT carries every per-item change live.
 
 static void send_inventory_snapshot(XrrNetManager* mgr)
 {
@@ -1162,11 +1088,10 @@ static void send_inventory_snapshot(XrrNetManager* mgr)
         pcstr sec = pi->object().cNameSect().c_str();
         if (!sec || !sec[0]) continue;
 
-        // Canonical capture — XrrItemSnapshot::from_item owns the per-field
-        // semantics (incl. the GL/primary magazine swap re-read and the
-        // se_object blob). Only the wire ORDER here is PLAYER_INVENTORY-
-        // specific (v4 layout: id + count + slot/place inline), so fields are
-        // written manually from the snapshot.
+        // Canonical capture — XrrItemSnapshot::from_item owns per-field semantics
+        // (incl. GL/primary magazine swap re-read and the se_object blob). Only
+        // the wire ORDER here is PLAYER_INVENTORY-specific (v4: id+count+
+        // slot/place inline), so fields are written manually from the snapshot.
         const XrrItemSnapshot snap = XrrItemSnapshot::from_item(pi);
         const bool is_ammo = smart_cast<CWeaponAmmo*>(&pi->object()) != nullptr;
         const u16  count   = is_ammo ? snap.ammo_count : u16(1);
@@ -1263,24 +1188,9 @@ void xrr_player_quickslots_poll(XrrNetManager* mgr)
 }
 
 // ── Engine bridge: local actor consumed an item → mirror as a peer animation ──
-// Called from CInventory::Eat, right after the Actor()->callback(eUseObject)
-// dispatch — the sole engine emitter of the actor_on_item_use script callback.
-// Fires for the LOCAL actor only (Eat gates on Actor()->m_inventory == this),
-// on both host and peer; rpc_peer_anim_item fans the played torso animation out
-// to every peer's proxy of this player (byte-identical to the former Lua
-// XrrPlayers():SendPeerAnimItem path).
-//
-// Verbatim promotion of the former Lua actor_on_item_use handler
-// (xrr_callbacks.script) plus its IsFood/IsTablets/… classifier helpers
-// (xrr_core.script) — both single-use for this feature and now deleted. The
-// classification reads the config "kind" field + section-name substrings; each
-// substring is metacharacter-free, so strstr faithfully ports Lua's
-// string.find/match. The if/else order is load-bearing: IsTablets precedes
-// the other i_medical branches, and the bare i_medical branch is the
-// catch-all last. ONE deliberate departure from the Lua chain: IsCigar now
-// precedes IsDrink — every vanilla smokable (cigar*, cigarettes*) is
-// kind=i_drink, so the ported drink-first order meant the smoke anim never
-// actually played.
+// Called from CInventory::Eat (LOCAL actor only — Eat gates on m_inventory==this);
+// rpc_peer_anim_item fans the torso animation to every peer's proxy. Branch order
+// below is load-bearing: IsTablets precedes the other i_medical branches, and IsCigar precedes IsDrink (every smokable is kind=i_drink) or the smoke anim never plays.
 void xrr_on_actor_item_use(pcstr section)
 {
     XrrNetManager* mgr = XrrNetManager::get();
