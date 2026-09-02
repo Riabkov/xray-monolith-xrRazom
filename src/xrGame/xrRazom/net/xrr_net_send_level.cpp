@@ -207,7 +207,7 @@ void XrrNetManager::send_show_start(u64 peer_netid, pcstr level_name,
 void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
                                       float x, float y, float z, u32 lvid, u32 gvid)
 {
-    if (!m_client.is_connected()) return;
+    if (!m_link.is_peer_connected()) return;
 
     // Get current weapon info for initial sync
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
@@ -239,7 +239,7 @@ void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
     // peer's generator has never allocated. Host mints the ID lease above it.
     // Known here because CLIENT_READY always follows the world bootstrap.
     w.w_u16(static_cast<u16>(xrr::idspace::peer_virgin_frontier_block()));
-    m_rpc.send_reliable(m_client.connection(), XrrMsgType::CLIENT_READY, w.buf);
+    m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::CLIENT_READY, w.buf);
     Msg("[xrRazom] ClientReady sent: visual=%s faction=%s pos=(%.1f,%.1f,%.1f) lvid=%u gvid=%u weapon=%s slot=%u",
         visual, faction, x, y, z, lvid, gvid, weapon_section.c_str(), active_slot);
 }
@@ -255,7 +255,7 @@ void XrrNetManager::on_local_actor_net_spawned()
     // it also re-arms a fresh solo/host actor.
     m_host_auto_attempted = false;
 
-    if (!m_client.is_connected())  return;  // solo or host — nothing to send
+    if (!m_link.is_peer_connected())  return;  // solo or host — nothing to send
 
     if (has_pending_join())
     {

@@ -178,8 +178,8 @@ void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& paylo
 {
     if (m_is_host)
         send_rpc_all_except(originator, type, payload);
-    else if (m_client.is_connected())
-        m_rpc.send_reliable(m_client.connection(), type, payload);
+    else if (m_link.is_peer_connected())
+        m_rpc.send_reliable(m_link.host_conn(), type, payload);
 }
 
 // ── NPC_HIT_PEER: host relays NPC hit on player proxy → owning peer ──────────
@@ -217,7 +217,7 @@ void XrrNetManager::send_peer_anim(pcstr motion, u8 flags, float duration, pcstr
     // up on the other machine cannot be told from one that was never sent.
     const char* drop = m_is_host
         ? (ready_conns().empty()   ? " [DROPPED: no ready peer]" : "")
-        : (m_client.is_connected() ? "" : " [DROPPED: not connected]");
+        : (m_link.is_peer_connected() ? "" : " [DROPPED: not connected]");
     Msg("%s[xrRazom][peer-anim] send '%s' flags=0x%02X dur=%.2f item='%s' snd='%s'%s",
         drop[0] ? "!" : "", motion ? motion : "", (u32)flags, duration,
         item_section ? item_section : "", sound ? sound : "", drop);
@@ -536,7 +536,7 @@ void XrrNetManager::rpc_peer_var_push(u64 peer_netid, pcstr key, pcstr value)
 void XrrNetManager::rpc_peer_disguise_report(pcstr community, bool is_disguised)
 {
     if (is_host()) return;              // host disguise is native; v2 handles mirrors
-    if (!m_client.is_connected()) return;
+    if (!m_link.is_peer_connected()) return;
 
     XrrWriter w;
     w.w_u8(is_disguised ? 1 : 0);
@@ -551,7 +551,7 @@ void XrrNetManager::rpc_peer_disguise_report(pcstr community, bool is_disguised)
 void XrrNetManager::rpc_peer_faction_change(pcstr community)
 {
     if (is_host()) return;
-    if (!m_client.is_connected()) return;
+    if (!m_link.is_peer_connected()) return;
 
     XrrWriter w;
     w.w_str(community ? community : "");
@@ -577,7 +577,7 @@ void XrrNetManager::rpc_host_faction_set(HSteamNetConnection conn, pcstr communi
 // rename directly (xrr_request_name_change routes it), never through this.
 void XrrNetManager::rpc_request_name_change(pcstr new_name)
 {
-    if (is_host() || !m_client.is_connected()) return;
+    if (is_host() || !m_link.is_peer_connected()) return;
 
     XrrWriter w;
     w.w_u8(XRR_NAME_REQUEST);
@@ -621,7 +621,7 @@ void XrrNetManager::rpc_send_name_change_reject(HSteamNetConnection conn, u8 rea
 void XrrNetManager::rpc_peer_disguise_input(u8 item_factor, u8 spike)
 {
     if (is_host()) return;
-    if (!m_client.is_connected()) return;
+    if (!m_link.is_peer_connected()) return;
 
     XrrWriter w;
     w.w_u8(item_factor);
@@ -1166,8 +1166,8 @@ void XrrNetManager::request_entity_despawn(u16 se_id)
 {
     XrrWriter w;
     w.w_u32(se_id);
-    if (!m_is_host && m_client.is_connected())
-        m_rpc.send_reliable(m_client.connection(), XrrMsgType::DESPAWN_REQUEST, w.buf);
+    if (!m_is_host && m_link.is_peer_connected())
+        m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::DESPAWN_REQUEST, w.buf);
 }
 
 // ── Delta-inventory senders (peer → host, ITEM_INTENT ops ADD/REMOVE/MUTATE) ─
