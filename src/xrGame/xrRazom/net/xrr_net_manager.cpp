@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_host_transition.h"   // the host's in-flight level transition
 #include "xrr_net_handshake.h"
 #include "xrr_net_rpc.h"
 #include "xrr_perf_probe.h"   // xrr_probe_frame() — per-tick stutter/timer probe
@@ -257,16 +258,14 @@ bool XrrNetManager::has_peer_data_lua(pcstr nickname) const
 
 // ── Settings (plain setters — no GNS side effects per RE findings) ────────────
 
-// Host post-transition settle window: after the host's own level finishes loading,
-// wait this long before resuming the AI/physics broadcast and processing peers'
-// CLIENT_READY, so entities have settled into place and aren't snapshotted
-// mid-placement. Tunable; ~0.75 s covers the alife online/placement burst.
-static constexpr u32 XRR_TRANSITION_SETTLE_MS = 750;
-
 bool XrrNetManager::host_broadcast_settling() const noexcept
 {
-    return m_is_host && m_broadcast_resume_at != 0
-        && Device.dwTimeGlobal < m_broadcast_resume_at;
+    return m_is_host && xrr_host_transition().settling(Device.dwTimeGlobal);
+}
+
+void XrrNetManager::defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
+{
+    xrr_host_transition().deferred_client_ready.push_back(XrrRawMessage{ conn, raw });
 }
 
 void XrrNetManager::set_game_loaded(bool loaded)
@@ -321,14 +320,12 @@ void XrrNetManager::set_game_loaded(bool loaded)
         m_fresh_rejoin_in_flight = false;
         m_boot_in_flight         = false;
 
-        // Host post-transition: the new level just went live. Arm the broadcast
-        // settle so the AI/physics broadcast and deferred CLIENT_READY wait for
-        // the engine to finish placing entities. Only set on a transition (via
-        // on_host_level_change); initial join leaves m_host_post_transition false.
-        if (m_host_post_transition)
+        // Host post-transition: the new level just went live. Arms the broadcast
+        // settle so the AI/physics broadcast and deferred CLIENT_READY wait for the
+        // engine to finish placing entities, and re-opens the changer gate. False
+        // on an initial join, which never ran begin().
+        if (xrr_host_transition().on_level_live(Device.dwTimeGlobal))
         {
-            m_broadcast_resume_at  = Device.dwTimeGlobal + XRR_TRANSITION_SETTLE_MS;
-            m_host_post_transition = false;
             Msg("[xrRazom] HOST: post-transition broadcast settle armed (+%u ms)",
                 XRR_TRANSITION_SETTLE_MS);
 
@@ -337,7 +334,6 @@ void XrrNetManager::set_game_loaded(bool loaded)
             // PEER_LEVEL_REQUEST still names the level we just left — acting on it
             // would re-run the transition (double load screen); drop before dispatch.
             m_rpc.purge_type(XrrMsgType::PEER_LEVEL_REQUEST);
-            m_level_change_in_flight = false;
         }
     }
     if (!loaded)
@@ -445,10 +441,7 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
         // A CLIENT_READY deferred during the settle window must not replay after
         // its sender disconnected — it would re-insert the departed netid into
         // m_ready_peers and silently skip the peer's real rejoin bulk.
-        m_deferred_client_ready.erase(
-            std::remove_if(m_deferred_client_ready.begin(), m_deferred_client_ready.end(),
-                           [conn](const XrrRawMessage& m) { return m.sender == conn; }),
-            m_deferred_client_ready.end());
+        xrr_host_transition().drop_conn(conn);
 
         if (netid == 0)
         {
@@ -664,19 +657,20 @@ bool XrrNetManager::any_peer_in_flight(xr_string& out_nick) const
 
 u8 XrrNetManager::client_ready_redirects(u64 netid) const
 {
-    auto it = m_client_ready_redirects.find(netid);
-    return it == m_client_ready_redirects.end() ? u8(0) : it->second;
+    const auto& m = xrr_host_transition().client_ready_redirects;
+    auto it = m.find(netid);
+    return it == m.end() ? u8(0) : it->second;
 }
 
 void XrrNetManager::note_client_ready_redirect(u64 netid)
 {
-    u8& n = m_client_ready_redirects[netid];
+    u8& n = xrr_host_transition().client_ready_redirects[netid];
     if (n < 0xFF) ++n;
 }
 
 void XrrNetManager::clear_client_ready_redirects(u64 netid)
 {
-    m_client_ready_redirects.erase(netid);
+    xrr_host_transition().client_ready_redirects.erase(netid);
 }
 
 // ── Hold shroud ──────────────────────────────────────────────────────────────
@@ -870,10 +864,10 @@ void XrrNetManager::update(lua_State* L)
         // while the freshly-loaded level placed its entities (see dispatch_typed).
         // dwTimeGlobal only advances per-frame, so this drains on a later frame
         // once the window has elapsed — never the same frame they were deferred.
-        if (!m_deferred_client_ready.empty() && !host_broadcast_settling())
+        if (!xrr_host_transition().deferred_client_ready.empty() && !host_broadcast_settling())
         {
             xr_vector<XrrRawMessage> pending;
-            pending.swap(m_deferred_client_ready);
+            pending.swap(xrr_host_transition().deferred_client_ready);
             Msg("[xrRazom] HOST: replaying %u deferred CLIENT_READY (settle elapsed)",
                 (u32)pending.size());
             for (auto& msg : pending)
@@ -999,10 +993,10 @@ void XrrNetManager::update(lua_State* L)
 
     // Host AI/physics/artifact broadcast — gated by the post-transition settle so
     // the host doesn't snapshot entities mid-placement on a fresh level and race
-    // its own engine. m_broadcast_resume_at is 0 outside transitions (gate always
-    // open) and in the past once the settle elapsed (gate re-opens permanently).
+    // its own engine. Never settling outside a transition (gate always open), nor
+    // once the deadline has passed (gate re-opens permanently).
     if (m_is_host && game_live && !m_players.peers().empty()
-        && Device.dwTimeGlobal >= m_broadcast_resume_at)
+        && !xrr_host_transition().settling(Device.dwTimeGlobal))
     {
         xrr_probe_zone_begin(XPZ_BROADCAST);
         m_ai_broadcast.on_host_tick(Device.dwTimeDelta, this);
@@ -1593,15 +1587,10 @@ void XrrNetManager::end_session()
     m_join_bulk_received    = false;
     m_fresh_rejoin_in_flight = false;
     m_boot_in_flight        = false;
-    m_host_post_transition  = false;
-    m_level_change_in_flight = false;
-    m_broadcast_resume_at   = 0;
-    m_deferred_client_ready.clear();
     // m_coop_boot_latch is dropped above only for a still-queued rejoin; otherwise
     // it survives on purpose — end_session landing mid-boot is exactly what it
     // reports at the first live frame.
     m_deferred_load_level.clear();
-    m_client_ready_redirects.clear();
     m_pending_join_notices.clear();
     clear_pending_restore();
     xrr_clear_synced_containers();
@@ -1633,7 +1622,11 @@ void XrrNetManager::end_session()
     xrr_chat_clear();          // global chat history — only end_session clears it
     xrr_peer_pstor_reset();        // disarm reporter + drop diff baseline
     xrr_world_mdata_reset();       // host: disarm rotation + drop broadcast baseline
-    disarm_peerdb_keep_live_on_next_load();   // an aborted transition can't outlive the session
+    // Every latch and queue of the host transition: in-flight gate, settle
+    // deadline, notice dedup, PeerDb keep-live, deferred CLIENT_READY, redirect
+    // counts, and the save-load notify queue that used to survive a session and
+    // suppress the next rejoin's gear-id reservation.
+    xrr_host_transition_reset();
     xrr_wounded_session_reset();   // exit a local wounded state at current HP + drop peer flags
     xrr_wounded_render_destroy();
 

@@ -315,6 +315,7 @@
     <ClCompile Include="net\xrr_net_sockets.cpp" />
     <ClCompile Include="net\xrr_steam.cpp" />
     <ClCompile Include="net\xrr_transport.cpp" />
+    <ClInclude Include="net\xrr_host_transition.h" />
     <ClInclude Include="net\xrr_info_filter.h" />
     <ClInclude Include="net\xrr_net_handshake.h" />
     <ClInclude Include="net\xrr_net_health.h" />

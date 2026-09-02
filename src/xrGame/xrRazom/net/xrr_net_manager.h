@@ -492,20 +492,8 @@ public:
     // (reason=1) to peers without data. Resets state.
     void    on_host_save_load(pcstr save_name);
 
-    // A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not
-    // on_host_save_load: the gear bundle mints its ids as written, from the
-    // world being left, not the one being entered. Once tried as an engine
-    // ChangeLevel and reverted (colliding ids CTD). Inseparable from the peer's fresh_rejoin path.
-    struct PendingSaveLoadNotify
-    {
-        u64       netid;
-        xr_string nick;
-        xr_string level_name;
-        xr_string faction;
-        u32       lvid;
-        u32       gvid;
-        Fvector   pos;
-    };
+    // Sends each queued save-load LOAD_LEVEL now that the loaded world owns the
+    // generator its gear bundle mints against. See XrrPendingSaveLoadNotify.
     void    flush_pending_save_load_notify();
     // True while this peer's gear bundle is queued to be re-minted from the
     // world currently being loaded. Its recorded ids describe the world we just
@@ -585,8 +573,7 @@ public:
     bool    host_broadcast_settling() const noexcept;
     // Stash a CLIENT_READY packet received during the settle window; replayed
     // from update() once host_broadcast_settling() clears.
-    void    defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
-            { m_deferred_client_ready.push_back(XrrRawMessage{ conn, raw }); }
+    void    defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw);
 
     // Host-side join-phase notice for the Lua OnJoinNotice tip. Queued rather
     // than called directly because the raising paths (HELLO rejects) run where
@@ -799,22 +786,7 @@ private:
     // after the intercept is skipped. Prevents the peer from re-intercepting
     // the host-directed transition as a new level-changer request.
     bool                m_host_directed_level_change{ false };
-    // Dedup latch for the TRANSITION_PENDING fade notice. Set by
-    // notify_transition_pending() at any accept-time seam (Lua ChangeLevel
-    // wrap, ui_sr_teleport OnMsgOk, PEER_LEVEL_REQUEST backstop). Consumed in
-    // on_host_level_change() so its own seam only fires when no earlier seam fired (silent engine changers).
-    bool                m_transition_notice_sent{ false };
-    // A host level change is injected and not yet live. Guards
-    // handle_peer_level_request so only ONE changer request is acted on per
-    // transition. A request that instead sat in the inbound queue THROUGH the
-    // load is purged separately in set_game_loaded — a stale one re-runs the transition.
-    bool                m_level_change_in_flight{ false };
     u32                 m_peer_save_load_cooldown_ms{ 0 };
-    // Save-load LOAD_LEVELs waiting for the target world's generator to exist.
-    // Filled by on_host_save_load, drained by flush_pending_save_load_notify at
-    // the xrr_on_alife_load seam. Cleared in on_host_save_load past its is_host /
-    // save_name guards, so a load reaching no seam can't replay a stale placement.
-    xr_vector<PendingSaveLoadNotify> m_pending_save_load_notify;
 
     XrrPendingJoin      m_pending_join;
     bool                m_join_died{ false };
@@ -854,15 +826,6 @@ private:
     // mid-game disconnect must not re-host (would grab port 27015, blocking its own reconnect).
     bool                m_host_auto_attempted{ false };
 
-    // Host-side post-transition broadcast settle. Set in on_host_level_change
-    // (distinguishes a transition from an initial join); when the new level
-    // goes live it arms m_broadcast_resume_at = now + TRANSITION_SETTLE_MS —
-    // AI/physics broadcast and CLIENT_READY handling wait for that deadline.
-    bool                m_host_post_transition{ false };
-    u32                 m_broadcast_resume_at{ 0 };
-    // CLIENT_READY packets received while host_broadcast_settling(); replayed in
-    // update() once the settle window elapses.
-    xr_vector<XrrRawMessage> m_deferred_client_ready;
     // See queue_join_notice.
     struct PendingJoinNotice
     {
@@ -871,8 +834,6 @@ private:
         xr_string arg;
     };
     xr_vector<PendingJoinNotice> m_pending_join_notices;
-    // See client_ready_redirects.
-    std::unordered_map<u64, u8> m_client_ready_redirects;
     // Peer-side: flips true when JOIN_PRE_COMPLETE arrives. Read via
     // is_join_complete() (which short-circuits to true for solo / host).
     // Reset to false in end_session.

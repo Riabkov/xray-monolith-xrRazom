@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_host_transition.h"   // TRANSITION_PENDING dedup latch
 #include "xrr_info_filter.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
@@ -2028,7 +2029,7 @@ void XrrNetManager::notify_transition_pending(HSteamNetConnection originator)
     route_any_to_any(XrrMsgType::TRANSITION_PENDING, xr_vector<u8>{}, originator);
     // Latch so on_host_level_change's seam C skips re-notifying for a transition
     // whose accept-time seam (A: Lua wrap / B: PEER_LEVEL_REQUEST) already fired.
-    m_transition_notice_sent = true;
+    xrr_host_transition().notice_sent = true;
 }
 
 void XrrNetManager::broadcast_game_saved(pcstr save_name)
