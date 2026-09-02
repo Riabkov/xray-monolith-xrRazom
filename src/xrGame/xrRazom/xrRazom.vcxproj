@@ -385,6 +385,7 @@
     <ClCompile Include="sync\xrr_corpse_sync.cpp" />
     <ClCompile Include="sync\xrr_telekinesis_sync.cpp" />
     <ClCompile Include="sync\xrr_relation_sync.cpp" />
+    <ClCompile Include="sync\xrr_teleport_sync.cpp" />
     <ClCompile Include="sync\xrr_artifact_sync.cpp" />
     <ClCompile Include="sync\xrr_news_i18n.cpp" />
     <ClCompile Include="sync\xrr_pda_sync.cpp" />
@@ -430,6 +431,7 @@
     <ClInclude Include="sync\xrr_corpse_sync.h" />
     <ClInclude Include="sync\xrr_telekinesis_sync.h" />
     <ClInclude Include="sync\xrr_relation_sync.h" />
+    <ClInclude Include="sync\xrr_teleport_sync.h" />
     <ClInclude Include="sync\xrr_artifact_sync.h" />
     <ClInclude Include="sync\xrr_news_i18n.h" />
     <ClInclude Include="sync\xrr_pda_sync.h" />

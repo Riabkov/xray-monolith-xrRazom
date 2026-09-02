@@ -6,6 +6,7 @@
 #include "../core/xrr_perf_stats.h"  // dispatch counters (docs/plans/perf/10)
 #include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar (docs/plans/perf/70)
 #include "xrr_perf_probe.h"          // xrr_probe_note_inbound() — per-frame inbound tap
+#include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_destroyable_sync.h"
 #include "../core/xrr_id_space.h"   // lease grant/refill handlers
 #include "../sync/xrr_physics_sync.h"
@@ -475,7 +476,7 @@ static void handle_sleep_begin(lua_State* L, XrrReader& rd)
 // ── Teleport sync handlers ────────────────────────────────────────────────────
 // PEER_TELEPORT_REQUEST: host applies to itself (if in range) + re-broadcasts.
 // TELEPORT_ALL: every recipient applies through the shared radius/level/dedup
-// gate.  Payload read is symmetric with xrr_write_teleport_payload.
+// gate.  Payload read is symmetric with the writer in xrr_teleport_sync.cpp.
 
 static void handle_peer_teleport_request(XrrReader& rd)
 {
@@ -485,7 +486,7 @@ static void handle_peer_teleport_request(XrrReader& rd)
         Msg("![xrRazom][tp] PEER_TELEPORT_REQUEST: ignored on non-host");
         return;
     }
-    mgr->handle_teleport_request(rd);
+    xrr_teleport_handle_request(mgr, rd);
 }
 
 static void handle_teleport_all(XrrReader& rd)
@@ -499,7 +500,7 @@ static void handle_teleport_all(XrrReader& rd)
     origin.x = rd.r_f32(); origin.y = rd.r_f32(); origin.z = rd.r_f32();
     const u16   gvid    = rd.r_u16();
     const float radius  = rd.r_f32();
-    mgr->apply_teleport_filtered(dest, heading, has_dir, origin, gvid, radius);
+    xrr_teleport_apply_filtered(dest, heading, has_dir, origin, gvid, radius);
 }
 
 static void handle_host_game_saved(XrrReader& rd)

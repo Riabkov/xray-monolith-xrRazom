@@ -11,6 +11,7 @@
 #include "Level.h"
 #include "Actor.h"
 #include "InventoryOwner.h"
+#include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_possession.h"       // xrr_intent_inflight (Cond_Move veto)
 #include "../sync/xrr_mcm_sync.h"        // host-authored MCM overlay (Set*/Overlay* bindings)
@@ -986,7 +987,7 @@ static void lua_net_send_teleport_all(XrrNetManager* mgr,
     const bool has_dir = heading < XRR_TP_NO_DIR;
     Fvector dest;   dest.set(dx, dy, dz);
     Fvector origin; origin.set(ox, oy, oz);
-    mgr->send_teleport_all(dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
+    xrr_teleport_send_all(mgr, dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
 }
 
 static void lua_net_send_teleport_request(XrrNetManager* mgr,
@@ -997,7 +998,7 @@ static void lua_net_send_teleport_request(XrrNetManager* mgr,
     const bool has_dir = heading < XRR_TP_NO_DIR;
     Fvector dest;   dest.set(dx, dy, dz);
     Fvector origin; origin.set(ox, oy, oz);
-    mgr->send_teleport_request(dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
+    xrr_teleport_send_request(mgr, dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
 }
 
 // Client-side alife-spawn gate — impl in xrr_mirror_registry.cpp.
