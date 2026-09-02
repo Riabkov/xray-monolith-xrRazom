@@ -1468,6 +1468,14 @@ int XrrNetManager::start_host_auto(u16 port, bool want_steam)
 
 void XrrNetManager::end_session()
 {
+    // A second call with nothing left open would take the peer-only branches with
+    // m_is_host already false — wiping the host's authored MCM map — and fire
+    // OnSessionEnd twice. Lost-connection salvage still gets through: the GNS
+    // callback parks that handle after invalidating the connection.
+    if (!is_session_active()
+        && m_pending_lost_conn.load(std::memory_order_relaxed) == k_HSteamNetConnection_Invalid)
+        return;
+
     Msg("[xrRazom] end_session: is_host=%d is_lan=%d client_connected=%d",
         m_is_host, m_is_lan, m_client.is_connected());
 
@@ -1557,6 +1565,7 @@ void XrrNetManager::end_session()
     xrr_restore_always_active();
     clear_pending_join();
     clear_pending_faction();   // else a later SOLO new game inherits the co-op faction
+    m_host_eco_tier = 1;       // else the next session's loadout dialog shows this one's tier
     // An unconsumed join-into-death latch must not outlive the session: the peer
     // can disconnect mid-load, before the kill seam ever sees a live world, and
     // the next actor it owns may be a SOLO one.

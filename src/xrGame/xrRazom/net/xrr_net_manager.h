@@ -84,8 +84,8 @@ public:
     // Graceful teardown: peer closes connection to host (GNS signals close
     // immediately vs TCP timeout), host closes its listen socket. Both destroy
     // the poll group and clear session-scoped state (mirrors, pending join,
-    // flags) but preserve user-scoped state (LAN id, nickname). NOT idempotent:
-    // a second call takes the peer-only branches, m_is_host already false.
+    // flags) but preserve user-scoped state (LAN id, nickname). Idempotent: a
+    // call with no session open and no parked lost connection returns at once.
     void end_session();
 
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
