@@ -762,7 +762,7 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
 
     // Actor(), not CurrentViewEntity(): a scripted SetViewEntity/cutscene active at
     // the join instant would otherwise cast to null (snapshot silently skipped) or a
-    // non-actor. Matches the tick sender's convention (Wave-2 death-edge fix).
+    // non-actor. Matches the tick sender's convention.
     CActor* actor = Actor();
     if (!actor) return;
 
@@ -972,7 +972,7 @@ void xrr_player_sync_send_equipped(XrrNetManager* mgr,
     w.w_str(torch_sec.c_str());
     w.w_u32(actor->get_money());
     w.w_str(helmet_sec.c_str());
-    // Trailing field: the equipped item's own id (§0.2). Readers that predate
+    // Trailing field: the equipped item's own id. Readers that predate
     // it fall back to section binding, so the field is additive.
     w.w_u16(weapon_item_id);
 
@@ -989,7 +989,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     if (!mgr || !mgr->is_session_active()) return;
     if (!g_pGameLevel) return;  // session may be active before/after a level
 
-    // 4 Hz throttle (plan 5): the poll builds half a dozen section strings and
+    // 4 Hz throttle: the poll builds half a dozen section strings and
     // runs several smart_casts — per-frame was pure waste for changes that
     // happen at human speed. Poll-based = last-state-wins, so the throttle
     // changes detection latency (≤250 ms, imperceptible on a REMOTE avatar),

@@ -1832,8 +1832,9 @@ void xrr_tick_pending_parts_resync()
             continue;
         }
         // Ownership decides the voice. Host: its own inventory OR a box/corpse
-        // item — the same widening the ADDON seams use (:1652), because a peer
-        // mirrors both holder classes and cannot evaluate what it doesn't own.
+        // item — the same widening xrr_host_container_held_item gives the ADDON
+        // seams, because a peer mirrors both holder classes and cannot evaluate
+        // what it doesn't own.
         // Peer: its own inventory only; everything else is the host's to state.
         // The rest drops silently and by design — a live NPC's stock converges
         // through its own channel, ground items through world-items, and an item
