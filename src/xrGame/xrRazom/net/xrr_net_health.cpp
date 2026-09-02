@@ -29,9 +29,9 @@ namespace
 
     // Stall detection: the symptom we actually care about — link stays "Connected"
     // but real traffic stops moving. Two independent triggers, because the two
-    // ends of a dying link see different halves of the problem (field-verified
-    // 2026-06-12: host's reliable backlog tripped while the peer — whose sends
-    // were fine and who simply stopped RECEIVING — saw nothing):
+    // ends of a dying link see different halves of the problem: one end's
+    // backlog can trip while the other's sends are fine and it simply stops
+    // receiving, seeing nothing itself:
     //   outbound: our reliable backlog climbs and never drains
     //   inbound:  the remote streams constantly during a live session (player
     //             state / AI bulk / acks), so multi-second receive silence on a

@@ -288,7 +288,7 @@ void XrrNetManager::reset_level_state()
     // transition autosave + the Objects.Update pump inside net_Stop's
     // remove_objects) then runs the full vanilla brain on an AI that was never
     // driven, which CTDs (freed m_active_elems in CControl_Manager::
-    // update_frame, slex dump 2026-07-13). Phase 2 = on_level_objects_removed(),
+    // update_frame). Phase 2 = on_level_objects_removed(),
     // called from CLevel::net_Stop after remove_objects.
     m_mirrors.begin_level_teardown();
     clear_level_sync_state();
@@ -412,8 +412,8 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
     // the reciprocal (return) changer always sits BEHIND that facing — you
     // emerged from it. The old blind ring could offset a peer in any direction,
     // including straight back through that return changer: its feel_touch then
-    // forwarded a PEER_LEVEL_REQUEST and bounced the whole group mid-load (the
-    // X-16 symptom). Offsetting peers FORWARD (deeper into the level) instead is
+    // forwarded a PEER_LEVEL_REQUEST and bounced the whole group mid-load.
+    // Offsetting peers FORWARD (deeper into the level) instead is
     // safe by construction. setHP(yaw,0) is the engine's own facing convention
     // (-sin,0,cos); `right` is its horizontal perpendicular for a lateral fan
     // that keeps multiple peers abreast without exact-stacking collision shove.

@@ -183,7 +183,7 @@ public:
                              u8 slot, u8 place);
     // reason: XrrInvRemoveReason — why the peer's copy went away. The host
     // destroys its avatar-held entity when that entity is still parented to the
-    // avatar (§1.5); the byte is telemetry + the settlement input.
+    // avatar; the byte is telemetry + the settlement input.
     void rpc_inv_item_remove(u32 peer_item_id, u8 reason);
     // Mutation helpers — one per field (or per logical group).  Each builds a tiny
     // MUTATE payload with the matching mask bit(s) set.  Reload sends two of these
@@ -370,7 +370,7 @@ public:
                                    Fvector origin, Fvector vel);
 
     // Peer-side mirror registry. State, weapon/torch/detector helpers, and
-    // per-tick drain queues live in sync/xrr_mirror_registry.h. Engine bridges
+    // per-tick drain queues live in mirror/xrr_mirror_registry.h. Engine bridges
     // (xrr_is_mirror_npc, xrr_friendly_fire, xrr_is_mirror_torch_item) call
     // through this accessor.
     MirrorRegistry&       mirrors()       { return m_mirrors; }
@@ -390,9 +390,8 @@ public:
     // every level change.
     // with_seed gates the world-seed burst: true only when the peer builds a
     // fresh world after this LOAD_LEVEL. A cross-level transition is NOT that —
-    // the peer's ChangeLevel autosave persists every seed entry
-    // (docs/plans/xrr_seed_transition_skip.md). No default: every caller
-    // states intent.
+    // the peer's ChangeLevel autosave persists every seed entry. No default:
+    // every caller states intent.
     void send_load_level(u64 peer_netid, pcstr level_name, u32 lvid, u32 gvid,
                          float x, float y, float z, pcstr faction,
                          bool with_seed,
@@ -503,7 +502,7 @@ public:
                              float x, float y, float z, u32 lvid, u32 gvid);
     void    release_peer_proxy(u64 peer_netid);
 
-    // Wave 5 stage 3 — the host actor's PEER-FACING identity.
+    // The host actor's PEER-FACING identity.
     //
     // The engine hard-assigns id 0 to the actor at world creation, on every
     // machine. So the host broadcasting its own avatar as `Actor()->ID()` puts a
@@ -515,8 +514,8 @@ public:
     // So the host mints a stand-in — an ordinary generator reservation, bounded
     // above the peer frontier by host_mint_possession_id so the adopt probe
     // clears — and broadcasts THAT as its avatar's id. Same move
-    // XRR_PARENT_HOST_ACTOR made for item parentage in Wave 6: a relative id
-    // stops appearing on the wire.
+    // XRR_PARENT_HOST_ACTOR made for item parentage: a relative id stops
+    // appearing on the wire.
     //
     // Minted lazily on first use (the generator and the peer's frontier must
     // both exist), cached per world entry, dropped at session end and at
@@ -527,13 +526,14 @@ public:
     // entry.
     //
     // Host-side only. Returns 0 when there is no server yet — callers fall back
-    // to the actor's real id, which is the pre-stage-3 behaviour.
+    // to the actor's real id, the behaviour before this wire id was minted.
     u16     host_actor_wire_id();
     void    drop_host_actor_wire_id(const char* reason);
 
     // The peer-side counterpart: WHICH registered avatar is the host's.
     //
-    // Since stage 3 no id value marks it out, but the join bulk names the host
+    // Since the host's avatar id is minted (see host_actor_wire_id) rather than
+    // fixed, no id value marks it out — but the join bulk names the host
     // twice — once as the avatar entry's owner_netid (which the dummy registry
     // keeps) and once as the bulk header's sender (which the peer keeps in
     // inbound_source_netid). Agreement between the two is what "this is the
@@ -928,8 +928,7 @@ private:
     // queue THROUGH the transition load is dropped separately by purging the
     // queue in set_game_loaded — the queue survives the load and drains only
     // after the gate reopens, which re-ran a transition the group already made
-    // (double load screen for everyone, 2026-07-22 incident). Cleared when the
-    // new level goes live.
+    // (double load screen for everyone). Cleared when the new level goes live.
     bool                m_level_change_in_flight{ false };
     u32                 m_peer_save_load_cooldown_ms{ 0 };
     // Save-load LOAD_LEVELs waiting for the target world's generator to exist.

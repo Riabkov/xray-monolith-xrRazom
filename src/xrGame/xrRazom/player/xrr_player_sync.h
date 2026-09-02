@@ -81,7 +81,7 @@ struct XrrPlayerSyncState
     // ever sent (send_full's, fired pre-restore) carried the naked spawn visual.
     // Forcing one send after every restore guarantees the dressed state ships.
     bool      equipped_force_send { false };
-    // Equipment changes at human speed — poll at 4 Hz, not per frame (plan 5).
+    // Equipment changes at human speed — poll at 4 Hz, not per frame.
     // 250 ms also matches the async slot/ActiveItem race guard inside the poll.
     u32       equipped_next_poll_ms { 0 };
     // One-shot: peer fires send_full to host once after receiving host's first
@@ -181,7 +181,7 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid);
 // Routes via the host (broadcast to peers) or to-host (peers only).
 // weapon_item_id is the sender's id for that item, 0xFFFF when there is none —
 // the receiver activates BY ID, which a section alone can no longer
-// disambiguate now that avatar mirrors carry real inventories (§0.2).
+// disambiguate now that avatar mirrors carry real inventories.
 void xrr_player_sync_send_equipped(XrrNetManager* mgr,
                                    pcstr weapon_section, u8 slot,
                                    u16 weapon_item_id = u16(-1));
@@ -199,7 +199,7 @@ void xrr_tick_pending_parts_resync();
 // Queue one item's se_object table for the resync above. Called from
 // xrr_mark_se_object_dirty, i.e. for every se_save_var write on an item —
 // whatever wrote it (a repair's set_parts_con, evaluate_parts minting or
-// re-rolling, any mod key). Design: docs/plans/xrr_parts_ownership.md.
+// re-rolling, any mod key).
 void xrr_enqueue_parts_resync(u16 item_id);
 
 // Peer-side: force-send full inventory to host immediately.

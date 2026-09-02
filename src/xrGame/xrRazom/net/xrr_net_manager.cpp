@@ -342,7 +342,7 @@ void XrrNetManager::set_game_loaded(bool loaded)
             // off while game_loaded is false) and drains now that the gate is
             // reopening. Any PEER_LEVEL_REQUEST still queued references the level
             // we just left — acting on it re-runs a transition the group already
-            // made (double load screen, 2026-07-22 incident). Drop them before
+            // made (double load screen). Drop them before
             // the first post-transition dispatch, and reopen the in-flight gate.
             m_rpc.purge_type(XrrMsgType::PEER_LEVEL_REQUEST);
             m_level_change_in_flight = false;
@@ -645,9 +645,9 @@ void XrrNetManager::refresh_sched_peer_views()
         v.fwd = dir;
 
         // Scoped/ADS/glassing peer → host extends the crow bubble down its sightline
-        // (xrr_peer_wants_crow) so distant scoped targets are simulated per-frame.
+        // (xrr_peer_wants_crow_id) so distant scoped targets are simulated per-frame.
         v.scoped = xrr_dummy_is_scoped(dummy);
-        v.hid    = hid;   // stable per-peer key for the occlusion cache (plan 2 C)
+        v.hid    = hid;   // stable per-peer key for the occlusion cache
 
         m_sched_peer_views.push_back(v);
     }
@@ -744,9 +744,9 @@ void XrrNetManager::update(lua_State* L)
         return;
     m_last_update_frame = Device.dwFrame;
 
-    // Perf probe (docs/plans/perf/70): off (default) it is a single cvar
-    // compare + return, so the SP path is byte-identical. dwFrame keys the
-    // frame boundary — robust to update() being skipped on paused frames.
+    // Perf probe: off (default) it is a single cvar compare + return, so the
+    // SP path is byte-identical. dwFrame keys the frame boundary — robust to
+    // update() being skipped on paused frames.
     xrr_probe_frame();
 
     if (!m_L && L) m_L = L;
@@ -833,7 +833,7 @@ void XrrNetManager::update(lua_State* L)
     // It deliberately follows the binder coming alive rather than racing ahead of it
     // from C++ — opening it early (on bReady) ran Phase B during the actor load window
     // and left the peer binder un-scheduled (actor_on_update never fired → consume
-    // lock). See the [peer consume lock / binder stall] note.
+    // lock).
 
     // Host auto-start: fire once the level is ready, off the engine tick rather
     // than Lua's actor_on_first_update — that callback can be skipped by a load
@@ -870,8 +870,8 @@ void XrrNetManager::update(lua_State* L)
     // reload a late actor_on_first_update can re-raise the flag after OnLoadLevel
     // already tore the level down, and the menu keeps ticking us with the GNS link
     // alive (auto-rejoin) — so every in-session gate below must also see a live
-    // level, or the ticks dereference a dead Level()/Actor() (2026-07-17 dual-peer
-    // CTD in xrr_poll_peer_progress). Read-side only: the flag itself is left intact
+    // level, or the ticks dereference a dead Level()/Actor() (dual-peer CTD in
+    // xrr_poll_peer_progress). Read-side only: the flag itself is left intact
     // for the QuickLoad-reconnect logic that depends on it staying raised.
     const bool game_live = m_game_loaded && g_pGameLevel;
 
@@ -1159,8 +1159,8 @@ void XrrNetManager::update(lua_State* L)
     }
 
     XrrPdaSync::update();
-    // W7 gate: the 2 s host_scan walks the whole a-life registry — bracketed so
-    // the next capture sizes it before any amortization work.
+    // The 2 s host_scan walks the whole a-life registry — bracketed so the
+    // next capture sizes it before any amortization work.
     xrr_probe_zone_begin(XPZ_SQUAD);
     XrrSquadSync::update();
     xrr_probe_zone_end(XPZ_SQUAD);
@@ -1283,7 +1283,7 @@ bool XrrNetManager::any_peer_proxy_beyond(float radius) const
     // Iterate client_ids (the registry's local-id index) — works on both host
     // and peer. host_ids would carry the host's local IDs, which on peer side
     // are not findable via Level().Objects.net_Find (the peer spawns its own
-    // mirror entity with a separate local ID — see xrr_mirror_spawn.cpp:86-91).
+    // mirror entity with a separate local ID).
     const float r_sq = radius * radius;
     for (u16 cid : m_dummies.client_ids())
     {
@@ -1695,7 +1695,7 @@ void XrrNetManager::end_session()
     xrr_drop_all_gear_reservations();           // host: return un-materialized gear IDs
     xrr_possession_clear_pending();             // host: drop deferred drops/materialises/settles
     xrr::idspace::peer_clear_lease_pool("session end");   // peer: drop pool bookkeeping
-    xrr::idspace::peer_drop_stashed_lease();    // peer: un-applied LOAD_LEVEL lease (proto 63)
+    xrr::idspace::peer_drop_stashed_lease();    // peer: un-applied LOAD_LEVEL lease
     xrr_peer_drop_static_live_set();            // peer: un-applied LOAD_LEVEL ghost bitset — a
                                                 // stale sweep in the next SOLO world deletes
                                                 // saveable objects and the autosave keeps the loss

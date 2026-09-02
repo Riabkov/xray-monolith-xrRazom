@@ -694,10 +694,8 @@ void xrr_sync_actor_se_progress(s32 rank, s32 rep)
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
 
-    // Mirror the client rank/rep onto the canonical actor SE (sim:actor() ==
-    // graph().actor()). The peer never saves its own game, so without this its SE
-    // rank/rep — read by any se_obj:rank()/reputation() consumer (relations, an
-    // un-overridden PDA path) — would stay frozen at the spawn value.
+    // sim:actor() == graph().actor() — the same SE any other se_obj:rank()/
+    // reputation() consumer (relations, an un-overridden PDA path) reads.
     if (CSE_ALifeCreatureActor* se_actor = alife->graph().actor())
     {
         se_actor->m_rank       = rank;
@@ -754,10 +752,8 @@ void xrr_poll_peer_progress(XrrNetManager* mgr)
     const s32 rank = iown->Rank();
     const s32 rep  = iown->Reputation();
 
-    // Mirror the client rank/rep onto the alife server entity every tick the PDA
-    // could be read — the leaderboard reads the SE, which the peer never refreshes
-    // via save. Cheap; runs regardless of whether the value changed (the local kill
-    // cascade climbs the client between reports).
+    // Cheap; runs ahead of the change-gate below regardless of whether the value
+    // changed (the local kill cascade climbs the client between reports).
     xrr_sync_actor_se_progress(rank, rep);
 
     if (rank == s_last_sent_rank && rep == s_last_sent_rep) return;
@@ -828,9 +824,9 @@ static void xrr_seed_peer_condition_baseline(pcstr blob)
 }
 
 // ── PEER_VAR local mirror ────────────────────────────────────────────────────
-// This machine's own vars — inbound only: written by the host's restore push
-// (see the PEER_VAR handler below) and polled from Lua. Lives here, next to the
-// session reset that clears it.
+// This machine's own vars — written directly by SetPeerVar (own-var set) and by
+// the inbound PEER_VAR handler below (a peer applying the host's restore push);
+// polled from Lua. Lives here, next to the session reset that clears it.
 static std::map<xr_string, xr_string> s_local_peer_vars;
 
 void xrr_local_peer_var_store(pcstr key, pcstr value)

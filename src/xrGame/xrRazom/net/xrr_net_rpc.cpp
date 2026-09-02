@@ -3,8 +3,8 @@
 #include "../core/xrr_lua_call.h"
 #include "xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_perf_stats.h"  // dispatch counters (docs/plans/perf/10)
-#include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar (docs/plans/perf/70)
+#include "../core/xrr_perf_stats.h"  // dispatch counters
+#include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar
 #include "xrr_perf_probe.h"          // xrr_probe_note_inbound() — per-frame inbound tap
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_destroyable_sync.h"
@@ -993,7 +993,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
     if (msgs.empty() && m_deferred.empty())
     {
         // Note a zero inbound frame so a later unrelated stutter isn't mis-attributed
-        // to a stale flood record. (Piece 1b, docs/plans/perf/70.)
+        // to a stale flood record.
         if (g_xrr_perf_probe) xrr_probe_note_inbound(0, "", 0);
         return;
     }
@@ -1016,7 +1016,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
             }
     }
 
-    // Perf-probe inbound tap (Piece 1b): tally this frame's inbound BEFORE dispatch
+    // Perf-probe inbound tap: tally this frame's inbound BEFORE dispatch
     // clears msgs[].data. The formatted top-2 types + total are handed to the probe
     // at the END of dispatch (below) together with the final deferred count, so a
     // [xrr-stutter] line can name the flood (e.g. the join ITEM_INTENT burst).
@@ -1220,7 +1220,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
             s_rpc_stats.log_and_reset();
     }
 
-    // Perf-probe inbound tap (Piece 1b): hand the pre-tallied top-types + total and
+    // Perf-probe inbound tap: hand the pre-tallied top-types + total and
     // the backlog size to the probe. Since the backlog persists across frames now,
     // this is the TOTAL outstanding backlog, not just messages first-deferred this
     // frame — the more useful number for naming a flood.

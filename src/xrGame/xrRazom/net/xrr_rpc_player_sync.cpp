@@ -35,7 +35,6 @@
 #include <steam/isteamnetworkingsockets.h>
 
 // ── Player-sync RPC handlers (PLAYER_STATE, PLAYER_EQUIPPED, etc.) ───────────
-// Extracted from xrr_dispatch_player_sync_msg switch cases.
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -476,7 +475,7 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
     {
         // Death is the one health edge PLAYER_STATE cannot carry: the sender
         // fires this message and then STOPS the state stream
-        // (xrr_player_sync_update's !is_alive arm), so the last AI_HEALTH the
+        // (xrr_player_sync_tick's !is_alive arm), so the last AI_HEALTH the
         // host ever saw is the tick before the killing blow. Without this the
         // stored health stays at that pre-death value and the peer resurrects
         // at it on the next join. Zero is the mark, and it is not floored on

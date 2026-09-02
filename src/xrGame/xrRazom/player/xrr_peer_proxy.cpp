@@ -382,7 +382,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
             // uses (resolve_avatar_weapon): in-hand weapon/grenade, incoming
             // weapon mid-switch, or — when holstered — the last-held strappable
             // weapon slung on the back. PDA filtering lives inside the resolver
-            // (its pose flows through the detector channel; see 88676ef7).
+            // (its pose flows through the detector channel).
             // Reading ActiveItem() raw here shipped a weaponless entry on a
             // join-while-holstered, while the host's poll baseline already held
             // the slung weapon — so the host's later re-draw of that same
@@ -406,10 +406,9 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
 
             u8 host_flags = derive_player_flags(a);
 
-            // Wave 5 stage 3: the host's avatar goes out under its stand-in id,
-            // not a->ID() — that is 0, which every receiver reads as its OWN
-            // actor. Falls back to the real id if the mint could not run, which
-            // is exactly the pre-stage-3 behaviour.
+            // The host's avatar goes out under its stand-in id, not a->ID() —
+            // that is 0, which every receiver reads as its OWN actor. Falls
+            // back to the real id if the mint could not run.
             const u16 minted  = host_actor_wire_id();
             const u16 wire_id = minted ? minted : a->ID();
             m_online_bulk.add_entity(wire_id, proxy_section_for_faction(host_faction),
@@ -491,8 +490,8 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     pos = find_free_spawn_pos(pos);
     lvid = ai().level_graph().vertex_id(pos);
 
-    // Wave 5 stage 3 tail: bound the proxy's id so OTHER peers can adopt it. An
-    // unbounded fresh mint lands wherever the host's generator happens to be,
+    // Bound the proxy's id so OTHER peers can adopt it. An unbounded fresh
+    // mint lands wherever the host's generator happens to be,
     // which on a mature host includes another peer's bootstrap statics — peer B
     // mirroring peer A's avatar would then fall back to an identity-less mint.
     // Two machines never show it: a peer only mirrors the HOST's avatar.
@@ -615,7 +614,7 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     {
         xrr_restore_proxy_relations(proxy_id, *pd);
         // Record the avatar's entity id on the PeerDb record. Consumers match
-        // on it (spawn_weapon_entity's PeerDb enrichment — the proto-53
+        // on it (spawn_weapon_entity's PeerDb enrichment — the
         // corpse-weapon bake). mark_disconnected zeroes it with the rest of
         // the lifecycle fields.
         pd->proxy_host_id = proxy_id;
