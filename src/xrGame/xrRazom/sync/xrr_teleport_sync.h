@@ -26,3 +26,8 @@ void xrr_teleport_handle_request(XrrNetManager* mgr, XrrReader& rd);
 // OnTeleportApply on pass.
 void xrr_teleport_apply_filtered(const Fvector& dest, float heading,
                                  bool has_dir, const Fvector& origin, u16 gvid, float radius);
+
+// Drop the dedup window at a session boundary. Device.dwTimeGlobal is monotonic
+// across level loads and session ends, so without this a scripted teleport back
+// to the spot the player just left is silently swallowed after a reload.
+void xrr_teleport_sync_reset();

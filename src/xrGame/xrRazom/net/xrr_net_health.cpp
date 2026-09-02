@@ -66,8 +66,10 @@ namespace
     // Lua setter (main thread) and read by the render hook (same thread).
     bool s_show = true;
 
-    // Next Device.dwTimeGlobal at which evaluate() is worth running (due()).
-    u32 s_next_ms = 0;
+    // Next Device.dwTimeGlobal at which evaluate() is worth running, consumed
+    // by try_consume_window().
+    constexpr u32 WINDOW_MS = 1000;
+    u32           s_next_ms = 0;
 
     // Unattributed (peer-side "CONNECTION:") lines render only from this tier
     // up — minor ping wobble is noise to a player who can't act on it. Host
@@ -95,10 +97,10 @@ namespace
         return 0;
     }
 
-    // Stall post-mortem into the game log, once per episode: GNS's own
-    // multi-line report (route, MTU, loss both ways, send buffer depth),
-    // captured at the moment the stall trips. Reading it: backlog climbing
-    // with quality ~1.0 = MTU blackhole; route flapping = NAT/ICE death; ping in thousands = uplink saturation.
+    // Stall post-mortem into the game log, once per episode: GNS's own report
+    // (route, MTU, loss, send buffer depth), captured as the stall trips.
+    // Backlog climbing at quality ~1.0 = MTU blackhole; route flapping =
+    // NAT/ICE path death; ping in the thousands = uplink saturation.
     void dump_stall_diagnostics(ISteamNetworkingSockets* sockets,
                                 HSteamNetConnection conn, pcstr label, pcstr reason,
                                 const SteamNetConnectionRealTimeStatus_t& st)
@@ -229,10 +231,10 @@ void evaluate(const xr_vector<WatchedConn>& conns)
     }
 }
 
-bool due(u32 now_ms)
+bool try_consume_window(u32 now_ms)
 {
     if (now_ms < s_next_ms) return false;
-    s_next_ms = now_ms + 1000;
+    s_next_ms = now_ms + WINDOW_MS;
     return true;
 }
 

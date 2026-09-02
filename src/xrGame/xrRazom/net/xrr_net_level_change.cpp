@@ -550,7 +550,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
             // Use the peer's saved position only when captured on the level
             // this save loads into — sidecar entries carry over across
             // re-saves for a peer not connected at save time, so last_pos can
-            // belong to a different level and strand the peer (guard like the join/manual-transition paths do).
+            // belong to a different level and strand the peer (as the join path guards).
             const bool saved_pos_valid = pd->last_level == level_name
                                       && pd->last_pos.magnitude() > 0.1f;
             Fvector spawn_pos = saved_pos_valid ? pd->last_pos : fallback_pos;
@@ -567,9 +567,9 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
             spawn_pos.z += std::sin(angle) * 0.5f;
 
             // Two LOAD_LEVELs: this one carries NO bundle, only firing
-            // fresh_rejoin (DETACH) so the peer disconnects instead of playing
-            // on in the discarded world. Bundle deferred to the alife-load seam
-            // (XrrPendingRestore) — minting ids here would collide with ids the target save reclaims; health still rides, seeding net_start2.
+            // fresh_rejoin (DETACH) so the peer drops the discarded world. The
+            // bundle defers to the alife-load seam (XrrPendingRestore): ids minted
+            // here collide with ones the save reclaims. Health rides, seeding net_start2.
             send_load_level(peer.netid, level_name, best_lvid, best_gvid,
                             spawn_pos.x, spawn_pos.y, spawn_pos.z,
                             faction, /*with_seed=*/false,

@@ -126,7 +126,7 @@ u8 derive_player_flags(CActor* actor);
 // Resolve the weapon the local actor's avatar should show: in-hand weapon/grenade,
 // mid-switch weapon, or (holstered) the last-held strappable weapon slung on the back;
 // PDAs are filtered out. Every channel shipping the actor's weapon (EQUIPPED poll,
-// send_full, join-bulk dummy) MUST use this — reading ActiveItem() raw diverges from the baseline and the change never sends.
+// send_full, join-bulk dummy) MUST use this: raw ActiveItem() diverges and never sends.
 bool xrr_resolve_avatar_weapon_view(CActor* actor, xr_string& weapon_sec, u8& slot);
 
 // Per-tick send: read local actor state, send PLAYER_STATE delta if changed.
@@ -143,8 +143,8 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid);
 
 // Send PLAYER_EQUIPPED. visual/armor/helmet/detector/torch/addon are read live from
 // the local actor; callers supply only the resolved weapon view. Never sends when the
-// actor can't be resolved (cutscene view-entity swap) — a blank visual/armor on the wire
-// wipes PeerDb gear. weapon_item_id: receiver activates BY ID (0xFFFF = none) since a section alone can't disambiguate mirrors with real inventories.
+// actor can't be resolved (cutscene view-entity swap) — a blank visual/armor wipes
+// PeerDb gear. weapon_item_id: activate BY ID (0xFFFF = none); a section can't.
 void xrr_player_sync_send_equipped(XrrNetManager* mgr,
                                    pcstr weapon_section, u8 slot,
                                    u16 weapon_item_id = u16(-1));

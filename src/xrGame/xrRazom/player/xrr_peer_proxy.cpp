@@ -59,12 +59,12 @@ u16 XrrNetManager::host_actor_wire_id()
     // join bulk is built the joining peer's LOAD_LEVEL lease exists, so the id
     // lands above the peer's frontier and its adopt probe clears.
     const u16 minted = xrr::idspace::host_mint_possession_id();
-    if (minted == 0)
+    if (minted == 0 || minted == u16(-1))
     {
         // Documented as "always returns a live reservation", so this is a
-        // should-not-happen. Do NOT cache it: caching 0 would silently pin the
-        // avatar to the fallback for the whole world entry, and retrying next
-        // join is free.
+        // should-not-happen. u16(-1) is its actual failure return; 0 is the real
+        // actor's id. Do NOT cache either — that would pin the avatar to the
+        // fallback for the whole world entry, and retrying next join is free.
         Msg("![xrRazom][idspace][w5] host-actor wire id mint FAILED — avatar falls "
             "back to the relative id 0 this join");
         return 0;
@@ -627,13 +627,13 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     // Restore the peer's persisted PDA game_statistics counts onto its recreated
     // actor's game_statistics tables (peer-authored, same rationale as rank/rep).
     // Always send — even an empty blob — so the peer ARMS its periodic reporter
-    // (xrr_set_local_stats_blob stays disarmed until this RESTORE seeds the baseline).
+    // (xrr_peer_stats_set stays disarmed until this RESTORE seeds the baseline).
     if (pd)
         rpc_peer_stats_restore(peer_netid, pd->stats_blob.c_str());
 
     // Restore the peer's persisted survival condition (satiety/thirst/sleep) onto its
     // recreated actor. Always send — even an empty blob — so the peer ARMS its periodic
-    // reporter (xrr_set_local_condition_blob stays disarmed until this RESTORE seeds it).
+    // reporter (xrr_peer_condition_set stays disarmed until this RESTORE seeds it).
     if (pd)
         rpc_peer_condition_restore(peer_netid, pd->condition_blob.c_str());
 

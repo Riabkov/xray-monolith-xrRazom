@@ -49,6 +49,12 @@ void xrr_on_world_item_online(u16 item_id);
 // owner of the change, which already has it).
 void xrr_broadcast_item_state(u16 item_id, u16 field_mask, u32 exclude_conn = 0);
 
+// Drop the condition-mutate rate cap xrr_on_item_condition_set applies on both
+// sides (host ITEM_STATE, peer ITEM_INTENT). Called from end_session: item ids
+// are session-scoped, so a recycled id must not inherit the old session's
+// baseline — and the map would grow unbounded otherwise.
+void xrr_item_condition_cap_clear();
+
 // Host-side creation seam: an item entity was just CREATED with a
 // parent. Both engine mint sites call it (xrServer::Process_spawn for online
 // parents, CALifeSimulatorBase::spawn_item for offline ones). Free-standing
