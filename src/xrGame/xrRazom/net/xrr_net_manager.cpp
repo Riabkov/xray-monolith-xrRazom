@@ -1653,13 +1653,13 @@ void XrrNetManager::end_session()
     m_rpc.flush();
 
     // ── Per-module session state ────────────────────────────────────────────
-    // Modules that keep session-scoped state at file scope are reset from here,
-    // in one block: the compiler cannot flag a module whose reset is never
-    // called, so the list has to sit where a new module's author will look.
+    // Where a new module's file-scope state is reset unless it needs a specific
+    // seam — the ordered ones stay above (drop_host_actor_wire_id before the
+    // flags flip, shroud_release before its flag, the clear_* before the maps).
     xrr::nethealth::clear();          // stale link warning must not reach the menu
     xrr_peer_report_session_reset();  // rank/rep, stats, condition, peer-var mirror
     xrr_item_condition_cap_clear();   // condition-mutate cap — item ids are session-scoped
-    xrr_teleport_sync_reset();        // dedup window, else it spans the boundary
+    xrr_teleport_sync_reset();        // dedup window — session-scoped like the rest
     xrr_player_sync_reset();          // next session opens with a full send, not a delta
 }
 

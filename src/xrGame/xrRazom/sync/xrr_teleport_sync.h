@@ -27,7 +27,8 @@ void xrr_teleport_handle_request(XrrNetManager* mgr, XrrReader& rd);
 void xrr_teleport_apply_filtered(const Fvector& dest, float heading,
                                  bool has_dir, const Fvector& origin, u16 gvid, float radius);
 
-// Drop the dedup window at a session boundary. Device.dwTimeGlobal is monotonic
-// across level loads and session ends, so without this a scripted teleport back
-// to the spot the player just left is silently swallowed after a reload.
+// Drop the dedup window at a session boundary, so the state is session-scoped
+// like the rest of the module's. No observable defect rides on it: the window is
+// 1500 ms and only a live session can write it, so nothing reaches a second
+// apply that fast — this keeps a stale dest out of the next session, not a bug out.
 void xrr_teleport_sync_reset();

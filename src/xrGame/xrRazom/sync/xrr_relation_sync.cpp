@@ -31,6 +31,7 @@
 #include "enemy_manager.h"
 #include "script_engine.h"                   // ai().script_engine().lua() — expose-penalty callout
 #include "character_info.h"                  // CCharacterInfo::Community() (NPC community read)
+#include <map>                               // s_local_peer_vars
 
 // ── Host-side: snapshot / restore a proxy's relations across its lifetime ─────
 // Persisted into PeerPlayerData on release/save and re-applied on the recreated
@@ -707,11 +708,9 @@ struct PeerReportState
     u32          progress_ctr{ 0 };
 
     PeerReporter stats;
-    xr_string    local_stats_blob;
     xr_string    last_sent_stats_blob;
 
     PeerReporter condition;
-    xr_string    local_condition_blob;
     xr_string    last_sent_condition_blob;
 };
 static PeerReportState s_pr;
@@ -754,14 +753,11 @@ static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep)
 void xrr_peer_stats_set(XrrNetManager* mgr, pcstr blob)
 {
     if (mgr->is_host() || !mgr->is_session_active()) return;
-    s_pr.local_stats_blob = blob ? blob : "";
-
     if (!s_pr.stats.armed()) return;
-    if (s_pr.local_stats_blob.empty()
-        || s_pr.local_stats_blob == s_pr.last_sent_stats_blob) return;
+    if (!blob || !blob[0] || s_pr.last_sent_stats_blob == blob) return;
 
-    s_pr.last_sent_stats_blob = s_pr.local_stats_blob;
-    mgr->rpc_peer_stats_report(s_pr.local_stats_blob.c_str());
+    s_pr.last_sent_stats_blob = blob;
+    mgr->rpc_peer_stats_report(blob);
 }
 
 static void xrr_seed_peer_stats_baseline(pcstr blob)
@@ -773,14 +769,11 @@ static void xrr_seed_peer_stats_baseline(pcstr blob)
 void xrr_peer_condition_set(XrrNetManager* mgr, pcstr blob)
 {
     if (mgr->is_host() || !mgr->is_session_active()) return;
-    s_pr.local_condition_blob = blob ? blob : "";
-
     if (!s_pr.condition.armed()) return;
-    if (s_pr.local_condition_blob.empty()
-        || s_pr.local_condition_blob == s_pr.last_sent_condition_blob) return;
+    if (!blob || !blob[0] || s_pr.last_sent_condition_blob == blob) return;
 
-    s_pr.last_sent_condition_blob = s_pr.local_condition_blob;
-    mgr->rpc_peer_condition_report(s_pr.local_condition_blob.c_str());
+    s_pr.last_sent_condition_blob = blob;
+    mgr->rpc_peer_condition_report(blob);
 }
 
 static void xrr_seed_peer_condition_baseline(pcstr blob)
