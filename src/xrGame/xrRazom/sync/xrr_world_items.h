@@ -70,13 +70,6 @@ void xrr_on_item_created_in_parent(u16 item_id, u16 parent_id);
 // needs.
 u32 xrr_creations_pending_for_parent(u16 parent_id);
 
-// How many un-drained creation-seam entries this parent gained this frame,
-// i.e. how many items just spawned into it. CSE-accurate the instant
-// alife():create returns, long before the items' CObjects reach the holder —
-// which is what a caller deciding "did loot just appear here, and how much?"
-// needs.
-u32 xrr_creations_pending_for_parent(u16 parent_id);
-
 // Host-side alife-release seam: an item was released through
 // alife():release / alife_release rather than GE_DESTROY, so the destroy hook
 // never sees it. Broadcasts ITEM_REMOVE(DESTROY) when it died inside a holder

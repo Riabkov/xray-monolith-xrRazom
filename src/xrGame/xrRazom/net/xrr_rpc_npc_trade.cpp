@@ -592,20 +592,6 @@ static void handle_npc_unlock(lua_State* /*L*/, XrrReader& rd, HSteamNetConnecti
 
 // ── Trader sync handlers ─────────────────────────────────────────────────────
 
-// The avatar of the peer whose trade intent this is. A trade is a possession
-// change now, so the host needs somewhere to move its entity to — same resolve
-// xrr_handle_container_intent does for a container take. u16(-1) when the
-// peer's avatar has not materialised yet: the intent is still honoured, it
-// just degrades to destroy / spawn.
-static u16 sender_avatar_id(XrrNetManager* mgr, HSteamNetConnection sender)
-{
-    if (!mgr || !mgr->is_host()) return u16(-1);
-    const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
-    return hid ? static_cast<u16>(hid) : u16(-1);
-}
-
-
 // Trader intent ops BUY / SELL (op consumed by the ITEM_INTENT dispatcher).
 // PeerDb tracking: trader transactions fire CActor::OnItemTake on the peer, so
 // xrr_on_actor_item_take emits ITEM_INTENT ADD with full state — no direct
