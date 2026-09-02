@@ -15,6 +15,10 @@ for the crash run.
 > copy read here. Line numbers below are this copy's; the tester runs a different build of the same
 > mod (they also have the third-party `MAGS BONE HIDER QAW` / `QAW MAGS AMMO DISPLAY` addons, which
 > wrap `delay_load_weapon` and were not reviewed).
+>
+> Resolved 2026-09-02: **GAMMA Mags Reloaded 1.05** has the site at exactly `:510` and bundles both
+> QAW addons — the tester runs that build. See `docs/gamma/mods/mags_reloaded.md`; the patch applies
+> to it unchanged.
 
 ## 1. What the mod does
 
