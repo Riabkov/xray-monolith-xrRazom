@@ -307,7 +307,7 @@ struct XrrRawMessage
 {
     HSteamNetConnection     sender;
     xr_vector<u8>           data;
-    u32                     recv_ms = 0;    // GetTickCount() at enqueue (poll thread)
+    u32                     recv_ms = 0;    // GetTickCount() at enqueue (main thread)
 };
 
 // Real milliseconds the message currently being dispatched spent waiting in the
@@ -318,8 +318,10 @@ struct XrrRawMessage
 u32 xrr_msg_queue_wait_ms();
 
 // Thread-safe inbound message queue.
-// enqueue() is called from the GNS poll thread.
-// dispatch_pending() is called from the main game tick — dispatches to Lua callbacks.
+// Both ends run on the main thread: enqueue() from pull_inbound_messages() inside
+// update(), dispatch_pending() from the main game tick, which dispatches to Lua.
+// The mutex predates that and is kept: the GNS poll thread is one refactor away
+// from feeding the queue directly.
 class XrrRpcDispatcher
 {
 public:

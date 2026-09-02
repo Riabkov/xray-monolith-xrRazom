@@ -27,8 +27,9 @@ struct XrrNewsPart;      // sync/xrr_news_i18n.h — GAME_NEWS locale-ref parts
 
 // Facade exposed to Lua as XrrNet().
 // Owns all networking subsystems. Lifetime matches the engine session.
-// XrrPlayerManager pointer returned by get_player_manager() is valid for
-// the entire lifetime of this object — never store it past session end.
+// get_player_manager() returns the address of the m_players member — stable for
+// the process, not just one session. Its CONTENTS are cleared by end_session
+// (m_players.reset()), so anything read through it is stale once that has run.
 class XrrNetManager
 {
 public:
@@ -83,7 +84,8 @@ public:
     // Graceful teardown: peer closes connection to host (GNS signals close
     // immediately vs TCP timeout), host closes its listen socket. Both destroy
     // the poll group and clear session-scoped state (mirrors, pending join,
-    // flags) but preserve user-scoped state (LAN id, nickname). Idempotent.
+    // flags) but preserve user-scoped state (LAN id, nickname). NOT idempotent:
+    // a second call takes the peer-only branches, m_is_host already false.
     void end_session();
 
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
@@ -361,10 +363,10 @@ public:
                          float x, float y, float z, u8 game_mode_flags, u8 eco_tier);
     void send_client_ready(pcstr visual, pcstr faction, float x, float y, float z, u32 lvid, u32 gvid);
 
-    // Engine hook from CActor::net_Spawn (local actor only): sends CLIENT_READY
-    // if peer + no pending join, no-op otherwise. Fires at level-load completion
-    // so the host's bulk has the full RTT window to arrive before the actor's
-    // first update tick runs.
+    // Engine hook from CActor::net_Spawn (local actor only). Always re-arms the
+    // host auto-start window; then sends CLIENT_READY if peer + no pending join,
+    // or when stranded in fake_start — that case sends WITH a pending join, to
+    // force a host redirect. Fires at level-load completion, before the first tick.
     void on_local_actor_net_spawned();
     XrrPendingRestore&       pending_restore()       { return m_pending_restore; }
     const XrrPendingRestore& pending_restore() const { return m_pending_restore; }
@@ -410,7 +412,7 @@ public:
 
     // Called every game tick from xrEngine update — drains RPC queue, dispatches to Lua
     void update(lua_State* L);
-    void tick();  // Lua-callable: uses m_L cached from last update() call
+    void tick();  // Lua-callable: resolves the live Lua VM itself, then update()
 
     // Cached Lua state from update() — for DLL-fired callbacks outside the RPC
     // dispatch path (host-local rename result). Null until the first update tick.
@@ -476,16 +478,18 @@ public:
     void    snapshot_all_proxy_relations();
 
     // Host-side: called from CALifeUpdateManager::change_level() before the engine
-    // processes the level transition. Broadcasts LOAD_LEVEL to all peers, collects
-    // stale proxy host IDs for post-transition release, resets broadcast state.
+    // processes the level transition. Broadcasts LOAD_LEVEL to all peers and resets
+    // per-level + broadcast state. Proxies need no deferred release — see the note
+    // at the end of the body.
     void    on_host_level_change(u16 target_gvid, u32 target_lvid,
                                  const Fvector& target_pos,
                                  const Fvector& target_angles);
 
     // Host-side: called from Level_network_messages.cpp before M_LOAD_GAME /
-    // M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar,
-    // sends LOAD_LEVEL (with inventory) to peers with data in the sidecar,
-    // sends SESSION_RESET (reason=1) to peers without data, and resets state.
+    // M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar, sends a
+    // detach-only LOAD_LEVEL to peers with data in it — the gear bundle rides a
+    // second, deferred one from flush_pending_save_load_notify — and SESSION_RESET
+    // (reason=1) to peers without data. Resets state.
     void    on_host_save_load(pcstr save_name);
 
     // A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not
@@ -526,8 +530,9 @@ public:
 
     // Host-side: handle incoming PEER_LEVEL_REQUEST by injecting M_CHANGE_LEVEL
     // into the engine pipeline (triggers on_host_level_change naturally).
-    // Returns true when accepted; `requester` is the sender connection — a
-    // refusal is reported back to it alone via PEER_SCREEN_MSG.
+    // Returns true when accepted; `requester` is the sender connection. Only the
+    // "another peer still loading" refusal reports back to it via PEER_SCREEN_MSG;
+    // the in-flight and invalid-gvid refusals are log lines only.
     bool    handle_peer_level_request(u16 gvid, u32 lvid,
                                       const Fvector& pos, const Fvector& angles,
                                       HSteamNetConnection requester);
@@ -807,8 +812,8 @@ private:
     u32                 m_peer_save_load_cooldown_ms{ 0 };
     // Save-load LOAD_LEVELs waiting for the target world's generator to exist.
     // Filled by on_host_save_load, drained by flush_pending_save_load_notify at
-    // the xrr_on_alife_load seam. Cleared before every early return in
-    // on_host_save_load so a load reaching no seam can't replay a stale placement.
+    // the xrr_on_alife_load seam. Cleared in on_host_save_load past its is_host /
+    // save_name guards, so a load reaching no seam can't replay a stale placement.
     xr_vector<PendingSaveLoadNotify> m_pending_save_load_notify;
 
     XrrPendingJoin      m_pending_join;
@@ -833,12 +838,13 @@ private:
     bool                m_fresh_rejoin_in_flight{ false };
     // See arm_boot_in_flight.
     bool                m_boot_in_flight{ false };
-    // See arm_coop_boot_latch. Survives end_session on purpose.
+    // See arm_coop_boot_latch. Survives end_session on purpose — unless a rejoin
+    // was still queued there, which drops it (no issued boot to report on).
     bool                m_coop_boot_latch{ false };
-    // LOAD_LEVELs held across a peer world build (see defer_load_level).
-    // Cleared ONLY in end_session — explicitly NOT in reset_level_state(),
-    // which runs as part of the very boot this queue has to outlive; clearing
-    // it there would drop the message the replay exists to deliver.
+    // LOAD_LEVELs held across a peer world build (see defer_load_level). Swapped
+    // empty by update()'s replay, and cleared in end_session — but explicitly NOT
+    // in reset_level_state(), which runs as part of the very boot this queue has to
+    // outlive; clearing it there would drop the message the replay delivers.
     xr_vector<XrrRawMessage> m_deferred_load_level;
     bool                m_join_bulk_received{ false };
 

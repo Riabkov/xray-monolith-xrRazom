@@ -249,8 +249,8 @@ static xr_vector<u8> make_packet(XrrMsgType type, const xr_vector<u8>& payload)
 
 // ── Thread-safe inbound queue ─────────────────────────────────────────────────
 
-// Pure type test, defined with is_join_flow_msg below; no world state, so the
-// GNS poll thread may call it from enqueue().
+// Pure type test, defined with is_join_flow_msg below; touches no world state, so
+// enqueue() may call it from whatever thread it ends up running on.
 static bool is_join_flow_candidate(u8 type_byte);
 
 // Arrival stamp of the message dispatch_one is currently running. Set once per

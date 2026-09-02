@@ -1573,9 +1573,9 @@ void XrrNetManager::end_session()
     m_host_directed_level_change = false;  // host-directed transition can't outlive the session
     m_pending_actor_shots = 0;   // drop any un-flushed local-actor shells (ACTOR_SHOTS)
     // Level-transition load-screen hold + host broadcast-settle state.
-    // Release the shroud BEFORE dropping the flag it derives from: update() may
-    // never run again for this session, so the per-tick reconcile cannot be the
-    // one to lift it here.
+    // shroud_release reads only m_shroud_on, so its order against the flags below
+    // does not matter — but it must run at all: update(), the per-tick reconcile
+    // that would otherwise lift it, may never run again for this session.
     shroud_release("session teardown");
     m_pending_world_sync    = false;
     m_join_bulk_received    = false;
@@ -1585,8 +1585,9 @@ void XrrNetManager::end_session()
     m_level_change_in_flight = false;
     m_broadcast_resume_at   = 0;
     m_deferred_client_ready.clear();
-    // m_coop_boot_latch is deliberately NOT reset here — end_session landing
-    // mid-boot is exactly what it reports at the first live frame.
+    // m_coop_boot_latch is dropped above only for a still-queued rejoin; otherwise
+    // it survives on purpose — end_session landing mid-boot is exactly what it
+    // reports at the first live frame.
     m_deferred_load_level.clear();
     m_client_ready_redirects.clear();
     m_pending_join_notices.clear();

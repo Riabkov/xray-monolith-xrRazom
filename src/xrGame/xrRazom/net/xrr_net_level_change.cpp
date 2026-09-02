@@ -300,8 +300,8 @@ void XrrNetManager::on_level_objects_removed()
 
 // ── Host-initiated level transition ──────────────────────────────────────────
 // Called from CALifeUpdateManager::change_level() BEFORE the engine unloads
-// the current level. Broadcasts LOAD_LEVEL to every peer, collects stale proxy
-// host IDs for post-load cleanup, and resets per-level broadcast state.
+// the current level. Broadcasts LOAD_LEVEL to every peer and resets per-level
+// broadcast state. Proxies need no deferred release — see the note at step 1.
 
 void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
                                          const Fvector& target_pos,
@@ -649,7 +649,9 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
     m_phys_broadcast.reset();
     m_corpse_broadcast.reset();
     xrr_player_sync_reset();
-    m_broadcast_resume_at = 0;   // drop any stale post-transition settle deadline
+    // Zeroes the deadline for the no-transition case; when m_host_post_transition
+    // is still set, set_game_loaded(true) below re-arms it on the next line.
+    m_broadcast_resume_at = 0;
     set_game_loaded(true);   // keeps dispatch gate open
 
     // ── 7. Reload PeerDb from sidecar, preserving live connection state ──────
