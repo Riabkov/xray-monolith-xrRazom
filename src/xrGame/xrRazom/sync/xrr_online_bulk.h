@@ -10,9 +10,9 @@ class XrrNetManager;
 float xrr_spawn_body_yaw(class CObject* o);
 
 // ALIFE_ONLINE_BULK accumulator. Send-side: begin(target_netid), add_entity(...) per
-// online entity, flush() for the final chunk — mid-flushes fire automatically at
-// CHUNK_ENTITIES to keep each packet under a safe size. Recv-side: stores the host's
-// snetid from the bulk header so drain_pending_mirror_spawns can key dummy registration.
+// online entity, flush() for the final chunk — mid-flushes fire at CHUNK_ENTITIES,
+// which the GNS unreliable MTU ceiling bounds. Recv-side: stores the host's snetid
+// from the bulk header so drain_pending_mirror_spawns can key dummy registration.
 class OnlineBulkAccumulator
 {
 public:

@@ -957,24 +957,18 @@ static void lua_world_send_mutant_loot_close(XrrWorldFacade*, u32 local_corpse_i
 static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_id, bool looted)
 { M()->rpc_mutant_looted_edge(static_cast<u16>(host_corpse_id), looted); }
 
-// ── Teleport sync (intra-level quest/dialog actor teleport) ──
-// The local actor moves only via OnTeleportApply. "No look path" rides a
-// sentinel heading (>= 9e9) so luabind arity stays 9, not a separate bool.
-
 // Peer-report blobs: Lua serializes, xrr_relation_sync.cpp owns arming/gate.
 // Adapters, not direct binds — domain functions shouldn't have parameter
 // order fixed by luabind's this-comes-first convention.
 static void lua_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
-{
-    if (!mgr) return;
-    xrr_peer_stats_set(mgr, blob);
-}
+{ xrr_peer_stats_set(mgr, blob); }
 
 static void lua_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
-{
-    if (!mgr) return;
-    xrr_peer_condition_set(mgr, blob);
-}
+{ xrr_peer_condition_set(mgr, blob); }
+
+// ── Teleport sync (intra-level quest/dialog actor teleport) ──
+// The local actor moves only via OnTeleportApply. "No look path" rides a
+// sentinel heading (>= 9e9) so luabind arity stays 9, not a separate bool.
 
 static constexpr float XRR_TP_NO_DIR = 9.0e9f;
 

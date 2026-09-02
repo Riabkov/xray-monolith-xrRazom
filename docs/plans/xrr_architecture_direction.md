@@ -275,15 +275,19 @@ fixes a growth rate; only a filing rule does. That rule is CLAUDE.md *Message pr
 → Adding a message*, step 2: a new sender is a free function in its domain module
 unless it must touch manager-private state.
 
-5. [ ] **2a — free move.** `m_host_actor_wire_id` → `player/xrr_peer_proxy.cpp`,
+5. [x] **2a — free move.** `m_host_actor_wire_id` → `player/xrr_peer_proxy.cpp`,
        which already contains all of its logic.
-6. [ ] **2b — move into modules that already exist.** The rank/rep + stats-blob +
+6. [x] **2b — move into modules that already exist.** The rank/rep + stats-blob +
        condition-blob cluster → `sync/xrr_relation_sync.*`; the health throttle →
        `net/xrr_net_health.*`. No new files.
-7. [ ] **2c — encapsulation fix; do this regardless of whether 2a/2b happen.**
+7. [x] **2c — encapsulation fix; do this regardless of whether 2a/2b happen.**
        Four fields are public. The worst is `m_player_sync` (`xrr_net_manager.h:1095`)
        with 15 external raw-access sites including whole-struct reassignment at
        `player/xrr_player_sync.cpp:874`. Make all four private with accessors.
+       **Answered differently:** the fields left the class entirely, so there is
+       nothing to make private. `m_player_sync` became a file static behind
+       `xrr_player_sync_state()` — the same write surface as before, relocated,
+       not narrowed. Narrowing it is a separate decision, not this step.
 8. [ ] Leave the `XrrNet()` Lua facade untouched.
 
 ### Step 3 — Executable test seam **[proven feasible]**

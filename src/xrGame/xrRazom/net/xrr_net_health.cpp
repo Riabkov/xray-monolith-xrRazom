@@ -233,7 +233,10 @@ void evaluate(const xr_vector<WatchedConn>& conns)
 
 bool try_consume_window(u32 now_ms)
 {
-    if (now_ms < s_next_ms) return false;
+    // Signed delta, not `now_ms < s_next_ms`: dwTimeGlobal is u32 ms and wraps
+    // at ~49.7 days of uptime, where a plain compare leaves the deadline in the
+    // future forever and the indicator never evaluates again.
+    if (s32(now_ms - s_next_ms) < 0) return false;
     s_next_ms = now_ms + WINDOW_MS;
     return true;
 }

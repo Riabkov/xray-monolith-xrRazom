@@ -11,7 +11,7 @@
 
   Host-authoritative: the wrapper resolves the destination but never moves the
   actor — it routes through the host, which broadcasts one TELEPORT_ALL that
-  each machine applies, gated in C++ by apply_teleport_filtered (level + radius
+  each machine applies, gated in C++ by xrr_teleport_apply_filtered (level + radius
   + dedup). Radius is the initiator's MCM value, on the wire.
 
   Scope: actor teleports only. NPC/squad teleports and sr_teleport (random
