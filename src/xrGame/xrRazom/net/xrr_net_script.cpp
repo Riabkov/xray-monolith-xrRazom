@@ -967,13 +967,13 @@ static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_i
 static void lua_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
 {
     if (!mgr) return;
-    xrr_set_local_stats_blob(mgr, blob);
+    xrr_peer_stats_set(mgr, blob);
 }
 
 static void lua_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
 {
     if (!mgr) return;
-    xrr_set_local_condition_blob(mgr, blob);
+    xrr_peer_condition_set(mgr, blob);
 }
 
 static constexpr float XRR_TP_NO_DIR = 9.0e9f;

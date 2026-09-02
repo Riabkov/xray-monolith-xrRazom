@@ -95,14 +95,14 @@ void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_St
 
 // Peer-side ~0.5 s poll: report rank/reputation to the host when it changes.
 // Driven from XrrNetManager::update. No-op on the host.
-void xrr_poll_peer_progress(XrrNetManager* mgr);
+void xrr_peer_progress_poll(XrrNetManager* mgr);
 
 // Peer-side: Lua pushes the freshly serialized game_statistics blob (~1 s, plus
 // a final flush on level change); this owns the arming and change gate.
-void xrr_set_local_stats_blob(XrrNetManager* mgr, pcstr blob);
+void xrr_peer_stats_set(XrrNetManager* mgr, pcstr blob);
 
 // Peer-side: same for survival condition (satiety/thirst/sleep).
-void xrr_set_local_condition_blob(XrrNetManager* mgr, pcstr blob);
+void xrr_peer_condition_set(XrrNetManager* mgr, pcstr blob);
 
 // Re-arm the three reporters above and clear the PEER_VAR local mirror for the
 // next session. Called from end_session, and from nowhere else — it discards

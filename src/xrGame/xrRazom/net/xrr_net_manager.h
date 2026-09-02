@@ -491,7 +491,7 @@ public:
     // A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not
     // on_host_save_load: the gear bundle mints its ids as written, from the
     // world being left, not the one being entered. Once tried as an engine
-    // ChangeLevel and reverted (colliding ids caused a CTD) — depends on the peer's fresh_rejoin path too; the two are one mechanism, do not separate.
+    // ChangeLevel and reverted (colliding ids CTD). Inseparable from the peer's fresh_rejoin path.
     struct PendingSaveLoadNotify
     {
         u64       netid;
@@ -608,7 +608,7 @@ public:
     // Peer: a fresh rejoin is between "we left the old world" and "the new one
     // is live". A save load sends TWO LOAD_LEVELs — a bare evict, then the gear
     // bundle once the host's world exists — and the second lands mid-boot,
-    // after consume_pending_auto_rejoin cleared the guard that would otherwise stop a second handle_load_level boot.
+    // after consume_pending_auto_rejoin cleared the guard that would stop it.
     void    set_fresh_rejoin_in_flight(bool v) noexcept { m_fresh_rejoin_in_flight = v; }
     bool    fresh_rejoin_in_flight()     const noexcept { return m_fresh_rejoin_in_flight; }
 
@@ -640,7 +640,7 @@ public:
     // Level-state teardown, phase 1: releases mirror attachments + clears
     // per-level sync caches + pending restore. Mirror/dummy ID maps are
     // deliberately KEPT — xrr_is_mirror_npc()/xrr_is_player_dummy() must stay
-    // true until the engine destroys the CObjects, or un-gated vanilla UpdateCL crashes. Phase 2 drops the maps once objects are gone.
+    // true until the CObjects die, or un-gated vanilla UpdateCL crashes; phase 2 drops them.
     void    reset_level_state();
 
     // Level-state teardown, phase 2: called via the xrr_on_level_objects_removed
@@ -669,7 +669,7 @@ public:
     // Per-frame snapshot of a connected peer's avatar: world position + facing
     // (XZ-normalized camera-yaw stand-in). Read by scheduler hooks (shedule_Scale:
     // pos; crow override: pos+fwd); fwd zero = degenerate (omnidirectional
-    // fallback). hid = proxy's host id — stable cache key (vector index is NOT, it follows unordered_set order).
+    // fallback). hid = proxy's host id — a stable cache key; the vector index is not.
     struct PeerView { Fvector pos; Fvector fwd; bool scoped; u32 hid; };
     const xr_vector<PeerView>& sched_peer_views() const { return m_sched_peer_views; }
 
@@ -685,7 +685,7 @@ public:
     // Broadcast to every connected peer INCLUDING one still joining — send_rpc_all
     // filters on is_ready (reached only after the 15-60s world build), silently
     // dropping messages a mid-join peer must not miss. Only for handlers that
-    // tolerate arriving before the world exists (e.g. JOIN_WORLD_SEED); else use send_rpc_all. Returns false if any send failed.
+    // tolerate that (e.g. JOIN_WORLD_SEED); else use send_rpc_all. False if any send failed.
     bool    send_rpc_all_incl_joining(XrrMsgType type, const xr_vector<u8>& payload);
     // Unreliable single-peer send — used by the per-peer AI bulk broadcast so each
     // peer receives only the NPC subset relevant to its view.
@@ -802,7 +802,7 @@ private:
     // A host level change is injected and not yet live. Guards
     // handle_peer_level_request so only ONE changer request is acted on per
     // transition. A request that instead sat in the inbound queue THROUGH the
-    // load is purged separately in set_game_loaded (else a stale request re-runs the transition — double load screen for everyone).
+    // load is purged separately in set_game_loaded — a stale one re-runs the transition.
     bool                m_level_change_in_flight{ false };
     u32                 m_peer_save_load_cooldown_ms{ 0 };
     // Save-load LOAD_LEVELs waiting for the target world's generator to exist.
@@ -935,7 +935,7 @@ private:
 
     // ~1 Hz local connection-health indicator (reuses vanilla max_ping_warn_*).
     // Gathers the connections this process owns (peer → host link; host → all peer
-    // links) and drives the on-screen warning. Throttled by xrr::nethealth::due.
+    // links) and drives the on-screen warning. Throttled by nethealth::try_consume_window.
     void update_connection_health();
 
     xr_vector<PeerView>      m_sched_peer_views;
@@ -1005,7 +1005,7 @@ private:
 
     // Steam overlay "Join Game" → fires on the Steam callback thread
     // (mt_SteamCallbackThread, device.cpp). Parses "+connect <id>" into
-    // m_pending_join_steam64; main thread runs the connect. Registered only if SteamAPI_Init succeeded (xrr_steam_ready()).
+    // m_pending_join_steam64; main thread connects. Registered only if xrr_steam_ready().
     STEAM_CALLBACK_MANUAL(XrrNetManager, on_join_requested,
                           GameRichPresenceJoinRequested_t,
                           m_cb_join_requested);
@@ -1024,12 +1024,6 @@ private:
 
 // ── Info-portion channel diagnostics ─────────────────────────────────────────
 // Permanent, rate-limited tracing: a give/disable applied while the local talk
-// window is open rebuilds the dialog question list and silently breaks
-// in-flight option clicks (see esc_skip_angry, xrr_patch_quests.script). inbound = arrived from the wire; is_disable = disable delta (vs give).
+// window is open rebuilds the dialog question list and breaks in-flight option
+// clicks (esc_skip_angry, xrr_patch_quests.script). inbound = came off the wire.
 void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable);
-
-// Drop the condition-mutate rate cap xrr_on_item_condition_set applies on both
-// sides (host ITEM_STATE, peer ITEM_INTENT). Called from end_session: item ids
-// are session-scoped, so a recycled id must not inherit the old session's
-// baseline (would suppress real sends) — the map would also grow unbounded otherwise.
-void xrr_item_condition_cap_clear();

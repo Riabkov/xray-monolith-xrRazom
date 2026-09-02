@@ -1800,17 +1800,16 @@ void xrr_on_item_condition_set(u16 item_id, float new_condition, bool discrete)
     if (!mgr || !mgr->is_session_active()) return;
     if (!xrr_own_item_to_voice(item_id)) return;
 
-    auto& last_sent = s_item_condition_sent;
     const float CONDITION_DELTA_THRESHOLD = 0.01f;
 
-    auto it = last_sent.find(item_id);
-    if (it != last_sent.end())
+    auto it = s_item_condition_sent.find(item_id);
+    if (it != s_item_condition_sent.end())
     {
         float delta = new_condition - it->second;
         if (delta < 0.f) delta = -delta;
         if (delta < CONDITION_DELTA_THRESHOLD) return;
     }
-    last_sent[item_id] = new_condition;
+    s_item_condition_sent[item_id] = new_condition;
 
     // Same rate cap on both sides — the host's battery drain is no more worth a
     // message than the peer's.
@@ -2094,7 +2093,7 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
     // ── Send BEFORE the local teardown ───────────────────────────────────────
     // Destroy-then-send destroys the entity the gift is meant to move: our inline
     // GE_DESTROY → REMOVE would reach the host ahead of this message and find the
-    // item still ours. Host-as-giver EXCEPTION: transfer + ITEM_MOVE go FIRST, or recipient's presence check adopt-squats a copy.
+    // item still ours. Host-as-giver: transfer + ITEM_MOVE first, or the recipient adopt-squats.
     bool moved = false;
     if (m_is_host)
     {

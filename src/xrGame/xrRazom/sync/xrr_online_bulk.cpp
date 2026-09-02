@@ -11,9 +11,9 @@
 float xrr_spawn_body_yaw(CObject* o)
 {
     // Prefer the movement manager's heading over the XFORM: XFORM is stale between
-    // net_Spawn and the object's first UpdateCL rotate — LIVE on a host save-load
-    // (CLIENT_READY has no settle delay), where a mirror spawned via XFORM faced the
-    // save's stale angle and anim-controlled NPCs got stuck that way. m_body.current.yaw is correct from spawn (seeded from o_torso) and equals the settled XFORM.
+    // net_Spawn and the first UpdateCL rotate — live on a host save-load, where a
+    // mirror spawned via XFORM faced the save's stale angle and anim-controlled
+    // NPCs stuck that way. m_body.current.yaw is right from spawn (seeded o_torso).
     if (auto* mon = smart_cast<CCustomMonster*>(o))
         return mon->movement().m_body.current.yaw;
     // Actor / avatar / crow: XFORM heading (the actor's o_Angle is kept in

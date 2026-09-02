@@ -486,8 +486,6 @@ static void handle_peer_teleport_request(XrrReader& rd)
 
 static void handle_teleport_all(XrrReader& rd)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!mgr) return;
     Fvector dest, origin;
     dest.x   = rd.r_f32(); dest.y   = rd.r_f32(); dest.z   = rd.r_f32();
     const float heading = rd.r_f32();
@@ -893,7 +891,7 @@ void XrrRpcDispatcher::dispatch_pending_join(lua_State* L)
         // Steady state: no join-flow candidate since the last drain — skip the
         // swap-and-resplice. A parked world-gated candidate (STATIC_LIVE_SET
         // before the peer's world exists) deliberately does NOT hold this latch
-        // — that would force a full swap every world-build frame — and instead waits on m_world_gated_pending.
+        // — that would force a full swap every frame — and waits on m_world_gated_pending.
         if (!m_join_flow_pending)
         {
             if (!m_world_gated_pending) return;

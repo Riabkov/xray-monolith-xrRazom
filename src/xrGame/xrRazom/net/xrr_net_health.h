@@ -18,16 +18,16 @@ namespace xrr::nethealth
     };
 
     // ~1 Hz gate for the caller's gather loop, which is worth skipping whole.
-    // Returns false until the window elapses; returns true and arms the next
-    // one otherwise. Owned here so clear() can reset it.
-    bool due(u32 now_ms);
+    // CONSUMES the window: true arms the next one, so a second call in the same
+    // frame returns false. One caller only. Owned here so clear() can reset it.
+    bool try_consume_window(u32 now_ms);
 
     // Evaluate the health of every connection we own and update the indicator
-    // state read by the render hook. Gate the caller with due(). Pass the
-    // full set of locally-owned connection handles (may be empty → clears).
+    // state read by the render hook. Gate the caller with try_consume_window().
+    // Pass the full set of locally-owned connection handles (empty → clears).
     void evaluate(const xr_vector<WatchedConn>& conns);
 
-    // Reset indicator state, per-connection stall tracking and the due() gate.
+    // Reset indicator state, per-connection stall tracking and the ~1 Hz gate.
     // Call on session end so a stale indicator never lingers into the main
     // menu, and so the next session's first evaluate is not throttled by the
     // previous one's window.

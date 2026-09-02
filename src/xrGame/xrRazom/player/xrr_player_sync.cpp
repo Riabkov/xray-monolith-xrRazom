@@ -9,7 +9,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"  // xrr_on_actor_item_use declaration
-#include "../core/xrr_perf_stats.h"     // equipped-poll counter (plan 5)
+#include "../core/xrr_perf_stats.h"     // equipped-poll counter
 #include "../sync/xrr_item_se_data.h"  // xrr_write_se_blob_field
 #include "../sync/xrr_item_snapshot.h" // XrrItemSnapshot::from_item (canonical capture)
 #include "../sync/xrr_wounded.h"       // xrr_wounded_local (XRR_MSTATE_WOUNDED bit)
@@ -58,8 +58,8 @@ XrrPlayerSyncState& xrr_player_sync_state() { return s_player_sync; }
 
 // ── Helper: derive vtier from actor input intent ────────────────────────────
 // Informational only — receivers derive movement_type locally from a NET-deque
-// velocity window (CAI_Stalker::UpdateCL) for exact cadence; sender still ships
-// intent for wire compat. mcAccel is inverted (CLEAR=run); isActorAccelerated() resolves that plus aim/lookout overrides.
+// velocity window (CAI_Stalker::UpdateCL) for exact cadence; sender ships intent
+// for wire compat. isActorAccelerated() resolves the inverted mcAccel (CLEAR=run).
 
 extern bool isActorAccelerated(u32 mstate, bool ZoomMode);
 
@@ -116,9 +116,9 @@ static u8 derive_player_vtier_from_intent(CActor* actor)
 }
 
 // ── Helper: body yaw for the wire ─────────────────────────────────────────────
-// Wire is the NEGATION of r_model_yaw (XFORM = rotateY(-r_model_yaw)). NOT taken
-// from Direction()/XFORM: that already carries g_Orientate's strafe-lean delta,
-// which the receiver's own g_Orientate would double. Normalized: vehicle-exit seeds an unbounded yaw accumulator (Actor.cpp, use_HolderEx).
+// Wire is the NEGATION of r_model_yaw (XFORM = rotateY(-r_model_yaw)). NOT from
+// Direction()/XFORM: that carries g_Orientate's strafe-lean delta, which the
+// receiver would double. Normalized — vehicle-exit leaves the yaw unbounded.
 static float derive_body_yaw(CActor* actor)
 {
     return -angle_normalize_signed(actor->xrr_model_yaw());
@@ -307,10 +307,10 @@ static u16 compute_player_delta_mask(const XrrPlayerSyncState& st, bool is_heart
 
     u16 mask = 0;
 
-    // Pose ships every tick, moving or not: the receiver's interpolation pipeline
-    // arms off PLAYER_PHYS, which is only coherent paired with AI_POS — delta-
-    // gating position left a standing avatar with no interpolation (camera-
-    // tracked in raw 60ms steps). Known gap: make_Interpolation never lerps o_model, so a standing turn's legs still step at send cadence.
+    // Pose ships every tick, moving or not: the receiver's interpolation arms off
+    // PLAYER_PHYS, coherent only paired with AI_POS — delta-gating position left a
+    // standing avatar un-interpolated (camera-tracked in raw 60ms steps). Gap:
+    // make_Interpolation never lerps o_model, so a standing turn's legs still step.
     mask |= AI_POS | AI_YAW | AI_AIM | PLAYER_PHYS;
 
     if (std::fabsf(health - st.health) > HEALTH_THRESH)
@@ -587,7 +587,7 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     // Path C: ships COMMANDED ACCELERATION (NET_SavedAccel, from g_cl_CheckControls),
     // not achieved velocity — GetCharacterVelocity collapses to ~0 when the peer is
     // locally blocked (e.g. a mirror crate) even while pressing W, starving the
-    // push. Wire field stays "vel" for compat; receiver applies it as accel directly into CPHMovementControl::Calculate.
+    // push. Wire field stays "vel" for compat; the receiver applies it as accel.
     Fvector vel = actor->GetMovementSpeed();
 
     float body_yaw = derive_body_yaw(actor);
@@ -1066,7 +1066,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
 // ── Inventory snapshot (peer → host) ────────────────────────────────────────
 // Recovery/rekey channel only, post delta-arch: fires once post-restore
 // (XrrPendingRestore flips inv_force_send) and on host's REQUEST_INVENTORY when
-// MUTATE for an unknown pid is detected. No periodic heartbeat — ITEM_INTENT carries every per-item change live.
+// MUTATE for an unknown pid is detected. No heartbeat — ITEM_INTENT carries changes live.
 
 static void send_inventory_snapshot(XrrNetManager* mgr)
 {
@@ -1188,9 +1188,9 @@ void xrr_player_quickslots_poll(XrrNetManager* mgr)
 }
 
 // ── Engine bridge: local actor consumed an item → mirror as a peer animation ──
-// Called from CInventory::Eat (LOCAL actor only — Eat gates on m_inventory==this);
-// rpc_peer_anim_item fans the torso animation to every peer's proxy. Branch order
-// below is load-bearing: IsTablets precedes the other i_medical branches, and IsCigar precedes IsDrink (every smokable is kind=i_drink) or the smoke anim never plays.
+// Called from CInventory::Eat (LOCAL actor only — it gates on m_inventory==this);
+// rpc_peer_anim_item fans the torso anim to peers. Branch order is load-bearing:
+// IsTablets first among i_medical, IsCigar before IsDrink (smokables are i_drink).
 void xrr_on_actor_item_use(pcstr section)
 {
     XrrNetManager* mgr = XrrNetManager::get();

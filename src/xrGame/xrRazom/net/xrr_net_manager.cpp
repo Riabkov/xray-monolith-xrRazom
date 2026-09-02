@@ -3,12 +3,12 @@
 #include "xrr_net_manager.h"
 #include "xrr_net_handshake.h"
 #include "xrr_net_rpc.h"
-#include "xrr_perf_probe.h"   // xrr_probe_frame() — per-tick stutter/timer probe (docs/plans/perf/70)
+#include "xrr_perf_probe.h"   // xrr_probe_frame() — per-tick stutter/timer probe
 #include "xrr_net_health.h"
 #include "xrr_transport.h"  // single-point transport (Steam SDK or standalone GNS)
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lua_call.h"
-#include "../core/xrr_perf_stats.h"   // always-on workload counters (docs/plans/perf/10)
+#include "../core/xrr_perf_stats.h"   // always-on workload counters
 #include "../core/xrr_id_space.h"     // shared-ID-space high-water telemetry
 #include "../player/xrr_player_sync.h"
 #include "../mirror/xrr_mirror_helpers.h"  // xrr_dummy_is_scoped — scope crow tier
@@ -29,6 +29,7 @@
 #include "../sync/xrr_telekinesis_sync.h"
 #include "../sync/xrr_physics_sync.h"
 #include "../sync/xrr_relation_sync.h"
+#include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_tag_sync.h"
 #include "../sync/xrr_chat.h"
 #include "../sync/xrr_wounded.h"
@@ -950,7 +951,7 @@ void XrrNetManager::update(lua_State* L)
         if (!m_is_host || !m_players.peers().empty())
             xrr_player_sync_poll_equipped(this);
         xrr_player_quickslots_poll(this);
-        xrr_poll_peer_progress(this);
+        xrr_peer_progress_poll(this);
         xrr_tick_gravi_waves();
         xrr_tick_container_refresh();
         xrr_tick_intent_takes();       // flush the frame-coalesced TAKE batches
@@ -978,8 +979,8 @@ void XrrNetManager::update(lua_State* L)
 
     // Refresh the per-frame peer-proxy view cache (position+facing) feeding the
     // scheduler's peer-aware hooks (AI-think bubble, UpdateCL crow wedge).
-    // Deliberately independent of the broadcast settle gate — NPC scheduling
-    // must track peers even mid level-transition; one geometry pass here replaces per-call math in every AlwaysTheCrow.
+    // Deliberately independent of the broadcast settle gate — NPC scheduling must
+    // track peers mid-transition. One pass here, not per-call AlwaysTheCrow math.
     if (m_is_host && game_live && !m_players.peers().empty())
     {
         xrr_probe_zone_begin(XPZ_CROW);
@@ -1042,7 +1043,7 @@ void XrrNetManager::update(lua_State* L)
     // Join-into-death kill seam: the actor spawns ALIVE despite 0 stored health
     // (a dead world-create hangs the load screen); killing it here, not at spawn,
     // lets shedule_Update run the ordinary Die() path. Must run BEFORE the
-    // PLAYER_STATE tick below (last_alive) or PLAYER_DIED never edges — the host sees a standing avatar forever.
+    // PLAYER_STATE tick (last_alive) or PLAYER_DIED never edges — standing avatar.
     if (m_join_died && !m_is_host && game_live && !m_pending_world_sync
         && xrr_player_sync_state().last_alive)
     {
@@ -1059,7 +1060,7 @@ void XrrNetManager::update(lua_State* L)
     // PLAYER_STATE: suppressed on the peer while the load-screen hold is armed —
     // the sim runs behind it (bulk applies) but the actor isn't truly live yet,
     // so streaming position would show the peer before the world is placed.
-    // Also skipped hosting with zero peers: no-op loop, and a later joiner learns alive/dead from the join snapshot anyway.
+    // Skipped hosting with zero peers: a later joiner learns alive/dead from the snapshot.
     if (game_live && !m_pending_world_sync
         && (m_is_host ? !m_players.peers().empty() : m_client.is_connected()))
     {
@@ -1122,7 +1123,7 @@ void XrrNetManager::update(lua_State* L)
 // — no wire traffic. When no session is active, clear so nothing lingers.
 void XrrNetManager::update_connection_health()
 {
-    if (!xrr::nethealth::due(Device.dwTimeGlobal)) return;
+    if (!xrr::nethealth::try_consume_window(Device.dwTimeGlobal)) return;
 
     xr_vector<xrr::nethealth::WatchedConn> conns;
     // Only watch links during a loaded session: inbound-silence assumes the
@@ -1489,10 +1490,6 @@ void XrrNetManager::end_session()
     // logged, zero included.
     xrr_dump_possession_telemetry("session end");
 
-    // Drop the connection-health indicator so a stale warning never bleeds into
-    // the main menu / next session.
-    xrr::nethealth::clear();
-
     // Notify connected peers that the session is ending before closing sockets.
     if (m_is_host && !m_players.peers().empty())
     {
@@ -1552,7 +1549,7 @@ void XrrNetManager::end_session()
     // Mirrors/avatar proxies are NOT torn down here: redundant (net_Stop/Unload
     // + on_level_objects_removed handles it a frame later) AND actively wrong —
     // releasing via xrr_release_entity clears m_mirrors immediately while
-    // GE_DESTROY lags a frame, un-gating xrr_is_mirror_npc() on live CObjects (CTD in CControl_Manager::update_frame).
+    // GE_DESTROY lags a frame, un-gating xrr_is_mirror_npc() on live CObjects (CTD).
     xrr_clear_monster_ability_state();
     xrr_restore_always_active();
     clear_pending_join();
@@ -1574,7 +1571,6 @@ void XrrNetManager::end_session()
     m_pending_auto_rejoin     = false;  // else host-quit during a queued rejoin boots an unwanted new game
     m_pending_show_connecting = false;
     m_host_directed_level_change = false;  // host-directed transition can't outlive the session
-    xrr_peer_report_session_reset();
     m_pending_actor_shots = 0;   // drop any un-flushed local-actor shells (ACTOR_SHOTS)
     // Level-transition load-screen hold + host broadcast-settle state.
     // Release the shroud BEFORE dropping the flag it derives from: update() may
@@ -1639,7 +1635,6 @@ void XrrNetManager::end_session()
     // Player dummy tracking — wipe host↔client ID maps.
     clear_player_dummy_maps();
     m_npc_inv_queue.clear();
-    xrr_item_condition_cap_clear();  // condition-mutate rate cap — item ids are session-scoped
 
     {
         std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
@@ -1657,8 +1652,15 @@ void XrrNetManager::end_session()
     // Discard any stale messages still in the inbound queue.
     m_rpc.flush();
 
-    // Reset player-sync baseline so the next session starts with a fresh full send.
-    xrr_player_sync_reset();
+    // ── Per-module session state ────────────────────────────────────────────
+    // Modules that keep session-scoped state at file scope are reset from here,
+    // in one block: the compiler cannot flag a module whose reset is never
+    // called, so the list has to sit where a new module's author will look.
+    xrr::nethealth::clear();          // stale link warning must not reach the menu
+    xrr_peer_report_session_reset();  // rank/rep, stats, condition, peer-var mirror
+    xrr_item_condition_cap_clear();   // condition-mutate cap — item ids are session-scoped
+    xrr_teleport_sync_reset();        // dedup window, else it spans the boundary
+    xrr_player_sync_reset();          // next session opens with a full send, not a delta
 }
 
 void XrrNetManager::connect(pcstr input)

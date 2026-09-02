@@ -16,8 +16,17 @@ static constexpr u32   TELEPORT_DEDUP_MS   = 1500;  // ignore repeat applies to 
 static constexpr float TELEPORT_DEDUP_DIST = 2.0f;  // metres
 
 // Dedup state: destination and time_global() of the last applied teleport.
-static Fvector s_last_tp_dest{};
-static u32     s_last_tp_ms = 0;
+struct TeleportDedup
+{
+    Fvector dest{};
+    u32     ms{ 0 };
+};
+static TeleportDedup s_dedup;
+
+void xrr_teleport_sync_reset()
+{
+    s_dedup = TeleportDedup{};
+}
 
 static void write_teleport_payload(XrrWriter& w, const Fvector& dest, float heading,
                                    bool has_dir, const Fvector& origin, u16 gvid, float radius)
@@ -51,11 +60,11 @@ void xrr_teleport_apply_filtered(const Fvector& dest, float heading,
     // Dedup: absorb info-portion-driven re-fires of the same teleport so a
     // player isn't yanked twice (host + own logic both reaching the effect).
     const u32 now = Device.dwTimeGlobal;
-    if (s_last_tp_ms != 0 && (now - s_last_tp_ms) < TELEPORT_DEDUP_MS &&
-        s_last_tp_dest.distance_to(dest) < TELEPORT_DEDUP_DIST)
+    if (s_dedup.ms != 0 && (now - s_dedup.ms) < TELEPORT_DEDUP_MS &&
+        s_dedup.dest.distance_to(dest) < TELEPORT_DEDUP_DIST)
         return;
-    s_last_tp_ms   = now;
-    s_last_tp_dest = dest;
+    s_dedup.ms   = now;
+    s_dedup.dest = dest;
 
     lua_State* L = ai().script_engine().lua();
     if (!L) return;

@@ -667,49 +667,67 @@ void xrr_sync_actor_se_progress(s32 rank, s32 rep)
 }
 
 // ── Peer-report senders: rank/rep, PDA statistics, survival condition ────────
-// Outbound state for the three peer-authored domains below. Arming discipline
-// and the seed/poll convergence argument are in xrr_relation_sync.h.
+// Three peer-authored domains, one discipline: the peer's actor is recreated at
+// fresh defaults before the host's RESTORE lands, so each reporter disarms on a
+// new CActor and stays disarmed until its seed re-arms it. PeerReporter is that.
 
-// PEER_PROGRESS
-static s32         s_last_sent_rank{ 0 };
-static s32         s_last_sent_rep{ 0 };
-static u32         s_peer_progress_ctr{ 0 };
-static bool        s_peer_progress_inited{ false };
-static const void* s_last_actor_ptr{ nullptr };  // detects actor recreation (reload/rejoin)
+struct PeerReporter
+{
+    bool        inited{ false };
+    const void* last_actor{ nullptr };
 
-// PEER_STATS
-static xr_string   s_local_stats_blob;
-static xr_string   s_last_sent_stats_blob;
-static bool        s_peer_stats_inited{ false };
-static const void* s_last_actor_ptr_stats{ nullptr };
+    // Reporting is allowed only while the actor we were seeded against is still
+    // the live one. Sighting a different CObject records it and disarms.
+    bool armed()
+    {
+        const void* actor = static_cast<const void*>(Actor());
+        if (actor != last_actor)
+        {
+            last_actor = actor;
+            inited     = false;
+            return false;
+        }
+        return inited;
+    }
 
-// PEER_CONDITION
-static xr_string   s_local_condition_blob;
-static xr_string   s_last_sent_condition_blob;
-static bool        s_peer_condition_inited{ false };
-static const void* s_last_actor_ptr_condition{ nullptr };
+    void seed()
+    {
+        last_actor = static_cast<const void*>(Actor());
+        inited     = true;
+    }
+};
+
+// One object so xrr_peer_report_session_reset can restate it wholesale — a field
+// added here is reset by construction, never by remembering to list it.
+struct PeerReportState
+{
+    PeerReporter progress;
+    s32          last_sent_rank{ 0 };
+    s32          last_sent_rep{ 0 };
+    u32          progress_ctr{ 0 };
+
+    PeerReporter stats;
+    xr_string    local_stats_blob;
+    xr_string    last_sent_stats_blob;
+
+    PeerReporter condition;
+    xr_string    local_condition_blob;
+    xr_string    last_sent_condition_blob;
+};
+static PeerReportState s_pr;
 
 // Rank and reputation are peer-authored — a dozen local game_statistics sources
 // the host never sees — so the host persists what the peer reports here rather
 // than recomputing them on the proxy. Throttled and change-gated; rank/rep move
 // rarely, so this is near-silent.
-void xrr_poll_peer_progress(XrrNetManager* mgr)
+void xrr_peer_progress_poll(XrrNetManager* mgr)
 {
     if (mgr->is_host() || !mgr->is_session_active()) return;
+    if (!s_pr.progress.armed()) return;
+    if (++s_pr.progress_ctr < 30) return;   // ~0.5 s at 60 fps
+    s_pr.progress_ctr = 0;
 
-    CActor* actor = Actor();
-
-    if (static_cast<const void*>(actor) != s_last_actor_ptr)
-    {
-        s_last_actor_ptr = static_cast<const void*>(actor);
-        s_peer_progress_inited = false;
-        return;
-    }
-    if (!s_peer_progress_inited) return;
-    if (++s_peer_progress_ctr < 30) return;   // ~0.5 s at 60 fps
-    s_peer_progress_ctr = 0;
-
-    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(actor);
+    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
     if (!iown) return;
 
     const s32 rank = iown->Rank();
@@ -719,71 +737,56 @@ void xrr_poll_peer_progress(XrrNetManager* mgr)
     // changed (the local kill cascade climbs the client between reports).
     xrr_sync_actor_se_progress(rank, rep);
 
-    if (rank == s_last_sent_rank && rep == s_last_sent_rep) return;
+    if (rank == s_pr.last_sent_rank && rep == s_pr.last_sent_rep) return;
 
-    s_last_sent_rank = rank;
-    s_last_sent_rep  = rep;
+    s_pr.last_sent_rank = rank;
+    s_pr.last_sent_rep  = rep;
     mgr->rpc_peer_progress_report(rank, rep);
 }
 
 static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep)
 {
-    s_last_sent_rank = rank;
-    s_last_sent_rep  = rep;
-    s_last_actor_ptr = static_cast<const void*>(Actor());
-    s_peer_progress_inited = true;
+    s_pr.last_sent_rank = rank;
+    s_pr.last_sent_rep  = rep;
+    s_pr.progress.seed();
 }
 
-void xrr_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
+void xrr_peer_stats_set(XrrNetManager* mgr, pcstr blob)
 {
     if (mgr->is_host() || !mgr->is_session_active()) return;
-    s_local_stats_blob = blob ? blob : "";
+    s_pr.local_stats_blob = blob ? blob : "";
 
-    const void* actor = static_cast<const void*>(Actor());
-    if (actor != s_last_actor_ptr_stats)
-    {
-        s_last_actor_ptr_stats = actor;
-        s_peer_stats_inited = false;
-        return;
-    }
-    if (!s_peer_stats_inited) return;
-    if (s_local_stats_blob.empty() || s_local_stats_blob == s_last_sent_stats_blob) return;
+    if (!s_pr.stats.armed()) return;
+    if (s_pr.local_stats_blob.empty()
+        || s_pr.local_stats_blob == s_pr.last_sent_stats_blob) return;
 
-    s_last_sent_stats_blob = s_local_stats_blob;
-    mgr->rpc_peer_stats_report(s_local_stats_blob.c_str());
+    s_pr.last_sent_stats_blob = s_pr.local_stats_blob;
+    mgr->rpc_peer_stats_report(s_pr.local_stats_blob.c_str());
 }
 
 static void xrr_seed_peer_stats_baseline(pcstr blob)
 {
-    s_last_sent_stats_blob = blob ? blob : "";
-    s_last_actor_ptr_stats = static_cast<const void*>(Actor());
-    s_peer_stats_inited    = true;
+    s_pr.last_sent_stats_blob = blob ? blob : "";
+    s_pr.stats.seed();
 }
 
-void xrr_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
+void xrr_peer_condition_set(XrrNetManager* mgr, pcstr blob)
 {
     if (mgr->is_host() || !mgr->is_session_active()) return;
-    s_local_condition_blob = blob ? blob : "";
+    s_pr.local_condition_blob = blob ? blob : "";
 
-    const void* actor = static_cast<const void*>(Actor());
-    if (actor != s_last_actor_ptr_condition)
-    {
-        s_last_actor_ptr_condition = actor;
-        s_peer_condition_inited = false;
-        return;
-    }
-    if (!s_peer_condition_inited) return;
-    if (s_local_condition_blob.empty() || s_local_condition_blob == s_last_sent_condition_blob) return;
+    if (!s_pr.condition.armed()) return;
+    if (s_pr.local_condition_blob.empty()
+        || s_pr.local_condition_blob == s_pr.last_sent_condition_blob) return;
 
-    s_last_sent_condition_blob = s_local_condition_blob;
-    mgr->rpc_peer_condition_report(s_local_condition_blob.c_str());
+    s_pr.last_sent_condition_blob = s_pr.local_condition_blob;
+    mgr->rpc_peer_condition_report(s_pr.local_condition_blob.c_str());
 }
 
 static void xrr_seed_peer_condition_baseline(pcstr blob)
 {
-    s_last_sent_condition_blob = blob ? blob : "";
-    s_last_actor_ptr_condition = static_cast<const void*>(Actor());
-    s_peer_condition_inited    = true;
+    s_pr.last_sent_condition_blob = blob ? blob : "";
+    s_pr.condition.seed();
 }
 
 // ── PEER_VAR local mirror ────────────────────────────────────────────────────
@@ -808,23 +811,13 @@ pcstr xrr_local_peer_var(pcstr key)
     return (it != s_local_peer_vars.end()) ? it->second.c_str() : "";
 }
 
-// Drop everything the three reporters above and the peer-var mirror hold, so
-// the next session re-arms from its own RESTORE rather than the last one's.
+// Drop everything the three reporters above and the peer-var mirror hold, so the
+// next session re-arms from its own RESTORE. The actor-ptr guard alone will not
+// do: the allocator can reuse the actor address on rejoin, and a zeroed blob
+// shipped before that session's RESTORE clobbers PeerDb.
 void xrr_peer_report_session_reset()
 {
-    s_peer_progress_inited = false;  // re-arm: next session waits for its own RESTORE
-    s_last_actor_ptr       = nullptr;
-    // Re-arm the stats + condition reporters the same way — the allocator can
-    // reuse the actor address on rejoin, defeating the actor-ptr guard, and a
-    // zeroed blob shipped before the host's RESTORE clobbers PeerDb.
-    s_peer_stats_inited        = false;
-    s_last_actor_ptr_stats     = nullptr;
-    s_local_stats_blob.clear();
-    s_last_sent_stats_blob.clear();
-    s_peer_condition_inited    = false;
-    s_last_actor_ptr_condition = nullptr;
-    s_local_condition_blob.clear();
-    s_last_sent_condition_blob.clear();
+    s_pr = PeerReportState{};
     s_local_peer_vars.clear();   // next session re-seeds from the host's restore push
 }
 
@@ -962,7 +955,7 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
 
     // Peer side: spawn restore — write the persisted rank/rep onto the recreated
     // actor and seed the report baseline (arms reporting; the actor-identity guard
-    // in poll_peer_progress keeps it disarmed until this lands).
+    // in xrr_peer_progress_poll keeps it disarmed until this lands).
     CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
     if (!iown) return;
 
@@ -1337,7 +1330,7 @@ void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion)
 // Disguise v2 host suspicion evaluator: promoted from Lua (xrr_patch_disguise)
 // for perf — a ~4 Hz O(proxies x stalkers) loop paid per binding call there.
 // Faction-matrix penalty stays Lua (XrrDisguiseExposePenalty; no C++ table).
-// Timing: tracks Device.dwTimeGlobal (ms) directly; the Lua game-seconds/time_factor math cancelled to the same real-second value.
+// Timing: Device.dwTimeGlobal (ms) directly; the Lua time_factor math cancelled out.
 
 namespace
 {
