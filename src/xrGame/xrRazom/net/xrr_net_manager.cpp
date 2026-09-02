@@ -734,7 +734,10 @@ void XrrNetManager::update(lua_State* L)
     // update() being skipped on paused frames.
     xrr_probe_frame();
 
-    if (!m_L && L) m_L = L;
+    // Refreshed, not set once: CScriptStorage::reinit() closes and re-creates the
+    // VM on every new game and load, so a cached pointer from an earlier world is
+    // a dangling one. Both tick paths hand in the live state every frame.
+    if (L) m_L = L;
 
     drain_pending_accepts();
     drain_pending_disconnects(L);

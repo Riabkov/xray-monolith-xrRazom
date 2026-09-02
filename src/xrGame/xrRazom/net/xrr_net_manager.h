@@ -414,8 +414,8 @@ public:
     void update(lua_State* L);
     void tick();  // Lua-callable: resolves the live Lua VM itself, then update()
 
-    // Cached Lua state from update() — for DLL-fired callbacks outside the RPC
-    // dispatch path (host-local rename result). Null until the first update tick.
+    // Live Lua state, re-cached every update() — for DLL-fired callbacks outside
+    // the RPC dispatch path (host-local rename result). Null until the first tick.
     lua_State* lua_state() const { return m_L; }
 
     // Layer 3: replicate NPC play_cycle / add_animation to peer mirrors.
@@ -792,7 +792,7 @@ private:
     // Per-tick assert/release of the hold shroud. See shroud_release.
     void    shroud_reconcile();
 
-    lua_State*          m_L{ nullptr };      // cached from first update() call — used by tick()
+    lua_State*          m_L{ nullptr };      // re-cached every update(); the engine replaces the VM per world
     bool                m_is_host{ false };
 
     // Set when peer receives LOAD_LEVEL from host. Cleared in change_level()
