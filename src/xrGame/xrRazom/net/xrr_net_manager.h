@@ -23,7 +23,6 @@
 
 struct lua_State;
 struct XrrItemSnapshot;  // sync/xrr_item_snapshot.h — ITEM_INTENT ADD payload
-struct XrrReader;        // core/xrr_buf.h — handle_teleport_request payload reader
 struct XrrNewsPart;      // sync/xrr_news_i18n.h — GAME_NEWS locale-ref parts
 
 // Facade exposed to Lua as XrrNet().
@@ -641,22 +640,6 @@ public:
     // OnTransitionPending (fade + input lock).
     void    notify_transition_pending(HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
 
-    // ── Intra-level teleport sync (PEER_TELEPORT_REQUEST / TELEPORT_ALL) ──────
-    // Host: build TELEPORT_ALL from the local actor (origin = own pre-teleport
-    // pos), apply to self if in range, then broadcast to all peers.
-    void    send_teleport_all(const Fvector& dest, float heading, bool has_dir,
-                              const Fvector& origin, u16 gvid);
-    // Peer: forward the resolved teleport to the host (does not move locally).
-    void    send_teleport_request(const Fvector& dest, float heading, bool has_dir,
-                                  const Fvector& origin, u16 gvid);
-    // Host-side handler for PEER_TELEPORT_REQUEST: apply-to-self + re-broadcast.
-    void    handle_teleport_request(XrrReader& rd);
-    // Shared gate: apply iff dest level == current level, dist(actor,origin) <=
-    // radius, and not within the dedup cooldown of the same dest. Fires Lua
-    // OnTeleportApply on pass.
-    void    apply_teleport_filtered(const Fvector& dest, float heading, bool has_dir,
-                                    const Fvector& origin, u16 gvid, float radius);
-
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
 
@@ -1028,8 +1011,6 @@ private:
     // currently drawn. The variable is the setting; this is the cache.
     bool                m_show_marks{ true };      // PDA "green_location" spot per peer
     bool                m_news_broadcast{ true };  // Lua-toggled: auto-broadcast give_game_news
-    Fvector             m_last_tp_dest{};          // dedup: last applied teleport destination
-    u32                 m_last_tp_ms{ 0 };         // dedup: time_global() of last applied teleport
     u64                 m_lan_id{ 0 };   // random per-instance ID — unique per process, used as peer identity
     xr_string           m_nickname;      // main-thread only (set_nickname reassigns)
     // Fixed-buffer snapshot of m_nickname for the poll thread's HELLO send —

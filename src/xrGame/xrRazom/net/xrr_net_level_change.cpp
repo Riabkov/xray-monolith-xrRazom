@@ -926,7 +926,7 @@ bool XrrNetManager::handle_peer_level_request(u16 gvid, u32 lvid,
     }
 
     // Wire-controlled gvid — bounds-check before vertex() (same guard as
-    // apply_teleport_filtered) or a malformed packet OOB-reads the graph.
+    // xrr_teleport_apply_filtered) or a malformed packet OOB-reads the graph.
     if (gvid >= ai().game_graph().header().vertex_count())
     {
         Msg("! [xrRazom] PEER_LEVEL_REQUEST: invalid gvid=%u (vertex_count=%u) — dropped",
