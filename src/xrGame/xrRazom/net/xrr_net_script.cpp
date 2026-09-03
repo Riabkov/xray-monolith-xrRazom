@@ -31,6 +31,7 @@
 #include "../sync/xrr_encyclopedia_sync.h" // ENCYCLOPEDIA_UNLOCKED send
 #include "../sync/xrr_disguise_sync.h"    // disguise report / input / suspicion binds
 #include "../sync/xrr_alife_send.h"       // JOIN_ARTIFACT_PATHS re-push
+#include "xrr_item_intent_send.h"         // ITEM_INTENT give / gift-section binds
 #include "../sync/xrr_peer_report.h"      // peer vars, stats / condition setters
 #include "../sync/xrr_world_items.h"      // xrr_mark_planted_explosive (mine sync)
 #include "../sync/xrr_world_seed.h"       // xrr_mark_se_object_dirty (se_save_var wrap)
@@ -369,14 +370,14 @@ static bool lua_players_proxy_strapped(XrrPlayersFacade*, u32 local_id)
 static void lua_players_send_give_item(XrrPlayersFacade*, pcstr target_netid_str,
                                        u32 item_id)
 {
-    M()->send_peer_give_item(xrr_str_to_u64(target_netid_str),
+    xrr_item_intent_give(M(), xrr_str_to_u64(target_netid_str),
                              static_cast<u16>(item_id));
 }
 
 static void lua_players_send_gift_section(XrrPlayersFacade*, pcstr target_netid_str,
                                           pcstr section, float condition)
 {
-    M()->send_gift_section_to_peer(xrr_str_to_u64(target_netid_str),
+    xrr_item_intent_gift_section(M(), xrr_str_to_u64(target_netid_str),
                                    section ? section : "", condition);
 }
 

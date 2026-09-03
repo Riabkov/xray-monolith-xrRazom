@@ -359,7 +359,7 @@ prefix-drop; each is called out in its commit message:
 | Sender | Private touch | Public route, behaviour-equivalent |
 | --- | --- | --- |
 | `rpc_entity_offline` (`sync/xrr_alife_send.cpp:93`) | `m_rpc.send_reliable` to every peer, ungated | `mgr->send_rpc_all_incl_joining(...)` — same recipient set (`ready_conns(Invalid, true)`); return value ignored as today |
-| `rpc_peer_npc_killed` (`:116`) | `m_rpc.send_reliable(m_client.connection())` | `mgr->send_to_host_reliable(...)` — adds the failure log line, nothing else |
+| `rpc_peer_npc_killed` (`:116`) | `m_rpc.send_reliable(m_client.connection())` | `mgr->send_to_host_reliable(...)` — **not** equivalent: both lanes log a failed reliable send, but only the `m_rpc` one records rpc out-stats, so the message would vanish from `g_xrr_rpc_stats` |
 | `rpc_disguise_suspicion` (`xrr_net_manager_send.cpp:650`) | `m_rpc.send_unreliable` to one netid | `get_player_manager()->peers()` scan + `mgr->send_rpc_to_conn_unreliable(...)`; or add `send_rpc_to_unreliable(netid, …)`, the one lane F10 notes is missing |
 | `send_npc_weapon_change` (`sync/xrr_alife_send.cpp:125`) | `m_ai_broadcast.queue_edge` | `mgr->ai_broadcast().queue_edge(...)` — accessor exists |
 | `rpc_request_name_change` (`xrr_net_manager_send.cpp:577`) | `m_client.is_connected()` | `mgr->is_session_active()` (peer side: identical predicate) |

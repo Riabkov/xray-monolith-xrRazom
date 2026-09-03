@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_container_sync.h"
+#include "../net/xrr_item_intent_send.h"   // TAKE_GROUND on a picked-up world item
 #include "xrr_entity_release.h"
 #include "xrr_item_snapshot.h"
 #include "xrr_item_se_data.h"   // xrr_mint_parts_on_look (the served look)
@@ -283,7 +284,7 @@ bool xrr_route_ground_pickup(u16 who_id, u16 what_id)
     if (!item_obj || item_obj->getDestroy()) return true;
 
     const Fvector& pos = item_obj->Position();
-    mgr->rpc_player_item_pickup(se->s_name.c_str(), pos.x, pos.y, pos.z,
+    xrr_item_intent_pickup(mgr, se->s_name.c_str(), pos.x, pos.y, pos.z,
                                 static_cast<u32>(what_id));
     xrr_intent_mark_inflight(what_id);
     Msg("[xrRazom][route] TAKE_GROUND intent: %s(%u)", se->s_name.c_str(), what_id);

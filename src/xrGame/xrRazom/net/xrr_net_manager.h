@@ -18,7 +18,7 @@
 #include <unordered_set>
 
 struct lua_State;
-struct XrrItemSnapshot;  // sync/xrr_item_snapshot.h — ITEM_INTENT ADD payload
+struct XrrItemSnapshot;  // sync/xrr_item_snapshot.h — queue_npc_inventory payload
 struct XrrNewsPart;      // sync/xrr_news_i18n.h — GAME_NEWS locale-ref parts
 
 // Facade exposed to Lua as XrrNet().
@@ -89,59 +89,11 @@ public:
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
     void request_session_reset() { m_pending_session_reset = true; }
 
-    // Both addressed by the shared id; ITEM_INTENT ops DROP / TAKE_GROUND in
-    // xrr_net_rpc.h. shared_id 0 is a retired key (the host's fuzzy arm is
-    // deleted) — always pass the real id.
-    void rpc_player_item_drop(const XrrItemSnapshot& snap, float x, float y, float z,
-                              u32 lvid, u16 gvid, u32 shared_id);
-    void rpc_player_item_pickup(pcstr section, float x, float y, float z,
-                                u32 shared_id);
+    // DESPAWN_REQUEST — peer asks the host to drop a server entity. Stays on the
+    // class: it writes straight to m_rpc on the link's host connection. Both lanes
+    // log a failed reliable send identically; what the public one (send_to_host_reliable,
+    // via XrrLink) does not do is count the message into the rpc out-stats.
     void request_entity_despawn(u16 se_id);
-
-    // ── Delta-inventory senders (ITEM_INTENT, peer → host) ───────────────────
-    // No-op on host and outside an active session.  XrrItemSnapshot is the
-    // ADD payload — same wire blob used by container / trader / NPC inventory.
-    void rpc_inv_item_add   (u32 peer_item_id, const XrrItemSnapshot& snap,
-                             u8 slot, u8 place);
-    // reason: XrrInvRemoveReason — why the peer's copy went away. The host
-    // destroys its avatar-held entity when that entity is still parented to the
-    // avatar; the byte is telemetry + the settlement input.
-    void rpc_inv_item_remove(u32 peer_item_id, u8 reason);
-    // Mutation helpers — one per field (or per logical group).  Each builds a tiny
-    // MUTATE payload with the matching mask bit(s) set.  Reload sends two of these
-    // (weapon mag+type, then box count).
-    void rpc_inv_item_mutate_condition     (u32 peer_item_id, float condition);
-    void rpc_inv_item_mutate_count         (u32 peer_item_id, u16 count);
-    // Magazine count + loaded ammo type travel together (a reload can change both).
-    void rpc_inv_item_mutate_ammo          (u32 peer_item_id, u16 ammo_elapsed, u8 ammo_type);
-    // Underbarrel GL packed byte (type<<6 | count) — fired alongside the ammo mutate
-    // on a GL weapon reload (see xrr_on_weapon_reload).
-    void rpc_inv_item_mutate_gl            (u32 peer_item_id, u8 gl_grenades);
-    void rpc_inv_item_mutate_addon_state   (u32 peer_item_id, u8 addon_state);
-    void rpc_inv_item_mutate_slot_place    (u32 peer_item_id, u8 slot, u8 place);
-    void rpc_inv_item_mutate_remaining_uses(u32 peer_item_id, u8 remaining_uses);
-    void rpc_inv_item_mutate_upgrades      (u32 peer_item_id,
-                                            const xr_vector<xr_string>& upgrades);
-    // Deferred per-item se_object blob resync (parts/…) after a discrete condition
-    // write — INV_F_SE_DATA only. See xrr_tick_pending_parts_resync.
-    void rpc_inv_item_mutate_se            (u32 peer_item_id, const xr_vector<u8>& se_blob);
-
-    // ── Peer-to-peer item gift (ITEM_INTENT GIVE) ────────────────────────────
-    // From the "Send To <Nickname>" RMB menu (XrrPlayers():SendGiveItem).
-    // Destroys the item locally (alife-release emits ITEM_INTENT REMOVE to
-    // keep host's PeerDb consistent); host routes directly, peer routes via host.
-    void send_peer_give_item(u64 target_netid, u16 item_id);
-
-    // Host-sourced SYNTHESIZED gift: delivers a fresh item (section+condition,
-    // no source entity, item_id stays 0xFFFF) via the same ITEM_INTENT GIVE leg
-    // — recipient takes the transfer-failed fallback path and spawns its own
-    // copy, reporting back via ITEM_INTENT ADD. Empty nick = quiet grant.
-    void send_gift_section_to_peer(u64 target_netid, pcstr section, float condition);
-
-    // The gift no longer states its own ITEM_MOVE: broadcast_item_move (the
-    // ownership seam) does the per-recipient dest-self rewrite itself (the
-    // vanilla-MP ASPLAYER trick), so xrr_transfer_item inside the gift handler
-    // is all it takes. It fires ahead of the gift relay on the same lane — order matters.
 
     // Reflexive-broadcast guard: the info-portion receive handler sets this
     // around its local give/disable_info_portion call so the engine hook fired

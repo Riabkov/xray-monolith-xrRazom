@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_item_intent_send.h"
 #include "../core/xrr_buf.h"
 #include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_entity_release.h"
@@ -29,8 +30,8 @@
 #include "InventoryBox.h"     // xrr_host_container_held_item (in-container addon facts)
 #include "entity_alive.h"     // xrr_host_container_held_item (corpse check)
 
-void XrrNetManager::rpc_player_item_drop(const XrrItemSnapshot& snap, float x, float y,
-                                          float z, u32 lvid, u16 gvid, u32 shared_id)
+static void send_item_drop(XrrNetManager* mgr, const XrrItemSnapshot& snap, float x, float y,
+                           float z, u32 lvid, u16 gvid, u32 shared_id)
 {
     XrrWriter w;
     w.w_u8(XRR_INTENT_DROP);
@@ -43,18 +44,18 @@ void XrrNetManager::rpc_player_item_drop(const XrrItemSnapshot& snap, float x, f
     // copy is CSE-baked fully-formed. A bare section+condition wire made peer-
     // dropped items revert to their section default on the host (naked weapon after save-load).
     snap.write(w);
-    send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_player_item_pickup(pcstr section, float x, float y, float z,
-                                            u32 shared_id)
+void xrr_item_intent_pickup(XrrNetManager* mgr, pcstr section, float x, float y, float z,
+                            u32 shared_id)
 {
     XrrWriter w;
     w.w_u8(XRR_INTENT_TAKE_GROUND);
     w.w_str(section);
     w.w_f32(x); w.w_f32(y); w.w_f32(z);
     w.w_u32(shared_id);
-    send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
 // ── Delta-inventory senders (peer → host, ITEM_INTENT ops ADD/REMOVE/MUTATE) ─
@@ -80,107 +81,107 @@ static bool xrr_begin_inv_mutate(XrrNetManager* mgr, XrrWriter& w, u32 peer_item
     return true;
 }
 
-void XrrNetManager::rpc_inv_item_add(u32 peer_item_id, const XrrItemSnapshot& snap,
-                                     u8 slot, u8 place)
+static void send_inv_item_add(XrrNetManager* mgr, u32 peer_item_id, const XrrItemSnapshot& snap,
+                              u8 slot, u8 place)
 {
-    if (!xrr_inv_send_ready(this)) return;
+    if (!xrr_inv_send_ready(mgr)) return;
     XrrWriter w;
     w.w_u8(XRR_INTENT_ADD);
     w.w_u32(peer_item_id);
     snap.write(w);
     w.w_u8(slot);
     w.w_u8(place);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_remove(u32 peer_item_id, u8 reason)
+static void send_inv_item_remove(XrrNetManager* mgr, u32 peer_item_id, u8 reason)
 {
-    if (!xrr_inv_send_ready(this)) return;
+    if (!xrr_inv_send_ready(mgr)) return;
     XrrWriter w;
     w.w_u8(XRR_INTENT_REMOVE);
     w.w_u32(peer_item_id);
     w.w_u8(reason);             // XrrInvRemoveReason
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_condition(u32 peer_item_id, float condition)
+static void send_inv_item_mutate_condition(XrrNetManager* mgr, u32 peer_item_id, float condition)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_CONDITION)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_CONDITION)) return;
     w.w_f32(condition);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_count(u32 peer_item_id, u16 count)
+static void send_inv_item_mutate_count(XrrNetManager* mgr, u32 peer_item_id, u16 count)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_COUNT)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_COUNT)) return;
     w.w_u16(count);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_ammo(u32 peer_item_id, u16 ammo_elapsed, u8 ammo_type)
+static void send_inv_item_mutate_ammo(XrrNetManager* mgr, u32 peer_item_id, u16 ammo_elapsed, u8 ammo_type)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_AMMO_ELAPSED | INV_F_AMMO_TYPE)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_AMMO_ELAPSED | INV_F_AMMO_TYPE)) return;
     // Ascending mask-bit order: AMMO_ELAPSED (0x04) then AMMO_TYPE (0x100).
     w.w_u16(ammo_elapsed);
     w.w_u8(ammo_type);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_gl(u32 peer_item_id, u8 gl_grenades)
+static void send_inv_item_mutate_gl(XrrNetManager* mgr, u32 peer_item_id, u8 gl_grenades)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_GL_GRENADES)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_GL_GRENADES)) return;
     w.w_u8(gl_grenades);        // underbarrel GL packed byte (type<<6 | count)
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_addon_state(u32 peer_item_id, u8 addon_state)
+static void send_inv_item_mutate_addon_state(XrrNetManager* mgr, u32 peer_item_id, u8 addon_state)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_ADDON_STATE)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_ADDON_STATE)) return;
     w.w_u8(addon_state);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_slot_place(u32 peer_item_id, u8 slot, u8 place)
+static void send_inv_item_mutate_slot_place(XrrNetManager* mgr, u32 peer_item_id, u8 slot, u8 place)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_SLOT | INV_F_PLACE)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_SLOT | INV_F_PLACE)) return;
     w.w_u8(slot);
     w.w_u8(place);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_remaining_uses(u32 peer_item_id, u8 remaining_uses)
+static void send_inv_item_mutate_remaining_uses(XrrNetManager* mgr, u32 peer_item_id, u8 remaining_uses)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_REMAINING_USES)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_REMAINING_USES)) return;
     w.w_u8(remaining_uses);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_upgrades(u32 peer_item_id,
-                                                 const xr_vector<xr_string>& upgrades)
+static void send_inv_item_mutate_upgrades(XrrNetManager* mgr, u32 peer_item_id,
+                                          const xr_vector<xr_string>& upgrades)
 {
     XrrWriter w;
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_UPGRADES)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_UPGRADES)) return;
     const u8 n = upgrades.size() < 255 ? static_cast<u8>(upgrades.size()) : u8(255);
     w.w_u8(n);
     for (u8 i = 0; i < n; ++i)
         w.w_str(upgrades[i].c_str());
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void XrrNetManager::rpc_inv_item_mutate_se(u32 peer_item_id, const xr_vector<u8>& se_blob)
+static void send_inv_item_mutate_se(XrrNetManager* mgr, u32 peer_item_id, const xr_vector<u8>& se_blob)
 {
     XrrWriter w;
     // se_object blob only — read LAST in handle_inv_item_op.
-    if (!xrr_begin_inv_mutate(this, w, peer_item_id, INV_F_SE_DATA)) return;
+    if (!xrr_begin_inv_mutate(mgr, w, peer_item_id, INV_F_SE_DATA)) return;
     xrr_write_se_blob_field(w, se_blob);
-    send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
 // ── Engine-bridge: item drop/pickup ──────────────────────────────────────────
@@ -223,7 +224,7 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     {
         if (eat->Empty())
         {
-            mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_CONSUMED);
+            send_inv_item_remove(mgr, peer_item_id, XRR_INV_RM_CONSUMED);
             return;
         }
     }
@@ -236,7 +237,7 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     {
         if (ammo->m_boxCurr == 0)
         {
-            mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_DEPLETED);
+            send_inv_item_remove(mgr, peer_item_id, XRR_INV_RM_DEPLETED);
             return;
         }
     }
@@ -247,16 +248,16 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     // but emit REMOVE — else PeerDb keeps it and rejoin restores it to the actor too.
     if (xrr_is_trade_transfer(obj_id) || xrr_is_container_transfer(obj_id))
     {
-        mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
+        send_inv_item_remove(mgr, peer_item_id, XRR_INV_RM_TRANSFERRED);
         return;
     }
 
-    // Peer-to-peer gift (RMB "Send To" submenu): send_peer_give_item marks the
+    // Peer-to-peer gift (RMB "Send To" submenu): xrr_item_intent_give marks the
     // item before it sends the intent. Skip the world-spawn channel — the item
     // is going to the recipient, not to the ground.
     if (xrr_is_send_to_peer_transfer(obj_id))
     {
-        mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
+        send_inv_item_remove(mgr, peer_item_id, XRR_INV_RM_TRANSFERRED);
         return;
     }
 
@@ -266,7 +267,7 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     // someone else. PeerDb still needs the REMOVE: it has left our inventory either way.
     if (xrr_verb_is_moving_own_item(obj_id))
     {
-        mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
+        send_inv_item_remove(mgr, peer_item_id, XRR_INV_RM_TRANSFERRED);
         return;
     }
 
@@ -295,14 +296,14 @@ void xrr_on_actor_item_drop(CInventoryItem* item)
     // entity to the world — or promotes a peer-minted leased id into one. Full
     // snapshot is the mandatory refresh so a dropped modified weapon keeps
     // addons/upgrades/ammo through a host save-load. No host→dropper echo needed.
-    mgr->rpc_player_item_drop(XrrItemSnapshot::from_item(item), pos.x, pos.y, pos.z,
+    send_item_drop(mgr, XrrItemSnapshot::from_item(item), pos.x, pos.y, pos.z,
                               lvid, gvid, peer_item_id);
 
     // Delta-inventory channel: host updates PeerDb for this peer. TRANSFERRED is
     // literal — DROP rides ahead on the same reliable stream, so by the time host
     // handles REMOVE the entity is re-parented to the world and the handler's parent
     // test makes the destroy a no-op. Only consumed/depleted still destroy the copy.
-    mgr->rpc_inv_item_remove(peer_item_id, XRR_INV_RM_TRANSFERRED);
+    send_inv_item_remove(mgr, peer_item_id, XRR_INV_RM_TRANSFERRED);
 }
 
 void xrr_on_actor_item_take(CInventoryItem* item)
@@ -351,7 +352,7 @@ void xrr_on_actor_item_take(CInventoryItem* item)
     const XrrItemSnapshot snap = XrrItemSnapshot::from_item(item);
     const u8 slot  = static_cast<u8>(std::min(item->CurrSlot(), u16(0xFE)));
     const u8 place = static_cast<u8>(item->CurrPlace());
-    mgr->rpc_inv_item_add(peer_item_id, snap, slot, place);
+    send_inv_item_add(mgr, peer_item_id, snap, slot, place);
 }
 
 // ── Inventory-mutation bridge guard ─────────────────────────────────────────
@@ -403,7 +404,7 @@ static bool xrr_host_container_held_item(u16 item_id)
 // ── Engine-bridge: inventory slot/place change ──────────────────────────────
 // Fires from CInventory::Slot/Belt/Ruck after m_ItemCurrPlace updates.
 // Carries the new slot + place atomically (one MUTATE with both bits set
-// via rpc_inv_item_mutate_slot_place).
+// via send_inv_item_mutate_slot_place).
 
 void xrr_on_actor_item_place_changed(CInventoryItem* item)
 {
@@ -416,7 +417,7 @@ void xrr_on_actor_item_place_changed(CInventoryItem* item)
 
     const u8 slot  = static_cast<u8>(std::min(item->CurrSlot(), u16(0xFE)));
     const u8 place = static_cast<u8>(item->CurrPlace());
-    mgr->rpc_inv_item_mutate_slot_place(static_cast<u32>(item_id), slot, place);
+    send_inv_item_mutate_slot_place(mgr, static_cast<u32>(item_id), slot, place);
 }
 
 // ── Engine-bridge: weapon reload (magazine fill + ammo box consumption) ─────
@@ -449,22 +450,22 @@ void xrr_on_weapon_reload(u16 weapon_id, u16 new_ammo_elapsed, u8 ammo_type,
         {
             u16 pc; u8 pt, gc, gt;
             glw->GetCanonicalMagazines(pc, pt, gc, gt);
-            mgr->rpc_inv_item_mutate_ammo(static_cast<u32>(weapon_id), pc, pt);
-            mgr->rpc_inv_item_mutate_gl(static_cast<u32>(weapon_id),
+            send_inv_item_mutate_ammo(mgr, static_cast<u32>(weapon_id), pc, pt);
+            send_inv_item_mutate_gl(mgr, static_cast<u32>(weapon_id),
                 static_cast<u8>(((gt & 0x3) << 6) | (gc & 0x3F)));
             if (box_id != 0 && box_count > 0)
-                mgr->rpc_inv_item_mutate_count(static_cast<u32>(box_id), box_count);
+                send_inv_item_mutate_count(mgr, static_cast<u32>(box_id), box_count);
             return;
         }
     }
 
-    mgr->rpc_inv_item_mutate_ammo(static_cast<u32>(weapon_id), new_ammo_elapsed, ammo_type);
+    send_inv_item_mutate_ammo(mgr, static_cast<u32>(weapon_id), new_ammo_elapsed, ammo_type);
 
     // Box still in inventory after reload — sync remaining count.
     // Depleted boxes are dropped via SetDropManual → CActor::OnItemDrop
     // → the drop bridge emits REMOVE for the empty husk.
     if (box_id != 0 && box_count > 0)
-        mgr->rpc_inv_item_mutate_count(static_cast<u32>(box_id), box_count);
+        send_inv_item_mutate_count(mgr, static_cast<u32>(box_id), box_count);
 }
 
 // ── Engine-bridge: underbarrel GL grenade count change (load OR fire) ────────
@@ -490,7 +491,7 @@ void xrr_on_gl_grenade_change(u16 weapon_id)
 
     u16 pc; u8 pt, gc, gt;
     glw->GetCanonicalMagazines(pc, pt, gc, gt);
-    mgr->rpc_inv_item_mutate_gl(static_cast<u32>(weapon_id),
+    send_inv_item_mutate_gl(mgr, static_cast<u32>(weapon_id),
         static_cast<u8>(((gt & 0x3) << 6) | (gc & 0x3F)));
 }
 
@@ -509,7 +510,7 @@ void xrr_on_weapon_addon_change(u16 weapon_id, u8 new_state)
         return;
     }
     if (!xrr_own_item_to_voice(weapon_id)) return;
-    mgr->rpc_inv_item_mutate_addon_state(static_cast<u32>(weapon_id), new_state);
+    send_inv_item_mutate_addon_state(mgr, static_cast<u32>(weapon_id), new_state);
 }
 
 // ── Engine-bridge: weapon addon attached (CWeaponMagazined::Attach) ─────────
@@ -533,9 +534,9 @@ void xrr_on_weapon_addon_attached(u16 weapon_id, u8 new_addon_state,
         return;
     }
     if (!xrr_own_item_to_voice(weapon_id)) return;
-    mgr->rpc_inv_item_mutate_addon_state(static_cast<u32>(weapon_id), new_addon_state);
+    send_inv_item_mutate_addon_state(mgr, static_cast<u32>(weapon_id), new_addon_state);
     // The addon was absorbed into the weapon's bitfield — the item is gone.
-    mgr->rpc_inv_item_remove(static_cast<u32>(consumed_item_id), XRR_INV_RM_CONSUMED);
+    send_inv_item_remove(mgr, static_cast<u32>(consumed_item_id), XRR_INV_RM_CONSUMED);
 }
 
 // ── Engine-bridge: weapon addon detached (CWeaponMagazined::Detach) ─────────
@@ -557,7 +558,7 @@ void xrr_on_weapon_addon_detached(u16 weapon_id, u8 new_addon_state)
         return;
     }
     if (!xrr_own_item_to_voice(weapon_id)) return;
-    mgr->rpc_inv_item_mutate_addon_state(static_cast<u32>(weapon_id), new_addon_state);
+    send_inv_item_mutate_addon_state(mgr, static_cast<u32>(weapon_id), new_addon_state);
 }
 
 // ── Engine-bridge: item upgrade installed (mechanic) ────────────────────────
@@ -582,7 +583,7 @@ void xrr_on_item_upgrade_installed(u16 item_id)
     for (const auto& upg : upgs)
         upgrades.emplace_back(upg.c_str());
 
-    mgr->rpc_inv_item_mutate_upgrades(static_cast<u32>(item_id), upgrades);
+    send_inv_item_mutate_upgrades(mgr, static_cast<u32>(item_id), upgrades);
 }
 
 // ── Engine-bridge: CEatableItem remaining uses changed ──────────────────────
@@ -600,7 +601,7 @@ void xrr_on_remaining_uses_changed(u16 item_id, u8 new_uses)
         xrr_broadcast_item_state(item_id, INV_F_REMAINING_USES);
         return;
     }
-    mgr->rpc_inv_item_mutate_remaining_uses(static_cast<u32>(item_id), new_uses);
+    send_inv_item_mutate_remaining_uses(mgr, static_cast<u32>(item_id), new_uses);
 }
 
 // ── Deferred per-item parts (se_object) resync ──────────────────────────────
@@ -660,7 +661,7 @@ void xrr_tick_pending_parts_resync()
         }
         else if (xrr_actor_owned_item(id))
         {
-            mgr->rpc_inv_item_mutate_se(static_cast<u32>(id),
+            send_inv_item_mutate_se(mgr, static_cast<u32>(id),
                                         xrr_capture_item_se_blob(id));
         }
         // ready entries are processed (or dropped) — not carried forward
@@ -704,7 +705,7 @@ void xrr_on_item_condition_set(u16 item_id, float new_condition, bool discrete)
     if (mgr->is_host())
         xrr_broadcast_item_state(item_id, INV_F_CONDITION);
     else
-        mgr->rpc_inv_item_mutate_condition(static_cast<u32>(item_id), new_condition);
+        send_inv_item_mutate_condition(mgr, static_cast<u32>(item_id), new_condition);
 }
 
 // ── Engine-bridge: alife release for an actor-owned item ────────────────────
@@ -746,7 +747,7 @@ void xrr_on_alife_actor_item_release(u16 item_id, u16 parent_id)
             // Server-side destruction (workshop ingredient, depleted toolkit,
             // degrade-to-zero, absorbed addon, the pre-swap weapon a
             // `menu_scope` detach clones away from) — the entity genuinely died.
-            mgr->rpc_inv_item_remove(static_cast<u32>(item_id), XRR_INV_RM_DEPLETED);
+            send_inv_item_remove(mgr, static_cast<u32>(item_id), XRR_INV_RM_DEPLETED);
             // Send-side of the ghost-tracking question: host logs REMOVE only when
             // it destroys something, so "no line" there was ambiguous between "never
             // sent" and "arrived and no-op'd" — this half disambiguates it. Capped:
@@ -771,9 +772,9 @@ void xrr_on_alife_actor_item_release(u16 item_id, u16 parent_id)
 // Inventory RMB "Send To" submenu calls this on the source side.  Mirrors
 // container_release_item's destruction path (xrr_container_sync.cpp:362-385).
 
-void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
+void xrr_item_intent_give(XrrNetManager* mgr, u64 target_netid, u16 item_id)
 {
-    if (!is_session_active())                return;
+    if (!mgr->is_session_active())            return;
     if (!g_pGameLevel)                       return;
 
     CObject* obj = Level().Objects.net_Find(item_id);
@@ -804,13 +805,13 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
 
     // Build wire payload BEFORE destroying the item (the snapshot already
     // captured everything, but we keep the order obvious).
-    const u64 sender_netid = m_is_host ? u64(0) : get_my_snetid();
+    const u64 sender_netid = mgr->is_host() ? u64(0) : mgr->get_my_snetid();
 
     XrrWriter w;
     w.w_u8(XRR_INTENT_GIVE);
     w.w_u64(sender_netid);
     w.w_u64(target_netid);
-    w.w_str(get_nickname());   // recipient shows "<nick> sent you an item!"
+    w.w_str(mgr->get_nickname());   // recipient shows "<nick> sent you an item!"
     snap.write(w);   // snapshot carries the per-item se_object blob (from_item)
 
     // Mark in-flight so the OnItemDrop bridge — if it fires while the item
@@ -823,13 +824,13 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
     // GE_DESTROY → REMOVE would reach the host ahead of this message and find the
     // item still ours. Host-as-giver: transfer + ITEM_MOVE first, or the recipient adopt-squats.
     bool moved = false;
-    if (m_is_host)
+    if (mgr->is_host())
     {
         // Self-targeting can't happen via the UI (host's own actor isn't in
         // its own dummy registry), but guard defensively against both 0 and
         // own snetid sentinels — the host is never a valid target on the
         // host's own send path.
-        if (target_netid == 0 || target_netid == get_my_snetid())
+        if (target_netid == 0 || target_netid == mgr->get_my_snetid())
         {
             Msg("![xrRazom][send-to] host send-to-self ignored");
             return;
@@ -839,7 +840,7 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
         // avatar instead of destroying it — same entity, id intact. Only a non-live
         // recipient avatar falls back to a destroy. The transfer's ownership seam
         // states the ITEM_MOVE during the transfer, preceding the gift relay on the same lane.
-        const u32 avatar_h = player_dummy_host_id(target_netid);
+        const u32 avatar_h = mgr->player_dummy_host_id(target_netid);
         if (avatar_h != 0)
             moved = xrr_transfer_item(item_id, static_cast<u16>(avatar_h),
                                       nullptr, &snap);
@@ -848,18 +849,18 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
                 "— destroying our copy, recipient spawns its own",
                 snap.section.c_str(), item_id, target_netid);
 
-        send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
+        mgr->send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
     }
     else
     {
-        send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+        mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
     }
 
     // HOST ONLY: fallback for a transfer it tried and could not complete — it owns
     // the entity, so destroying it is its decision. A peer must never land here: it
     // does NOTHING locally, only sends the intent and applies the returning
     // ITEM_MOVE — destroying its copy at click time would orphan later facts about that id.
-    if (m_is_host && !moved)
+    if (mgr->is_host() && !moved)
     {
         if (const CALifeSimulator* alife_const = ai().get_alife())
         {
@@ -875,12 +876,12 @@ void XrrNetManager::send_peer_give_item(u64 target_netid, u16 item_id)
 // Host-sourced synthesized gift — see the declaration comment. No entity moves
 // and no transfer is attempted: the payload deliberately carries item_id 0xFFFF
 // so the recipient's presence/adopt checks fall through to a fresh local spawn.
-void XrrNetManager::send_gift_section_to_peer(u64 target_netid, pcstr section, float condition)
+void xrr_item_intent_gift_section(XrrNetManager* mgr, u64 target_netid, pcstr section, float condition)
 {
-    if (!m_is_host)                          return;
-    if (!is_session_active())                return;
+    if (!mgr->is_host())                     return;
+    if (!mgr->is_session_active())            return;
     if (!section || !*section)               return;
-    if (target_netid == 0 || target_netid == get_my_snetid())
+    if (target_netid == 0 || target_netid == mgr->get_my_snetid())
     {
         Msg("![xrRazom][use] gift-section %s: host cannot target itself", section);
         return;
@@ -896,6 +897,6 @@ void XrrNetManager::send_gift_section_to_peer(u64 target_netid, pcstr section, f
     w.w_u64(target_netid);
     w.w_str("");             // empty nick = quiet grant, no gift tip
     snap.write(w);
-    send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
+    mgr->send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
     Msg("[xrRazom][use] gift-section %s cond=%.2f -> %llu", section, condition, target_netid);
 }
