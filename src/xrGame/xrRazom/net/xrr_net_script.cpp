@@ -17,7 +17,7 @@
 #include "../sync/xrr_mcm_sync.h"        // host-authored MCM overlay (Set*/Overlay* bindings)
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_npc_lock.h"
-#include "xrr_rpc_npc_trade.h"          // MUTANT_LOOT senders
+#include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
