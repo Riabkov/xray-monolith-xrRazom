@@ -156,56 +156,6 @@ public:
     // (xrr_achievement_sync.cpp) around the Lua apply.
     bool                m_applying_remote_achievement{ false };
 
-    // PEER_PROGRESS — peer-authored rank/rep, host-persisted (see XrrMsgType).
-    void rpc_peer_progress_report(s32 rank, s32 rep);                 // peer → host
-    void rpc_peer_progress_restore(u64 peer_netid, s32 rank, s32 rep); // host → peer
-    // PEER_STATS — peer-authored PDA game_statistics counts, host-persisted (opaque blob).
-    void rpc_peer_stats_report(pcstr blob);                   // peer → host
-    void rpc_peer_stats_restore(u64 peer_netid, pcstr blob);  // host → peer
-    // PEER_CONDITION — peer-authored survival condition (satiety/thirst/sleep), host-
-    // persisted (opaque blob).
-    void rpc_peer_condition_report(pcstr blob);                  // peer → host
-    void rpc_peer_condition_restore(u64 peer_netid, pcstr blob); // host → peer
-    // PEER_VAR — small peer-authored key→value store, host-persisted (PeerDb
-    // sidecar) and echoed back at proxy (re)spawn. Consumers own key + format.
-    void rpc_peer_var_set(pcstr key, pcstr value);                    // peer → host
-    void rpc_peer_var_push(u64 peer_netid, pcstr key, pcstr value);   // host → peer
-    // PEER_DISGUISE — peer → host: the local actor's disguise community changed.
-    // `community` is the bare faction to apply now (disguise faction while disguised,
-    // true faction when reverting). Peer-only; no-op on the host (host disguise is
-    // native) and when no session is active (vanilla/solo untouched).
-    void rpc_peer_disguise_report(pcstr community, bool is_disguised);
-    // PEER_FACTION_CHANGE — peer → host: the peer's TRUE (default) community changed
-    // (vanilla set_actor_true_community). `community` is the bare new faction. Peer-only;
-    // no-op on the host (its own change is native) and off a session (vanilla untouched).
-    void rpc_peer_faction_change(pcstr community);
-    // HOST_FACTION_SET — host → one peer (conn): command that peer to set its TRUE
-    // faction locally (DRX cf-task redirect). Host-only; sent to the owning peer's conn.
-    void rpc_host_faction_set(HSteamNetConnection conn, pcstr community);
-    // PEER_DISGUISE_INPUT — peer → host (v2): actor-owned suspicion inputs, reported
-    // periodically while disguised. Peer-only; no-op on host / off session.
-    void rpc_peer_disguise_input(u8 item_factor, u8 spike);
-    // DISGUISE_EXPOSE — host → peer (v2): tell the owning peer its disguise was seen
-    // through. Host-only.
-    void rpc_disguise_expose(u64 peer_netid, u8 is_enem, s32 rep_hit, pcstr npc_community);
-    // DISGUISE_SUSPICION — host → peer (v2): the host-computed suspicion meter (0..100)
-    // for the peer's proxy, feeding the peer's vanilla disguise bar. Host-only.
-    void rpc_disguise_suspicion(u64 peer_netid, u8 suspicion);
-    // DISGUISE_MIRROR — host → peers (v2 cosmetic): apply player <player_netid>'s current
-    // disguise community onto every OTHER client's local copy. Sent to all peers except
-    // player_netid (a client never mirrors its own disguise). Host-only.
-    void rpc_disguise_mirror(u64 player_netid, pcstr community);
-    // Targeted DISGUISE_MIRROR — same payload, sent to ONE peer. Join seed: tells a
-    // joining peer the current community of every already-present player (host +
-    // other peers), which the broadcast variant only carries on change. Host-only.
-    void rpc_disguise_mirror_to(u64 to_netid, u64 player_netid, pcstr community);
-    // Broadcast the host's OWN disguise community to all peers (player_netid = host snetid).
-    void rpc_broadcast_my_disguise(pcstr community);
-    // DISGUISE_RESTORE — host → one peer: seed/arm the peer's disguise state at (re)spawn.
-    // ALWAYS sent from spawn_peer_proxy (empty community = not disguised) — an empty
-    // restore still ARMS the peer's disguise reporter. Host-only.
-    void rpc_disguise_restore(u64 peer_netid, pcstr community);
-
     // ALIFE_ONLINE_BULK accumulator — join-time bulk send (host) +
     // inbound source netid (peer). See xrr_online_bulk.h.
     OnlineBulkAccumulator&       online_bulk()       { return m_online_bulk; }

@@ -287,7 +287,7 @@ static void lua_players_set_peer_var(XrrPlayersFacade*, pcstr key, pcstr value)
     XrrNetManager* mgr = M();
     xrr_local_peer_var_store(key, value ? value : "");
     if (!mgr->is_host() && mgr->is_session_active())
-        mgr->rpc_peer_var_set(key, value ? value : "");
+        xrr_send_peer_var_set(mgr, key, value ? value : "");
 }
 
 static pcstr lua_players_get_peer_var(XrrPlayersFacade*, pcstr key)
@@ -340,7 +340,7 @@ static bool lua_players_set_peer_var_of(XrrPlayersFacade*, pcstr nickname, pcstr
         return false;
     }
     if (pd->connected && pd->netid != 0)
-        mgr->rpc_peer_var_push(pd->netid, key, empty ? "" : value);
+        xrr_send_peer_var_push(mgr, pd->netid, key, empty ? "" : value);
     return true;
 }
 
@@ -642,15 +642,15 @@ static void lua_players_set_chat_input_open(XrrPlayersFacade*, bool open)
 // The peer's gameplay_disguise community changed; the host re-applies it to
 // that peer's proxy. No-op off a session / on host.
 static void lua_players_report_disguise(XrrPlayersFacade*, pcstr community, bool is_disguised)
-{ M()->rpc_peer_disguise_report(community ? community : "", is_disguised); }
+{ xrr_send_peer_disguise_report(M(), community ? community : "", is_disguised); }
 
 // Permanent true-faction change; the host persists it as PeerPlayerData::faction.
 static void lua_players_report_faction_change(XrrPlayersFacade*, pcstr community)
-{ M()->rpc_peer_faction_change(community ? community : ""); }
+{ xrr_send_peer_faction_change(M(), community ? community : ""); }
 
 // Disguise v2 suspicion inputs (peer→host); the evaluator is xrr_disguise_host_tick.
 static void lua_players_report_disguise_input(XrrPlayersFacade*, u32 item_factor, u32 spike)
-{ M()->rpc_peer_disguise_input(static_cast<u8>(item_factor), static_cast<u8>(spike)); }
+{ xrr_send_peer_disguise_input(M(), static_cast<u8>(item_factor), static_cast<u8>(spike)); }
 
 // The evaluator's tuning lives in Lua-read MCM; SetDisguiseCfg arms it.
 static void lua_players_set_disguise_cfg(XrrPlayersFacade*, float break_point,
@@ -672,7 +672,7 @@ static u32 lua_players_disguise_suspicion(XrrPlayersFacade*)
 
 // Host's OWN disguise community — cosmetic, so peers' copy of the host matches.
 static void lua_players_broadcast_my_disguise(XrrPlayersFacade*, pcstr community)
-{ M()->rpc_broadcast_my_disguise(community ? community : ""); }
+{ xrr_send_my_disguise(M(), community ? community : ""); }
 
 // ─── XrrMirrors wrappers ──────────────────────────────────────────────
 // A mirror wears the host's id — nothing to translate, so callers ask
@@ -782,7 +782,7 @@ static void lua_alife_send_quest_skip(XrrAlifeFacade*, u32 npc_host_id)
 // HOST_FACTION_SET — commands one peer (by sender conn handle) to change its
 // TRUE faction locally, leaving the host's own actor unchanged.
 static void lua_alife_send_faction_set(XrrAlifeFacade*, u32 conn, pcstr community)
-{ M()->rpc_host_faction_set(conn, community ? community : ""); }
+{ xrr_send_host_faction_set(M(), conn, community ? community : ""); }
 
 static void lua_alife_send_quest_reward(XrrAlifeFacade*, pcstr task_id, s32 money,
                                         pcstr items_blob, pcstr gw_blob)

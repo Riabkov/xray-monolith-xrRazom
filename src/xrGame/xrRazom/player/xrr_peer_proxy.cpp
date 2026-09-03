@@ -276,7 +276,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
             // The live proxy community already reflects an active disguise.
             pcstr comm = *iown->CharacterInfo().Community().id();
             if (comm && std::strncmp(comm, "actor_", 6) == 0) comm += 6;
-            rpc_disguise_mirror_to(peer_netid, owner_netid, comm);
+            xrr_send_disguise_mirror_to(this, peer_netid, owner_netid, comm);
             continue;
         }
 
@@ -412,7 +412,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
             // fires on change, so a late joiner never receives it).
             pcstr host_comm = host_faction;
             if (host_comm && std::strncmp(host_comm, "actor_", 6) == 0) host_comm += 6;
-            rpc_disguise_mirror_to(peer_netid, get_my_snetid(), host_comm);
+            xrr_send_disguise_mirror_to(this, peer_netid, get_my_snetid(), host_comm);
         }
     }
 
@@ -586,14 +586,14 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     // and the on-change rebroadcast the owner's first PEER_DISGUISE used to give
     // is gone. DISGUISE_RESTORE arming seeds the reporter so no echo report fires.
     if (applied_comm[0])
-        rpc_disguise_mirror(peer_netid, applied_comm);
+        xrr_send_disguise_mirror(this, peer_netid, applied_comm);
 
     // Push disguise back onto the peer's recreated actor: rejoin is a fresh
     // new_game seeded with the TRUE faction, so without this the local half
     // never survives transition/save-load. Always send, even empty — it ARMS
     // the peer's PEER_DISGUISE reporter, so its first report won't wipe this restore.
-    rpc_disguise_restore(peer_netid,
-                         pd ? pd->disguise_faction.c_str() : "");
+    xrr_send_disguise_restore(this, peer_netid,
+                              pd ? pd->disguise_faction.c_str() : "");
 
     // The suspicion inputs the evaluator holds are from the previous proxy
     // incarnation (or the load-time default item_factor=100 = max equipment
@@ -623,27 +623,27 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     // never sees), so they live in PeerDb and are seeded here — not via the
     // continuous RELATION_SYNC, which would clobber the live value mid-session.
     if (pd)
-        rpc_peer_progress_restore(peer_netid, pd->rank, pd->reputation);
+        xrr_send_peer_progress_restore(this, peer_netid, pd->rank, pd->reputation);
 
     // Restore the peer's persisted PDA game_statistics counts onto its recreated
     // actor's game_statistics tables (peer-authored, same rationale as rank/rep).
     // Always send — even an empty blob — so the peer ARMS its periodic reporter
     // (xrr_peer_stats_set stays disarmed until this RESTORE seeds the baseline).
     if (pd)
-        rpc_peer_stats_restore(peer_netid, pd->stats_blob.c_str());
+        xrr_send_peer_stats_restore(this, peer_netid, pd->stats_blob.c_str());
 
     // Restore the peer's persisted survival condition (satiety/thirst/sleep) onto its
     // recreated actor. Always send — even an empty blob — so the peer ARMS its periodic
     // reporter (xrr_peer_condition_set stays disarmed until this RESTORE seeds it).
     if (pd)
-        rpc_peer_condition_restore(peer_netid, pd->condition_blob.c_str());
+        xrr_send_peer_condition_restore(this, peer_netid, pd->condition_blob.c_str());
 
     // Hand the peer its persisted vars back (PEER_VAR) — its local mirror died
     // with the previous session's Lua VM. One message per var; nothing to arm,
     // Lua polls the mirror on demand.
     if (pd)
         for (const auto& var : pd->vars)
-            rpc_peer_var_push(peer_netid, var.first.c_str(), var.second.c_str());
+            xrr_send_peer_var_push(this, peer_netid, var.first.c_str(), var.second.c_str());
 
     // Seed the party-HUD portrait source from the persisted outfit — the live
     // PLAYER_EQUIPPED that would otherwise populate it only fires on change.

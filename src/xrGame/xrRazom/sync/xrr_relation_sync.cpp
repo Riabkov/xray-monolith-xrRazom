@@ -715,6 +715,54 @@ struct PeerReportState
 };
 static PeerReportState s_pr;
 
+// The peer→host report of each pair is file-local: its only caller is the poll /
+// setter directly below it. The host→peer restore halves are public — they are
+// driven from spawn_peer_proxy.
+
+static void send_peer_progress_report(XrrNetManager* mgr, s32 rank, s32 rep)
+{
+    XrrWriter w;
+    w.w_s32(rank);
+    w.w_s32(rep);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_PROGRESS, w.buf);
+}
+
+void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank, s32 rep)
+{
+    XrrWriter w;
+    w.w_s32(rank);
+    w.w_s32(rep);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_PROGRESS, w.buf);
+}
+
+static void send_peer_stats_report(XrrNetManager* mgr, pcstr blob)
+{
+    XrrWriter w;
+    w.w_str(blob);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_STATS, w.buf);
+}
+
+void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
+{
+    XrrWriter w;
+    w.w_str(blob);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_STATS, w.buf);
+}
+
+static void send_peer_condition_report(XrrNetManager* mgr, pcstr blob)
+{
+    XrrWriter w;
+    w.w_str(blob);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_CONDITION, w.buf);
+}
+
+void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
+{
+    XrrWriter w;
+    w.w_str(blob);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_CONDITION, w.buf);
+}
+
 // Rank and reputation are peer-authored — a dozen local game_statistics sources
 // the host never sees — so the host persists what the peer reports here rather
 // than recomputing them on the proxy. Throttled and change-gated; rank/rep move
@@ -740,7 +788,7 @@ void xrr_peer_progress_poll(XrrNetManager* mgr)
 
     s_pr.last_sent_rank = rank;
     s_pr.last_sent_rep  = rep;
-    mgr->rpc_peer_progress_report(rank, rep);
+    send_peer_progress_report(mgr, rank, rep);
 }
 
 static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep)
@@ -757,7 +805,7 @@ void xrr_peer_stats_set(XrrNetManager* mgr, pcstr blob)
     if (!blob || !blob[0] || s_pr.last_sent_stats_blob == blob) return;
 
     s_pr.last_sent_stats_blob = blob;
-    mgr->rpc_peer_stats_report(blob);
+    send_peer_stats_report(mgr, blob);
 }
 
 static void xrr_seed_peer_stats_baseline(pcstr blob)
@@ -773,7 +821,7 @@ void xrr_peer_condition_set(XrrNetManager* mgr, pcstr blob)
     if (!blob || !blob[0] || s_pr.last_sent_condition_blob == blob) return;
 
     s_pr.last_sent_condition_blob = blob;
-    mgr->rpc_peer_condition_report(blob);
+    send_peer_condition_report(mgr, blob);
 }
 
 static void xrr_seed_peer_condition_baseline(pcstr blob)
@@ -862,7 +910,7 @@ void xrr_absorb_proxy_progress_drift(u16 proxy_id, PeerPlayerData& pd)
 
     // Persist rather than forward: the release is the peer leaving, so a
     // PEER_PROGRESS_DELTA aimed at it has no one left to apply it. PeerDb is
-    // where the rejoin re-seed (rpc_peer_progress_restore) reads from, and this
+    // where the rejoin re-seed (xrr_send_peer_progress_restore) reads from, and this
     // is the last moment the drift is still readable off the live proxy.
     pd.rank       += iown->Rank()       - pd.fwd_rank_base;
     pd.reputation += iown->Reputation() - pd.fwd_rep_base;
@@ -1026,6 +1074,22 @@ void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_St
 // Same shape both directions. Host: persist into PeerDb (sidecar v11); empty
 // value deletes. Peer: mirror the host's restore push locally — Lua polls via
 // XrrPlayers():GetPeerVar, no callback needed.
+void xrr_send_peer_var_set(XrrNetManager* mgr, pcstr key, pcstr value)
+{
+    XrrWriter w;
+    w.w_str(key);
+    w.w_str(value ? value : "");
+    mgr->send_to_host_reliable(XrrMsgType::PEER_VAR, w.buf);
+}
+
+void xrr_send_peer_var_push(XrrNetManager* mgr, u64 peer_netid, pcstr key, pcstr value)
+{
+    XrrWriter w;
+    w.w_str(key);
+    w.w_str(value ? value : "");
+    mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_VAR, w.buf);
+}
+
 void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
 {
     XrrStrView key = rd.r_str();
@@ -1112,8 +1176,19 @@ void xrr_seed_cse_community(CSE_Abstract* se, pcstr bare_community)
     creature->s_team          = community.team();
 }
 
-// Host-side handler. v1 is peer→host only (rpc_peer_disguise_report no-ops on the
+// Host-side handler. v1 is peer→host only (the sender above no-ops on the
 // host), so this is only reached on the host with a peer `sender`.
+void xrr_send_peer_disguise_report(XrrNetManager* mgr, pcstr community, bool is_disguised)
+{
+    if (mgr->is_host()) return;              // host disguise is native; v2 handles mirrors
+    if (!mgr->is_connected_to_host()) return;
+
+    XrrWriter w;
+    w.w_u8(is_disguised ? 1 : 0);
+    w.w_str(community ? community : "");
+    mgr->send_to_host_reliable(XrrMsgType::PEER_DISGUISE, w.buf);
+}
+
 void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
 {
     const u8   is_disguised = rd.r_u8();
@@ -1141,13 +1216,23 @@ void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
     // Multi-peer cosmetic: relay to every OTHER peer so their local mirror of this peer
     // shows the same community (carries whatever arrived — disguise faction or, on revert,
     // the true faction). The host's own NPCs already reacted via the proxy apply above.
-    mgr->rpc_disguise_mirror(netid, bare.c_str());
+    xrr_send_disguise_mirror(mgr, netid, bare.c_str());
 }
 
 // PEER_FACTION_CHANGE: persist a peer's permanent true-faction change. Unlike a
 // disguise (runtime-only), a true-faction change (vanilla set_actor_true_community)
 // is permanent — it must update PeerPlayerData::faction so the proxy respawns
 // from it after save/load or rejoin. The sidecar already serializes it here.
+
+void xrr_send_peer_faction_change(XrrNetManager* mgr, pcstr community)
+{
+    if (mgr->is_host()) return;
+    if (!mgr->is_connected_to_host()) return;
+
+    XrrWriter w;
+    w.w_str(community ? community : "");
+    mgr->send_to_host_reliable(XrrMsgType::PEER_FACTION_CHANGE, w.buf);
+}
 
 void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
 {
@@ -1175,7 +1260,7 @@ void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
     if (proxy_id != 0 && pd->disguise_faction.empty())
     {
         xrr_apply_disguise_community(static_cast<u16>(proxy_id), bare.c_str());
-        mgr->rpc_disguise_mirror(netid, bare.c_str());
+        xrr_send_disguise_mirror(mgr, netid, bare.c_str());
     }
 }
 
@@ -1183,6 +1268,15 @@ void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
 // redirects a DRX cf-task's faction change here so its own actor stays unchanged;
 // Lua applies it via vanilla gameplay_disguise.update_default, and the peer's
 // faction poll reports it back through the normal PEER_FACTION_CHANGE path.
+void xrr_send_host_faction_set(XrrNetManager* mgr, HSteamNetConnection conn, pcstr community)
+{
+    if (!mgr->is_host()) return;
+
+    XrrWriter w;
+    w.w_str(community ? community : "");
+    mgr->send_rpc_to_conn(conn, XrrMsgType::HOST_FACTION_SET, w.buf);
+}
+
 void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L)
 {
     XrrStrView comm = rd.r_str();
@@ -1203,6 +1297,17 @@ static PeerPlayerData* peer_data_for_proxy(u32 proxy_id)
     if (netid == 0) return nullptr;
     const xr_string nick = mgr->get_player_manager()->peer_nickname(netid);
     return mgr->peer_db().find(nick.c_str());
+}
+
+void xrr_send_peer_disguise_input(XrrNetManager* mgr, u8 item_factor, u8 spike)
+{
+    if (mgr->is_host()) return;
+    if (!mgr->is_connected_to_host()) return;
+
+    XrrWriter w;
+    w.w_u8(item_factor);
+    w.w_u8(spike);
+    mgr->send_to_host_unreliable(XrrMsgType::PEER_DISGUISE_INPUT, w.buf);
 }
 
 void xrr_handle_peer_disguise_input(XrrReader& rd, HSteamNetConnection sender)
@@ -1240,6 +1345,15 @@ void xrr_handle_disguise_expose(XrrReader& rd, lua_State* L)
 // Peer-side: seed/arm the local disguise state at (re)spawn. Lua owns the apply
 // (gameplay_disguise.set_comm + the reporter arm live there); like DISGUISE_EXPOSE
 // this is a pure host→peer command — the callback does not call back into C++.
+void xrr_send_disguise_restore(XrrNetManager* mgr, u64 peer_netid, pcstr community)
+{
+    if (!mgr->is_host()) return;
+
+    XrrWriter w;
+    w.w_str(community ? community : "");
+    mgr->send_rpc_to(peer_netid, XrrMsgType::DISGUISE_RESTORE, w.buf);
+}
+
 void xrr_handle_disguise_restore(XrrReader& rd, lua_State* L)
 {
     XrrStrView comm = rd.r_str();
@@ -1271,6 +1385,20 @@ u8 xrr_proxy_disguise_spike(u32 proxy_id)
     return pd ? pd->disguise_spike : u8(0);
 }
 
+// DISGUISE_EXPOSE — host tells the owning peer its disguise was seen through. Host
+// already reverted the proxy community + applied faction-matrix hits; peer runs the
+// LOCAL half of vanilla expose_actor (community revert, reputation hit, banner).
+// Reliable — a missed exposure would desync the peer's disguise state from host's.
+static void send_disguise_expose(XrrNetManager* mgr, u64 peer_netid, u8 is_enem,
+                                 s32 rep_hit, pcstr npc_community)
+{
+    XrrWriter w;
+    w.w_u8(is_enem);
+    w.w_s32(rep_hit);
+    w.w_str(npc_community ? npc_community : "");
+    mgr->send_rpc_to(peer_netid, XrrMsgType::DISGUISE_EXPOSE, w.buf);
+}
+
 void xrr_expose_proxy(u16 proxy_id, u8 is_enem, s32 rep_hit, const char* npc_community)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -1292,8 +1420,8 @@ void xrr_expose_proxy(u16 proxy_id, u8 is_enem, s32 rep_hit, const char* npc_com
     // Notify the owning peer to run the local half of expose_actor.
     const u64 netid = mgr->player_dummy_peer_netid(proxy_id);
     if (netid != 0)
-        mgr->rpc_disguise_expose(netid, is_enem, rep_hit,
-                                 npc_community ? npc_community : "");
+        send_disguise_expose(mgr, netid, is_enem, rep_hit,
+                             npc_community ? npc_community : "");
 }
 
 // Peer-side cache of the host-computed suspicion meter for this peer's own proxy. A peer
@@ -1311,13 +1439,24 @@ u8 xrr_peer_disguise_suspicion()
     return g_peer_disguise_suspicion;
 }
 
+// Unreliable + sent only on change: a dropped sample just delays one bar step (the
+// bar slides toward the target anyway). Addressed by connection because there is no
+// send_rpc_to_*_unreliable lane — the peers() scan below is that lane's stand-in.
 void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return;
     const u64 netid = mgr->player_dummy_peer_netid(proxy_id);
-    if (netid != 0)
-        mgr->rpc_disguise_suspicion(netid, suspicion);
+    if (netid == 0) return;
+
+    for (const auto& p : mgr->get_player_manager()->peers())
+    {
+        if (p.netid != netid) continue;
+        XrrWriter w;
+        w.w_u8(suspicion);
+        mgr->send_rpc_to_conn_unreliable(p.conn, XrrMsgType::DISGUISE_SUSPICION, w.buf);
+        return;
+    }
 }
 
 // Disguise v2 host suspicion evaluator: promoted from Lua (xrr_patch_disguise)
@@ -1738,6 +1877,42 @@ void xrr_disguise_host_tick()
     }
 }
 
+// Reliable + on-change only (a dropped one would leave a stale faction colour).
+// Excludes player_netid: a client never mirrors its own disguise (its actor
+// community is swapped locally by vanilla). The loop is deliberate — send_rpc_all
+// has no per-message exclusion and would drop peers still joining.
+void xrr_send_disguise_mirror(XrrNetManager* mgr, u64 player_netid, pcstr community)
+{
+    if (!mgr->is_host()) return;
+
+    XrrWriter w;
+    w.w_u64(player_netid);
+    w.w_str(community ? community : "");
+    for (const auto& p : mgr->get_player_manager()->peers())
+    {
+        if (p.netid == player_netid) continue;
+        mgr->send_rpc_to_conn(p.conn, XrrMsgType::DISGUISE_MIRROR, w.buf);
+    }
+}
+
+void xrr_send_disguise_mirror_to(XrrNetManager* mgr, u64 to_netid, u64 player_netid,
+                                 pcstr community)
+{
+    if (!mgr->is_host()) return;
+    if (!community || !community[0]) return;
+
+    XrrWriter w;
+    w.w_u64(player_netid);
+    w.w_str(community);
+    mgr->send_rpc_to(to_netid, XrrMsgType::DISGUISE_MIRROR, w.buf);
+}
+
+void xrr_send_my_disguise(XrrNetManager* mgr, pcstr community)
+{
+    if (!mgr->is_host()) return;
+    xrr_send_disguise_mirror(mgr, mgr->get_my_snetid(), community);
+}
+
 void xrr_handle_disguise_mirror(XrrReader& rd)
 {
     const u64  player_netid = rd.r_u64();
@@ -1750,7 +1925,7 @@ void xrr_handle_disguise_mirror(XrrReader& rd)
     if (bare.empty()) return;
 
     // Retain per netid regardless of whether the local avatar copy exists yet —
-    // the join seed (rpc_disguise_mirror_to) can land before the ALIFE bulk
+    // the join seed (xrr_send_disguise_mirror_to) can land before the ALIFE bulk
     // avatars spawn, and the party HUD reads this map (GetPeerFactionAt), not
     // the entity, so it also survives the avatar going offline on a transition.
     mgr->set_player_dummy_community(player_netid, bare.c_str());

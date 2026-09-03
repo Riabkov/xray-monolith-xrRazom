@@ -69,6 +69,11 @@ void xrr_debug_log_npc_attitude(u16 npc_id, u16 proxy_id);
 // mirror onto proxy) or host→peer restore (seed the recreated actor on spawn).
 void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
 
+// Host → one peer: the restore half of the above. The peer→host report half is a
+// static beside xrr_peer_progress_poll, its only caller. Same for stats and
+// condition below.
+void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank, s32 rep);
+
 // PEER_PROGRESS_DELTA (peer-side): apply host-forwarded cascade rank/rep earned
 // by this peer's proxy (kills, per-hit attack rep, fight help) via vanilla
 // game_statistics.increment_rank/reputation (Lua OnProgressDelta).
@@ -82,11 +87,13 @@ void xrr_peer_progress_delta_tick();
 // opaque blob into PeerDb) or host→peer restore (apply onto game_statistics on spawn —
 // the Lua applier SETs counts, so it can't re-award rank/rep).
 void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob);
 
 // PEER_CONDITION: peer-authored survival condition (satiety/thirst/sleep). peer→host
 // report (persist the opaque blob into PeerDb) or host→peer restore (apply onto the
 // recreated actor on spawn — faithful: SET the levels, checkpoints re-baseline).
 void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob);
 
 // Peer-report senders (outbound half of the three domains above): the peer's actor is
 // recreated at fresh defaults on every level transition/QuickLoad/rejoin, BEFORE the
@@ -118,6 +125,10 @@ constexpr u32 XRR_PEER_VAR_VALUE_MAX = 4096;
 constexpr u32 XRR_PEER_VAR_COUNT_MAX = 32;
 void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender);
 
+// Same wire shape both ways: peer→host set, host→one-peer restore push.
+void xrr_send_peer_var_set(XrrNetManager* mgr, pcstr key, pcstr value);
+void xrr_send_peer_var_push(XrrNetManager* mgr, u64 peer_netid, pcstr key, pcstr value);
+
 // This machine's own vars. On a peer, seeded by the host's restore push at
 // proxy spawn and updated on every set; the host may use it as session-scoped
 // scratch (its own state rides the actor pstor in the savegame instead).
@@ -133,6 +144,10 @@ void xrr_sync_actor_se_progress(s32 rank, s32 rep);
 // the reported community onto that peer's proxy so host-run NPCs treat it correctly,
 // and record it as a RUNTIME-ONLY PeerPlayerData::disguise_faction (never persisted).
 void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender);
+
+// The peer→host half. Self-gating: no-op on the host (whose own disguise affects
+// its real NPCs natively) and off a session.
+void xrr_send_peer_disguise_report(XrrNetManager* mgr, pcstr community, bool is_disguised);
 
 // Apply a bare disguise community (e.g. "dolg") onto an ONLINE proxy/dummy object,
 // the C++ equivalent of CScriptGameObject::SetCharacterCommunity("actor_<comm>").
@@ -152,17 +167,28 @@ void xrr_seed_cse_community(CSE_Abstract* se, pcstr bare_community);
 // to the other peers' local copies. Unlike the disguise field, this DOES persist.
 void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender);
 
+// The peer→host half. Reliable — a faction change must not be lost. Self-gating.
+void xrr_send_peer_faction_change(XrrNetManager* mgr, pcstr community);
+
 // HOST_FACTION_SET (peer-side): the host commanded this peer to change its TRUE
 // faction (DRX cf-task redirect). Hands the bare community to Lua (OnHostFactionSet),
 // which applies it via vanilla gameplay_disguise.update_default; the peer's poll then
 // reports it back so the host persists + applies the proxy + mirrors to other peers.
 void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L);
 
+// The host→one-peer half, addressed by connection (the DRX cf-task redirect
+// answers the peer whose request it is handling). Host-only.
+void xrr_send_host_faction_set(XrrNetManager* mgr, HSteamNetConnection conn, pcstr community);
+
 // ── Disguise v2 (host-authoritative suspicion / exposure) ────────────────────
 
 // PEER_DISGUISE_INPUT (host-side): store a peer's reported actor-owned suspicion
 // inputs (item_factor + spike) into its PeerPlayerData for the host evaluator.
 void xrr_handle_peer_disguise_input(XrrReader& rd, HSteamNetConnection sender);
+
+// The peer→host half, ~2 Hz. Unreliable: dropping one sample only delays
+// suspicion a tick. Self-gating.
+void xrr_send_peer_disguise_input(XrrNetManager* mgr, u8 item_factor, u8 spike);
 
 // DISGUISE_EXPOSE (peer-side): the host saw through this peer's disguise. Hands the
 // payload to the Lua peer (OnDisguiseExpose) to run the local half of expose_actor.
@@ -172,6 +198,11 @@ void xrr_handle_disguise_expose(XrrReader& rd, lua_State* L);
 // Hands the bare community ("" = not disguised) to Lua (OnDisguiseRestore), which
 // re-applies a non-empty one via vanilla set_comm and arms the disguise reporter.
 void xrr_handle_disguise_restore(XrrReader& rd, lua_State* L);
+
+// The host→one-peer half. ALWAYS sent at (re)spawn, empty community included: it
+// ARMS the peer's PEER_DISGUISE reporter, so its first report can't race ahead
+// with stale state and wipe a restored disguise off the proxy. Host-only.
+void xrr_send_disguise_restore(XrrNetManager* mgr, u64 peer_netid, pcstr community);
 
 // Host-side accessors for the Lua suspicion evaluator (xrr_patch_disguise host branch);
 // all resolve PeerPlayerData from a proxy's host-side object id. *_faction = bare
@@ -200,6 +231,20 @@ void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion);
 // DISGUISE_MIRROR (peer-side): apply player <netid>'s disguise community onto this
 // client's local copy of that player (cosmetic — faction colour / nameplate / crosshair).
 void xrr_handle_disguise_mirror(XrrReader& rd);
+
+// Host → every peer EXCEPT player_netid (a client never mirrors its own disguise —
+// vanilla swaps its actor community locally). A hand-rolled peers() loop, not
+// send_rpc_all: the exclusion is per-message and joining peers are included.
+void xrr_send_disguise_mirror(XrrNetManager* mgr, u64 player_netid, pcstr community);
+
+// Targeted variant — one peer, same wire shape. Join-time seed: the broadcast above
+// only fires on change, so without this a joiner never learns the current community
+// of the players already in the session.
+void xrr_send_disguise_mirror_to(XrrNetManager* mgr, u64 to_netid, u64 player_netid,
+                                 pcstr community);
+
+// The host's OWN disguise, mirrored to all peers (player_netid = host snetid).
+void xrr_send_my_disguise(XrrNetManager* mgr, pcstr community);
 
 // ── Disguise v2 host suspicion evaluator (promoted from xrr_patch_disguise) ───
 // Config setters, pushed from Lua refresh_host_config — the values live in MCM
