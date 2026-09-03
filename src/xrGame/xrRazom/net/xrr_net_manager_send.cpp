@@ -184,25 +184,6 @@ void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& paylo
         m_rpc.send_reliable(m_link.host_conn(), type, payload);
 }
 
-// ── NPC_HIT_PEER: host relays NPC hit on player proxy → owning peer ──────────
-
-void XrrNetManager::relay_npc_hit_to_peer(u32 attacker_host_id, u32 proxy_host_id,
-                                           float power, Fvector dir,
-                                           u16 bone_id, u8 hit_type, float impulse)
-{
-    u64 peer_netid = player_dummy_peer_netid(proxy_host_id);
-    if (peer_netid == 0) return;
-
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(attacker_host_id));   // 0 = no / non-NPC attacker
-    w.w_f32(power);
-    w.w_f32(dir.x); w.w_f32(dir.y); w.w_f32(dir.z);
-    w.w_u16(bone_id);
-    w.w_u8(hit_type);
-    w.w_f32(impulse);
-    send_rpc_to(peer_netid, XrrMsgType::NPC_HIT_PEER, w.buf);
-}
-
 // ── Outbound: game events ─────────────────────────────────────────────────────
 
 void XrrNetManager::send_peer_anim(pcstr motion, u8 flags, float duration, pcstr sound, pcstr item_section)

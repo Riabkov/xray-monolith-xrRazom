@@ -477,8 +477,16 @@ void xrr_relay_npc_hit_to_peer(u16 target_local_id, const SHit& hit)
     if (attacker_host_id != 0)
         xrr_debug_log_npc_attitude(static_cast<u16>(attacker_host_id), target_local_id);
 
-    mgr->relay_npc_hit_to_peer(attacker_host_id, proxy_host_id,
-                                hit.power, hit.dir,
-                                hit.boneID, static_cast<u8>(hit.hit_type),
-                                hit.impulse);
+    // No-op if the proxy is not a registered dummy.
+    const u64 peer_netid = mgr->player_dummy_peer_netid(proxy_host_id);
+    if (peer_netid == 0) return;
+
+    XrrWriter w;
+    w.w_u16(static_cast<u16>(attacker_host_id));   // 0 = no / non-NPC attacker
+    w.w_f32(hit.power);
+    w.w_f32(hit.dir.x); w.w_f32(hit.dir.y); w.w_f32(hit.dir.z);
+    w.w_u16(hit.boneID);
+    w.w_u8(static_cast<u8>(hit.hit_type));
+    w.w_f32(hit.impulse);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::NPC_HIT_PEER, w.buf);
 }

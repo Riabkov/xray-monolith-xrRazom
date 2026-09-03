@@ -18,50 +18,6 @@
 // release included — replicate through the standard kinematic-prop pipeline
 // with no translation anywhere.
 
-void XrrNetManager::send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section,
-                                       Fvector origin, Fvector vel)
-{
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(thrower_id));   // throwing mirror
-    w.w_u32(grenade_id);                     // grenade entity id (item-map, unchanged)
-    w.w_str(section);
-    w.w_f32(origin.x); w.w_f32(origin.y); w.w_f32(origin.z);
-    w.w_f32(vel.x);    w.w_f32(vel.y);    w.w_f32(vel.z);
-    send_rpc_all(XrrMsgType::GRENADE_THROW, w.buf);
-
-    // Kick PHYS_STATE_BULK immediately — without this the 1 Hz proximity scan
-    // would miss the entire ~3.5 s grenade flight on the broadcast side.
-    if (grenade_id != 0)
-        phys_broadcast().mark_interesting(u16(grenade_id));
-}
-
-void XrrNetManager::send_player_grenade_throw(pcstr section, u32 grenade_id,
-                                              Fvector origin, Fvector vel)
-{
-    XrrWriter w;
-    w.w_u64(get_my_snetid());
-    w.w_u32(grenade_id);
-    w.w_str(section);
-    w.w_f32(origin.x); w.w_f32(origin.y); w.w_f32(origin.z);
-    w.w_f32(vel.x);    w.w_f32(vel.y);    w.w_f32(vel.z);
-    if (is_host())
-    {
-        // Host's own actor-throw: grenade_id is already canonical and the
-        // missile is already flying locally.  Peers adopt it from this payload.
-        send_rpc_all(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
-        if (grenade_id != 0)
-            phys_broadcast().mark_interesting(u16(grenade_id));
-    }
-    else
-    {
-        // Peer's own throw: an announcement, not a fact.  The in-hand fake this
-        // grenade_id names is being destroyed rather than launched (see
-        // CMissile::Throw), so the field is vestigial — the host mints the one
-        // missile and relays its id back here like it does to everyone else.
-        send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
-    }
-}
-
 // Engine-bridge free function — called from CMissile::Throw.
 void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
                                    float ox, float oy, float oz,
@@ -70,9 +26,29 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active()) return;
     if (!section || !section[0]) return;
-    mgr->send_player_grenade_throw(section, grenade_id,
-                                   Fvector{ox, oy, oz},
-                                   Fvector{vx, vy, vz});
+
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    w.w_u32(grenade_id);
+    w.w_str(section);
+    w.w_f32(ox); w.w_f32(oy); w.w_f32(oz);
+    w.w_f32(vx); w.w_f32(vy); w.w_f32(vz);
+    if (mgr->is_host())
+    {
+        // Host's own actor-throw: grenade_id is already canonical and the
+        // missile is already flying locally.  Peers adopt it from this payload.
+        mgr->send_rpc_all(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
+        if (grenade_id != 0)
+            mgr->phys_broadcast().mark_interesting(u16(grenade_id));
+    }
+    else
+    {
+        // Peer's own throw: an announcement, not a fact.  The in-hand fake this
+        // grenade_id names is being destroyed rather than launched (see
+        // CMissile::Throw), so the field is vestigial — the host mints the one
+        // missile and relays its id back here like it does to everyone else.
+        mgr->send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
+    }
 }
 
 // Engine-bridge free function — called from CMissile::Throw via xrr_engine_bridge.h
@@ -84,10 +60,23 @@ void xrr_send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section)
     CObject* obj = Level().Objects.net_Find(thrower_id);
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
     if (!st) return;
-    // Send computed origin + velocity — already valid from host AI throw decision.
-    // Peer uses these directly; no need to recompute throw params on the mirror stalker.
-    mgr->send_grenade_throw(thrower_id, grenade_id, section,
-                            st->computed_throw_position(), st->throw_velocity());
+    // Computed origin + velocity are already valid from the host AI throw
+    // decision. Peer uses them directly; no recompute on the mirror stalker.
+    const Fvector origin = st->computed_throw_position();
+    const Fvector vel    = st->throw_velocity();
+
+    XrrWriter w;
+    w.w_u16(static_cast<u16>(thrower_id));   // throwing mirror
+    w.w_u32(grenade_id);                     // grenade entity id (item-map, unchanged)
+    w.w_str(section);
+    w.w_f32(origin.x); w.w_f32(origin.y); w.w_f32(origin.z);
+    w.w_f32(vel.x);    w.w_f32(vel.y);    w.w_f32(vel.z);
+    mgr->send_rpc_all(XrrMsgType::GRENADE_THROW, w.buf);
+
+    // Kick PHYS_STATE_BULK immediately — without this the 1 Hz proximity scan
+    // would miss the entire ~3.5 s grenade flight on the broadcast side.
+    if (grenade_id != 0)
+        mgr->phys_broadcast().mark_interesting(u16(grenade_id));
 }
 
 // Engine-bridge free function — called from CMissile::net_Destroy.  Drops

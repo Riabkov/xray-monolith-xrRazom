@@ -305,17 +305,6 @@ public:
     void rpc_npc_died(u32 host_id);
     void rpc_peer_npc_killed(u16 npc_id);   // peer→host; shared id space, no resolve
     void send_npc_weapon_change(u32 host_id, pcstr section, u8 slot);
-    // Send grenade throw event to all peers (host → all peers).
-    // grenade_id is the host-side flying CGrenade entity id, adopted verbatim by
-    // each peer's mirror spawn.
-    void send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section,
-                            Fvector origin, Fvector vel);
-    // Send player grenade throw event. Sender is the local actor; receiver
-    // resolves the player dummy via sender_netid (same scheme as PLAYER_STATE) —
-    // except the thrower, which has no avatar of itself to resolve. grenade_id
-    // is the host's flying-missile id; peer→host it's vestigial (host rewrites before relay).
-    void send_player_grenade_throw(pcstr section, u32 grenade_id,
-                                   Fvector origin, Fvector vel);
 
     // Peer-side mirror registry. State, weapon/torch/detector helpers, and
     // per-tick drain queues live in mirror/xrr_mirror_registry.h. Engine bridges
@@ -626,12 +615,6 @@ public:
     void    clear_level_sync_state();
     void    clear_player_dummy_maps() { m_dummies.clear(); }
 
-    // Host → peer: relay a hit on a player-dummy proxy to the owning peer's actor.
-    // Takes unpacked hit params so callers don't need to include Hit.h.
-    // No-op if proxy_host_id is not a registered dummy.
-    void    relay_npc_hit_to_peer(u32 attacker_host_id, u32 proxy_host_id,
-                                  float power, Fvector dir,
-                                  u16 bone_id, u8 hit_type, float impulse);
     u64     player_dummy_peer_netid(u32 host_id) const { return m_dummies.peer_netid(host_id); }
     const std::unordered_set<u32>& player_dummy_host_ids()   const { return m_dummies.host_ids(); }
     const std::unordered_set<u16>& player_dummy_client_ids() const { return m_dummies.client_ids(); }
