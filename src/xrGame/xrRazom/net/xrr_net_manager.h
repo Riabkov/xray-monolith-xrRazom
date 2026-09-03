@@ -90,12 +90,6 @@ public:
     void request_session_reset() { m_pending_session_reset = true; }
 
     // Lua API — RPC outbound
-    void send_peer_anim(pcstr motion, u8 flags, float duration, pcstr sound, pcstr item_section);
-    void rpc_peer_anim(pcstr motion, float duration, pcstr sound);
-    void rpc_peer_anim_item(pcstr motion, float duration, pcstr sound, pcstr item);
-    void rpc_peer_anim_torso_item(pcstr motion, float duration, pcstr sound, pcstr item);
-    void rpc_peer_anim_loop_item(pcstr motion, float duration, pcstr sound, pcstr item);
-    void rpc_peer_anim_cancel();
     void rpc_interact(u16 obj_id, u8 type, bool state);
     void rpc_use_intent(pcstr verb, u16 obj_id, u8 state, pcstr args);
     void rpc_door_state(u16 obj_id, pcstr section);

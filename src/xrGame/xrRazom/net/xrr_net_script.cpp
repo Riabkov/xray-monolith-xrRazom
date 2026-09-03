@@ -18,7 +18,7 @@
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_npc_lock.h"
 #include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
-#include "xrr_rpc_player_sync.h"          // MONEY_TRANSFER send
+#include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
@@ -566,13 +566,13 @@ static void lua_players_send_show_start(XrrPlayersFacade*, pcstr netid_str, pcst
 }
 
 static void lua_players_send_peer_anim(XrrPlayersFacade*, pcstr motion, float duration, pcstr sound)
-{ M()->rpc_peer_anim(motion, duration, sound); }
+{ xrr_player_send_anim(M(), motion, duration, sound); }
 
 static void lua_players_send_peer_anim_item(XrrPlayersFacade*, pcstr motion, float duration, pcstr sound, pcstr item)
-{ M()->rpc_peer_anim_item(motion, duration, sound, item); }
+{ xrr_player_send_anim_item(M(), motion, duration, sound, item); }
 
 static void lua_players_send_peer_anim_loop_item(XrrPlayersFacade*, pcstr motion, float duration, pcstr sound, pcstr item)
-{ M()->rpc_peer_anim_loop_item(motion, duration, sound, item); }
+{ xrr_player_send_anim_loop_item(M(), motion, duration, sound, item); }
 
 // Peer → host: faction + loadout from the new-game menu. items_str is
 // "section:count,..." — section names carry no ':' or ',', so the split is

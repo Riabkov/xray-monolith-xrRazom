@@ -186,60 +186,6 @@ void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& paylo
 
 // ── Outbound: game events ─────────────────────────────────────────────────────
 
-void XrrNetManager::send_peer_anim(pcstr motion, u8 flags, float duration, pcstr sound, pcstr item_section)
-{
-    XrrWriter w;
-    w.w_u64(get_my_snetid());
-    w.w_str(motion);
-    w.w_u8(flags);
-    w.w_f32(duration);
-    w.w_str(sound ? sound : "");
-    w.w_str(item_section ? item_section : "");
-
-    // One-way channel with no ack: without this line a gesture that never shows
-    // up on the other machine cannot be told from one that was never sent.
-    const char* drop = m_is_host
-        ? (ready_conns().empty()   ? " [DROPPED: no ready peer]" : "")
-        : (m_link.is_peer_connected() ? "" : " [DROPPED: not connected]");
-    Msg("%s[xrRazom][peer-anim] send '%s' flags=0x%02X dur=%.2f item='%s' snd='%s'%s",
-        drop[0] ? "!" : "", motion ? motion : "", (u32)flags, duration,
-        item_section ? item_section : "", sound ? sound : "", drop);
-
-    send_up_or_fanout(XrrMsgType::PEER_ANIM, w.buf);
-}
-
-void XrrNetManager::rpc_peer_anim(pcstr motion, float duration, pcstr sound)
-{
-    send_peer_anim(motion, 0x01u | 0x02u, duration, sound, "");
-}
-
-void XrrNetManager::rpc_peer_anim_item(pcstr motion, float duration, pcstr sound, pcstr item)
-{
-    send_peer_anim(motion, 0x01u | 0x02u, duration, sound, item);
-}
-
-// Flag 0x10: the clip is authored full-body but must play as a torso-only
-// overlay (play_use_anim would otherwise route it to the full-body override,
-// freezing the legs). For stock stalker_animation.omf consumable clips —
-// currently the stoya_kurit_in2 smoking drag.
-void XrrNetManager::rpc_peer_anim_torso_item(pcstr motion, float duration, pcstr sound, pcstr item)
-{
-    send_peer_anim(motion, 0x01u | 0x02u | 0x10u, duration, sound, item);
-}
-
-void XrrNetManager::rpc_peer_anim_loop_item(pcstr motion, float duration, pcstr sound, pcstr item)
-{
-    send_peer_anim(motion, 0x01u | 0x02u | 0x04u, duration, sound, item);
-}
-
-// Flag 0x08: abort whatever gesture this player's avatar is holding and drop
-// its prop, ahead of the deadline. For gestures that end on an event rather
-// than a timer — a rescue hold the player breaks early.
-void XrrNetManager::rpc_peer_anim_cancel()
-{
-    send_peer_anim("", 0x08u, 0.f, "", "");
-}
-
 void XrrNetManager::rpc_interact(u16 obj_id, u8 type, bool state)
 {
     XrrWriter w;

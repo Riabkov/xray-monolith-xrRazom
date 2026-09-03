@@ -6,6 +6,7 @@
 #include "../ai/xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_rpc_player_sync.h"  // PEER_ANIM senders (item-use gestures)
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"  // xrr_on_actor_item_use declaration
@@ -1189,7 +1190,7 @@ void xrr_player_quickslots_poll(XrrNetManager* mgr)
 
 // ── Engine bridge: local actor consumed an item → mirror as a peer animation ──
 // Called from CInventory::Eat (LOCAL actor only — it gates on m_inventory==this);
-// rpc_peer_anim_item fans the torso anim to peers. Branch order is load-bearing:
+// xrr_player_send_anim_item fans the torso anim to peers. Branch order is load-bearing:
 // IsTablets first among i_medical, IsCigar before IsDrink (smokables are i_drink).
 void xrr_on_actor_item_use(pcstr section)
 {
@@ -1261,7 +1262,7 @@ void xrr_on_actor_item_use(pcstr section)
 
     if (!motion) return;
     if (stock_torso)
-        mgr->rpc_peer_anim_torso_item(motion, dur, "", section);
+        xrr_player_send_anim_torso_item(mgr, motion, dur, "", section);
     else
-        mgr->rpc_peer_anim_item(motion, dur, "", section);
+        xrr_player_send_anim_item(mgr, motion, dur, "", section);
 }

@@ -5,6 +5,7 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_rpc_player_sync.h"  // PEER_ANIM senders (rescuer gesture)
 #include "../ai/xrr_ai_flags.h"   // XRR_MSTATE_WOUNDED
 
 #include "Actor.h"
@@ -364,7 +365,7 @@ void stop_rescue_gesture(XrrNetManager* mgr)
 {
     if (!s_hold_was_valid) return;
     s_hold_was_valid = false;
-    mgr->rpc_peer_anim_cancel();   // the gesture ends with the hold, not on its deadline
+    xrr_player_send_anim_cancel(mgr);   // the gesture ends with the hold, not on its deadline
 }
 
 } // namespace
@@ -480,8 +481,8 @@ void xrr_wounded_frame(lua_State* /*L*/)
         // completes, so a successful rescue needs no explicit stop. The local
         // body reads s_gesture_clip and ends with the hold itself.
         s_gesture_clip = pick_gesture_clip();
-        mgr->rpc_peer_anim_item(s_gesture_clip,
-                                float(XRR_RESCUE_HOLD_MS) / 1000.f, "", medkit);
+        xrr_player_send_anim_item(mgr, s_gesture_clip,
+                                  float(XRR_RESCUE_HOLD_MS) / 1000.f, "", medkit);
     }
 
     const u32 held_ms = Device.dwTimeGlobal - s_hold_start_ms;

@@ -4,7 +4,7 @@
 #include "xrr_net_manager.h"
 #include "xrr_rpc_player_sync.h"
 #include "../core/xrr_buf.h"
-#include "../player/xrr_player_manager.h"   // PeerInfo scan in the money sender
+#include "../player/xrr_player_manager.h"   // peers() scans in the anim and money senders
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../player/xrr_peer_avatar.h"
@@ -943,6 +943,71 @@ static void handle_player_quickslots(XrrReader& rd, HSteamNetConnection sender)
 }
 
 // ── PEER_ANIM ────────────────────────────────────────────────────────────────
+
+// The recipient set of a host fan-out, asked as a question: is there anyone
+// past the join gate? Same peers send_rpc_all would pick.
+static bool any_ready_peer(XrrNetManager* mgr)
+{
+    XrrPlayerManager* players = mgr->get_player_manager();
+    for (const auto& p : players->peers())
+        if (players->is_ready(p.netid)) return true;
+    return false;
+}
+
+static void send_peer_anim(XrrNetManager* mgr, pcstr motion, u8 flags, float duration,
+                           pcstr sound, pcstr item_section)
+{
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    w.w_str(motion);
+    w.w_u8(flags);
+    w.w_f32(duration);
+    w.w_str(sound ? sound : "");
+    w.w_str(item_section ? item_section : "");
+
+    // One-way channel with no ack: without this line a gesture that never shows
+    // up on the other machine cannot be told from one that was never sent.
+    const char* drop = mgr->is_host()
+        ? (any_ready_peer(mgr)             ? "" : " [DROPPED: no ready peer]")
+        : (mgr->is_connected_to_host()     ? "" : " [DROPPED: not connected]");
+    Msg("%s[xrRazom][peer-anim] send '%s' flags=0x%02X dur=%.2f item='%s' snd='%s'%s",
+        drop[0] ? "!" : "", motion ? motion : "", (u32)flags, duration,
+        item_section ? item_section : "", sound ? sound : "", drop);
+
+    mgr->send_up_or_fanout(XrrMsgType::PEER_ANIM, w.buf);
+}
+
+void xrr_player_send_anim(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u, duration, sound, "");
+}
+
+void xrr_player_send_anim_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u, duration, sound, item);
+}
+
+// Flag 0x10: the clip is authored full-body but must play as a torso-only
+// overlay (play_use_anim would otherwise route it to the full-body override,
+// freezing the legs). For stock stalker_animation.omf consumable clips —
+// currently the stoya_kurit_in2 smoking drag.
+void xrr_player_send_anim_torso_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u | 0x10u, duration, sound, item);
+}
+
+void xrr_player_send_anim_loop_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u | 0x04u, duration, sound, item);
+}
+
+// Flag 0x08: abort whatever gesture this player's avatar is holding and drop
+// its prop, ahead of the deadline. For gestures that end on an event rather
+// than a timer — a rescue hold the player breaks early.
+void xrr_player_send_anim_cancel(XrrNetManager* mgr)
+{
+    send_peer_anim(mgr, "", 0x08u, 0.f, "", "");
+}
 
 static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection sender,
                              const xr_vector<u8>& raw)

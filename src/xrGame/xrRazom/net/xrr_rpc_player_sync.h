@@ -13,6 +13,15 @@ class  XrrNetManager;
 bool xrr_dispatch_player_sync_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                                   HSteamNetConnection sender, const xr_vector<u8>& raw);
 
+// PEER_ANIM, local player -> its avatar on every other machine. One wire
+// message behind five entry points that differ only in the flag word; each
+// non-obvious flag is explained at its definition.
+void xrr_player_send_anim(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound);
+void xrr_player_send_anim_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item);
+void xrr_player_send_anim_torso_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item);
+void xrr_player_send_anim_loop_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item);
+void xrr_player_send_anim_cancel(XrrNetManager* mgr);
+
 // MONEY_TRANSFER, local actor -> another player. Clamps to the local balance,
 // deducts, then sends; returns what was actually sent, 0 = nothing happened.
 // A host caller verifies the target's connection BEFORE deducting: its own
