@@ -3,6 +3,7 @@
 #include "xrr_mirror_registry.h"
 #include "xrr_mirror_apply.h"   // xrr_erase_monster_ability_state
 #include "../net/xrr_net_manager.h"
+#include "../sync/xrr_alife_send.h"   // ENTITY_RELEASED send
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_perf_stats.h"   // crow_forced / sched_bubble counters
 #include "../core/xrr_id_space.h"     // host_reserve_lease_records_after_load (Wave 1)
@@ -406,7 +407,7 @@ void xrr_send_entity_released(u16 host_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (mgr && mgr->is_session_active() && mgr->is_host())
-        mgr->rpc_entity_released(host_id);
+        xrr_alife_send_entity_released(mgr, host_id);
 }
 
 void xrr_tick(lua_State* L)

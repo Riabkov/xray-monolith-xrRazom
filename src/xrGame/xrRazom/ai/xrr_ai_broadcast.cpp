@@ -3,6 +3,7 @@
 #include "xrr_ai_broadcast.h"
 #include "xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
+#include "../sync/xrr_alife_send.h"   // ALIFE_NPC_WEAPON_CHANGE send
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"   // xrr_send_monster_control_edge
@@ -976,7 +977,7 @@ void XrrAiBroadcast::extract_and_dispatch_global(XrrNetManager* mgr, u32 host_id
         // "", matches the baseline, and still sends nothing.
         if (xr_strcmp(cur.weapon_section, prev.last_weapon_section.c_str()) != 0)
         {
-            mgr->send_npc_weapon_change(host_id, cur.weapon_section, cur.slot);
+            xrr_alife_send_npc_weapon_change(mgr, host_id, cur.weapon_section, cur.slot);
             prev.last_weapon_section = cur.weapon_section;
         }
 

@@ -442,6 +442,9 @@
     <ClInclude Include="sync\xrr_relation_sync.h">
       <Filter>sync</Filter>
     </ClInclude>
+    <ClInclude Include="sync\xrr_alife_send.h">
+      <Filter>sync</Filter>
+    </ClInclude>
     <ClInclude Include="sync\xrr_teleport_sync.h">
       <Filter>sync</Filter>
     </ClInclude>

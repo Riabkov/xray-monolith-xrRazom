@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "../net/xrr_net_manager.h"
+#include "../sync/xrr_alife_send.h"   // ENTITY_RELEASED send
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_id_space.h"      // host_mint_possession_id (W5 s3)
@@ -693,7 +694,7 @@ void XrrNetManager::release_peer_proxy(u64 peer_netid)
     }
 
     // Notify peers so their mirror copies of this proxy go away too.
-    rpc_entity_released(host_id);
+    xrr_alife_send_entity_released(this, host_id);
 
     // Drop the player-dummy registration and any queued initial weapon.
     release_player_dummy(peer_netid);

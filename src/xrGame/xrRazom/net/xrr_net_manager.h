@@ -280,27 +280,11 @@ public:
     OnlineBulkAccumulator&       online_bulk()       { return m_online_bulk; }
     const OnlineBulkAccumulator& online_bulk() const { return m_online_bulk; }
 
-    // A-Life entity mirroring — runtime delta
-    void rpc_alife_entity_online(u32 host_id, pcstr section,
-                                 float x, float y, float z, float yaw, u16 gvid, u32 lvid, u8 alive,
-                                 pcstr weapon_section, u8 active_slot,
-                                 pcstr visual_name, pcstr character_name,
-                                 u8 body_state, u8 mental_state, u8 movement_type,
-                                 u8 flags, u8 planner_state, u8 invulnerable = 0,
-                                 u64 owner_netid = 0, pcstr community = "");
-    void rpc_entity_released(u32 host_id);
-    // Host → all peers (UNGATED — reaches a peer still mid-rejoin): an a-life
-    // entity went OFFLINE on host. Peer drops its mirror (or cancels a queued
-    // join-snapshot spawn). Unlike rpc_entity_released, the host KEEPS the entity so
-    // a re-online re-mirrors. See xrr_on_alife_npc_offline + XrrMsgType::ENTITY_OFFLINE.
-    void rpc_entity_offline(u32 host_id);
-    // Host → all peers: NPC died — peer plays death animation + ragdoll on mirror.
-    // Distinct from ENTITY_RELEASED, which silently despawns (used for player-proxy
-    // disconnects). NPC death must visually ragdoll, so peer calls CEntityAlive::Die
-    // on the mirror instead of releasing the server entity.
-    void rpc_npc_died(u32 host_id);
+    // A-Life entity mirroring — runtime delta. The rest of this domain's
+    // writers are free functions in sync/xrr_alife_send.{h,cpp}; this one holds
+    // because it sends through m_rpc on the peer's own connection, which has no
+    // public route (send_to_host_reliable is the link's raw path, not m_rpc).
     void rpc_peer_npc_killed(u16 npc_id);   // peer→host; shared id space, no resolve
-    void send_npc_weapon_change(u32 host_id, pcstr section, u8 slot);
 
     // Peer-side mirror registry. State, weapon/torch/detector helpers, and
     // per-tick drain queues live in mirror/xrr_mirror_registry.h. Engine bridges
@@ -381,13 +365,6 @@ public:
     // engine closes and re-creates the VM (CScriptStorage::reinit) on every new
     // game and load. Null before the first VM exists.
     lua_State* lua_state() const;
-
-    // Layer 3: replicate NPC play_cycle / add_animation to peer mirrors.
-    void send_npc_script_anim(u32 host_id, LPCSTR anim, u8 flags);
-    void send_npc_script_anim_clear(u32 host_id);
-    // Prop attach/detach: reuses ALIFE_NPC_SCRIPT_ANIM wire with sentinel flags
-    // 0xFE (attach) / 0xFD (detach); `section` is the prop's ltx section.
-    void send_npc_prop_attach(u32 host_id, LPCSTR section, bool attached);
 
     // Called by XrrAiBroadcast to fan out the state-stream packet unreliably.
     void send_rpc_all_unreliable(XrrMsgType type, const xr_vector<u8>& payload);

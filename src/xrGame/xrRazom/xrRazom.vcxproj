@@ -435,6 +435,7 @@
     <ClInclude Include="sync\xrr_corpse_sync.h" />
     <ClInclude Include="sync\xrr_telekinesis_sync.h" />
     <ClInclude Include="sync\xrr_relation_sync.h" />
+    <ClInclude Include="sync\xrr_alife_send.h" />
     <ClInclude Include="sync\xrr_teleport_sync.h" />
     <ClInclude Include="sync\xrr_artifact_sync.h" />
     <ClInclude Include="sync\xrr_news_i18n.h" />
