@@ -118,8 +118,8 @@ void XrrNetManager::rpc_peer_npc_killed(u16 npc_id)
     XrrWriter w;
     w.w_u64(get_my_snetid());  // sender netid → host resolves peer's proxy for kill attribution
     w.w_u16(npc_id);
-    if (!m_is_host && m_client.is_connected())
-        m_rpc.send_reliable(m_client.connection(), XrrMsgType::PEER_NPC_KILLED, w.buf);
+    if (!m_is_host && m_link.is_peer_connected())
+        m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::PEER_NPC_KILLED, w.buf);
 }
 
 void XrrNetManager::send_npc_weapon_change(u32 host_id, pcstr section, u8 slot)

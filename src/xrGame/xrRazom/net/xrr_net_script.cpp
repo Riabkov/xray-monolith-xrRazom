@@ -46,8 +46,8 @@ static XrrNetManager* M() { return XrrNetManager::instance(); }
 // ─── XrrNet() — session / connection singleton ────────────────────────
 static XrrNetManager* lua_XrrNet() { return M(); }
 
-static bool   lua_IsListening(XrrNetManager* m)  { return m->get_server()->is_socket_open(); }
-static bool   lua_IsConnected(XrrNetManager* m)   { return m->get_client()->is_connected(); }
+static bool   lua_IsListening(XrrNetManager* m)  { return m->is_listening(); }
+static bool   lua_IsConnected(XrrNetManager* m)   { return m->is_connected_to_host(); }
 
 // Locale-portable text blobs for Lua-owned channels: host packs a composed
 // string into hex, marker-prefixed xrr_news_i18n parts while the translation

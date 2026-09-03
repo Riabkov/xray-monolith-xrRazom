@@ -3,7 +3,7 @@
 #include "../player/xrr_peer_db.h"
 #include "../player/xrr_pending_restore.h"
 #include "../player/xrr_player_dummy_registry.h"
-#include "xrr_net_sockets.h"
+#include "xrr_link.h"      // XrrLink — GNS sockets, poll thread, handoff queues
 #include "xrr_net_rpc.h"
 #include "xrr_pending_join.h"
 #include "../ai/xrr_ai_broadcast.h"
@@ -14,10 +14,6 @@
 #include "../sync/xrr_corpse_sync.h"   // XrrCorpseBroadcast (m_corpse_broadcast)
 #include "xrr_transport.h"           // transport accessors + Steam interface types
 #include "../core/xrr_settings.h"    // console-variable store behind the inline accessors below
-#include <steam/isteamfriends.h>     // GameRichPresenceJoinRequested_t (Steam-mode only)
-#include <atomic>
-#include <mutex>
-#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -27,19 +23,19 @@ struct XrrNewsPart;      // sync/xrr_news_i18n.h — GAME_NEWS locale-ref parts
 
 // Facade exposed to Lua as XrrNet().
 // Owns all networking subsystems. Lifetime matches the engine session.
-// XrrPlayerManager pointer returned by get_player_manager() is valid for
-// the entire lifetime of this object — never store it past session end.
+// get_player_manager() returns the address of the m_players member — stable for
+// the process, not just one session. Its CONTENTS are cleared by end_session
+// (m_players.reset()), so anything read through it is stale once that has run.
 class XrrNetManager
 {
 public:
     static XrrNetManager* instance();
     static void           destroy();
-    static void           init_gns();   // idempotent — safe to call at engine start
 
     // Lua API — XrrNet()
     bool                is_host()            const { return m_is_host; }
-    bool                is_session_active()  const { return m_is_host || m_client.is_connected(); }
-    bool                has_active_peers()   const { return m_client.is_connected() || !m_players.peers().empty(); }
+    bool                is_session_active()  const { return m_is_host || m_link.is_peer_connected(); }
+    bool                has_active_peers()   const { return m_link.is_peer_connected() || !m_players.peers().empty(); }
     // True once peer-side join sync landed (JOIN_PRE_COMPLETE); unconditionally
     // true for solo/host (no bulk to wait for) — only peers gate on the flag.
     // C++ subsystems (XrrPdaSync etc.) use it to defer work until the host's
@@ -49,8 +45,11 @@ public:
     void                set_nickname(pcstr name);
     u64                 get_my_snetid()      const;
     XrrPlayerManager*   get_player_manager()       { return &m_players; }
-    XrrServer*          get_server()               { return &m_server; }
-    XrrClient*          get_client()               { return &m_client; }
+    // The two link facts the rest of the tree asks for. The sockets themselves
+    // stay inside XrrLink. is_connected_to_host() is peer-side by construction —
+    // it is always false on the host, which never opens an outbound connection.
+    bool                is_listening()        const { return m_link.is_listening(); }
+    bool                is_connected_to_host() const { return m_link.is_peer_connected(); }
     XrrPeerDb&          peer_db()                  { return m_peer_db; }
     const XrrPeerDb&    peer_db() const            { return m_peer_db; }
     bool                has_peer_data_lua(pcstr nickname) const;
@@ -83,11 +82,12 @@ public:
     // Graceful teardown: peer closes connection to host (GNS signals close
     // immediately vs TCP timeout), host closes its listen socket. Both destroy
     // the poll group and clear session-scoped state (mirrors, pending join,
-    // flags) but preserve user-scoped state (LAN id, nickname). Idempotent.
+    // flags) but preserve user-scoped state (LAN id, nickname). Idempotent: a
+    // call with no session open and no parked lost connection returns at once.
     void end_session();
 
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
-    void request_session_reset() { m_pending_session_reset.store(true); }
+    void request_session_reset() { m_pending_session_reset = true; }
 
     // Lua API — RPC outbound
     void send_peer_anim(pcstr motion, u8 flags, float duration, pcstr sound, pcstr item_section);
@@ -361,10 +361,10 @@ public:
                          float x, float y, float z, u8 game_mode_flags, u8 eco_tier);
     void send_client_ready(pcstr visual, pcstr faction, float x, float y, float z, u32 lvid, u32 gvid);
 
-    // Engine hook from CActor::net_Spawn (local actor only): sends CLIENT_READY
-    // if peer + no pending join, no-op otherwise. Fires at level-load completion
-    // so the host's bulk has the full RTT window to arrive before the actor's
-    // first update tick runs.
+    // Engine hook from CActor::net_Spawn (local actor only). Always re-arms the
+    // host auto-start window; then sends CLIENT_READY if peer + no pending join,
+    // or when stranded in fake_start — that case sends WITH a pending join, to
+    // force a host redirect. Fires at level-load completion, before the first tick.
     void on_local_actor_net_spawned();
     XrrPendingRestore&       pending_restore()       { return m_pending_restore; }
     const XrrPendingRestore& pending_restore() const { return m_pending_restore; }
@@ -410,11 +410,13 @@ public:
 
     // Called every game tick from xrEngine update — drains RPC queue, dispatches to Lua
     void update(lua_State* L);
-    void tick();  // Lua-callable: uses m_L cached from last update() call
+    void tick();  // Lua-callable: resolves the live Lua VM itself, then update()
 
-    // Cached Lua state from update() — for DLL-fired callbacks outside the RPC
-    // dispatch path (host-local rename result). Null until the first update tick.
-    lua_State* lua_state() const { return m_L; }
+    // The live Lua state — for DLL-fired callbacks outside the RPC dispatch path
+    // (host-local rename result). Resolved on every call, never cached: the
+    // engine closes and re-creates the VM (CScriptStorage::reinit) on every new
+    // game and load. Null before the first VM exists.
+    lua_State* lua_state() const;
 
     // Layer 3: replicate NPC play_cycle / add_animation to peer mirrors.
     void send_npc_script_anim(u32 host_id, LPCSTR anim, u8 flags);
@@ -476,32 +478,22 @@ public:
     void    snapshot_all_proxy_relations();
 
     // Host-side: called from CALifeUpdateManager::change_level() before the engine
-    // processes the level transition. Broadcasts LOAD_LEVEL to all peers, collects
-    // stale proxy host IDs for post-transition release, resets broadcast state.
+    // processes the level transition. Broadcasts LOAD_LEVEL to all peers and resets
+    // per-level + broadcast state. Proxies need no deferred release — see the note
+    // at the end of the body.
     void    on_host_level_change(u16 target_gvid, u32 target_lvid,
                                  const Fvector& target_pos,
                                  const Fvector& target_angles);
 
     // Host-side: called from Level_network_messages.cpp before M_LOAD_GAME /
-    // M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar,
-    // sends LOAD_LEVEL (with inventory) to peers with data in the sidecar,
-    // sends SESSION_RESET (reason=1) to peers without data, and resets state.
+    // M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar, sends a
+    // detach-only LOAD_LEVEL to peers with data in it — the gear bundle rides a
+    // second, deferred one from flush_pending_save_load_notify — and SESSION_RESET
+    // (reason=1) to peers without data. Resets state.
     void    on_host_save_load(pcstr save_name);
 
-    // A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not
-    // on_host_save_load: the gear bundle mints its ids as written, from the
-    // world being left, not the one being entered. Once tried as an engine
-    // ChangeLevel and reverted (colliding ids CTD). Inseparable from the peer's fresh_rejoin path.
-    struct PendingSaveLoadNotify
-    {
-        u64       netid;
-        xr_string nick;
-        xr_string level_name;
-        xr_string faction;
-        u32       lvid;
-        u32       gvid;
-        Fvector   pos;
-    };
+    // Sends each queued save-load LOAD_LEVEL now that the loaded world owns the
+    // generator its gear bundle mints against. See XrrPendingSaveLoadNotify.
     void    flush_pending_save_load_notify();
     // True while this peer's gear bundle is queued to be re-minted from the
     // world currently being loaded. Its recorded ids describe the world we just
@@ -526,8 +518,9 @@ public:
 
     // Host-side: handle incoming PEER_LEVEL_REQUEST by injecting M_CHANGE_LEVEL
     // into the engine pipeline (triggers on_host_level_change naturally).
-    // Returns true when accepted; `requester` is the sender connection — a
-    // refusal is reported back to it alone via PEER_SCREEN_MSG.
+    // Returns true when accepted; `requester` is the sender connection. Only the
+    // "another peer still loading" refusal reports back to it via PEER_SCREEN_MSG;
+    // the in-flight and invalid-gvid refusals are log lines only.
     bool    handle_peer_level_request(u16 gvid, u32 lvid,
                                       const Fvector& pos, const Fvector& angles,
                                       HSteamNetConnection requester);
@@ -551,6 +544,10 @@ public:
     // the host, which relays and fades itself. Receivers run Lua
     // OnTransitionPending (fade + input lock).
     void    notify_transition_pending(HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
+
+    // Retraction of the above: a transition that was announced and then refused.
+    // Host → every peer; a peer never sends one, so it is never relayed on.
+    void    notify_transition_cancel();
 
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
@@ -580,8 +577,7 @@ public:
     bool    host_broadcast_settling() const noexcept;
     // Stash a CLIENT_READY packet received during the settle window; replayed
     // from update() once host_broadcast_settling() clears.
-    void    defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
-            { m_deferred_client_ready.push_back(XrrRawMessage{ conn, raw }); }
+    void    defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw);
 
     // Host-side join-phase notice for the Lua OnJoinNotice tip. Queued rather
     // than called directly because the raising paths (HELLO rejects) run where
@@ -787,29 +783,13 @@ private:
     // Per-tick assert/release of the hold shroud. See shroud_release.
     void    shroud_reconcile();
 
-    lua_State*          m_L{ nullptr };      // cached from first update() call — used by tick()
     bool                m_is_host{ false };
 
     // Set when peer receives LOAD_LEVEL from host. Cleared in change_level()
     // after the intercept is skipped. Prevents the peer from re-intercepting
     // the host-directed transition as a new level-changer request.
     bool                m_host_directed_level_change{ false };
-    // Dedup latch for the TRANSITION_PENDING fade notice. Set by
-    // notify_transition_pending() at any accept-time seam (Lua ChangeLevel
-    // wrap, ui_sr_teleport OnMsgOk, PEER_LEVEL_REQUEST backstop). Consumed in
-    // on_host_level_change() so its own seam only fires when no earlier seam fired (silent engine changers).
-    bool                m_transition_notice_sent{ false };
-    // A host level change is injected and not yet live. Guards
-    // handle_peer_level_request so only ONE changer request is acted on per
-    // transition. A request that instead sat in the inbound queue THROUGH the
-    // load is purged separately in set_game_loaded — a stale one re-runs the transition.
-    bool                m_level_change_in_flight{ false };
     u32                 m_peer_save_load_cooldown_ms{ 0 };
-    // Save-load LOAD_LEVELs waiting for the target world's generator to exist.
-    // Filled by on_host_save_load, drained by flush_pending_save_load_notify at
-    // the xrr_on_alife_load seam. Cleared before every early return in
-    // on_host_save_load so a load reaching no seam can't replay a stale placement.
-    xr_vector<PendingSaveLoadNotify> m_pending_save_load_notify;
 
     XrrPendingJoin      m_pending_join;
     bool                m_join_died{ false };
@@ -817,7 +797,6 @@ private:
     xr_string           m_pending_faction;
     u8                  m_host_eco_tier{ 1 };
 
-    bool                m_is_lan{ false };
     bool                m_game_loaded{ false };
     // Enforces one update() per Device.dwFrame: every CActor-derived object's
     // UpdateCL (host actor + each peer avatar) calls xrr_tick.
@@ -833,12 +812,13 @@ private:
     bool                m_fresh_rejoin_in_flight{ false };
     // See arm_boot_in_flight.
     bool                m_boot_in_flight{ false };
-    // See arm_coop_boot_latch. Survives end_session on purpose.
+    // See arm_coop_boot_latch. Survives end_session on purpose — unless a rejoin
+    // was still queued there, which drops it (no issued boot to report on).
     bool                m_coop_boot_latch{ false };
-    // LOAD_LEVELs held across a peer world build (see defer_load_level).
-    // Cleared ONLY in end_session — explicitly NOT in reset_level_state(),
-    // which runs as part of the very boot this queue has to outlive; clearing
-    // it there would drop the message the replay exists to deliver.
+    // LOAD_LEVELs held across a peer world build (see defer_load_level). Swapped
+    // empty by update()'s replay, and cleared in end_session — but explicitly NOT
+    // in reset_level_state(), which runs as part of the very boot this queue has to
+    // outlive; clearing it there would drop the message the replay delivers.
     xr_vector<XrrRawMessage> m_deferred_load_level;
     bool                m_join_bulk_received{ false };
 
@@ -848,15 +828,6 @@ private:
     // mid-game disconnect must not re-host (would grab port 27015, blocking its own reconnect).
     bool                m_host_auto_attempted{ false };
 
-    // Host-side post-transition broadcast settle. Set in on_host_level_change
-    // (distinguishes a transition from an initial join); when the new level
-    // goes live it arms m_broadcast_resume_at = now + TRANSITION_SETTLE_MS —
-    // AI/physics broadcast and CLIENT_READY handling wait for that deadline.
-    bool                m_host_post_transition{ false };
-    u32                 m_broadcast_resume_at{ 0 };
-    // CLIENT_READY packets received while host_broadcast_settling(); replayed in
-    // update() once the settle window elapses.
-    xr_vector<XrrRawMessage> m_deferred_client_ready;
     // See queue_join_notice.
     struct PendingJoinNotice
     {
@@ -865,8 +836,6 @@ private:
         xr_string arg;
     };
     xr_vector<PendingJoinNotice> m_pending_join_notices;
-    // See client_ready_redirects.
-    std::unordered_map<u64, u8> m_client_ready_redirects;
     // Peer-side: flips true when JOIN_PRE_COMPLETE arrives. Read via
     // is_join_complete() (which short-circuits to true for solo / host).
     // Reset to false in end_session.
@@ -879,22 +848,13 @@ private:
     // currently drawn. The variable is the setting; this is the cache.
     bool                m_show_marks{ true };      // PDA "green_location" spot per peer
     bool                m_news_broadcast{ true };  // Lua-toggled: auto-broadcast give_game_news
-    u64                 m_lan_id{ 0 };   // random per-instance ID — unique per process, used as peer identity
     xr_string           m_nickname;      // main-thread only (set_nickname reassigns)
-    // Fixed-buffer snapshot of m_nickname for the poll thread's HELLO send —
-    // written under m_pending_disc_mutex in set_nickname, read under the same
-    // mutex in poll_loop. The xr_string itself must never cross threads (UAF
-    // window on reassignment).
-    char                m_nickname_hello[64]{};
     XrrPlayerManager    m_players;
     XrrPeerDb           m_peer_db;
-    XrrServer           m_server;
-    XrrClient           m_client;
     XrrRpcDispatcher    m_rpc;
     XrrAiBroadcast      m_ai_broadcast;
     XrrPhysBroadcast    m_phys_broadcast;
     XrrCorpseBroadcast  m_corpse_broadcast;
-    HSteamNetPollGroup  m_poll_group{ k_HSteamNetPollGroup_Invalid };
 
     u32                 m_pending_actor_shots{ 0 };  // local actor shells since last flush (ACTOR_SHOTS)
 
@@ -955,68 +915,34 @@ public:
     void drop_npc_inventory(u16 id) { m_npc_inv_queue.drop(id); }
 private:
 
-    // Pending main-thread Lua notifications (set from GNS callback thread).
-    std::atomic<bool>  m_pending_client_connected{ false };
-    std::atomic<bool>  m_pending_session_lost{ false };  // peer: host closed connection
-    char               m_pending_close_reason[128]{};    // written before m_pending_session_lost store
-    // Peer: the remote-closed conn handle, kept past assign_connection(Invalid)
-    // so drain_lost_connection can pull the messages GNS delivered before the
-    // close (the HELLO_MODS_DIFF report races the close event) and then free
-    // the half-closed connection properly.
-    std::atomic<u32>   m_pending_lost_conn{ k_HSteamNetConnection_Invalid };
-
     // Peer: SESSION_RESET handler defers end_session() to the next tick.
     // Tearing down inline would leave the rest of the current dispatch batch
-    // running against half-torn state.
-    std::atomic<bool>  m_pending_session_reset{ false };
+    // running against half-torn state. Set and consumed on the main thread.
+    bool               m_pending_session_reset{ false };
 
-    // Steam-overlay-triggered join (cold-start +connect or in-game "Join Game"
-    // click). Set from cold-start parse OR from on_join_requested (Steam callback
-    // thread). Drained on main thread in update() so the connect routes through
-    // the normal connect()/join_host() path.
-    std::atomic<u64>   m_pending_join_steam64{ 0 };
-
-    // Guards the poll-thread → main-thread handoff queues below + m_nickname_hello.
-    // The GNS callback stashes only raw conn handles; conn→netid resolution and
-    // all GNS accept/poll-group calls happen on the main thread (drain_*).
-    std::mutex         m_pending_disc_mutex;
-    xr_vector<u32>     m_pending_disconnects;   // conn handles, resolved in drain_pending_disconnects
-    xr_vector<u32>     m_pending_accepts;       // incoming conns awaiting AcceptConnection (host)
+    // Host: had at least one peer last tick — drives the gained-first-peer edge.
     bool               m_had_peers{ false };
 
     // Error message that survives Lua VM restart (disconnect). Set when session
     // is lost mid-game; consumed by main_menu:Update() after menu reappears.
     xr_string          m_pending_error;
 
-    // Background poll thread — calls RunCallbacks() so GNS delivers state changes
-    // even when no game level is running (e.g. peer at main menu).
-    std::thread              m_gns_poll_thread;
-    std::atomic<bool>        m_gns_poll_running{ false };
-    std::atomic<u32>         m_pending_hello_conn{ k_HSteamNetConnection_Invalid };
-    void                     poll_loop();
+    // GNS sockets, the poll thread and its handoff queues — see XrrLink.
+    // Declared LAST on purpose: every sibling is constructed before its ctor
+    // starts the poll thread, and its dtor joins that thread before any sibling
+    // is destroyed. Our own ctor body still runs after — keep it out of poll_loop.
+    XrrLink            m_link;
 
+    // Resolves each conn the link parked into a netid and runs the departure.
     void drain_pending_disconnects(lua_State* L);
-    void drain_pending_accepts();
+    // Classifies what the link received: HELLO / HELLO_MODS_DIFF inline, the
+    // rest onto the dispatcher's inbound queue.
     void pull_inbound_messages();
-    void drain_lost_connection();
-
-    static void s_on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
-    void        on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
-
-    // Steam overlay "Join Game" → fires on the Steam callback thread
-    // (mt_SteamCallbackThread, device.cpp). Parses "+connect <id>" into
-    // m_pending_join_steam64; main thread connects. Registered only if xrr_steam_ready().
-    STEAM_CALLBACK_MANUAL(XrrNetManager, on_join_requested,
-                          GameRichPresenceJoinRequested_t,
-                          m_cb_join_requested);
 
 public:
     // Called from xrr_steam.cpp's cold-start +connect parse (before Lua / actor
     // binder is up). Drained on the main thread in update().
-    void set_pending_join_steam64(u64 id)
-    {
-        m_pending_join_steam64.store(id, std::memory_order_relaxed);
-    }
+    void set_pending_join_steam64(u64 id) { m_link.set_pending_join_steam64(id); }
 
 private:
     static XrrNetManager* s_instance;

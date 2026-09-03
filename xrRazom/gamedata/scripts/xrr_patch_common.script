@@ -77,6 +77,15 @@ end
 
 -- ── TRANSITION_PENDING receive: fade + input-lock until our own reload ───────
 local transition_fade_on = false
+
+local function release_transition_fade(why)
+    transition_fade_on = false
+    if not db.actor then return end
+    log("[xrRazom] transition fade released — " .. why)
+    level.remove_pp_effector(1313)
+    level.enable_input()
+end
+
 function OnTransitionPending()
     if transition_fade_on then return end
     if not (db and db.actor) then return end
@@ -90,14 +99,18 @@ function OnTransitionPending()
     level.disable_input()
     -- backstop for a transition that never completes; real-time, never saved
     CreateTimeEvent("xrr_transition_fade", "timeout", 15, function()
-        transition_fade_on = false
-        if db.actor then
-            log("[xrRazom] transition fade timeout — released (no reload arrived)")
-            level.remove_pp_effector(1313)
-            level.enable_input()
-        end
+        release_transition_fade("no reload arrived")
         return true
     end)
+end
+
+-- The transition was announced at the accept seam and then refused by the host's
+-- readiness barrier: no reload is coming, so release now rather than sit out the
+-- backstop above.
+function OnTransitionCancel()
+    if not transition_fade_on then return end
+    RemoveTimeEvent("xrr_transition_fade", "timeout")
+    release_transition_fade("host refused the transition")
 end
 
 -- Capture PDA sounds for GAME_NEWS broadcast. Vanilla calls set_sound_play and
@@ -906,5 +919,6 @@ function apply()
     patch_sleepbag_packup()
 end
 
--- No Lua caller: the engine resolves this through _G on TRANSITION_PENDING.
+-- No Lua caller: the engine resolves these through _G on TRANSITION_PENDING.
 _G.OnTransitionPending = OnTransitionPending
+_G.OnTransitionCancel  = OnTransitionCancel

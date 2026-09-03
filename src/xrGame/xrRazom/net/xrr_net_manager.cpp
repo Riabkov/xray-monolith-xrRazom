@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_link.h"             // the GNS link this class owns
+#include "xrr_host_transition.h"   // the host's in-flight level transition
 #include "xrr_net_handshake.h"
 #include "xrr_net_rpc.h"
 #include "xrr_perf_probe.h"   // xrr_probe_frame() — per-tick stutter/timer probe
@@ -53,14 +55,9 @@
 #include "script_engine.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "../core/xrr_buf.h"
-#include <steam/isteamuser.h>
-#include <steam/isteamfriends.h>
-#include <steam/isteamnetworkingsockets.h>
-#include <steam/isteamnetworkingutils.h>
-#include <steam/steamnetworkingtypes.h>
+#include <steam/isteamfriends.h>   // SetRichPresence — the session half of start/join
 #include <algorithm>
 #include <random>
-#include <chrono>
 
 XrrNetManager* XrrNetManager::s_instance = nullptr;
 
@@ -80,65 +77,7 @@ void xrr_relation_sync_flush_tick();
 // cascade-earned rank/rep drift to its peer (PEER_PROGRESS_DELTA).
 void xrr_peer_progress_delta_tick();
 
-// Transport is brought up by xrr_steam_init() earlier in engine boot — either
-// Steam SDK (full P2P/SDR/Friends) or standalone GameNetworkingSockets (LAN /
-// direct-IP only). This routine only registers callbacks on the already-live
-// transport and configures Steam-only features when applicable.
-
 // ── Singleton ─────────────────────────────────────────────────────────────────
-
-// Only logs terminal status — SDR warm-up flips through several intermediate
-// states (cert fetch / ping-in-progress) that aren't actionable on their own.
-static void s_on_sdr_status_changed(SteamRelayNetworkStatus_t* s)
-{
-    if (!s) return;
-    static int s_last_avail = -1;
-    if (s->m_eAvail == s_last_avail) return;
-    s_last_avail = s->m_eAvail;
-    Msg("[xrRazom] SDR avail=%d (%s)", (int)s->m_eAvail, s->m_debugMsg);
-}
-
-void XrrNetManager::init_gns()
-{
-    using xrr::transport::Mode;
-    if (xrr::transport::mode() == Mode::None)
-    {
-        Msg("![xrRazom] init_gns skipped — no transport available; co-op networking disabled this run");
-        return;
-    }
-
-    // Connection-status-changed callback — required in both modes. Registered
-    // in member context so we can access private s_on_connection_changed.
-    SteamNetworkingUtils()->SetGlobalConfigValuePtr(
-        k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged,
-        reinterpret_cast<void*>(&XrrNetManager::s_on_connection_changed));
-
-    // SDR + ICE + STUN are Steam-SDK-only — standalone GNS has no Valve relay
-    // network and no Steam-credential-driven ICE. Skip cleanly in Gns mode.
-    if (xrr::transport::has_relay())
-    {
-        SteamNetworkingUtils()->SetGlobalCallback_SteamRelayNetworkStatusChanged(&s_on_sdr_status_changed);
-
-        // SDR warm-up — async fetch of relay certs + pinging. Must complete before
-        // ConnectP2P can succeed (else it returns invalid handle).
-        SteamNetworkingUtils()->InitRelayNetworkAccess();
-    }
-
-    if (xrr::transport::has_p2p())
-    {
-        // ICE direct-UDP P2P fallback. Without this, transport is SDR-only, and if
-        // Valve's relay refuses to route, the connection times out with no fallback.
-        SteamNetworkingUtils()->SetGlobalConfigValueInt32(
-            k_ESteamNetworkingConfig_P2P_Transport_ICE_Enable,
-            k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_All);
-
-        // STUN servers — required for ICE to discover the host's public address
-        // through NAT.
-        SteamNetworkingUtils()->SetGlobalConfigValueString(
-            k_ESteamNetworkingConfig_P2P_STUN_ServerList,
-            "stun.l.google.com:19302,stun1.l.google.com:19302,stun.stunprotocol.org:3478");
-    }
-}
 
 XrrNetManager* XrrNetManager::instance()
 {
@@ -154,17 +93,13 @@ void XrrNetManager::destroy()
 
 XrrNetManager::XrrNetManager()
 {
-    // LAN ID is the persistent fallback identity; transport::self_id() picks
-    // SteamID over it when Steam is up. We keep both — m_is_lan can force LAN
-    // ID even when Steam is available (testing on the same machine).
-    m_lan_id   = xrr::transport::lan_id();
     // xrr_player_name is the single source of truth, and it is already restored
     // from user.ltx by the time anything constructs us (execUserScript runs
     // before the device, the menu and the Lua VM). Never the Steam persona.
     m_nickname = g_xrr_player_name[0] ? g_xrr_player_name : "Player";
-    xr_strcpy(m_nickname_hello, sizeof(m_nickname_hello), m_nickname.c_str());
+    m_link.set_hello_nickname(m_nickname.c_str());
     Msg("[xrRazom] self_id=%llu nickname=%s mode=%d",
-        m_lan_id, m_nickname.c_str(), (int)xrr::transport::mode());
+        m_link.lan_id(), m_nickname.c_str(), (int)xrr::transport::mode());
 
     // Seed the caches that mirror a setting. A fresh install has no user.ltx line
     // to replay, so this is the only thing that pushes the compiled defaults into
@@ -172,64 +107,15 @@ XrrNetManager::XrrNetManager()
     // set_draw_player_marks — that one is edge-driven and compares against it.
     m_show_marks = xrr_setting(XRR_SET_SHOW_MARKS);
     xrr_settings_apply_all();
-
-    // Steam overlay-join is meaningful only with the Steam Friends pipe up.
-    if (xrr::transport::has_friends())
-        m_cb_join_requested.Register(this, &XrrNetManager::on_join_requested);
-
-    m_gns_poll_running = true;
-    m_gns_poll_thread  = std::thread(&XrrNetManager::poll_loop, this);
 }
 
-XrrNetManager::~XrrNetManager()
-{
-    m_gns_poll_running = false;
-    if (m_gns_poll_thread.joinable())
-        m_gns_poll_thread.join();
-}
+XrrNetManager::~XrrNetManager() = default;
 
-void XrrNetManager::poll_loop()
-{
-    while (m_gns_poll_running.load(std::memory_order_relaxed))
-    {
-        if (auto* sockets = SteamNetworkingSockets())
-            sockets->RunCallbacks();
-
-        // Drain hello — set by on_connection_changed, sent here outside the callback.
-        u32 conn = m_pending_hello_conn.exchange(k_HSteamNetConnection_Invalid);
-        if (conn != k_HSteamNetConnection_Invalid)
-        {
-            // Never read the m_nickname xr_string here — set_nickname reassigns it
-            // on the main thread. Use the fixed snapshot.
-            char nick[64];
-            {
-                std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-                xr_strcpy(nick, sizeof(nick), m_nickname_hello);
-            }
-            xrr_send_hello(static_cast<HSteamNetConnection>(conn),
-                           get_my_snetid(), nick);
-            Msg("[xrRazom] Connected to host, HELLO sent");
-            m_pending_client_connected = true;
-        }
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-}
-
-// ── Steam accessors ───────────────────────────────────────────────────────────
+// ── Steam accessors ────────────────────────────────────────────────────────
 
 u64 XrrNetManager::get_my_snetid() const
 {
-    if (!m_is_lan)
-    {
-        auto* u = SteamUser();
-        if (u)
-        {
-            u64 id = u->GetSteamID().ConvertToUint64();
-            if (id != 0) return id;
-        }
-    }
-    return m_lan_id;
+    return m_link.self_id();
 }
 
 pcstr XrrNetManager::get_nickname() const
@@ -244,9 +130,7 @@ void XrrNetManager::set_nickname(pcstr name)
     // actually in use (a host-accepted rename sanitizes it). Persisting is the
     // caller's business — see xrr_settings_persist_player_name.
     xr_strcpy(g_xrr_player_name, sizeof(g_xrr_player_name), m_nickname.c_str());
-    // Poll-thread HELLO snapshot — fixed buffer, mutex-guarded (see header).
-    std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-    xr_strcpy(m_nickname_hello, sizeof(m_nickname_hello), m_nickname.c_str());
+    m_link.set_hello_nickname(m_nickname.c_str());
 }
 
 bool XrrNetManager::has_peer_data_lua(pcstr nickname) const
@@ -257,16 +141,14 @@ bool XrrNetManager::has_peer_data_lua(pcstr nickname) const
 
 // ── Settings (plain setters — no GNS side effects per RE findings) ────────────
 
-// Host post-transition settle window: after the host's own level finishes loading,
-// wait this long before resuming the AI/physics broadcast and processing peers'
-// CLIENT_READY, so entities have settled into place and aren't snapshotted
-// mid-placement. Tunable; ~0.75 s covers the alife online/placement burst.
-static constexpr u32 XRR_TRANSITION_SETTLE_MS = 750;
-
 bool XrrNetManager::host_broadcast_settling() const noexcept
 {
-    return m_is_host && m_broadcast_resume_at != 0
-        && Device.dwTimeGlobal < m_broadcast_resume_at;
+    return m_is_host && xrr_host_transition().settling(Device.dwTimeGlobal);
+}
+
+void XrrNetManager::defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
+{
+    xrr_host_transition().defer_client_ready(conn, raw);
 }
 
 void XrrNetManager::set_game_loaded(bool loaded)
@@ -321,14 +203,12 @@ void XrrNetManager::set_game_loaded(bool loaded)
         m_fresh_rejoin_in_flight = false;
         m_boot_in_flight         = false;
 
-        // Host post-transition: the new level just went live. Arm the broadcast
-        // settle so the AI/physics broadcast and deferred CLIENT_READY wait for
-        // the engine to finish placing entities. Only set on a transition (via
-        // on_host_level_change); initial join leaves m_host_post_transition false.
-        if (m_host_post_transition)
+        // Host post-transition: the new level just went live. Arms the broadcast
+        // settle so the AI/physics broadcast and deferred CLIENT_READY wait for the
+        // engine to finish placing entities, and re-opens the changer gate. False
+        // on an initial join, which never ran begin().
+        if (xrr_host_transition().on_level_live(Device.dwTimeGlobal))
         {
-            m_broadcast_resume_at  = Device.dwTimeGlobal + XRR_TRANSITION_SETTLE_MS;
-            m_host_post_transition = false;
             Msg("[xrRazom] HOST: post-transition broadcast settle armed (+%u ms)",
                 XRR_TRANSITION_SETTLE_MS);
 
@@ -337,7 +217,6 @@ void XrrNetManager::set_game_loaded(bool loaded)
             // PEER_LEVEL_REQUEST still names the level we just left — acting on it
             // would re-run the transition (double load screen); drop before dispatch.
             m_rpc.purge_type(XrrMsgType::PEER_LEVEL_REQUEST);
-            m_level_change_in_flight = false;
         }
     }
     if (!loaded)
@@ -430,10 +309,7 @@ void XrrNetManager::set_draw_player_marks(bool marks, bool /*names*/)
 void XrrNetManager::drain_pending_disconnects(lua_State* L)
 {
     xr_vector<u32> discs;
-    {
-        std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-        std::swap(discs, m_pending_disconnects);
-    }
+    m_link.take_disconnects(discs);
     for (u32 conn_raw : discs)
     {
         const HSteamNetConnection conn = static_cast<HSteamNetConnection>(conn_raw);
@@ -445,10 +321,7 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
         // A CLIENT_READY deferred during the settle window must not replay after
         // its sender disconnected — it would re-insert the departed netid into
         // m_ready_peers and silently skip the peer's real rejoin bulk.
-        m_deferred_client_ready.erase(
-            std::remove_if(m_deferred_client_ready.begin(), m_deferred_client_ready.end(),
-                           [conn](const XrrRawMessage& m) { return m.sender == conn; }),
-            m_deferred_client_ready.end());
+        xrr_host_transition().drop_conn(conn);
 
         if (netid == 0)
         {
@@ -489,40 +362,25 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
     }
 }
 
-// Accept incoming conns queued by the GNS callback. Main thread only —
-// m_poll_group and m_is_host are safe to read here (see on_connection_changed).
-void XrrNetManager::drain_pending_accepts()
+// HELLO_MODS_DIFF is handled here rather than queued, like the host handles
+// HELLO: it precedes a rejection close, so the queue would hand it to the
+// end_session flush instead of the log. True when the packet is consumed.
+static bool xrr_peer_msg_handled_inline(const u8* data, u32 size)
 {
-    xr_vector<u32> accepts;
-    {
-        std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-        std::swap(accepts, m_pending_accepts);
-    }
-    for (u32 conn_raw : accepts)
-    {
-        const HSteamNetConnection conn = static_cast<HSteamNetConnection>(conn_raw);
-        if (!m_is_host)
-        {
-            // Session ended between callback and drain — reject cleanly.
-            SteamNetworkingSockets()->CloseConnection(conn, 0, "not_hosting", false);
-            continue;
-        }
-        EResult acc = SteamNetworkingSockets()->AcceptConnection(conn);
-        bool pg_ok = false;
-        if (m_poll_group != k_HSteamNetPollGroup_Invalid)
-            pg_ok = SteamNetworkingSockets()->SetConnectionPollGroup(conn, m_poll_group);
-        Msg("[xrRazom] Host accepted incoming conn=%u: AcceptConnection=%d poll_group_set=%d",
-            conn, (int)acc, (int)pg_ok);
-    }
+    if (size == 0 || static_cast<XrrMsgType>(data[0]) != XrrMsgType::HELLO_MODS_DIFF)
+        return false;
+    xr_vector<u8> raw;
+    raw.assign(data, data + size);
+    xrr_on_mods_diff_received(raw);
+    return true;
 }
 
 void XrrNetManager::pull_inbound_messages()
 {
     // Server side — all clients via poll group.
-    if (m_poll_group != k_HSteamNetPollGroup_Invalid)
     {
         SteamNetworkingMessage_t* msgs[64];
-        int n = SteamNetworkingSockets()->ReceiveMessagesOnPollGroup(m_poll_group, msgs, 64);
+        int n = m_link.receive_host(msgs, 64);
         for (int i = 0; i < n; ++i)
         {
             auto* msg = msgs[i];
@@ -534,7 +392,7 @@ void XrrNetManager::pull_inbound_messages()
                     const auto* p = static_cast<const u8*>(msg->m_pData);
                     xr_vector<u8> raw;
                     raw.assign(p, p + msg->m_cbSize);
-                    xrr_on_hello_received(m_L, msg->m_conn, raw, *this);
+                    xrr_on_hello_received(lua_state(), msg->m_conn, raw, *this);
                 }
                 else
                     m_rpc.enqueue(msg->m_conn, msg->m_pData, static_cast<u32>(msg->m_cbSize));
@@ -544,69 +402,21 @@ void XrrNetManager::pull_inbound_messages()
     }
 
     // Client side — drain fully so join sentinels aren't stuck behind a backlog.
-    if (m_client.is_connected())
-    {
-        for (;;)
-        {
-            SteamNetworkingMessage_t* msgs[64];
-            int n = SteamNetworkingSockets()->ReceiveMessagesOnConnection(
-                m_client.connection(), msgs, 64);
-            for (int i = 0; i < n; ++i)
-            {
-                // HELLO_MODS_DIFF is handled inline like the host handles HELLO:
-                // it precedes a rejection close, so queueing it would leave it
-                // for the end_session flush instead of the log.
-                if (msgs[i]->m_cbSize > 0 &&
-                    static_cast<XrrMsgType>(*static_cast<const u8*>(msgs[i]->m_pData)) ==
-                        XrrMsgType::HELLO_MODS_DIFF)
-                {
-                    const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
-                    xr_vector<u8> raw;
-                    raw.assign(p, p + msgs[i]->m_cbSize);
-                    xrr_on_mods_diff_received(raw);
-                }
-                else
-                    m_rpc.enqueue(msgs[i]->m_conn,
-                                  msgs[i]->m_pData,
-                                  static_cast<u32>(msgs[i]->m_cbSize));
-                msgs[i]->Release();
-            }
-            if (n < 64) break;
-        }
-    }
-}
-
-// The mods-diff report races the close event: the host flushes it right before
-// CloseConnection, so it usually sits undrained in the dead connection's queue
-// when session-lost fires — end_session's teardown would discard it otherwise.
-// Pull the remnant, then free the half-closed connection GNS still tracks.
-void XrrNetManager::drain_lost_connection()
-{
-    const HSteamNetConnection conn = static_cast<HSteamNetConnection>(
-        m_pending_lost_conn.exchange(k_HSteamNetConnection_Invalid));
-    if (conn == k_HSteamNetConnection_Invalid)
-        return;
-
     for (;;)
     {
-        SteamNetworkingMessage_t* msgs[16];
-        const int n = SteamNetworkingSockets()->ReceiveMessagesOnConnection(conn, msgs, 16);
-        if (n <= 0) break;
+        SteamNetworkingMessage_t* msgs[64];
+        int n = m_link.receive_peer(msgs, 64);
         for (int i = 0; i < n; ++i)
         {
-            if (msgs[i]->m_cbSize > 0 &&
-                static_cast<XrrMsgType>(*static_cast<const u8*>(msgs[i]->m_pData)) ==
-                    XrrMsgType::HELLO_MODS_DIFF)
-            {
-                const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
-                xr_vector<u8> raw;
-                raw.assign(p, p + msgs[i]->m_cbSize);
-                xrr_on_mods_diff_received(raw);
-            }
+            const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
+            if (!xrr_peer_msg_handled_inline(p, static_cast<u32>(msgs[i]->m_cbSize)))
+                m_rpc.enqueue(msgs[i]->m_conn,
+                              msgs[i]->m_pData,
+                              static_cast<u32>(msgs[i]->m_cbSize));
             msgs[i]->Release();
         }
+        if (n < 64) break;
     }
-    SteamNetworkingSockets()->CloseConnection(conn, 0, nullptr, false);
 }
 
 // ── Tick ──────────────────────────────────────────────────────────────────────
@@ -664,19 +474,17 @@ bool XrrNetManager::any_peer_in_flight(xr_string& out_nick) const
 
 u8 XrrNetManager::client_ready_redirects(u64 netid) const
 {
-    auto it = m_client_ready_redirects.find(netid);
-    return it == m_client_ready_redirects.end() ? u8(0) : it->second;
+    return xrr_host_transition().redirects(netid);
 }
 
 void XrrNetManager::note_client_ready_redirect(u64 netid)
 {
-    u8& n = m_client_ready_redirects[netid];
-    if (n < 0xFF) ++n;
+    xrr_host_transition().note_redirect(netid);
 }
 
 void XrrNetManager::clear_client_ready_redirects(u64 netid)
 {
-    m_client_ready_redirects.erase(netid);
+    xrr_host_transition().clear_redirects(netid);
 }
 
 // ── Hold shroud ──────────────────────────────────────────────────────────────
@@ -734,18 +542,16 @@ void XrrNetManager::update(lua_State* L)
     // update() being skipped on paused frames.
     xrr_probe_frame();
 
-    if (!m_L && L) m_L = L;
-
-    drain_pending_accepts();
+    m_link.drain_accepts(m_is_host);
     drain_pending_disconnects(L);
 
     // Drain Steam-triggered join (cold-start +connect or overlay click). The manual
     // join box is direct-IP only now, so overlay joins go straight to join_host
     // (SteamID P2P) rather than through connect(pcstr) — connect() no longer carries
     // a SteamID branch.
-    if (u64 sid = m_pending_join_steam64.exchange(0, std::memory_order_relaxed))
+    if (u64 sid = m_link.take_steam_join())
     {
-        if (m_is_host || m_client.is_connected())
+        if (m_is_host || m_link.is_peer_connected())
         {
             Msg("[xrRazom] Steam join ignored: session already active (steam64=%llu)", sid);
         }
@@ -755,38 +561,37 @@ void XrrNetManager::update(lua_State* L)
             join_host(sid);
             // Mirror connect()'s post-step: raise the "Connecting..." dialog signal
             // that main_menu:Update polls.
-            if (m_client.is_connected())
+            if (m_link.is_peer_connected())
                 m_pending_show_connecting = true;
         }
     }
 
     // L check FIRST — exchanging before it consumed the flag on L==nullptr ticks
     // and the OnConnected notification was silently lost.
-    if (L && m_pending_client_connected.exchange(false))
+    if (L && m_link.take_client_connected())
     {
         lua_pushboolean(L, false);
         xrr_lua_call_safe(L, "OnConnected", 1);
     }
 
-    if (m_pending_session_reset.exchange(false))
+    if (m_pending_session_reset)
     {
+        m_pending_session_reset = false;
         end_session();
         return;
     }
 
-    if (m_pending_session_lost.exchange(false))
+    xr_string close_reason;
+    if (m_link.take_session_lost(close_reason))
     {
         bool was_connecting = !m_is_host && !m_game_loaded;
-        xr_string close_reason(m_pending_close_reason);
-        m_pending_close_reason[0] = 0;
 
         Msg("[xrRazom] session lost — running end_session on main thread (reason: %s)", close_reason.c_str());
         end_session();
 
-        // Surface the close reason at the main menu. While connecting, m_L is
-        // still null (menu drives us via tick(), not update(L)) so OnSessionLost
-        // never fires — the connect watchdog in xrr_menu's Update reads
-        // m_pending_error instead; mid-game loss keeps the generic message.
+        // Surface the close reason at the main menu: the connect watchdog in
+        // xrr_menu's Update reads m_pending_error, which is the only channel a
+        // peer still at the menu has. Mid-game loss keeps the generic message.
         if (was_connecting)
         {
             if (!close_reason.empty())
@@ -795,10 +600,10 @@ void XrrNetManager::update(lua_State* L)
         else
             m_pending_error = "ui_xrr_connection_lost";  // token — translated at display (menu)
 
-        if (m_L)
+        if (lua_State* live = lua_state())
         {
-            lua_pushstring(m_L, close_reason.c_str());
-            xrr_lua_call_safe(m_L, "OnSessionLost", 1);
+            lua_pushstring(live, close_reason.c_str());
+            xrr_lua_call_safe(live, "OnSessionLost", 1);
         }
         return;
     }
@@ -826,7 +631,7 @@ void XrrNetManager::update(lua_State* L)
         && 0 != xr_strcmp("fake_start", Level().name().c_str()))
     {
         m_host_auto_attempted = true;   // decision window for this world-entry consumed
-        if (xrr_setting(XRR_SET_HOST_SESSION) && !m_is_host && !m_client.is_connected())
+        if (xrr_setting(XRR_SET_HOST_SESSION) && !m_is_host && !m_link.is_peer_connected())
         {
             int mode = start_host_auto(u16(g_xrr_host_lan_port),
                                        xrr_setting(XRR_SET_HOST_STEAM));
@@ -854,7 +659,7 @@ void XrrNetManager::update(lua_State* L)
         if (!m_is_host && m_coop_boot_latch)
         {
             m_coop_boot_latch = false;
-            if (!m_client.is_connected()
+            if (!m_link.is_peer_connected()
                 && 0 == xr_strcmp("fake_start", Level().name().c_str()))
             {
                 Msg("! [xrRazom] co-op rejoin boot finished in fake_start with no session — "
@@ -867,13 +672,13 @@ void XrrNetManager::update(lua_State* L)
         // while the freshly-loaded level placed its entities (see dispatch_typed).
         // dwTimeGlobal only advances per-frame, so this drains on a later frame
         // once the window has elapsed — never the same frame they were deferred.
-        if (!m_deferred_client_ready.empty() && !host_broadcast_settling())
+        xr_vector<XrrRawMessage> ready_backlog;
+        if (!host_broadcast_settling()
+            && xrr_host_transition().take_deferred_client_ready(ready_backlog))
         {
-            xr_vector<XrrRawMessage> pending;
-            pending.swap(m_deferred_client_ready);
             Msg("[xrRazom] HOST: replaying %u deferred CLIENT_READY (settle elapsed)",
-                (u32)pending.size());
-            for (auto& msg : pending)
+                (u32)ready_backlog.size());
+            for (auto& msg : ready_backlog)
             {
                 // Skip senders that dropped while deferred — replaying would
                 // re-insert the departed netid into m_ready_peers and silently
@@ -996,10 +801,10 @@ void XrrNetManager::update(lua_State* L)
 
     // Host AI/physics/artifact broadcast — gated by the post-transition settle so
     // the host doesn't snapshot entities mid-placement on a fresh level and race
-    // its own engine. m_broadcast_resume_at is 0 outside transitions (gate always
-    // open) and in the past once the settle elapsed (gate re-opens permanently).
+    // its own engine. Never settling outside a transition (gate always open), nor
+    // once the deadline has passed (gate re-opens permanently).
     if (m_is_host && game_live && !m_players.peers().empty()
-        && Device.dwTimeGlobal >= m_broadcast_resume_at)
+        && !xrr_host_transition().settling(Device.dwTimeGlobal))
     {
         xrr_probe_zone_begin(XPZ_BROADCAST);
         m_ai_broadcast.on_host_tick(Device.dwTimeDelta, this);
@@ -1026,7 +831,7 @@ void XrrNetManager::update(lua_State* L)
         xrr_probe_zone_end(XPZ_PLAYER_SYNC);
     }
 
-    if (!m_is_host && game_live && m_client.is_connected())
+    if (!m_is_host && game_live && m_link.is_peer_connected())
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         m_phys_broadcast.on_peer_tick(Device.dwTimeDelta, this);
@@ -1062,7 +867,7 @@ void XrrNetManager::update(lua_State* L)
     // so streaming position would show the peer before the world is placed.
     // Skipped hosting with zero peers: a later joiner learns alive/dead from the snapshot.
     if (game_live && !m_pending_world_sync
-        && (m_is_host ? !m_players.peers().empty() : m_client.is_connected()))
+        && (m_is_host ? !m_players.peers().empty() : m_link.is_peer_connected()))
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         xrr_player_sync_tick(this);
@@ -1073,7 +878,7 @@ void XrrNetManager::update(lua_State* L)
     // discrete shells must reach proxies promptly. Reliable + coalesced, counterpart
     // to flush_npc_shots. NOT peer-gated on the host: skipping while peerless would
     // bank shells and burst-replay them on the first peer's join — leave it.
-    if (game_live && (m_is_host || m_client.is_connected()))
+    if (game_live && (m_is_host || m_link.is_peer_connected()))
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         flush_actor_shots();
@@ -1084,7 +889,7 @@ void XrrNetManager::update(lua_State* L)
     // ITEM_STATE just as a peer reports upward; undrained it fills with entries
     // nothing consumes. Peerless still drains (no-op fanout) so nothing banks up
     // for the first join. Inventory tick stays peer-only.
-    if (game_live && (m_is_host || m_client.is_connected()))
+    if (game_live && (m_is_host || m_link.is_peer_connected()))
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         if (!m_is_host)
@@ -1145,18 +950,23 @@ void XrrNetManager::update_connection_health()
             if (p.conn != k_HSteamNetConnection_Invalid && m_players.is_ready(p.netid))
                 conns.push_back({ p.conn, p.nickname.c_str() });
     }
-    else if (m_client.is_connected())
+    else if (m_link.is_peer_connected())
     {
         // Unlabelled: the peer's one link is always "my connection to the host".
-        conns.push_back({ m_client.connection(), nullptr });
+        conns.push_back({ m_link.host_conn(), nullptr });
     }
 
     xrr::nethealth::evaluate(conns);  // empty → clears the indicator
 }
 
+lua_State* XrrNetManager::lua_state() const
+{
+    return ai().script_engine().lua();
+}
+
 void XrrNetManager::tick()
 {
-    lua_State* L = ai().script_engine().lua();
+    lua_State* L = lua_state();
     if (L) update(L);
 }
 
@@ -1227,36 +1037,12 @@ bool XrrNetManager::any_peer_proxy_beyond(float radius) const
 
 void XrrNetManager::send_to_host_unreliable(XrrMsgType type, const xr_vector<u8>& payload)
 {
-    if (!m_client.is_connected()) return;
-
-    xr_vector<u8> pkt;
-    pkt.push_back(static_cast<u8>(type));
-    pkt.insert(pkt.end(), payload.begin(), payload.end());
-
-    SteamNetworkingSockets()->SendMessageToConnection(
-        m_client.connection(),
-        pkt.data(), pkt.size(),
-        k_nSteamNetworkingSend_Unreliable,
-        nullptr);
+    m_link.send_to_host(false, type, payload);
 }
 
 void XrrNetManager::send_to_host_reliable(XrrMsgType type, const xr_vector<u8>& payload)
 {
-    if (!m_client.is_connected()) return;
-
-    xr_vector<u8> pkt;
-    pkt.push_back(static_cast<u8>(type));
-    pkt.insert(pkt.end(), payload.begin(), payload.end());
-
-    // Loud on failure — same contract as XrrRpcDispatcher::send_reliable.
-    const EResult res = SteamNetworkingSockets()->SendMessageToConnection(
-        m_client.connection(),
-        pkt.data(), pkt.size(),
-        k_nSteamNetworkingSend_Reliable,
-        nullptr);
-    if (res != k_EResultOK)
-        Msg("![xrRazom][RPC] RELIABLE SEND FAILED type=0x%02X (%u bytes) res=%d — host will desync",
-            (u32)static_cast<u8>(type), (u32)pkt.size(), (int)res);
+    m_link.send_to_host(true, type, payload);
 }
 
 void XrrNetManager::relay_player_state_to_all_except(HSteamNetConnection exclude, const xr_vector<u8>& full_raw_packet)
@@ -1264,11 +1050,7 @@ void XrrNetManager::relay_player_state_to_all_except(HSteamNetConnection exclude
     for (const auto& peer : m_players.peers())
     {
         if (peer.conn == exclude) continue;
-        SteamNetworkingSockets()->SendMessageToConnection(
-            peer.conn,
-            full_raw_packet.data(), full_raw_packet.size(),
-            k_nSteamNetworkingSend_Unreliable,
-            nullptr);
+        m_link.send_raw(peer.conn, full_raw_packet, /*reliable*/ false);
     }
 }
 
@@ -1278,11 +1060,7 @@ void XrrNetManager::relay_raw_reliable_except(HSteamNetConnection exclude, const
     {
         if (peer.conn == exclude) continue;
         // Loud on failure — same contract as XrrRpcDispatcher::send_reliable.
-        const EResult res = SteamNetworkingSockets()->SendMessageToConnection(
-            peer.conn,
-            full_raw_packet.data(), full_raw_packet.size(),
-            k_nSteamNetworkingSend_Reliable,
-            nullptr);
+        const EResult res = m_link.send_raw(peer.conn, full_raw_packet, /*reliable*/ true);
         if (res != k_EResultOK && !full_raw_packet.empty())
             Msg("![xrRazom][RPC] RELIABLE RELAY FAILED type=0x%02X (%u bytes) res=%d — peer will desync",
                 (u32)full_raw_packet[0], (u32)full_raw_packet.size(), (int)res);
@@ -1344,10 +1122,7 @@ void XrrNetManager::start_host(u16 virtual_port)
         return;
     }
     m_is_host = true;
-    m_poll_group = SteamNetworkingSockets()->CreatePollGroup();
-    bool listen_ok = m_server.open_listen_socket(virtual_port, &XrrNetManager::s_on_connection_changed);
-    Msg("[xrRazom] Listen socket on virtual port %u: %s (handle=%u)",
-        virtual_port, listen_ok ? "OK" : "FAILED", (u32)m_server.socket());
+    m_link.open_listen_steam(virtual_port);
     XrrPdaSync::on_session_start(true);
     xrr_force_always_active();
     xrr::idspace::log_high_water("host session start (steam)");
@@ -1373,12 +1148,13 @@ void XrrNetManager::join_host(u64 host_steam64, u16 virtual_port)
             (int)xrr::transport::mode());
         return;
     }
+    // Nothing below may run without a handle: there is no session to own the
+    // forced always-active flag (cfg_save would persist it), the rich presence
+    // or the PdaSync side, and no end_session will come to undo them.
+    if (!m_link.connect_steam(host_steam64, virtual_port))
+        return;
+
     m_is_host = false;
-    SteamNetworkingIdentity id;
-    id.SetSteamID64(host_steam64);
-    bool ok = m_client.connect(id, virtual_port, &XrrNetManager::s_on_connection_changed);
-    Msg("[xrRazom] Connecting to host steam64=%llu port=%u: %s (handle=%u)",
-        host_steam64, virtual_port, ok ? "OK" : "FAILED", m_client.connection());
     XrrPdaSync::on_session_start(false);
     xrr_force_always_active();
 
@@ -1394,11 +1170,7 @@ void XrrNetManager::start_host_lan(u16 port)
         return;
     }
     m_is_host = true;
-    m_is_lan  = true;
-    m_poll_group = SteamNetworkingSockets()->CreatePollGroup();
-    bool ok = m_server.open_listen_socket_ip(port, &XrrNetManager::s_on_connection_changed);
-    Msg("[xrRazom] LAN listen socket on port %u: %s (handle=%u)",
-        port, ok ? "OK" : "FAILED", m_server.socket());
+    m_link.open_listen_lan(port);
     XrrPdaSync::on_session_start(true);
     xrr_force_always_active();
     xrr::idspace::log_high_water("host session start (lan)");
@@ -1417,12 +1189,12 @@ void XrrNetManager::join_host_lan(pcstr addr_port)
         Msg("![xrRazom] join_host_lan: no transport available — co-op disabled this run");
         return;
     }
-    m_client.disconnect();
+    // No handle, nothing armed — see join_host. Failing here also leaves the
+    // LAN identity unlatched, so self_id() keeps reporting the Steam id.
+    if (!m_link.connect_lan(addr_port))
+        return;
+
     m_is_host = false;
-    m_is_lan  = true;
-    bool ok = m_client.connect_ip(addr_port, &XrrNetManager::s_on_connection_changed);
-    Msg("[xrRazom] Connecting to LAN host at %s: %s (handle=%u)",
-        addr_port, ok ? "OK" : "FAILED", m_client.connection());
     XrrPdaSync::on_session_start(false);
     xrr_force_always_active();
 
@@ -1465,21 +1237,33 @@ int XrrNetManager::start_host_auto(u16 port, bool want_steam)
 
 void XrrNetManager::end_session()
 {
+    // A second call with nothing left open would take the peer-only branches with
+    // m_is_host already false — wiping the host's authored MCM map — and fire
+    // OnSessionEnd twice. Lost-connection salvage still gets through: the GNS
+    // callback parks that handle after invalidating the connection.
+    if (!is_session_active() && !m_link.has_parked_lost_conn())
+        return;
+
     Msg("[xrRazom] end_session: is_host=%d is_lan=%d client_connected=%d",
-        m_is_host, m_is_lan, m_client.is_connected());
+        m_is_host, m_link.is_lan(), m_link.is_peer_connected());
 
     // Salvage handshake diagnostics from a remote-closed connection before the
     // teardown below discards the inbound queues. No-op on the host and on
     // locally-initiated disconnects.
-    drain_lost_connection();
+    xr_vector<xr_vector<u8>> salvaged;
+    m_link.drain_lost_connection(salvaged);
+    for (const xr_vector<u8>& raw : salvaged)
+        xrr_peer_msg_handled_inline(raw.data(), (u32)raw.size());
+
+    lua_State* const L = lua_state();
 
     // Peer: final own-pstor delta while the link may still be up (clean leave).
     // On a lost link the send is a harmless no-op; a crash loses ≤5 s.
-    xrr_peer_pstor_flush(this, m_L, "session end");
+    xrr_peer_pstor_flush(this, L, "session end");
     // The m_data surrogate's last full harvest: the registry fire runs at
     // boundaries only — between them the fire-free rotation keeps the host's
     // blob current. Last chance, so a skipped one is an error.
-    xrr_peer_mdata_send(this, m_L, "session end", true /* final boundary */);
+    xrr_peer_mdata_send(this, L, "session end", true /* final boundary */);
 
     // Peer mint census: flush the final segment while the session state is
     // still readable. Dump before the is_session_active flags flip.
@@ -1490,13 +1274,23 @@ void XrrNetManager::end_session()
     // logged, zero included.
     xrr_dump_possession_telemetry("session end");
 
-    // Notify connected peers that the session is ending before closing sockets.
-    if (m_is_host && !m_players.peers().empty())
-    {
-        xr_vector<HSteamNetConnection> conns;
+    // Peer conns, built once: the SESSION_RESET broadcast here and close_session
+    // at the end of the teardown are the same list, and nothing between them
+    // adds or removes a peer.
+    xr_vector<HSteamNetConnection> conns;
+    if (m_is_host)
         for (const auto& p : m_players.peers())
             conns.push_back(p.conn);
-        XrrRpcDispatcher::broadcast_reliable(conns, XrrMsgType::SESSION_RESET, xr_vector<u8>{ 0 });
+
+    // Notify connected peers that the session is ending before closing sockets.
+    if (!conns.empty())
+    {
+        // Built through XrrWriter, not xr_vector<u8>{0}: xr_vector declares its own
+        // constructors and so inherits no initializer_list one, which turns that
+        // brace into the explicit size_t ctor — an EMPTY payload, silently.
+        XrrWriter w;
+        w.w_u8(0);   // reason: host ended the session normally
+        XrrRpcDispatcher::broadcast_reliable(conns, XrrMsgType::SESSION_RESET, w.buf);
         Msg("[xrRazom] SESSION_RESET sent to %u peers", (u32)conns.size());
     }
 
@@ -1506,8 +1300,8 @@ void XrrNetManager::end_session()
 
     // Notify Lua before tearing down state — lets scripts run cleanup while
     // alife / level objects are still valid.
-    if (m_L)
-        xrr_lua_call_safe(m_L, "OnSessionEnd", 0);
+    if (L)
+        xrr_lua_call_safe(L, "OnSessionEnd", 0);
 
     // Peer only, while m_is_host is still readable: the received MCM overlay
     // dies with the session, but a HOST's map is its own authored config —
@@ -1520,31 +1314,7 @@ void XrrNetManager::end_session()
     // disconnect mid-travel would otherwise re-arm in the next session.
     xrr_time_authority_reset();
 
-    if (m_is_host)
-    {
-        for (const auto& p : m_players.peers())
-            SteamNetworkingSockets()->CloseConnection(p.conn, 0, "session_end", true);
-        // poll_loop() calls RunCallbacks() every 50 ms — give it time to flush
-        // the close frames over the listen socket's UDP transport before we tear
-        // that transport down.
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        m_server.close_listen_socket();
-    }
-    else
-    {
-        // Linger, same reason as the host's close above: the pstor flush and
-        // m_data harvest were queued microseconds ago and the poll thread hasn't
-        // flushed them yet — closing without linger discards them. Nothing tears
-        // the client transport down here; the poll thread flushes it during unload.
-        m_client.disconnect(/*linger*/ true);
-    }
-
-    // Destroy poll group — created on start_host/start_host_lan, never torn down elsewhere.
-    if (m_poll_group != k_HSteamNetPollGroup_Invalid)
-    {
-        SteamNetworkingSockets()->DestroyPollGroup(m_poll_group);
-        m_poll_group = k_HSteamNetPollGroup_Invalid;
-    }
+    m_link.close_session(m_is_host, conns);
 
     // Mirrors/avatar proxies are NOT torn down here: redundant (net_Stop/Unload
     // + on_level_objects_removed handles it a frame later) AND actively wrong —
@@ -1554,12 +1324,12 @@ void XrrNetManager::end_session()
     xrr_restore_always_active();
     clear_pending_join();
     clear_pending_faction();   // else a later SOLO new game inherits the co-op faction
+    m_host_eco_tier = 1;       // else the next session's loadout dialog shows this one's tier
     // An unconsumed join-into-death latch must not outlive the session: the peer
     // can disconnect mid-load, before the kill seam ever sees a live world, and
     // the next actor it owns may be a SOLO one.
     m_join_died     = false;
     m_is_host       = false;
-    m_is_lan        = false;
     m_game_loaded   = false;
     m_join_complete = false;
     m_had_peers     = false;
@@ -1573,22 +1343,18 @@ void XrrNetManager::end_session()
     m_host_directed_level_change = false;  // host-directed transition can't outlive the session
     m_pending_actor_shots = 0;   // drop any un-flushed local-actor shells (ACTOR_SHOTS)
     // Level-transition load-screen hold + host broadcast-settle state.
-    // Release the shroud BEFORE dropping the flag it derives from: update() may
-    // never run again for this session, so the per-tick reconcile cannot be the
-    // one to lift it here.
+    // shroud_release reads only m_shroud_on, so its order against the flags below
+    // does not matter — but it must run at all: update(), the per-tick reconcile
+    // that would otherwise lift it, may never run again for this session.
     shroud_release("session teardown");
     m_pending_world_sync    = false;
     m_join_bulk_received    = false;
     m_fresh_rejoin_in_flight = false;
     m_boot_in_flight        = false;
-    m_host_post_transition  = false;
-    m_level_change_in_flight = false;
-    m_broadcast_resume_at   = 0;
-    m_deferred_client_ready.clear();
-    // m_coop_boot_latch is deliberately NOT reset here — end_session landing
-    // mid-boot is exactly what it reports at the first live frame.
+    // m_coop_boot_latch is dropped above only for a still-queued rejoin; otherwise
+    // it survives on purpose — end_session landing mid-boot is exactly what it
+    // reports at the first live frame.
     m_deferred_load_level.clear();
-    m_client_ready_redirects.clear();
     m_pending_join_notices.clear();
     clear_pending_restore();
     xrr_clear_synced_containers();
@@ -1620,7 +1386,11 @@ void XrrNetManager::end_session()
     xrr_chat_clear();          // global chat history — only end_session clears it
     xrr_peer_pstor_reset();        // disarm reporter + drop diff baseline
     xrr_world_mdata_reset();       // host: disarm rotation + drop broadcast baseline
-    disarm_peerdb_keep_live_on_next_load();   // an aborted transition can't outlive the session
+    // Every latch and queue of the host transition: in-flight gate, settle
+    // deadline, notice dedup, PeerDb keep-live, deferred CLIENT_READY, redirect
+    // counts, and the save-load notify queue that used to survive a session and
+    // suppress the next rejoin's gear-id reservation.
+    xrr_host_transition_reset();
     xrr_wounded_session_reset();   // exit a local wounded state at current HP + drop peer flags
     xrr_wounded_render_destroy();
 
@@ -1636,15 +1406,8 @@ void XrrNetManager::end_session()
     clear_player_dummy_maps();
     m_npc_inv_queue.clear();
 
-    {
-        std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-        m_pending_disconnects.clear();
-        m_pending_accepts.clear();
-    }
-    m_pending_client_connected.store(false);
-    m_pending_session_lost.store(false);
-    m_pending_session_reset.store(false);
-    m_pending_close_reason[0] = 0;
+    m_link.clear_handoff();     // accepts, disconnects, connected/lost notifications
+    m_pending_session_reset = false;
 
     // Reset accumulator for bulk writer so a stray Flush doesn't re-emit stale entries.
     m_online_bulk.reset();
@@ -1688,112 +1451,6 @@ void XrrNetManager::connect(pcstr input)
     // A handle now exists → a connect is genuinely in flight (not an invalid
     // address). main_menu:Update polls this to raise the "Connecting..." dialog,
     // unifying the manual-IP and Steam-overlay join paths.
-    if (m_client.is_connected())
+    if (m_link.is_peer_connected())
         m_pending_show_connecting = true;
-}
-
-// ── GNS connection state callback ─────────────────────────────────────────────
-
-void XrrNetManager::s_on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info)
-{
-    if (s_instance) s_instance->on_connection_changed(info);
-}
-
-// Fires on the Steam callback thread (mt_SteamCallbackThread). Must not touch
-// game state directly — stash the steam64 and let update() consume it on the
-// main thread.
-void XrrNetManager::on_join_requested(GameRichPresenceJoinRequested_t* p)
-{
-    const char* arg = p ? p->m_rgchConnect : nullptr;
-    if (!arg || strncmp(arg, "+connect ", 9) != 0)
-    {
-        Msg("[xrRazom] on_join_requested: unrecognized connect string '%s'",
-            arg ? arg : "(null)");
-        return;
-    }
-    u64 id = strtoull(arg + 9, nullptr, 10);
-    if (!id) return;
-    Msg("[xrRazom] join_requested via Steam overlay: steam64=%llu", id);
-    m_pending_join_steam64.store(id, std::memory_order_relaxed);
-}
-
-void XrrNetManager::on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info)
-{
-    // Runs on the GNS poll thread — must not touch main-thread state
-    // (m_players, m_poll_group, m_is_host, xr_strings). Incoming conns are
-    // classified by their listen socket instead of m_is_host, and all work is
-    // handed to update() via the mutex-guarded pending queues.
-    const auto newState = info->m_info.m_eState;
-    const auto oldState = info->m_eOldState;
-    const HSteamNetConnection conn = info->m_hConn;
-    const bool inbound = info->m_info.m_hListenSocket != k_HSteamListenSocket_Invalid;
-    Msg("[xrRazom] on_connection_changed: %d->%d conn=%u inbound=%d",
-        (int)oldState, (int)newState, conn, (int)inbound);
-
-    // On Connected: log the selected transport + relay (SDR vs ICE direct UDP).
-    // On Closed: log the end reason + Steam's debug message — primary diagnostic
-    // for connect failures and mid-session drops.
-    const auto& ci = info->m_info;
-    if (newState == k_ESteamNetworkingConnectionState_Connected)
-    {
-        Msg("[xrRazom]   transport='%s' pop_relay=%u",
-            ci.m_szConnectionDescription, (u32)ci.m_idPOPRelay);
-    }
-    else if (newState == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-             newState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
-    {
-        Msg("[xrRazom]   end_reason=%d end_dbg='%s'", ci.m_eEndReason, ci.m_szEndDebug);
-    }
-
-    if (inbound)
-    {
-        if (newState == k_ESteamNetworkingConnectionState_Connecting)
-        {
-            // Defer AcceptConnection + poll-group assignment to the main thread —
-            // m_poll_group is destroyed by end_session() concurrently with this
-            // callback, and AcceptConnection on a dead group handle is UB.
-            std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-            m_pending_accepts.push_back(static_cast<u32>(conn));
-        }
-        else if (newState == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-                 newState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
-        {
-            // Stash the raw conn only — conn→netid needs m_players, which the
-            // main thread mutates. Resolved in drain_pending_disconnects.
-            {
-                std::lock_guard<std::mutex> lk(m_pending_disc_mutex);
-                m_pending_disconnects.push_back(static_cast<u32>(conn));
-            }
-            SteamNetworkingSockets()->CloseConnection(conn, 0, nullptr, false);
-        }
-    }
-    else
-    {
-        if (newState == k_ESteamNetworkingConnectionState_Connected &&
-            (oldState == k_ESteamNetworkingConnectionState_FindingRoute ||
-             oldState == k_ESteamNetworkingConnectionState_Connecting))
-        {
-            // Queue HELLO — sent from poll_loop() outside the GNS callback context.
-            m_pending_hello_conn = static_cast<u32>(conn);
-        }
-        else if (newState == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-                 newState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
-        {
-            if (conn != m_client.connection())
-            {
-                Msg("[xrRazom] Ignoring stale close event for conn=%u (current=%u)",
-                    conn, (u32)m_client.connection());
-                return;
-            }
-            Msg("[xrRazom] Disconnected from host: %s", info->m_info.m_szEndDebug);
-            xr_strcpy(m_pending_close_reason, sizeof(m_pending_close_reason),
-                      info->m_info.m_szEndDebug);
-            // Keep the handle for the main-thread drain — messages the host
-            // flushed right before closing (HELLO_MODS_DIFF) are still in this
-            // connection's receive queue.
-            m_pending_lost_conn.store(static_cast<u32>(conn));
-            m_client.assign_connection(k_HSteamNetConnection_Invalid);
-            m_pending_session_lost.store(true);
-        }
-    }
 }

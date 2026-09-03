@@ -62,6 +62,9 @@
     <ClCompile Include="net\xrr_net_init.cpp">
       <Filter>net</Filter>
     </ClCompile>
+    <ClCompile Include="net\xrr_link.cpp">
+      <Filter>net</Filter>
+    </ClCompile>
     <ClCompile Include="net\xrr_net_manager.cpp">
       <Filter>net</Filter>
     </ClCompile>
@@ -123,6 +126,12 @@
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_net_handshake.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_link.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_host_transition.h">
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_info_filter.h">

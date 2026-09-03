@@ -36,7 +36,7 @@ namespace xrr::transport
 
     // Interface accessors. Always non-null after a successful init(); null only
     // when both backends failed to come up (the no-crash guard catches that
-    // upstream in XrrNetManager::init_gns).
+    // upstream in XrrLink::init_gns).
     ISteamNetworkingSockets*  sockets();
     ISteamNetworkingUtils*    utils();
     ISteamNetworkingMessages* messages();

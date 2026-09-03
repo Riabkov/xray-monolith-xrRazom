@@ -1231,8 +1231,17 @@ bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
 
     case XrrMsgType::TRANSITION_PENDING:
         {
+            const u8 notice = rd.r_u8();
+            if (!rd.good()) return true;
             if (auto* mgr = XrrNetManager::get())
             {
+                // A cancel only ever travels host → peer, so it is never relayed
+                // and never reaches the seam-C dedup latch.
+                if (notice == XRR_TRANSITION_NOTICE_CANCEL)
+                {
+                    xrr_lua_call_safe(L, "OnTransitionCancel", 0);
+                    return true;
+                }
                 // Peer-accepted transition notice: fan out to the other peers
                 // (the originator keeps its native accept treatment), then
                 // fade + input-lock this machine too.

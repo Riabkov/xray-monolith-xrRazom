@@ -515,7 +515,7 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
 {
     if (!mgr) return;
     if (!mgr->is_session_active()) return;
-    if (!mgr->is_host() && !mgr->get_client()->is_connected()) return;
+    if (!mgr->is_host() && !mgr->is_connected_to_host()) return;
     // Tick may fire from main_menu:Update after the level is torn down but
     // before is_session_active() flips on quit/disconnect. Level() would
     // dereference a null g_pGameLevel.

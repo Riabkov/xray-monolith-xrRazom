@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_host_transition.h"
 #include "xrr_rpc_monster_ability.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
@@ -32,15 +33,110 @@
 #include "xrServer_Objects_ALife_Monsters.h"  // CSE_ALifeCreatureActor
 #include <cmath>
 
-// One-shot: armed by a host transition with peers, consumed by the next
-// on_alife_load, which then skips the sidecar reload (already written from
-// this live PeerDb) — lossy for peer reports landing between that write and
-// the reload. Disarmed in on_host_save_load and end_session.
-static bool s_peerdb_keep_live_on_next_load = false;
+// The host's one in-flight level transition. A file static rather than eight
+// XrrNetManager members reset from four different seams; the two net TUs that
+// drive it reach it through xrr_host_transition().
+static XrrHostTransition s_host_transition;
+
+XrrHostTransition& xrr_host_transition() { return s_host_transition; }
+void xrr_host_transition_reset()         { s_host_transition.reset(); }
+
+void XrrHostTransition::begin()
+{
+    m_post_transition  = true;
+    m_in_flight        = true;   // drop further changer requests until live
+    m_resume_at        = 0;      // on_level_live arms the real deadline
+    // The peers we just told to transition are about to report their final
+    // state; keep the live PeerDb across the world reload so it survives.
+    m_peerdb_keep_live = true;
+}
+
+bool XrrHostTransition::on_level_live(u32 now)
+{
+    if (!m_post_transition) return false;
+    m_resume_at       = now + XRR_TRANSITION_SETTLE_MS;
+    m_post_transition = false;
+    m_in_flight       = false;
+    return true;
+}
+
+void XrrHostTransition::defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
+{
+    m_deferred_client_ready.push_back(XrrRawMessage{ conn, raw });
+}
+
+bool XrrHostTransition::take_deferred_client_ready(xr_vector<XrrRawMessage>& out)
+{
+    if (m_deferred_client_ready.empty()) return false;
+    out.swap(m_deferred_client_ready);
+    return true;
+}
+
+void XrrHostTransition::drop_conn(HSteamNetConnection conn)
+{
+    m_deferred_client_ready.erase(
+        std::remove_if(m_deferred_client_ready.begin(), m_deferred_client_ready.end(),
+                       [conn](const XrrRawMessage& m) { return m.sender == conn; }),
+        m_deferred_client_ready.end());
+}
+
+u8 XrrHostTransition::redirects(u64 netid) const
+{
+    auto it = m_client_ready_redirects.find(netid);
+    return it == m_client_ready_redirects.end() ? u8(0) : it->second;
+}
+
+void XrrHostTransition::note_redirect(u64 netid)
+{
+    u8& n = m_client_ready_redirects[netid];
+    if (n < 0xFF) ++n;
+}
+
+void XrrHostTransition::clear_redirects(u64 netid)
+{
+    m_client_ready_redirects.erase(netid);
+}
+
+void XrrHostTransition::queue_save_load_notify(XrrPendingSaveLoadNotify&& n)
+{
+    m_save_load_notify.push_back(std::move(n));
+}
+
+bool XrrHostTransition::save_load_notify_pending(u64 netid) const
+{
+    for (const XrrPendingSaveLoadNotify& n : m_save_load_notify)
+        if (n.netid == netid) return true;
+    return false;
+}
+
+bool XrrHostTransition::take_save_load_notify(xr_vector<XrrPendingSaveLoadNotify>& out)
+{
+    if (m_save_load_notify.empty()) return false;
+    out.swap(m_save_load_notify);
+    return true;
+}
+
+void XrrHostTransition::reset_for_level()
+{
+    m_deferred_client_ready.clear();
+    m_notice_sent = false;
+}
+
+void XrrHostTransition::reset()
+{
+    m_post_transition  = false;
+    m_in_flight        = false;
+    m_resume_at        = 0;
+    m_notice_sent      = false;
+    m_peerdb_keep_live = false;
+    m_deferred_client_ready.clear();
+    m_client_ready_redirects.clear();
+    m_save_load_notify.clear();
+}
 
 void XrrNetManager::disarm_peerdb_keep_live_on_next_load()
 {
-    s_peerdb_keep_live_on_next_load = false;
+    s_host_transition.consume_peerdb_keep_live();   // dropped, not read: this load must reread
 }
 
 // ── Per-level sync cache clear ───────────────────────────────────────────────
@@ -107,6 +203,13 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
         Msg("! [xrRazom] transition blocked — waiting for '%s' to finish loading",
             waiting_nick.c_str());
         mgr->queue_join_notice(waiting_nick.c_str(), "waiting", waiting_nick.c_str());
+        // Seam A/A2 announced this transition at the Lua accept, before the engine
+        // ever reached here — those peers are faded and input-locked with no
+        // LOAD_LEVEL coming. Retract before the abort clears the latch that says
+        // a notice went out.
+        if (xrr_host_transition().consume_notice_sent())
+            mgr->notify_transition_cancel();
+        xrr_host_transition().abort();   // the refusal leaves no latch behind
         return true;
     }
 
@@ -259,14 +362,10 @@ void XrrNetManager::reset_level_state()
     m_join_complete      = false;   // peer must wait for the NEW level's JOIN_PRE_COMPLETE
 
     // Deferred CLIENT_READYs reference the OLD level's world — replaying them
-    // after a transition/save-load would sync a peer against stale state.
-    m_deferred_client_ready.clear();
-
-    // Clear the TRANSITION_PENDING dedup latch. A peer sets it in
-    // notify_transition_pending() but never consumes it (seam C is host-only);
-    // clearing on every level reset keeps a stale peer latch from suppressing
-    // the first seam C after a re-host.
-    m_transition_notice_sent = false;
+    // after a transition/save-load would sync a peer against stale state. And a
+    // peer latches the TRANSITION_PENDING dedup without ever consuming it (seam C
+    // is host-only), so a stale one would mute the first seam C after a re-host.
+    xrr_host_transition().reset_for_level();
 }
 
 // ── Level teardown, phase 2 ──────────────────────────────────────────────
@@ -300,8 +399,8 @@ void XrrNetManager::on_level_objects_removed()
 
 // ── Host-initiated level transition ──────────────────────────────────────────
 // Called from CALifeUpdateManager::change_level() BEFORE the engine unloads
-// the current level. Broadcasts LOAD_LEVEL to every peer, collects stale proxy
-// host IDs for post-load cleanup, and resets per-level broadcast state.
+// the current level. Broadcasts LOAD_LEVEL to every peer and resets per-level
+// broadcast state. Proxies need no deferred release — see the note at step 1.
 
 void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
                                          const Fvector& target_pos,
@@ -310,11 +409,16 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
     // Consume the accept-time notice latch (seams A/B) for this transition,
     // whether or not we have peers — a stale latch must not survive into the
     // next transition's dedup check.
-    const bool notice_already_sent = m_transition_notice_sent;
-    m_transition_notice_sent = false;
+    XrrHostTransition& tr = xrr_host_transition();
+    const bool notice_already_sent = tr.consume_notice_sent();
 
     if (!m_is_host || m_players.peers().empty())
+    {
+        // No broadcast, so no transition to track: leave neither the in-flight
+        // gate nor the notice latch set behind us.
+        tr.abort();
         return;
+    }
 
     // Resolve level name from game vertex.
     const CGameGraph::CVertex* gv = ai().game_graph().vertex(target_gvid);
@@ -334,7 +438,7 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
         notify_transition_pending();
         // Our own send re-latched; clear it so the NEXT transition's dedup
         // starts clean (this transition is already being announced).
-        m_transition_notice_sent = false;
+        tr.consume_notice_sent();
     }
 
     // Same-level ChangeLevel (e.g. a debug PDA teleport) respawns the actor
@@ -415,13 +519,8 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
 
     // Mark a transition in progress so set_game_loaded(true) arms the broadcast
     // settle when the host's new level goes live (distinguishes transition from
-    // initial join). Close the gate now; set_game_loaded re-arms the deadline.
-    m_host_post_transition  = true;
-    m_level_change_in_flight = true;   // drop further changer requests until live
-    m_broadcast_resume_at   = 0;
-    // The peers we just told to transition are about to report their final
-    // state; keep the live PeerDb across the world reload so it survives.
-    s_peerdb_keep_live_on_next_load = true;
+    // initial join). Closes the changer gate and keeps the live PeerDb.
+    tr.begin();
 
     Msg("[xrRazom] Host level change: broadcast done, state reset for %s.", level_name);
 }
@@ -466,7 +565,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
 
     // Before any early return below: a previous save-load that never reached the
     // alife-load seam must not replay its placement into this world.
-    m_pending_save_load_notify.clear();
+    xrr_host_transition().clear_save_load_notify();
 
     if (m_players.peers().empty())
     {
@@ -576,7 +675,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
                             /*pd=*/nullptr, XRR_LOAD_SAVE_LOAD_DETACH,
                             pd->health);
 
-            PendingSaveLoadNotify n;
+            XrrPendingSaveLoadNotify n;
             n.netid      = peer.netid;
             n.nick       = nick;
             n.level_name = level_name;
@@ -584,7 +683,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
             n.lvid       = best_lvid;
             n.gvid       = best_gvid;
             n.pos        = spawn_pos;
-            m_pending_save_load_notify.push_back(std::move(n));
+            xrr_host_transition().queue_save_load_notify(std::move(n));
             ++peer_idx;
 
             Msg("[xrRazom] on_host_save_load: detach LOAD_LEVEL sent to '%s' (netid=%llu) — "
@@ -649,7 +748,10 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
     m_phys_broadcast.reset();
     m_corpse_broadcast.reset();
     xrr_player_sync_reset();
-    m_broadcast_resume_at = 0;   // drop any stale post-transition settle deadline
+    // Zeroes the deadline for the no-transition case (a save-load landing inside
+    // a still-running settle window); when a transition IS pending,
+    // set_game_loaded(true) below re-arms it on the next line.
+    xrr_host_transition().clear_settle_deadline();
     set_game_loaded(true);   // keeps dispatch gate open
 
     // ── 7. Reload PeerDb from sidecar, preserving live connection state ──────
@@ -668,8 +770,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
 
 void XrrNetManager::on_alife_load(pcstr game_name, bool loaded_from_save)
 {
-    const bool keep_live = s_peerdb_keep_live_on_next_load;
-    s_peerdb_keep_live_on_next_load = false;
+    const bool keep_live = xrr_host_transition().consume_peerdb_keep_live();
 
     if (keep_live)
     {
@@ -708,21 +809,15 @@ void XrrNetManager::on_alife_load(pcstr game_name, bool loaded_from_save)
 
 bool XrrNetManager::save_load_notify_pending(u64 netid) const
 {
-    for (const PendingSaveLoadNotify& n : m_pending_save_load_notify)
-        if (n.netid == netid) return true;
-    return false;
+    return xrr_host_transition().save_load_notify_pending(netid);
 }
 
 void XrrNetManager::flush_pending_save_load_notify()
 {
-    if (m_pending_save_load_notify.empty()) return;
+    xr_vector<XrrPendingSaveLoadNotify> pending;
+    if (!xrr_host_transition().take_save_load_notify(pending)) return;
 
-    // Take the list first: a failure part-way must not leave a half-drained
-    // queue behind for the next world to replay.
-    xr_vector<PendingSaveLoadNotify> pending;
-    pending.swap(m_pending_save_load_notify);
-
-    for (const PendingSaveLoadNotify& n : pending)
+    for (const XrrPendingSaveLoadNotify& n : pending)
     {
         PeerPlayerData* pd = m_peer_db.find(n.nick.c_str());
         if (!pd)
@@ -782,11 +877,11 @@ bool XrrNetManager::handle_peer_level_request(u16 gvid, u32 lvid,
 {
     if (!m_is_host) return false;
 
-    // A change is already injected and not yet live — drop extra requests
-    // until it completes. Catches a second peer hitting the same changer in
-    // the same dispatch batch, before on_host_level_change flips the gate.
+    // A change is already broadcast and not yet live — drop extra requests
+    // until it completes. Catches a second peer hitting the same changer in the
+    // same dispatch batch: the first request's Send closed the gate inline.
     // A request queued THROUGH the load is dropped earlier by set_game_loaded's purge.
-    if (m_level_change_in_flight)
+    if (xrr_host_transition().in_flight())
     {
         Msg("[xrRazom] PEER_LEVEL_REQUEST: level change already in flight — dropped");
         return false;
@@ -828,11 +923,9 @@ bool XrrNetManager::handle_peer_level_request(u16 gvid, u32 lvid,
     p.w(&lvid, sizeof(lvid));
     p.w_vec3(pos);
     p.w_vec3(angles);
+    // Dispatched inline: psNET_direct_connect routes Send straight into
+    // xrServer::OnMessage, so the whole transition — intercept, gate,
+    // LOAD_LEVEL broadcast — has already run by the time this returns.
     Level().Send(p, net_flags(TRUE));
-
-    // Close the in-flight gate now — on_host_level_change won't run until the
-    // engine processes this M_CHANGE_LEVEL next frame, so a second request in
-    // this same dispatch batch would otherwise inject a duplicate transition.
-    m_level_change_in_flight = true;
     return true;
 }
