@@ -31,6 +31,8 @@
 #include "../sync/xrr_telekinesis_sync.h"
 #include "../sync/xrr_physics_sync.h"
 #include "../sync/xrr_relation_sync.h"
+#include "../sync/xrr_disguise_sync.h"
+#include "../sync/xrr_peer_report.h"
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_tag_sync.h"
 #include "../sync/xrr_chat.h"
@@ -64,18 +66,6 @@ XrrNetManager* XrrNetManager::s_instance = nullptr;
 // xrr_net_unpause_for_multiplayer: declared in xrr_engine_bridge.h, defined in MainMenu.cpp.
 extern string_path g_last_saved_game;
 void xrr_tick_pending_news();
-
-// Defined in xrr_relation_sync.cpp — host disguise-v2 suspicion evaluator
-// (self-throttled ~4 Hz, no-op off host / without peers / before config push).
-void xrr_disguise_host_tick();
-
-// Defined in xrr_relation_sync.cpp — flushes the per-hit-coalesced
-// RELATION_SYNC windows (no-op while no window is pending).
-void xrr_relation_sync_flush_tick();
-
-// Defined in xrr_relation_sync.cpp — ~500 ms host tick forwarding each proxy's
-// cascade-earned rank/rep drift to its peer (PEER_PROGRESS_DELTA).
-void xrr_peer_progress_delta_tick();
 
 // ── Singleton ─────────────────────────────────────────────────────────────────
 

@@ -24,6 +24,8 @@
 #include "CustomMonster.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "../sync/xrr_relation_sync.h"  // xrr_snapshot/restore_proxy_relations
+#include "../sync/xrr_disguise_sync.h"  // disguise mirror / restore at proxy spawn
+#include "../sync/xrr_peer_report.h"    // progress / stats / condition / var restores
 #include "ai/monsters/control_animation_base.h"
 #include "ai/monsters/bloodsucker/bloodsucker.h"
 #include "ai/crow/ai_crow.h"

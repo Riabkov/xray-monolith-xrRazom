@@ -14,6 +14,8 @@
 #include "../sync/xrr_heli_sync.h"
 #include "../sync/xrr_telekinesis_sync.h"
 #include "../sync/xrr_relation_sync.h"
+#include "../sync/xrr_disguise_sync.h"
+#include "../sync/xrr_peer_report.h"
 #include "../sync/xrr_peer_pstor.h"
 #include "../sync/xrr_world_mdata.h"
 #include "../sync/xrr_send_to_peer.h"

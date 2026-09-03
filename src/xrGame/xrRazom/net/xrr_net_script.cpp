@@ -29,7 +29,8 @@
 #include "../sync/xrr_achievement_sync.h"  // ACHIEVEMENT_EARNED send
 #include "../sync/xrr_route_sync.h"        // ROUTE_OPENED send
 #include "../sync/xrr_encyclopedia_sync.h" // ENCYCLOPEDIA_UNLOCKED send
-#include "../sync/xrr_relation_sync.h"    // disguise v2: host-side proxy accessors / expose
+#include "../sync/xrr_disguise_sync.h"    // disguise report / input / suspicion binds
+#include "../sync/xrr_peer_report.h"      // peer vars, stats / condition setters
 #include "../sync/xrr_world_items.h"      // xrr_mark_planted_explosive (mine sync)
 #include "../sync/xrr_world_seed.h"       // xrr_mark_se_object_dirty (se_save_var wrap)
 #include "../sync/xrr_world_mdata.h"      // xrr_world_mdata_touch (host m_data mirror)
@@ -968,7 +969,7 @@ static void lua_world_send_mutant_loot_close(XrrWorldFacade*, u32 local_corpse_i
 static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_id, bool looted)
 { xrr_mutant_loot_send_looted_edge(M(), static_cast<u16>(host_corpse_id), looted); }
 
-// Peer-report blobs: Lua serializes, xrr_relation_sync.cpp owns arming/gate.
+// Peer-report blobs: Lua serializes, xrr_peer_report.cpp owns arming/gate.
 // Adapters, not direct binds — domain functions shouldn't have parameter
 // order fixed by luabind's this-comes-first convention.
 static void lua_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)

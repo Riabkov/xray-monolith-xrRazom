@@ -370,6 +370,12 @@
     <ClCompile Include="sync\xrr_encyclopedia_sync.cpp">
       <Filter>sync</Filter>
     </ClCompile>
+    <ClCompile Include="sync\xrr_disguise_sync.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
+    <ClCompile Include="sync\xrr_peer_report.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
     <ClCompile Include="sync\xrr_relation_sync.cpp">
       <Filter>sync</Filter>
     </ClCompile>
@@ -452,6 +458,12 @@
       <Filter>sync</Filter>
     </ClInclude>
     <ClInclude Include="sync\xrr_route_sync.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_disguise_sync.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_peer_report.h">
       <Filter>sync</Filter>
     </ClInclude>
     <ClInclude Include="sync\xrr_relation_sync.h">

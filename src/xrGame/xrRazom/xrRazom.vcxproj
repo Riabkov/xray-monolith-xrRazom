@@ -392,6 +392,8 @@
     <ClCompile Include="sync\xrr_physics_sync.cpp" />
     <ClCompile Include="sync\xrr_corpse_sync.cpp" />
     <ClCompile Include="sync\xrr_telekinesis_sync.cpp" />
+    <ClCompile Include="sync\xrr_disguise_sync.cpp" />
+    <ClCompile Include="sync\xrr_peer_report.cpp" />
     <ClCompile Include="sync\xrr_relation_sync.cpp" />
     <ClCompile Include="sync\xrr_mutant_loot_sync.cpp" />
     <ClCompile Include="sync\xrr_teleport_sync.cpp" />
@@ -439,6 +441,8 @@
     <ClInclude Include="sync\xrr_physics_sync.h" />
     <ClInclude Include="sync\xrr_corpse_sync.h" />
     <ClInclude Include="sync\xrr_telekinesis_sync.h" />
+    <ClInclude Include="sync\xrr_disguise_sync.h" />
+    <ClInclude Include="sync\xrr_peer_report.h" />
     <ClInclude Include="sync\xrr_relation_sync.h" />
     <ClInclude Include="sync\xrr_alife_send.h" />
     <ClInclude Include="sync\xrr_mutant_loot_sync.h" />

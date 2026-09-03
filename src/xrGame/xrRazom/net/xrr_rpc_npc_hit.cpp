@@ -148,7 +148,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     // PROXY over time, and the peer cannot self-credit any of it (its mirror hit
     // path relays-and-returns; mirror deaths are self-Die) — so the periodic
     // PEER_PROGRESS_DELTA tick forwards the proxy's rank/rep drift instead
-    // (forward_progress_delta, xrr_relation_sync.cpp).
+    // (forward_progress_delta, xrr_peer_report.cpp).
 
     // The KILL cascade (when it runs on the victim's update tick) treats the proxy
     // exactly like the host actor: personal goodwill toward the victim's squad + a

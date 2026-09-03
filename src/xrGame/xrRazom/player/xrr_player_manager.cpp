@@ -184,3 +184,13 @@ PeerPlayerData* xrr_peer_data_for_conn(XrrNetManager* mgr, HSteamNetConnection c
     const xr_string nick = mgr->get_player_manager()->peer_nickname(netid);
     return mgr->peer_db().find(nick.c_str());
 }
+
+PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr || !mgr->is_host()) return nullptr;
+    const u64 netid = mgr->player_dummy_peer_netid(proxy_id);
+    if (netid == 0) return nullptr;
+    const xr_string nick = mgr->get_player_manager()->peer_nickname(netid);
+    return mgr->peer_db().find(nick.c_str());
+}

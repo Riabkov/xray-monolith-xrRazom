@@ -32,7 +32,7 @@
 #include "../sync/xrr_mirror_map.h"
 #include "../core/xrr_perf_stats.h"
 #include "../sync/xrr_physics_sync.h"
-#include "../sync/xrr_relation_sync.h"  // xrr_apply_disguise_community
+#include "../sync/xrr_disguise_sync.h"  // xrr_apply_disguise_community
 #include "../net/xrr_net_manager.h"
 #include "../../xrphysics/PhysicsShell.h"
 #include "../../xrServerEntities/PHSynchronize.h"

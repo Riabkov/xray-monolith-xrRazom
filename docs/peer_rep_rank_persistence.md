@@ -63,7 +63,7 @@ host → peer  (restore)  rpc_peer_progress_restore from spawn_peer_proxy
   on the victim's **next update tick** (`KillEntity` is deferred), outside any
   hit-scoped window. So the host forwards the **drift**: `PEER_PROGRESS_DELTA`
   (0xB7) ships `proxy_now − baseline` every ~500 ms (`forward_progress_delta`,
-  `xrr_relation_sync.cpp`); the peer applies it via vanilla
+  `xrr_peer_report.cpp`); the peer applies it via vanilla
   `increment_rank/reputation` and echoes the new total back through
   `PEER_PROGRESS`, whose host write forwards any still-pending drift *first*
   (race-free) and then resets the baseline. The baseline invalidates each proxy
@@ -84,7 +84,7 @@ host → peer  (restore)  rpc_peer_progress_restore from spawn_peer_proxy
 
 - **Reload/rejoin clobber**: the actor is recreated at fresh-default rank. The
   report poll is gated on an **actor-identity check** (`PeerReporter::armed()` in
-  `sync/xrr_relation_sync.cpp`): when `Actor()` is a new CObject, reporting disarms
+  `sync/xrr_peer_report.cpp`): when `Actor()` is a new CObject, reporting disarms
   until the host's RESTORE re-seeds the baseline (`seed()` records the restored actor
   ptr, so poll-first / restore-first orderings both converge). Reset on `end_session`
   via `xrr_peer_report_session_reset()`.
