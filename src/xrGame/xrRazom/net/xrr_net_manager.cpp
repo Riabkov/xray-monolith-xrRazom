@@ -1484,6 +1484,29 @@ void XrrNetManager::end_session()
 
     lua_State* const L = lua_state();
 
+    send_final_peer_reports(L);
+    notify_and_close_peer_links(L);
+    reset_session_flags();
+    reset_session_modules();
+    reset_owned_subsystems();
+
+    // ── Per-module session state ────────────────────────────────────────────
+    // Where a new module's file-scope state is reset unless it needs a specific
+    // seam — the ordered ones stay in the steps above (drop_host_actor_wire_id
+    // before the flags flip, shroud_release before its flag, the clear_* before the maps).
+    xrr::nethealth::clear();          // stale link warning must not reach the menu
+    xrr_peer_report_session_reset();  // rank/rep, stats, condition, peer-var mirror
+    xrr_item_condition_cap_clear();   // condition-mutate cap — item ids are session-scoped
+    xrr_teleport_sync_reset();        // dedup window — session-scoped like the rest
+    xrr_player_sync_reset();          // next session opens with a full send, not a delta
+}
+
+// ── end_session()'s steps ────────────────────────────────────────────────────
+
+// Last word to the host / to disk while the link may still be up and the
+// session flags still read true. Everything here is ordered before the resets.
+void XrrNetManager::send_final_peer_reports(lua_State* L)
+{
     // Peer: final own-pstor delta while the link may still be up (clean leave).
     // On a lost link the send is a harmless no-op; a crash loses ≤5 s.
     xrr_peer_pstor_flush(this, L, "session end");
@@ -1500,9 +1523,12 @@ void XrrNetManager::end_session()
     // How often did an id-addressed possession intent lose a race? Always
     // logged, zero included.
     xrr_dump_possession_telemetry("session end");
+}
 
+void XrrNetManager::notify_and_close_peer_links(lua_State* L)
+{
     // Peer conns, built once: the SESSION_RESET broadcast here and close_session
-    // at the end of the teardown are the same list, and nothing between them
+    // at the end of this function are the same list, and nothing between them
     // adds or removes a peer.
     xr_vector<HSteamNetConnection> conns;
     if (m_is_host)
@@ -1542,7 +1568,10 @@ void XrrNetManager::end_session()
     xrr_time_authority_reset();
 
     m_link.close_session(m_is_host, conns);
+}
 
+void XrrNetManager::reset_session_flags()
+{
     // Mirrors/avatar proxies are NOT torn down here: redundant (net_Stop/Unload
     // + on_level_objects_removed handles it a frame later) AND actively wrong —
     // releasing via xrr_release_entity clears m_mirrors immediately while
@@ -1584,6 +1613,12 @@ void XrrNetManager::end_session()
     m_deferred_load_level.clear();
     m_pending_join_notices.clear();
     m_pending_restore.clear();
+}
+
+// File-scope state owned by the sync/world modules, not by this class. Ordered
+// ones only: the rest run from end_session's tail, after the maps are cleared.
+void XrrNetManager::reset_session_modules()
+{
     xrr_clear_synced_containers();
     xrr_clear_pending_npc_lock();
     xrr_world_items_clear();   // drops per-session state (engine destroys the entities)
@@ -1620,7 +1655,12 @@ void XrrNetManager::end_session()
     xrr_host_transition_reset();
     xrr_wounded_session_reset();   // exit a local wounded state at current HP + drop peer flags
     xrr_wounded_render_destroy();
+}
 
+// The sub-objects this class owns outright. Deliberately after the module
+// resets above: several of those read the maps cleared here.
+void XrrNetManager::reset_owned_subsystems()
+{
     // Player manager — clears peers, ready-peers, and ID translation table.
     m_players.reset();
 
@@ -1641,16 +1681,6 @@ void XrrNetManager::end_session()
 
     // Discard any stale messages still in the inbound queue.
     m_rpc.flush();
-
-    // ── Per-module session state ────────────────────────────────────────────
-    // Where a new module's file-scope state is reset unless it needs a specific
-    // seam — the ordered ones stay above (drop_host_actor_wire_id before the
-    // flags flip, shroud_release before its flag, the clear_* before the maps).
-    xrr::nethealth::clear();          // stale link warning must not reach the menu
-    xrr_peer_report_session_reset();  // rank/rep, stats, condition, peer-var mirror
-    xrr_item_condition_cap_clear();   // condition-mutate cap — item ids are session-scoped
-    xrr_teleport_sync_reset();        // dedup window — session-scoped like the rest
-    xrr_player_sync_reset();          // next session opens with a full send, not a delta
 }
 
 void XrrNetManager::connect(pcstr input)

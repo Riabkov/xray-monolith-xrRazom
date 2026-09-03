@@ -641,6 +641,15 @@ private:
     void tick_peer_world_entry(lua_State* L, bool game_live);
     void run_player_streams(bool game_live);
 
+    // end_session()'s steps, in teardown order. The order is load-bearing across
+    // them — the reports and the peer notify both read m_is_host, which
+    // reset_session_flags() clears.
+    void send_final_peer_reports(lua_State* L);
+    void notify_and_close_peer_links(lua_State* L);
+    void reset_session_flags();
+    void reset_session_modules();
+    void reset_owned_subsystems();
+
 public:
     // Called from xrr_steam.cpp's cold-start +connect parse (before Lua / actor
     // binder is up). Drained on the main thread in update().
