@@ -622,6 +622,25 @@ private:
     // rest onto the dispatcher's inbound queue.
     void pull_inbound_messages();
 
+    // update()'s steps, in tick order. Private and single-caller by design —
+    // they name the phases, they do not widen the surface. Each owns its own
+    // role/liveness gate. game_live is passed, never recomputed: update()
+    // decides it once and every gate in the tick must agree with that decision.
+    bool service_session_lifecycle(lua_State* L);   // false = abandon this tick
+    void maybe_host_auto_start(lua_State* L);
+    void check_coop_boot_landing(lua_State* L);
+    void replay_deferred_client_ready(lua_State* L);
+    void replay_deferred_load_level(lua_State* L);
+    void fire_pending_join_notices(lua_State* L);
+    void drain_mirror_queues();
+    void run_frame_polls(lua_State* L);
+    void refresh_peer_view_caches(bool game_live);
+    void run_host_broadcasts(bool game_live);
+    void flush_host_npc_edges(bool game_live);
+    void run_peer_physics(bool game_live);
+    void tick_peer_world_entry(lua_State* L, bool game_live);
+    void run_player_streams(bool game_live);
+
 public:
     // Called from xrr_steam.cpp's cold-start +connect parse (before Lua / actor
     // binder is up). Drained on the main thread in update().
