@@ -374,7 +374,7 @@ void xrr_handle_detector_beep(XrrReader& rd)
 
     // Resolve the sender's own proxy (host-side proxy id on the host, local
     // dummy mirror id on a peer).
-    const u16 cid = mgr->player_dummy_client_id(sender_netid);
+    const u16 cid = mgr->dummies().client_id(sender_netid);
     if (cid == u16(-1))
     {
         Msg("![xrRazom] DETECTOR_BEEP: no dummy mapping for netid=%llu", sender_netid);

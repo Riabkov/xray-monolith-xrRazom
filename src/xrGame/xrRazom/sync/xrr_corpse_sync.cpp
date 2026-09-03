@@ -41,7 +41,7 @@ static bool gather_players(XrrNetManager* mgr, xr_vector<Fvector>& out)
     if (!actor) return false;
     out.clear();
     out.push_back(actor->Position());
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
         if (CObject* d = Level().Objects.net_Find(static_cast<u16>(hid)))
             out.push_back(d->Position());
     return true;
@@ -71,7 +71,7 @@ static float nearest_player_sq(const Fvector& p, const xr_vector<Fvector>& playe
 static CEntityAlive* corpse_at(XrrNetManager* mgr, u16 host_id, CPhysicsShell** out_shell,
                                CPhysicsShellHolder** out_psh)
 {
-    if (mgr->is_player_dummy_local(host_id)) return nullptr;
+    if (mgr->dummies().is_dummy_local(host_id)) return nullptr;
     CObject* obj = Level().Objects.net_Find(host_id);
     CEntityAlive* ea = smart_cast<CEntityAlive*>(obj);
     if (!ea || ea->g_Alive()) return nullptr;
@@ -461,7 +461,7 @@ void xrr_handle_corpse_drag(XrrReader& rd)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host() || !g_pGameLevel) return;
 
-    const u32 proxy_hid = mgr->player_dummy_host_id(sender);
+    const u32 proxy_hid = mgr->dummies().host_id(sender);
     if (proxy_hid == 0) return;
     CEntityAlive* proxy = smart_cast<CEntityAlive*>(Level().Objects.net_Find(static_cast<u16>(proxy_hid)));
     if (!proxy) return;

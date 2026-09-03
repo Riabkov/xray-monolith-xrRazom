@@ -380,7 +380,7 @@ void XrrNetManager::on_level_objects_removed()
     const size_t mirrors = m_mirrors.client_ids().size();
     const size_t dummies = m_dummies.client_ids().size();
     m_mirrors.clear();
-    clear_player_dummy_maps();
+    m_dummies.clear();
     // Phase-2 purge of the peer-destroy queue: the bulk destroy that just ran
     // refilled it with the dead world's ids AFTER reset_maps' phase-1 purge
     // (see xrr_world_items.h — recycled-id wrongful releases otherwise).

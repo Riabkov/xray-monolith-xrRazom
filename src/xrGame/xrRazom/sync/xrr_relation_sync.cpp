@@ -164,7 +164,7 @@ void xrr_debug_goodwill_write(u16 from, u16 to, int goodwill, const char* src)
     // Writes toward a proxy (any value), plus NEGATIVE writes toward the actor —
     // the proxy fallback inherits actor entries raw, so a negative actor entry
     // (typically a ForceSetGoodwill offset) is a future proxy-hostility source.
-    const bool to_dummy = mgr->is_player_dummy_local(to);
+    const bool to_dummy = mgr->dummies().is_dummy_local(to);
     bool neg_to_actor = false;
     if (!to_dummy && goodwill < 0)
     {
@@ -188,7 +188,7 @@ void xrr_debug_community_goodwill_write(int from_community, u16 to, int goodwill
 {
     XrrNetManager* mgr;
     if (!rel_dbg_active(mgr)) return;
-    if (!mgr->is_player_dummy_local(to)) return;
+    if (!mgr->dummies().is_dummy_local(to)) return;
 
     if (const RELATION_DATA* rel =
             RELATION_REGISTRY::relation_registry().registry().objects_ptr(to))
@@ -254,7 +254,7 @@ void xrr_send_relation_sync(u16 proxy_id)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return;
 
-    u64 peer_netid = mgr->player_dummy_peer_netid(proxy_id);
+    u64 peer_netid = mgr->dummies().peer_netid(proxy_id);
     if (peer_netid == 0) return;
 
     // Collect community goodwill entries toward this proxy.
@@ -388,7 +388,7 @@ void xrr_send_npc_goodwill_on_online(u16 npc_id)
 
     for (const auto& peer : mgr->get_player_manager()->peers())
     {
-        const u32 proxy_id = mgr->player_dummy_host_id(peer.netid);
+        const u32 proxy_id = mgr->dummies().host_id(peer.netid);
         if (proxy_id == 0) continue;
 
         const CHARACTER_GOODWILL gw =
@@ -495,7 +495,7 @@ void xrr_on_npc_community_change(u16 npc_id, pcstr bare_community)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
     if (!bare_community || !bare_community[0]) return;
-    if (mgr->is_player_dummy_local(npc_id)) return;   // disguise channel owns proxies
+    if (mgr->dummies().is_dummy_local(npc_id)) return;   // disguise channel owns proxies
     if (!g_pGameLevel) return;
     if (!smart_cast<CAI_Stalker*>(Level().Objects.net_Find(npc_id))) return;  // excludes the actor too
 
@@ -634,6 +634,6 @@ void xrr_proxy_apply_quest_goodwill(pcstr gw_blob)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return;
 
-    for (u32 proxy_id : mgr->player_dummy_host_ids())
+    for (u32 proxy_id : mgr->dummies().host_ids())
         apply_goodwill_blob_to_one_proxy(static_cast<u16>(proxy_id), gw_blob);
 }

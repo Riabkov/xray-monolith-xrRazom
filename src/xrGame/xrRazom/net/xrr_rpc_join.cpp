@@ -1215,7 +1215,7 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
     // net_Find is still null right here. The per-tick drain waits for it.
     if (pd)
     {
-        const u32 avatar_id = mgr->player_dummy_host_id(snetid);
+        const u32 avatar_id = mgr->dummies().host_id(snetid);
         if (avatar_id != 0)
             xrr_queue_avatar_materialize(snetid, static_cast<u16>(avatar_id));
         else

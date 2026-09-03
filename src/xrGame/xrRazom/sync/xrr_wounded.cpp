@@ -123,7 +123,7 @@ xr_string nick_of(XrrNetManager* mgr, u64 netid)
         pcstr n = mgr->get_nickname();
         return n ? n : "";
     }
-    const u16 cid = mgr->player_dummy_client_id(netid);
+    const u16 cid = mgr->dummies().client_id(netid);
     if (cid != u16(-1) && g_pGameLevel)
         if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(cid)))
             if (LPCSTR n = io->Name())
@@ -320,8 +320,8 @@ u64 pick_rescue_target()
     collide::rq_result& RQ = HUD().GetPick().result;
     if (!RQ.O || RQ.range > XRR_RESCUE_DIST) return 0;
     CGameObject* go = static_cast<CGameObject*>(RQ.O);
-    if (!mgr->is_player_dummy_local(go->ID())) return 0;
-    const u64 netid = mgr->player_dummy_netid(go->ID());
+    if (!mgr->dummies().is_dummy_local(go->ID())) return 0;
+    const u64 netid = mgr->dummies().peer_netid(go->ID());
     if (!netid || !s_wounded_netids.count(netid)) return 0;
     CEntityAlive* ea = smart_cast<CEntityAlive*>(go);
     if (!ea || !ea->g_Alive()) return 0;

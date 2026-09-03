@@ -582,7 +582,7 @@ void MirrorRegistry::drain_pending_mirror_setups()
             {
                 if (XrrNetManager* mgr = XrrNetManager::get())
                 {
-                    const xr_string comm = mgr->player_dummy_community(entry.netid);
+                    const xr_string comm = mgr->dummies().community(entry.netid);
                     if (!comm.empty())
                         xrr_apply_disguise_community(entry.client_id, comm.c_str());
                 }

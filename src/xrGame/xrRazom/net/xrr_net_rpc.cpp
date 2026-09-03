@@ -542,7 +542,7 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         // id survives. Must run before the giver's ITEM_INTENT REMOVE — the
         // giver sends this message first, before tearing its copy down (see
         // xrr_item_intent_give in xrr_item_intent_send.cpp).
-        const u32 giver_avatar = sender_netid ? mgr->player_dummy_host_id(sender_netid) : 0;
+        const u32 giver_avatar = sender_netid ? mgr->dummies().host_id(sender_netid) : 0;
         const bool host_is_recipient =
             (target_netid == 0 || target_netid == mgr->get_my_snetid());
 
@@ -555,7 +555,7 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         }
         else
         {
-            const u32 rcv_avatar = mgr->player_dummy_host_id(target_netid);
+            const u32 rcv_avatar = mgr->dummies().host_id(target_netid);
             if (rcv_avatar) dst = static_cast<u16>(rcv_avatar);
         }
 

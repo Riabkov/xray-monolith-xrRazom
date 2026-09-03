@@ -387,7 +387,7 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
     // Iterate the dummy registry directly — XrrPlayerManager::peers() is only
     // populated on the host (its HELLO handler is the sole add_peer caller),
     // so peer-side pushes would otherwise loop over an empty list.
-    for (const auto& kv : mgr->player_dummy_netid_to_client())
+    for (const auto& kv : mgr->dummies().netid_to_client())
     {
         const u64 target_netid = kv.first;
         const u16 client_id    = kv.second;

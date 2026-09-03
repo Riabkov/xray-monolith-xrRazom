@@ -414,7 +414,7 @@ void XrrNetManager::pull_inbound_messages()
 void XrrNetManager::refresh_sched_peer_views()
 {
     m_sched_peer_views.clear();
-    for (u32 hid : player_dummy_host_ids())
+    for (u32 hid : m_dummies.host_ids())
     {
         CObject* dummy = Level().Objects.net_Find(static_cast<u16>(hid));
         if (!dummy) continue;
@@ -1562,7 +1562,7 @@ void XrrNetManager::end_session()
     // peer data the world still contained.
 
     // Player dummy tracking — wipe host↔client ID maps.
-    clear_player_dummy_maps();
+    m_dummies.clear();
     m_npc_inv_queue.clear();
 
     m_link.clear_handoff();     // accepts, disconnects, connected/lost notifications

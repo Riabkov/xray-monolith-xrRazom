@@ -297,7 +297,7 @@ bool xrr_is_mirror_npc(u16 id)
 bool xrr_is_player_dummy(u16 id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->is_player_dummy_local(id);
+    return mgr && mgr->dummies().is_dummy_local(id);
 }
 
 bool xrr_is_mirror_or_corpse(u16 id)
@@ -387,7 +387,7 @@ u32 xrr_player_dummy_ids(u16* out, u32 cap)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return 0;
     u32 n = 0;
-    for (u32 host_id : mgr->player_dummy_host_ids())
+    for (u32 host_id : mgr->dummies().host_ids())
     {
         if (n >= cap) break;
         out[n++] = u16(host_id);
@@ -496,7 +496,7 @@ bool xrr_peer_blocks_online(u16 id)
         return false;                          // host / solo — vanilla path untouched
     if (mgr->mirrors().is_mirror(id))          // host-driven mirror creature — allowed online
         return false;
-    if (mgr->is_player_dummy_local(id))        // remote-player avatar proxy — allowed online
+    if (mgr->dummies().is_dummy_local(id))     // remote-player avatar proxy — allowed online
         return false;
     return true;                               // peer's own native creature/squad — block
 }
@@ -552,7 +552,7 @@ CEntityAlive* xrr_find_nearest_proxy(const Fvector& pos, float max_dist)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return nullptr;
 
-    const auto& ids = mgr->player_dummy_host_ids();
+    const auto& ids = mgr->dummies().host_ids();
     if (ids.empty()) return nullptr;
 
     CEntityAlive* best = nullptr;
@@ -706,7 +706,7 @@ void xrr_crow_set_rebuild()
     // position (dist 0 < core), so the old position test force-crowed every
     // dummy whenever peers existed. Keeps proxy locomotion + prop contact
     // physics full-rate; their held weapons crow through owner-id membership.
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
         s_crow_set.push_back(static_cast<u16>(hid));
     const u32 n_dummy = static_cast<u32>(s_crow_set.size());  // every member so far is a dummy
 

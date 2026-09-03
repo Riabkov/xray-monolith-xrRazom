@@ -317,13 +317,13 @@ void xrr_on_object_net_spawn(CGameObject* obj)
     {
         const u16 dummy_id = obj->ID();
         const bool is_dummy =
-            mgr->is_player_dummy(dummy_id) ||
+            mgr->dummies().is_dummy(dummy_id) ||
             std::strncmp(obj->cNameSect().c_str(), "stalker_xrr_proxy", 17) == 0 ||
             std::strcmp(obj->cNameSect().c_str(), "xrr_avatar") == 0;
 
         if (is_dummy)
         {
-            const u64 owner_netid = mgr->player_dummy_peer_netid(dummy_id);
+            const u64 owner_netid = mgr->dummies().peer_netid(dummy_id);
             if (owner_netid != 0)
             {
                 if (auto* iown = smart_cast<CInventoryOwner*>(obj))
@@ -358,7 +358,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
             // Queued initial weapon equip.
             u8        qslot = 0;
             xr_string qsec;
-            if (mgr->consume_proxy_spawn_weapon(dummy_id, qslot, qsec))
+            if (mgr->dummies().consume_proxy_weapon(dummy_id, qslot, qsec))
                 mgr->mirrors().ensure_weapon(dummy_id, qslot, qsec.c_str());
             return;
         }
@@ -493,7 +493,7 @@ void xrr_on_alife_npc_offline(u16 id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
-    if (mgr->is_player_dummy_local(id)) return;
+    if (mgr->dummies().is_dummy_local(id)) return;
 
     if (!g_pGameLevel) return;
     CObject* obj = Level().Objects.net_Find(id);
@@ -872,7 +872,7 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
     }
 
     const u16 id = static_cast<u16>(se->ID);
-    if (mgr->is_player_dummy_local(id)) return;   // proxy teardown owns dummy release
+    if (mgr->dummies().is_dummy_local(id)) return;   // proxy teardown owns dummy release
 
     mgr->ai_broadcast().prune_entity(static_cast<u32>(id));
     mgr->corpse_broadcast().on_object_removed(static_cast<u16>(id));  // stop streaming a released corpse
@@ -911,7 +911,7 @@ void xrr_on_entity_die(CGameObject* victim)
 
         // Player dummy death is driven by PLAYER_DIED, not NPC_DIED — skip to
         // avoid double-Die() on peers when the proxy is killed via PLAYER_DIED.
-        if (mgr->is_player_dummy_local(victim->ID())) return;
+        if (mgr->dummies().is_dummy_local(victim->ID())) return;
 
         send_npc_died(mgr, victim->ID());
 
@@ -930,7 +930,7 @@ void xrr_on_entity_die(CGameObject* victim)
     // Echo prevention: when NPC_DIED arrives from host, its handler calls
     // move_to_dead() before Die(), so is_mirror() returns false here.
     if (!mgr->mirrors().is_mirror(victim->ID())) return;
-    if (mgr->is_player_dummy_local(victim->ID())) return;   // avatar death is PLAYER_DIED
+    if (mgr->dummies().is_dummy_local(victim->ID())) return;   // avatar death is PLAYER_DIED
     mgr->rpc_peer_npc_killed(victim->ID());
 }
 

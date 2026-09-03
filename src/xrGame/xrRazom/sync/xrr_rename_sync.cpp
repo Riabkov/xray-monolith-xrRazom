@@ -246,7 +246,7 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
             Msg("![xrRazom][rename] peer_db has no entry for '%s' — identity not re-keyed",
                 current.c_str());
         players.rename_peer(netid, new_name.c_str());
-        set_player_display_name(mgr->player_dummy_client_id(netid), new_name.c_str());
+        set_player_display_name(mgr->dummies().client_id(netid), new_name.c_str());
     }
 
     Msg("[xrRazom][rename] '%s' → '%s' (netid=%llu%s)",
@@ -322,7 +322,7 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
         {
             // Best-effort: if the clone isn't spawned yet, its spawn reads the
             // current (already renamed) name from the host anyway.
-            set_player_display_name(mgr->player_dummy_client_id(netid), new_name.c_str());
+            set_player_display_name(mgr->dummies().client_id(netid), new_name.c_str());
         }
 
         fire_on_name_changed(L, netid, old_name.c_str(), new_name.c_str(), is_self);

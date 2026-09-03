@@ -967,9 +967,9 @@ void xrr_on_world_item_online(u16 item_id)
 static u32 avatar_owner_conn(u16 parent_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_player_dummy(parent_id)) return 0;
+    if (!mgr || !mgr->dummies().is_dummy(parent_id)) return 0;
 
-    const u64 netid = mgr->player_dummy_netid(parent_id);
+    const u64 netid = mgr->dummies().peer_netid(parent_id);
     if (!netid) return 0;
     for (const auto& p : mgr->get_player_manager()->peers())
         if (p.netid == netid) return static_cast<u32>(p.conn);
@@ -1422,7 +1422,7 @@ void xrr_send_join_player_items(u32 conn_as_u32, u64 joiner_netid)
     for (const auto& p : mgr->get_player_manager()->peers())
     {
         if (p.netid == joiner_netid) continue;
-        const u32 avatar_h = mgr->player_dummy_host_id(p.netid);
+        const u32 avatar_h = mgr->dummies().host_id(p.netid);
         if (avatar_h) players.push_back(static_cast<u16>(avatar_h));
     }
 
@@ -1633,7 +1633,7 @@ static u16 resolve_fact_parent(u16 parent_host)
     }
 
     const u16  local         = parent_host;
-    const bool from_registry = mgr->is_player_dummy(parent_host)               // peer avatar
+    const bool from_registry = mgr->dummies().is_dummy(parent_host)            // peer avatar
                             || mgr->mirrors().is_mirror_or_corpse(parent_host) // NPC mirror / corpse
                             || XrrPdaSync::is_stash_anchor(parent_host);       // deployed anchor
 
@@ -1755,7 +1755,7 @@ static bool spawn_item_into_parent(const XrrItemSnapshot& snap, u16 item_id, u16
     // The equip channel may be waiting on exactly this weapon: an avatar mirror
     // may not fall back to a minted stand-in, so re-run its arm now.
     if (XrrNetManager* mgr = XrrNetManager::get())
-        if (mgr->is_player_dummy_local(parent_local))
+        if (mgr->dummies().is_dummy_local(parent_local))
             mgr->mirrors().rearm(parent_local);
 
     refresh_if_container(parent_local);
@@ -1941,7 +1941,7 @@ void xrr_handle_item_remove(XrrReader& rd)
         const bool ours_to_release = mgr && me
                                   && (own_actor
                                       ? reason == XRR_ITEM_REMOVE_CONSUME
-                                      : (mgr->is_player_dummy_local(holder)
+                                      : (mgr->dummies().is_dummy_local(holder)
                                          || parent_is_container(holder)));
         if (ours_to_release)
         {

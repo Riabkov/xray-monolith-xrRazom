@@ -14,8 +14,6 @@
 #include "../sync/xrr_corpse_sync.h"   // XrrCorpseBroadcast (m_corpse_broadcast)
 #include "xrr_transport.h"           // transport accessors + Steam interface types
 #include "../core/xrr_settings.h"    // console-variable store behind the inline accessors below
-#include <unordered_map>
-#include <unordered_set>
 
 struct lua_State;
 struct XrrItemSnapshot;  // sync/xrr_item_snapshot.h — queue_npc_inventory payload
@@ -200,20 +198,17 @@ public:
     // Called by XrrAiBroadcast to fan out the state-stream packet unreliably.
     void send_rpc_all_unreliable(XrrMsgType type, const xr_vector<u8>& payload);
 
-    // Player dummy NPC management — thin wrappers around XrrPlayerDummyRegistry
-    // with cross-subsystem coordination (mirror, player manager, map markers).
+    // Player dummy NPC management. These two stay on the class because they
+    // coordinate across subsystems around the registry write — mirror registry,
+    // map markers, wounded set. The registry makes its add/remove private to
+    // them, so dummies() cannot be used to bypass the coordination.
     void    register_player_dummy(u64 peer_netid, u32 host_id, u16 client_id);
     void    release_player_dummy(u64 peer_netid);
-    bool    is_player_dummy(u32 host_id)           const { return m_dummies.is_dummy(host_id); }
-    bool    is_player_dummy_local(u16 local_id)    const { return m_dummies.is_dummy_local(local_id); }
-    u16     player_dummy_client_id(u64 peer_netid) const { return m_dummies.client_id(peer_netid); }
-    u32     player_dummy_host_id(u64 peer_netid)   const { return m_dummies.host_id(peer_netid); }
-    // Reverse of the above (avatar entity id → owning peer). 0 when unknown.
-    u64     player_dummy_netid(u32 host_id)        const { return m_dummies.peer_netid(host_id); }
-    void    register_proxy_spawn_weapon(u16 proxy_id, u8 slot, pcstr section)
-            { m_dummies.register_proxy_weapon(proxy_id, slot, section); }
-    bool    consume_proxy_spawn_weapon(u16 proxy_id, u8& out_slot, xr_string& out_section)
-            { return m_dummies.consume_proxy_weapon(proxy_id, out_slot, out_section); }
+
+    // Peer-avatar id registry: dummy id sets, proxy spawn-weapon handoff and the
+    // armour/community UI metadata. See player/xrr_player_dummy_registry.h.
+    XrrPlayerDummyRegistry&       dummies()       { return m_dummies; }
+    const XrrPlayerDummyRegistry& dummies() const { return m_dummies; }
 
     // Join-time bulk: walks Level().Objects, sends ALIFE_ONLINE_BULK + per-stalker
     // CONTAINER_SNAPSHOT kind=Npc (full list) to a single peer. Replaces Lua
@@ -405,18 +400,9 @@ public:
     // bridge from CLevel::net_Stop, after remove_objects() destroyed all CObjects.
     void    on_level_objects_removed();
 
-    // Low-level pieces — prefer reset_level_state() unless only a subset is needed.
+    // Low-level piece — prefer reset_level_state() unless only the per-level
+    // sync caches are meant to go.
     void    clear_level_sync_state();
-    void    clear_player_dummy_maps() { m_dummies.clear(); }
-
-    u64     player_dummy_peer_netid(u32 host_id) const { return m_dummies.peer_netid(host_id); }
-    const std::unordered_set<u32>& player_dummy_host_ids()   const { return m_dummies.host_ids(); }
-    const std::unordered_set<u16>& player_dummy_client_ids() const { return m_dummies.client_ids(); }
-    const std::unordered_map<u64, u16>& player_dummy_netid_to_client() const { return m_dummies.netid_to_client(); }
-    void      set_player_dummy_armor(u64 netid, pcstr sec) { m_dummies.set_armor(netid, sec); }
-    xr_string player_dummy_armor(u64 netid)          const { return m_dummies.armor(netid); }
-    void      set_player_dummy_community(u64 netid, pcstr bare) { m_dummies.set_community(netid, bare); }
-    xr_string player_dummy_community(u64 netid)      const { return m_dummies.community(netid); }
 
     // Per-frame snapshot of a connected peer's avatar: world position + facing
     // (XZ-normalized camera-yaw stand-in). Read by scheduler hooks (shedule_Scale:

@@ -193,13 +193,13 @@ static void lua_players_release_proxy(XrrPlayersFacade*, pcstr peer_netid_str)
 
 // Lua passes obj:id() — a LOCAL id, equal to host_id only on the host.
 static bool lua_players_is_dummy(XrrPlayersFacade*, u32 local_id)
-{ return M()->is_player_dummy_local(static_cast<u16>(local_id)); }
+{ return M()->dummies().is_dummy_local(static_cast<u16>(local_id)); }
 
 static const char* lua_players_dummy_peer_netid(XrrPlayersFacade*, u32 host_id)
 {
     static char buf[32];
     snprintf(buf, sizeof(buf), "%llu",
-             static_cast<unsigned long long>(M()->player_dummy_peer_netid(host_id)));
+             static_cast<unsigned long long>(M()->dummies().peer_netid(host_id)));
     return buf;
 }
 
@@ -217,7 +217,7 @@ static bool lua_players_any_peer_beyond(XrrPlayersFacade*, float radius)
 
 static u32 lua_players_peer_count(XrrPlayersFacade*)
 {
-    return static_cast<u32>(M()->player_dummy_host_ids().size());
+    return static_cast<u32>(M()->dummies().host_ids().size());
 }
 
 // Out-of-range sentinel: host_id is a u16 widened to u32, never 0xFFFFFFFF.
@@ -225,7 +225,7 @@ static constexpr u32 INVALID_HOST_ID = 0xFFFFFFFFu;
 
 static u32 lua_players_peer_host_id_at(XrrPlayersFacade*, u32 idx_1based)
 {
-    const auto& s = M()->player_dummy_host_ids();
+    const auto& s = M()->dummies().host_ids();
     if (idx_1based == 0 || idx_1based > s.size()) return INVALID_HOST_ID;
     auto it = s.begin();
     std::advance(it, idx_1based - 1);
@@ -246,7 +246,7 @@ static const char* lua_players_peer_netid_at(XrrPlayersFacade* f, u32 idx_1based
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
     if (host_id == INVALID_HOST_ID) { buf[0] = '\0'; return buf; }
     snprintf(buf, sizeof(buf), "%llu",
-             static_cast<unsigned long long>(M()->player_dummy_peer_netid(host_id)));
+             static_cast<unsigned long long>(M()->dummies().peer_netid(host_id)));
     return buf;
 }
 
@@ -254,9 +254,9 @@ static u32 lua_players_peer_local_id_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
     if (host_id == INVALID_HOST_ID) return 0;
-    const u64 netid = M()->player_dummy_peer_netid(host_id);
+    const u64 netid = M()->dummies().peer_netid(host_id);
     if (netid == 0) return 0;
-    const u16 cid = M()->player_dummy_client_id(netid);
+    const u16 cid = M()->dummies().client_id(netid);
     return (cid == u16(-1)) ? 0 : static_cast<u32>(cid);
 }
 
@@ -267,7 +267,7 @@ static u32 lua_players_peer_local_id_by_conn(XrrPlayersFacade*, u32 conn)
     const XrrPlayerManager* pm = M()->get_player_manager();
     const u64 netid = pm ? pm->netid_by_conn(static_cast<HSteamNetConnection>(conn)) : 0;
     if (netid == 0) return 0;
-    const u16 cid = M()->player_dummy_client_id(netid);
+    const u16 cid = M()->dummies().client_id(netid);
     return (cid == u16(-1)) ? 0 : static_cast<u32>(cid);
 }
 
@@ -412,11 +412,11 @@ static const char* lua_players_nearest_in_range_xz(XrrPlayersFacade*, float x, f
     if (CActor* a = Actor())
         consider(a->Position(), true, 0);
 
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
     {
         CObject* o = Level().Objects.net_Find(static_cast<u16>(hid));
         if (!o) continue;
-        consider(o->Position(), false, mgr->player_dummy_peer_netid(hid));
+        consider(o->Position(), false, mgr->dummies().peer_netid(hid));
     }
 
     if (!found) return buf;
@@ -473,7 +473,7 @@ static bool lua_players_is_peer_wounded_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
     if (host_id == INVALID_HOST_ID) return false;
-    const u64 netid = M()->player_dummy_netid(host_id);
+    const u64 netid = M()->dummies().peer_netid(host_id);
     return netid != 0 && xrr_wounded_is_netid(netid);
 }
 
@@ -489,9 +489,9 @@ static const char* lua_players_get_peer_outfit_at(XrrPlayersFacade* f, u32 idx_1
     buf[0] = '\0';
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
     if (host_id == INVALID_HOST_ID) return buf;
-    const u64 netid = M()->player_dummy_peer_netid(host_id);
+    const u64 netid = M()->dummies().peer_netid(host_id);
     if (netid == 0) return buf;
-    xr_string sec = M()->player_dummy_armor(netid);
+    xr_string sec = M()->dummies().armor(netid);
     if (!sec.empty())
         strncpy_s(buf, sizeof(buf), sec.c_str(), _TRUNCATE);
     return buf;
@@ -506,7 +506,7 @@ static const char* lua_players_get_peer_faction_at(XrrPlayersFacade* f, u32 idx_
     buf[0] = '\0';
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
     if (host_id == INVALID_HOST_ID) return buf;
-    const u64 netid = M()->player_dummy_peer_netid(host_id);
+    const u64 netid = M()->dummies().peer_netid(host_id);
     if (netid == 0) return buf;
 
     if (M()->is_host())
@@ -519,7 +519,7 @@ static const char* lua_players_get_peer_faction_at(XrrPlayersFacade* f, u32 idx_
         return buf;
     }
 
-    xr_string comm = M()->player_dummy_community(netid);
+    xr_string comm = M()->dummies().community(netid);
     if (!comm.empty())
         strncpy_s(buf, sizeof(buf), comm.c_str(), _TRUNCATE);
     return buf;

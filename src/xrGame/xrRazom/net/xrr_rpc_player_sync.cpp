@@ -67,7 +67,7 @@ static CObject* resolve_dummy_object(XrrNetManager* mgr, u64 sender_netid, const
     // One lookup for both sides: the host registers its proxy as (proxy_id,
     // proxy_id) and the peer's avatar mirror adopts that same id, so
     // the netid→client map is the answer everywhere.
-    const u16 client_id = mgr->player_dummy_client_id(sender_netid);
+    const u16 client_id = mgr->dummies().client_id(sender_netid);
     if (client_id == u16(-1))
     {
         Msg("![xrRazom][player-sync] %s: no avatar for peer=%llu", tag, sender_netid);
@@ -253,9 +253,9 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
 
     // Outfit section retained per netid on every side (host + fan-out
     // receivers) — feeds the party-HUD portrait (GetPeerOutfitAt).
-    mgr->set_player_dummy_armor(sender_netid, armor.c_str());
+    mgr->dummies().set_armor(sender_netid, armor.c_str());
 
-    u16 client_id = mgr->player_dummy_client_id(sender_netid);
+    u16 client_id = mgr->dummies().client_id(sender_netid);
     if (client_id != u16(-1))
     {
         if (CObject* obj = Level().Objects.net_Find(client_id))
@@ -508,7 +508,7 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
     const u16 item_id = (shared_id <= 0xFFFFu) ? static_cast<u16>(shared_id) : u16(-1);
 
     const u64 netid     = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 avatar_h  = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 avatar_h  = netid ? mgr->dummies().host_id(netid) : 0;
     const u16 avatar_id = avatar_h ? static_cast<u16>(avatar_h) : u16(-1);
 
     // ── Arm 1: transfer the avatar-held entity out ──────────────────────────
@@ -580,7 +580,7 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     xrr_copy_strview(sec_buf, section_sv);
 
     const u64 netid    = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 avatar_h = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 avatar_h = netid ? mgr->dummies().host_id(netid) : 0;
 
     if (shared_id == 0 || shared_id > 0xFFFFu)
     {
@@ -771,7 +771,7 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
     // inventory. u16(-1) when the peer has no live avatar (pre-CLIENT_READY)
     // — the entity half is then simply skipped.
     const u64 sender_netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 avatar_host  = sender_netid ? mgr->player_dummy_host_id(sender_netid) : 0;
+    const u32 avatar_host  = sender_netid ? mgr->dummies().host_id(sender_netid) : 0;
     const u16 avatar_id    = avatar_host ? static_cast<u16>(avatar_host) : u16(-1);
     const u16 item_id      = (pid <= 0xFFFFu) ? static_cast<u16>(pid) : u16(-1);
 

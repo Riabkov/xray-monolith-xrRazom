@@ -100,7 +100,7 @@ static void xrr_teardown_mirror(u32 host_id)
     // branch above: release_player_dummy drops the mirror entry, so going first
     // would leave the object alive. Host-id keyed — under an xrr_adopt_host_id
     // fallback the local id differs.
-    if (const u64 netid = mgr->player_dummy_peer_netid(host_id))
+    if (const u64 netid = mgr->dummies().peer_netid(host_id))
     {
         Msg("[xrRazom] EntityReleased: avatar host=%u peer=%llu — dropping registration",
             host_id, netid);
@@ -370,7 +370,7 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         CObject* killer_obj = nullptr;
         if (auto* mgr = XrrNetManager::get())
         {
-            u32 killer_id = mgr->player_dummy_host_id(sender_netid);
+            u32 killer_id = mgr->dummies().host_id(sender_netid);
             if (killer_id != 0)
                 killer_obj = Level().Objects.net_Find(static_cast<u16>(killer_id));
         }

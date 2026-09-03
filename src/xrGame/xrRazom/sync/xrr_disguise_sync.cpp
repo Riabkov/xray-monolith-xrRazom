@@ -114,7 +114,7 @@ void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
         pd->disguise_faction = is_disguised ? bare : xr_string();
 
     // Apply onto the live proxy so the host-run NPCs around the peer re-evaluate it.
-    const u32 proxy_id = mgr->player_dummy_host_id(netid);
+    const u32 proxy_id = mgr->dummies().host_id(netid);
     if (proxy_id != 0 && !bare.empty())
         xrr_apply_disguise_community(static_cast<u16>(proxy_id), bare.c_str());
 
@@ -161,7 +161,7 @@ void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
     // disguised right now — a disguise owns the live community until it reverts, and the
     // revert/expose path re-asserts pd->faction (now the new one). When not disguised the
     // disguise poller carries the same change too; this apply is idempotent.
-    const u32 proxy_id = mgr->player_dummy_host_id(netid);
+    const u32 proxy_id = mgr->dummies().host_id(netid);
     if (proxy_id != 0 && pd->disguise_faction.empty())
     {
         xrr_apply_disguise_community(static_cast<u16>(proxy_id), bare.c_str());
@@ -313,7 +313,7 @@ void xrr_expose_proxy(u16 proxy_id, u8 is_enem, s32 rep_hit, const char* npc_com
         xrr_apply_disguise_community(proxy_id, true_faction.c_str());
 
     // Notify the owning peer to run the local half of expose_actor.
-    const u64 netid = mgr->player_dummy_peer_netid(proxy_id);
+    const u64 netid = mgr->dummies().peer_netid(proxy_id);
     if (netid != 0)
         send_disguise_expose(mgr, netid, is_enem, rep_hit,
                              npc_community ? npc_community : "");
@@ -341,7 +341,7 @@ void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return;
-    const u64 netid = mgr->player_dummy_peer_netid(proxy_id);
+    const u64 netid = mgr->dummies().peer_netid(proxy_id);
     if (netid == 0) return;
 
     for (const auto& p : mgr->get_player_manager()->peers())
@@ -504,7 +504,7 @@ namespace
         for (u32 i = 0; i < n; ++i)
         {
             CObject* o = Level().Objects.o_get_by_iterator(i);
-            if (!o || mgr->is_player_dummy_local(static_cast<u16>(o->ID()))) continue;
+            if (!o || mgr->dummies().is_dummy_local(static_cast<u16>(o->ID()))) continue;
             CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
             if (!st || !st->g_Alive()) continue;
             CInventoryOwner* io = smart_cast<CInventoryOwner*>(o);
@@ -606,7 +606,7 @@ namespace
         for (const auto& kv : mgr->ai_broadcast().alive_npcs())
         {
             const u16 id = static_cast<u16>(kv.first);
-            if (mgr->is_player_dummy_local(id)) continue;   // skip all proxies (incl. self)
+            if (mgr->dummies().is_dummy_local(id)) continue;   // skip all proxies (incl. self)
             CObject* o = Level().Objects.net_Find(id);
             if (!o) continue;
             const NpcClass& nc = kv.second;
@@ -722,7 +722,7 @@ void xrr_disguise_host_tick()
     if (tg < s_disguise_next_tg) return;
     s_disguise_next_tg = tg + 250;   // ~4 Hz; suspicion accumulates via stay_time, not poll rate
 
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
     {
         if (hid == 0xFFFFFFFFu) continue;
         const u16 proxy_id = static_cast<u16>(hid);
@@ -797,11 +797,11 @@ void xrr_handle_disguise_mirror(XrrReader& rd)
     // the join seed (xrr_send_disguise_mirror_to) can land before the ALIFE bulk
     // avatars spawn, and the party HUD reads this map (GetPeerFactionAt), not
     // the entity, so it also survives the avatar going offline on a transition.
-    mgr->set_player_dummy_community(player_netid, bare.c_str());
+    mgr->dummies().set_community(player_netid, bare.c_str());
 
     // Map the player's netid to this client's local copy of that player (the
     // peer avatar). u16(-1) = not mirrored here; never our own actor.
-    const u16 local_id = mgr->player_dummy_client_id(player_netid);
+    const u16 local_id = mgr->dummies().client_id(player_netid);
     if (local_id == u16(-1)) return;
     if (CActor* a = Actor(); a && a->ID() == local_id) return;
 

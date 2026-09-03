@@ -28,7 +28,7 @@ static u16 sender_avatar_id(XrrNetManager* mgr, HSteamNetConnection sender)
 {
     if (!mgr || !mgr->is_host()) return u16(-1);
     const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 hid   = netid ? mgr->dummies().host_id(netid) : 0;
     return hid ? static_cast<u16>(hid) : u16(-1);
 }
 
@@ -163,7 +163,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         auto* mgr = XrrNetManager::get();
         if (!mgr || !mgr->is_host()) return;
         const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-        const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+        const u32 hid   = netid ? mgr->dummies().host_id(netid) : 0;
         xrr_host_container_disassemble(L, sender, kind, static_cast<u16>(cont_id),
                                        item_id, sec, tool,
                                        hid ? static_cast<u16>(hid) : u16(-1));
@@ -186,7 +186,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
     // peer whose intent this is (u16(-1) = not materialised yet — a PUT still
     // degrades inside the apply; a TAKE refuses).
     const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 hid   = netid ? mgr->dummies().host_id(netid) : 0;
     const u16 taker_avatar_id = hid ? static_cast<u16>(hid) : u16(-1);
 
     if (op == XRR_INTENT_TAKE)
@@ -255,7 +255,7 @@ static bool host_can_peer_interact(lua_State* L, u32 npc_host_id,
     if (mgr)
     {
         u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-        u32 proxy_hid = (netid != 0) ? mgr->player_dummy_host_id(netid) : 0;
+        u32 proxy_hid = (netid != 0) ? mgr->dummies().host_id(netid) : 0;
         if (proxy_hid != 0)
         {
             CObject*      proxy_obj = Level().Objects.net_Find(static_cast<u16>(proxy_hid));
@@ -368,7 +368,7 @@ static void handle_npc_lock(lua_State* L, XrrReader& rd, HSteamNetConnection sen
             // as the actor — sound replication carries it back. Nobody pressed
             // use for a trade request, so it stays silent.
             const u64 netid     = mgr->get_player_manager()->netid_by_conn(sender);
-            const u32 proxy_hid = (netid != 0) ? mgr->player_dummy_host_id(netid) : 0;
+            const u32 proxy_hid = (netid != 0) ? mgr->dummies().host_id(netid) : 0;
             if (proxy_hid != 0 && purpose == XRR_LOCK_TALK)
             {
                 lua_pushnumber(L, npc_host_id);

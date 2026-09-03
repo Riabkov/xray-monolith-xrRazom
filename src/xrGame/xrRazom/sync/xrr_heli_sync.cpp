@@ -370,7 +370,7 @@ void xrr_handle_peer_heli_hit(XrrReader& rd)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    const u32 attacker_host_id = mgr->player_dummy_host_id(sender_netid);
+    const u32 attacker_host_id = mgr->dummies().host_id(sender_netid);
     if (attacker_host_id == 0)
     {
         Msg("![xrRazom] PEER_HELI_HIT: no proxy for peer %llu", sender_netid);

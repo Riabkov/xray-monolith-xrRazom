@@ -283,12 +283,12 @@ void xrr_peer_progress_delta_tick()
     if (tg < s_next_tg) return;
     s_next_tg = tg + 500;   // matches the peer's own PEER_PROGRESS report cadence
 
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
     {
         if (hid == 0 || hid == 0xFFFFFFFFu) continue;
         PeerPlayerData* pd = xrr_peer_data_for_proxy(hid);
         if (!pd) continue;
-        const u64 netid = mgr->player_dummy_peer_netid(static_cast<u16>(hid));
+        const u64 netid = mgr->dummies().peer_netid(static_cast<u16>(hid));
         if (netid == 0) continue;
         CInventoryOwner* iown =
             smart_cast<CInventoryOwner*>(Level().Objects.net_Find(static_cast<u16>(hid)));
@@ -353,7 +353,7 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
         }
         if (netid == 0) return;
 
-        const u32 proxy_id = mgr->player_dummy_host_id(netid);
+        const u32 proxy_id = mgr->dummies().host_id(netid);
         if (proxy_id != 0)
         {
             CObject* obj = Level().Objects.net_Find(static_cast<u16>(proxy_id));

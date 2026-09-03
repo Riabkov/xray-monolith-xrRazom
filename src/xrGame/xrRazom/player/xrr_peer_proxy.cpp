@@ -209,7 +209,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
     // Joining peer's own proxy host id — skipped from the bulk so the peer
     // doesn't spawn a mirror of itself. Other peer proxies ARE emitted as
     // player-dummies so the joining peer sees existing peers.
-    const u32 joining_proxy_id = player_dummy_host_id(peer_netid);
+    const u32 joining_proxy_id = m_dummies.host_id(peer_netid);
 
     // ── Phase 1: ALIFE_ONLINE_BULK ───────────────────────────────────────────
     m_online_bulk.begin(peer_netid);
@@ -228,7 +228,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
         // Section check catches a dummy whose registration hasn't landed yet.
         // Emit with PLANNER_PLAYER_DUMMY + owner_netid so the peer registers it correctly.
         const bool is_dummy =
-            is_player_dummy(host_id) ||
+            m_dummies.is_dummy(host_id) ||
             std::strncmp(section, "stalker_xrr_proxy", 17) == 0 ||
             std::strcmp(section, AVATAR_SECTION) == 0;
 
@@ -238,7 +238,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
             // of itself. Other peer proxies still need to be emitted.
             if (static_cast<u32>(host_id) == joining_proxy_id) continue;
 
-            const u64 owner_netid = player_dummy_peer_netid(host_id);
+            const u64 owner_netid = m_dummies.peer_netid(host_id);
             if (owner_netid == 0) continue;  // not registered yet — skip
 
             CGameObject*     go   = smart_cast<CGameObject*>(o);
@@ -445,7 +445,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
             if (!st) continue;
 
             const u16 host_id = o->ID();
-            if (is_player_dummy(host_id)) continue;
+            if (m_dummies.is_dummy(host_id)) continue;
             if (std::strncmp(o->cNameSect().c_str(), "stalker_xrr_proxy", 17) == 0) continue;
             if (!has_any_inventory_item(static_cast<CInventoryOwner*>(st))) continue;
 
@@ -546,7 +546,7 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     register_player_dummy(peer_netid, proxy_id, proxy_id);
 
     if (weapon_section && weapon_section[0] && active_slot > 0)
-        register_proxy_spawn_weapon(proxy_id, active_slot, weapon_section);
+        m_dummies.register_proxy_weapon(proxy_id, active_slot, weapon_section);
 
     // Force online immediately — on revisited levels the alife update loop has
     // 100+ entities queued from the level-load burst; the avatar would sit behind
@@ -650,7 +650,7 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     // Seed the party-HUD portrait source from the persisted outfit — the live
     // PLAYER_EQUIPPED that would otherwise populate it only fires on change.
     if (pd)
-        set_player_dummy_armor(peer_netid, pd->armor_section.c_str());
+        m_dummies.set_armor(peer_netid, pd->armor_section.c_str());
 
     // Push host's current actor state immediately — peer renders the host avatar
     // at the correct pose without waiting for the ~2s heartbeat.
@@ -665,7 +665,7 @@ void XrrNetManager::release_peer_proxy(u64 peer_netid)
 {
     if (!is_host()) return;
 
-    const u32 host_id = player_dummy_host_id(peer_netid);
+    const u32 host_id = m_dummies.host_id(peer_netid);
     if (host_id == 0)
     {
         // No proxy was registered (peer disconnected before reaching CLIENT_READY).
@@ -701,7 +701,7 @@ void XrrNetManager::release_peer_proxy(u64 peer_netid)
     // Drop the player-dummy registration and any queued initial weapon.
     release_player_dummy(peer_netid);
     u8 dummy_slot; xr_string dummy_sec;
-    consume_proxy_spawn_weapon(static_cast<u16>(host_id), dummy_slot, dummy_sec);
+    m_dummies.consume_proxy_weapon(static_cast<u16>(host_id), dummy_slot, dummy_sec);
 
     Msg("[xrRazom][Server] Released peer proxy id=%u for peer %llu", host_id, peer_netid);
 }
@@ -716,7 +716,7 @@ void XrrNetManager::snapshot_all_proxy_relations()
 
     for (const auto& peer : get_player_manager()->peers())
     {
-        const u32 host_id = player_dummy_host_id(peer.netid);
+        const u32 host_id = m_dummies.host_id(peer.netid);
         if (host_id == 0) continue;
         PeerPlayerData* pd = m_peer_db.find(peer.nickname.c_str());
         if (pd)

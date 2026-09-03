@@ -199,7 +199,7 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
     // reports stay idempotent, so they become confirmations.
     auto peer_nick_of_avatar = [&](u16 avatar_id) -> xr_string
     {
-        const u64 netid = mgr->player_dummy_netid(avatar_id);
+        const u64 netid = mgr->dummies().peer_netid(avatar_id);
         return netid ? mgr->get_player_manager()->peer_nickname(netid) : xr_string();
     };
 
@@ -1463,7 +1463,7 @@ void xrr_forget_avatar_item_by_avatar(u16 avatar_id, u16 item_id)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return;
 
-    const u64 netid = mgr->player_dummy_netid(avatar_id);
+    const u64 netid = mgr->dummies().peer_netid(avatar_id);
     if (netid == 0) return;
 
     xrr_forget_avatar_item(netid, item_id);
@@ -1518,7 +1518,7 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
         PeerPlayerData& pd = kv.second;
         if (!pd.connected) continue;
 
-        const u32 avatar32 = mgr->player_dummy_host_id(pd.netid);
+        const u32 avatar32 = mgr->dummies().host_id(pd.netid);
         if (avatar32 == 0 || avatar32 == u32(u16(-1))) continue;
         const u16 avatar_id = static_cast<u16>(avatar32);
 
@@ -1767,7 +1767,7 @@ void xrr_note_avatar_item_reject(u16 item_id, u16 parent_id)
     CEntityAlive* alive = av ? smart_cast<CEntityAlive*>(av) : nullptr;
     if (!alive || alive->g_Alive()) return;
 
-    const u64 netid = mgr->player_dummy_netid(parent_id);
+    const u64 netid = mgr->dummies().peer_netid(parent_id);
     if (!netid) return;
 
     s_pending_settles.push_back({ item_id, netid, Device.dwFrame });

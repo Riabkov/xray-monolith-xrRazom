@@ -840,7 +840,7 @@ void xrr_item_intent_give(XrrNetManager* mgr, u64 target_netid, u16 item_id)
         // avatar instead of destroying it — same entity, id intact. Only a non-live
         // recipient avatar falls back to a destroy. The transfer's ownership seam
         // states the ITEM_MOVE during the transfer, preceding the gift relay on the same lane.
-        const u32 avatar_h = mgr->player_dummy_host_id(target_netid);
+        const u32 avatar_h = mgr->dummies().host_id(target_netid);
         if (avatar_h != 0)
             moved = xrr_transfer_item(item_id, static_cast<u16>(avatar_h),
                                       nullptr, &snap);

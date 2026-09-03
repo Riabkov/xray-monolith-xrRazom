@@ -41,7 +41,7 @@ void xrr_send_monster_ability_effect(u32 proxy_host_id,
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    u64 peer_netid = mgr->player_dummy_peer_netid(proxy_host_id);
+    u64 peer_netid = mgr->dummies().peer_netid(proxy_host_id);
     if (peer_netid == 0) return;
 
     XrrWriter w;
