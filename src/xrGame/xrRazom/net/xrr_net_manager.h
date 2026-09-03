@@ -641,6 +641,11 @@ private:
     void tick_peer_world_entry(lua_State* L, bool game_live);
     void run_player_streams(bool game_live);
 
+    // What every session entry does, whichever transport and whichever role
+    // opened it. Called only once the link is up: a failed connect must arm
+    // none of it, because no end_session will come to undo it.
+    void enter_session(bool as_host, pcstr presence_status);
+
     // end_session()'s steps, in teardown order. The order is load-bearing across
     // them — the reports and the peer notify both read m_is_host, which
     // reset_session_flags() clears.

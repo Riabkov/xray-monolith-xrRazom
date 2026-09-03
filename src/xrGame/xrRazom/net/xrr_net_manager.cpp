@@ -1111,11 +1111,12 @@ const xr_vector<HSteamNetConnection>& XrrNetManager::ready_conns(
     return conns;
 }
 
+// The unexcluded case of send_rpc_all_except: ready_conns() reads an invalid
+// exclude as "no exclusion". Kept as its own name because it is the common one
+// by an order of magnitude — the alternative is spelling Invalid at 60+ sites.
 void XrrNetManager::send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload)
 {
-    const auto& conns = ready_conns();
-    if (conns.empty()) return;
-    m_rpc.broadcast_reliable(conns, type, payload);
+    send_rpc_all_except(k_HSteamNetConnection_Invalid, type, payload);
 }
 
 bool XrrNetManager::send_rpc_all_incl_joining(XrrMsgType type, const xr_vector<u8>& payload)
@@ -1194,22 +1195,23 @@ void XrrNetManager::send_to_host_reliable(XrrMsgType type, const xr_vector<u8>& 
     m_link.send_to_host(true, type, payload);
 }
 
+// Both relays fan out to everyone but the sender, INCLUDING peers still joining:
+// a relay carries the packet as received, and a mid-join peer is exactly who
+// still needs it. That is what include_joining buys — unlike send_rpc_all*,
+// which filter on is_ready so deltas can't outrun a peer's own bulk snapshot.
+
 void XrrNetManager::relay_player_state_to_all_except(HSteamNetConnection exclude, const xr_vector<u8>& full_raw_packet)
 {
-    for (const auto& peer : m_players.peers())
-    {
-        if (peer.conn == exclude) continue;
-        m_link.send_raw(peer.conn, full_raw_packet, /*reliable*/ false);
-    }
+    for (HSteamNetConnection conn : ready_conns(exclude, /*include_joining=*/true))
+        m_link.send_raw(conn, full_raw_packet, /*reliable*/ false);
 }
 
 void XrrNetManager::relay_raw_reliable_except(HSteamNetConnection exclude, const xr_vector<u8>& full_raw_packet)
 {
-    for (const auto& peer : m_players.peers())
+    for (HSteamNetConnection conn : ready_conns(exclude, /*include_joining=*/true))
     {
-        if (peer.conn == exclude) continue;
         // Loud on failure — same contract as XrrRpcDispatcher::send_reliable.
-        const EResult res = m_link.send_raw(peer.conn, full_raw_packet, /*reliable*/ true);
+        const EResult res = m_link.send_raw(conn, full_raw_packet, /*reliable*/ true);
         if (res != k_EResultOK && !full_raw_packet.empty())
             Msg("![xrRazom][RPC] RELIABLE RELAY FAILED type=0x%02X (%u bytes) res=%d — peer will desync",
                 (u32)full_raw_packet[0], (u32)full_raw_packet.size(), (int)res);
@@ -1340,6 +1342,16 @@ static void xrr_restore_always_active()
     psDeviceFlags2.set(rsAlwaysActive, s_xrr_always_active_prev);
 }
 
+void XrrNetManager::enter_session(bool as_host, pcstr presence_status)
+{
+    m_is_host = as_host;
+    XrrPdaSync::on_session_start(as_host);
+    xrr_force_always_active();
+
+    if (auto* f = SteamFriends())
+        f->SetRichPresence("status", presence_status);
+}
+
 void XrrNetManager::start_host(u16 virtual_port)
 {
     if (!xrr::transport::has_p2p())
@@ -1348,21 +1360,20 @@ void XrrNetManager::start_host(u16 virtual_port)
             (int)xrr::transport::mode());
         return;
     }
-    m_is_host = true;
     m_link.open_listen_steam(virtual_port);
-    XrrPdaSync::on_session_start(true);
-    xrr_force_always_active();
+    enter_session(/*as_host=*/true, "Hosting xrRazom co-op");
     xrr::idspace::log_high_water("host session start (steam)");
 
     // PeerDb needs no load here: it follows the world (xrr_on_alife_load seam),
     // and session start/end never touches it — sidecar is the source of truth.
 
+    // Only a Steam-hosted session is joinable from the overlay, so this key is
+    // the one thing entering a session does NOT do uniformly.
     if (auto* f = SteamFriends())
     {
         char buf[64];
         snprintf(buf, sizeof(buf), "+connect %llu",
                  static_cast<unsigned long long>(get_my_snetid()));
-        f->SetRichPresence("status",  "Hosting xrRazom co-op");
         f->SetRichPresence("connect", buf);
     }
 }
@@ -1381,12 +1392,7 @@ void XrrNetManager::join_host(u64 host_steam64, u16 virtual_port)
     if (!m_link.connect_steam(host_steam64, virtual_port))
         return;
 
-    m_is_host = false;
-    XrrPdaSync::on_session_start(false);
-    xrr_force_always_active();
-
-    if (auto* f = SteamFriends())
-        f->SetRichPresence("status", "In an xrRazom co-op session");
+    enter_session(/*as_host=*/false, "In an xrRazom co-op session");
 }
 
 void XrrNetManager::start_host_lan(u16 port)
@@ -1396,17 +1402,12 @@ void XrrNetManager::start_host_lan(u16 port)
         Msg("![xrRazom] start_host_lan: no transport available — co-op disabled this run");
         return;
     }
-    m_is_host = true;
     m_link.open_listen_lan(port);
-    XrrPdaSync::on_session_start(true);
-    xrr_force_always_active();
+    // LAN endpoints aren't routable through the Steam overlay → no "connect" key.
+    enter_session(/*as_host=*/true, "Hosting xrRazom (LAN)");
     xrr::idspace::log_high_water("host session start (lan)");
 
     // PeerDb: loaded by the xrr_on_alife_load world seam — see start_host note.
-
-    // LAN endpoints aren't routable through Steam overlay → no "connect" key.
-    if (auto* f = SteamFriends())
-        f->SetRichPresence("status", "Hosting xrRazom (LAN)");
 }
 
 void XrrNetManager::join_host_lan(pcstr addr_port)
@@ -1421,12 +1422,7 @@ void XrrNetManager::join_host_lan(pcstr addr_port)
     if (!m_link.connect_lan(addr_port))
         return;
 
-    m_is_host = false;
-    XrrPdaSync::on_session_start(false);
-    xrr_force_always_active();
-
-    if (auto* f = SteamFriends())
-        f->SetRichPresence("status", "In an xrRazom co-op session (LAN)");
+    enter_session(/*as_host=*/false, "In an xrRazom co-op session (LAN)");
 }
 
 int XrrNetManager::start_host_auto(u16 port, bool want_steam)
