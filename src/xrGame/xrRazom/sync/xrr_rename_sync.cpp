@@ -115,6 +115,47 @@ void fire_on_name_rejected(lua_State* L, u8 reason, pcstr attempted)
     xrr_lua_call_safe(L, "OnNameRejected", 2);
 }
 
+// Peer asks the host to validate + apply a rename. The host applies its own
+// rename directly (xrr_request_name_change routes it), never through this.
+void send_request(XrrNetManager* mgr, pcstr new_name)
+{
+    if (mgr->is_host() || !mgr->is_connected_to_host()) return;
+
+    XrrWriter w;
+    w.w_u8(XRR_NAME_REQUEST);
+    w.w_str(new_name ? new_name : "");
+    mgr->send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+}
+
+// Host broadcasts an accepted rename to every ready peer — including the renamed
+// one, which applies set_nickname + persists xrr_player_name off its own NOTIFY.
+// Not-yet-ready peers are skipped safely: their join bulk / avatar spawn is built
+// from the already re-keyed PeerDb + PeerInfo and carries the new name.
+void send_notify(XrrNetManager* mgr, u64 netid, pcstr old_name, pcstr new_name)
+{
+    if (!mgr->is_host()) return;
+
+    XrrWriter w;
+    w.w_u8(XRR_NAME_NOTIFY);
+    w.w_u64(netid);
+    w.w_str(old_name ? old_name : "");
+    w.w_str(new_name ? new_name : "");
+    mgr->send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+}
+
+// Host rejects the requester's rename — targeted, carries the attempted name for
+// the localized notice (reason codes: XrrNameChangeReason).
+void send_reject(XrrNetManager* mgr, HSteamNetConnection conn, u8 reason, pcstr attempted)
+{
+    if (!mgr->is_host()) return;
+
+    XrrWriter w;
+    w.w_u8(XRR_NAME_REJECT);
+    w.w_u8(reason);
+    w.w_str(attempted ? attempted : "");
+    mgr->send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+}
+
 // Uniqueness check, host-side. Stricter than the HELLO join check
 // (xrr_net_handshake.cpp): the join check deliberately REUSES offline peer_db
 // entries (that's how reconnect restores an identity), but a rename must not be
@@ -176,7 +217,7 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
         Msg("[xrRazom][rename] rejected '%s' → '%s' (reason %u)",
             current.c_str(), attempted.c_str(), verdict);
         if (reply_conn != k_HSteamNetConnection_Invalid)
-            mgr->rpc_send_name_change_reject(reply_conn, verdict, attempted.c_str());
+            send_reject(mgr, reply_conn, verdict, attempted.c_str());
         else
         {
             // Own request refused: put the name still in use back in
@@ -211,7 +252,7 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
     Msg("[xrRazom][rename] '%s' → '%s' (netid=%llu%s)",
         current.c_str(), new_name.c_str(), netid, is_self ? ", host" : "");
 
-    mgr->rpc_broadcast_name_change(netid, current.c_str(), new_name.c_str());
+    send_notify(mgr, netid, current.c_str(), new_name.c_str());
     fire_on_name_changed(L, netid, current.c_str(), new_name.c_str(), is_self);
 }
 
@@ -226,7 +267,7 @@ void xrr_request_name_change(pcstr new_name)
         host_apply_name_change(mgr, mgr->lua_state(), mgr->get_my_snetid(),
                                k_HSteamNetConnection_Invalid, new_name ? new_name : "");
     else
-        mgr->rpc_request_name_change(new_name ? new_name : "");
+        send_request(mgr, new_name ? new_name : "");
 }
 
 void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnection sender)

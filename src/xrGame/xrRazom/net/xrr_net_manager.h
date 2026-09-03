@@ -246,11 +246,6 @@ public:
     // HOST_FACTION_SET — host → one peer (conn): command that peer to set its TRUE
     // faction locally (DRX cf-task redirect). Host-only; sent to the owning peer's conn.
     void rpc_host_faction_set(HSteamNetConnection conn, pcstr community);
-    // PLAYER_NAME_CHANGE — mid-session host-validated rename (see xrr_rename_sync.h).
-    void rpc_request_name_change(pcstr new_name);                                // peer → host (sub REQUEST)
-    void rpc_broadcast_name_change(u64 netid, pcstr old_name, pcstr new_name);   // host → all  (sub NOTIFY)
-    void rpc_send_name_change_reject(HSteamNetConnection conn, u8 reason,
-                                     pcstr attempted);                           // host → one  (sub REJECT)
     // PEER_DISGUISE_INPUT — peer → host (v2): actor-owned suspicion inputs, reported
     // periodically while disguised. Peer-only; no-op on host / off session.
     void rpc_peer_disguise_input(u8 item_factor, u8 spike);

@@ -572,51 +572,6 @@ void XrrNetManager::rpc_host_faction_set(HSteamNetConnection conn, pcstr communi
     send_rpc_to_conn(conn, XrrMsgType::HOST_FACTION_SET, w.buf);
 }
 
-// ── PLAYER_NAME_CHANGE — mid-session host-validated rename ───────────────────
-// Reader + validation/apply logic live in xrr_rename_sync.cpp.
-
-// Peer asks the host to validate + apply a rename. The host applies its own
-// rename directly (xrr_request_name_change routes it), never through this.
-void XrrNetManager::rpc_request_name_change(pcstr new_name)
-{
-    if (is_host() || !m_link.is_peer_connected()) return;
-
-    XrrWriter w;
-    w.w_u8(XRR_NAME_REQUEST);
-    w.w_str(new_name ? new_name : "");
-    send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
-}
-
-// Host broadcasts an accepted rename to every ready peer — including the renamed
-// one, which applies set_nickname + persists xrr_player_name off its own NOTIFY.
-// Not-yet-ready peers are skipped safely: their join bulk / avatar spawn is built
-// from the already re-keyed PeerDb + PeerInfo and carries the new name.
-void XrrNetManager::rpc_broadcast_name_change(u64 netid, pcstr old_name, pcstr new_name)
-{
-    if (!is_host()) return;
-
-    XrrWriter w;
-    w.w_u8(XRR_NAME_NOTIFY);
-    w.w_u64(netid);
-    w.w_str(old_name ? old_name : "");
-    w.w_str(new_name ? new_name : "");
-    send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
-}
-
-// Host rejects the requester's rename — targeted, carries the attempted name for
-// the localized notice (reason codes: XrrNameChangeReason).
-void XrrNetManager::rpc_send_name_change_reject(HSteamNetConnection conn, u8 reason,
-                                                pcstr attempted)
-{
-    if (!is_host()) return;
-
-    XrrWriter w;
-    w.w_u8(XRR_NAME_REJECT);
-    w.w_u8(reason);
-    w.w_str(attempted ? attempted : "");
-    send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
-}
-
 // PEER_DISGUISE_INPUT — peer reports the actor-owned half of the suspicion formula
 // (item_factor + spike) while disguised, so the host can evaluate suspicion against
 // the proxy. Unreliable: dropping one ~2 Hz sample only delays suspicion a tick.
