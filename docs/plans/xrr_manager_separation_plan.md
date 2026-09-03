@@ -400,15 +400,103 @@ receiving side.
 
 ### Behaviour change
 
-None intended in R1–R11 except the failure log line `rpc_peer_npc_killed` gains.
-Anything else the gate shows is a bug in the move.
+None intended in R1–R11. The one exception this section used to claim — a failure
+log line gained by `rpc_peer_npc_killed` — never happened: that sender stayed on
+the class, and the premise was wrong anyway (see the special-route table above).
+Anything the gate shows is a bug in the move.
 
 ### Not in this programme
 
 The four senders that stay; the routing-primitive dedup (F10) beyond the file
-move; making the ITEM_INTENT members free functions (they can stay members in the
-renamed TU; that is a later filing decision); the `OnlineBulkAccumulator`
-back-reference.
+move; the `OnlineBulkAccumulator` back-reference.
+
+*Landed since:* making the ITEM_INTENT members free functions, deferred here as
+"a later filing decision", is `f2c6eb08c` — twelve became statics and three
+public, because the question this programme asks of a sender ("does it need to be
+a member?") had simply not been asked of them.
+
+---
+
+## 2c. Second independent programme — the class stops re-exporting what it owns
+
+**Not part of steps 1–5 and not §2b.** §2b asked one question — *is this sender
+filed beside its reader?* — and answered it for ~100 functions. It never asked the
+other one: *does the class need to expose this at all?* What is left in
+`xrr_net_manager.h` after R11 and `f2c6eb08c` is 664 lines (from 955), 42 member
+fields and ten alternating `public:`/`private:` blocks. The interleaving is the
+symptom: each concern arrived with its own access block because none of them share
+one.
+
+### The finding
+
+Three groups, measured against the header as it stands:
+
+| Group | Count | What it is |
+| --- | --- | --- |
+| Forwards to `m_dummies` | 16 | `is_player_dummy`, `player_dummy_host_id`, `player_dummy_armor`, `player_dummy_netid_to_client`, … |
+| Forwards to `m_pending_join` / `m_pending_restore` | 14 | `pending_join_x` / `_y` / `_z` / `_gvid` / `_lvid` / `_health`, `has_pending_join`, … |
+| `XrrNet()` binds that are not session / connection / config | 19 of 44 | 9 MCM authority+overlay, `SendAchievementEarned` / `SendRouteOpened` / `SendEncyclopediaUnlocked`, 2 local stats/condition blobs, 2 teleport, `BlockInfoPortion`, 2 `IsApplyingRemote*` |
+
+The first two are one-line forwards to objects that are *already their own types*
+(`XrrPlayerDummyRegistry`, `XrrPendingJoin`, `XrrPendingRestore`), re-exported
+member by member. `pending_join_x()`, `pending_join_y()` and `pending_join_z()` as
+three separate class methods is the clearest single tell. The manager already
+demonstrates the alternative on seven subsystems — `mirrors()`, `peer_db()`,
+`get_player_manager()`, `ai_broadcast()`, `phys_broadcast()`, `corpse_broadcast()`,
+`online_bulk()` each hand out the object once. Those are the composition root doing
+its job and are **not** in scope; they are the shape the other thirty converge on.
+
+The third is a different defect with the same cause. `XrrNet()` is documented
+(CLAUDE.md) as "Session / connection / config"; it is in fact the default bucket —
+anything without an obvious facade landed there. Renaming buckets will not hold;
+only splitting by domain will.
+
+### What moves, per commit
+
+| # | Commit | Scope |
+| --- | --- | --- |
+| C1 | the dummy registry stops being re-exported | 16 forwards deleted; callers take `mgr->dummies()` |
+| C2 | pending join / restore stop being re-exported | 14 forwards deleted; callers take `mgr->pending_join()` / `pending_restore()` |
+| C3 | MCM leaves `XrrNet()` | 9 binds to a new `XrrMcm()` facade over the existing `sync/xrr_mcm_sync.h` |
+| C4 | the remaining ten off-contract binds find owners | achievement / route / encyclopedia, stats+condition blobs, teleport, info-portion block, the two apply-guards |
+
+C1 and C2 are independent of each other and of C3/C4. C3 is the smallest facade
+extraction and proves the pattern before C4 argues about the harder ten.
+
+### Mechanical check, per commit
+
+Different from §2b's, and the difference matters: **the byte-identity check does
+not apply.** Nothing relocates — call sites change instead, in files that are not
+otherwise touched. So:
+
+1. `grep -rn '<each deleted method>' src/` → nothing.
+2. The header diff is pure deletion plus, for C1/C2, one accessor added.
+3. Every changed call site is `mgr->X(a)` → `mgr->obj().X(a)`; the compiler is the
+   arity check, and a review reads the argument lists (the §2b lesson: a
+   type-compatible transposition survives the build).
+4. For C3/C4: the `.def` table diff shows a facade move, with Lua-visible name and
+   arity unchanged. `grep` the new name across `xrRazom/gamedata/scripts/`.
+5. MSBuild DX11-AVX exit 0, no warning in an xrRazom file.
+
+### In-game gate, per commit
+
+C1: a peer joins, its proxy spawns, a mirror NPC shoots it, the peer leaves —
+the dummy registry is read on every one. C2: a join with a saved character, a
+level transition, a rejoin. C3: change an MCM setting on the host and see the peer
+take the overlay; then a fresh join, which pushes the whole authority map. C4: one
+of each — an achievement, a route, a teleport, a stats blob round trip.
+
+### Behaviour change
+
+None in any of C1–C4. Every one is a visibility or routing-of-declarations change;
+no wire format, no gate, no ordering.
+
+### Not in this programme
+
+The peer world-entry machine — it is §3's entry, with its own reasons for waiting
+and its shape already described there; C1–C4 do not touch it and do not depend on
+it. Nor the seven legitimate subsystem accessors, nor the singleton, nor
+`update()`.
 
 ---
 
@@ -467,11 +555,16 @@ back-reference.
 | 3 `end_session` guard + eco tier | low | second call no-op; tier reset | 2 | 1 |
 | 4 host transition object | medium | F2, F3 fixed | 1–3 | 1, review with the eight-line table |
 | 5 `XrrLink` | high (threading, move size) | none intended | 2, ideally 4 | 1 long |
-| §2b R1–R11 sender re-filing | low per commit, large in total | one log line | none | 11 short sittings, any time |
+| §2b R1–R11 sender re-filing | low per commit, large in total | none | none | 11 short sittings, any time — **done** |
+| §2c C1–C4 stop re-exporting | low; the risk is call-site edits, not moves | none | §2b (textual, in the header) | 4 short sittings |
 
 Steps 1–3 land on this branch. Step 4, step 5 and the §2b programme each get
 their own branch, adversarially reviewed against the mechanical checks above
 before the user builds and runs the gate. §2b is outside ADR-001 Step 2's scope
-and outside this plan's step sequence; it conflicts textually with step 5 only
-in `xrr_net_manager_send.cpp`'s routing-primitive block, so whichever lands
-second rebases that one region.
+and outside this plan's step sequence; it conflicted textually with step 5 only
+in the routing-primitive block, which R11 moved to `xrr_net_manager.cpp`.
+
+§2c follows §2b because both edit the same header, not because it depends on the
+result. Its risk profile is the inverse of §2b's: nothing relocates, so the
+byte-identity check that carried R1–R11 buys nothing, and the verification weight
+shifts onto the compiler and a call-site review.
