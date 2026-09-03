@@ -3,6 +3,7 @@
 #include "../net/xrr_net_manager.h"
 #include "xrr_alife_send.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lua_call.h"   // xrr_lua_collect_table (artifact-path collector)
 #include "../core/xrr_engine_bridge.h"
 #include "xrr_pda_sync.h"
 #include "xrr_container_sync.h"
@@ -121,6 +122,54 @@ void XrrNetManager::rpc_peer_npc_killed(u16 npc_id)
     w.w_u16(npc_id);
     if (!m_is_host && m_link.is_peer_connected())
         m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::PEER_NPC_KILLED, w.buf);
+}
+
+void xrr_alife_send_artifact_paths(XrrNetManager* mgr)
+{
+    if (!mgr->is_host() || mgr->get_player_manager()->peers().empty()) return;
+    lua_State* const L = mgr->lua_state();
+    if (!L) return;
+
+    if (!xrr_lua_collect_table(L, "xrr_collect_artifact_paths",
+                               "xrr_alife_send_artifact_paths: xrr_collect_artifact_paths()"))
+        return;
+
+    int idx = 1;
+
+    lua_rawgeti(L, -1, idx++);
+    const u16 count = static_cast<u16>(lua_tointeger(L, -1));
+    lua_pop(L, 1);
+
+    XrrWriter w;
+    w.w_u16(count);
+
+    for (u16 i = 0; i < count; ++i)
+    {
+        lua_rawgeti(L, -1, idx++);
+        w.w_u32(static_cast<u32>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        const char* path = lua_tostring(L, -1);
+        w.w_str(path ? path : "");
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        w.w_u16(static_cast<u16>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+    }
+
+    lua_pop(L, 1);  // result table
+
+    mgr->send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
 }
 
 void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot)

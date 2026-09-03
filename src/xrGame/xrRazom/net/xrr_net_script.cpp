@@ -30,6 +30,7 @@
 #include "../sync/xrr_route_sync.h"        // ROUTE_OPENED send
 #include "../sync/xrr_encyclopedia_sync.h" // ENCYCLOPEDIA_UNLOCKED send
 #include "../sync/xrr_disguise_sync.h"    // disguise report / input / suspicion binds
+#include "../sync/xrr_alife_send.h"       // JOIN_ARTIFACT_PATHS re-push
 #include "../sync/xrr_peer_report.h"      // peer vars, stats / condition setters
 #include "../sync/xrr_world_items.h"      // xrr_mark_planted_explosive (mine sync)
 #include "../sync/xrr_world_seed.h"       // xrr_mark_se_object_dirty (se_save_var wrap)
@@ -875,7 +876,7 @@ static void lua_world_send_anomaly_zones(XrrWorldFacade*)
 { xrr_world_send_anomaly_zones_sync(M()); }
 
 static void lua_world_send_artifact_paths(XrrWorldFacade*)
-{ M()->rpc_artifact_paths_sync(); }
+{ xrr_alife_send_artifact_paths(M()); }
 
 static void lua_world_send_pulse_anomaly(XrrWorldFacade*, pcstr level, float x, float y, float z)
 { xrr_world_send_pulse_anomaly(M(), level ? level : "", x, y, z); }

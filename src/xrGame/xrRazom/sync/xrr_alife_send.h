@@ -17,3 +17,8 @@ void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id);
 // Host → all peers: an online NPC switched weapon. Coalesced into the
 // per-tick NPC_EDGE_BATCH rather than sent as its own reliable message.
 void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot);
+
+// Host → all peers: the artifact spawn-path table, rebuilt from the Lua
+// collector. Same JOIN_ARTIFACT_PATHS payload the join bulk sends, so a
+// mid-session anomaly reshuffle reaches peers already in the world.
+void xrr_alife_send_artifact_paths(XrrNetManager* mgr);

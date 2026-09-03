@@ -1287,6 +1287,26 @@ static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
 }
 
 // ── WPN_STATE_EDGE ───────────────────────────────────────────────────────────
+
+// Engine-bridge sender for the weapon-state edge. Caller (CWeapon::SwitchState)
+// already applied the ParentIsLocalActor + active-item + allowlist gate; this just
+// wraps wire + routing. Reliable + ordered on the same channel PLAYER_EQUIPPED
+// rides, so the equip and its state edge can't reorder.
+void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
+                                      u8 ammo_elapsed, u8 set_next)
+{
+    auto* mgr = XrrNetManager::get();
+    if (!mgr || !mgr->is_session_active()) return;
+
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    w.w_u8(S);
+    w.w_u8(sub_state);
+    w.w_u8(ammo_type);
+    w.w_u8(ammo_elapsed);
+    w.w_u8(set_next);
+    mgr->send_up_or_fanout(XrrMsgType::WPN_STATE_EDGE, w.buf);
+}
 // Consolidated state edge for the player's held item: one reliable ordered
 // SwitchState transition (CWeapon reload/GL-toggle/bore, or CMissile throw).
 // ammo_type/ammo_elapsed/set_next travel for wire fidelity but aren't applied.

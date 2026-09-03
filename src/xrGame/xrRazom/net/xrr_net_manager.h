@@ -89,8 +89,6 @@ public:
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
     void request_session_reset() { m_pending_session_reset = true; }
 
-    // Lua API — RPC outbound
-    void rpc_artifact_paths_sync();
     // Both addressed by the shared id; ITEM_INTENT ops DROP / TAKE_GROUND in
     // xrr_net_rpc.h. shared_id 0 is a retired key (the host's fuzzy arm is
     // deleted) — always pass the real id.

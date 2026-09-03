@@ -156,7 +156,7 @@ void xrr_player_inventory_tick(XrrNetManager* mgr);
 // Drain deferred per-item se_object (parts) resyncs. Ownership decides the
 // voice: host states its own AND box/corpse items with ITEM_STATE(SE_DATA),
 // a peer states only its own with MUTATE(SE_DATA). Defined in
-// xrr_net_manager_send.cpp; no-op outside a session.
+// xrr_item_intent_send.cpp; no-op outside a session.
 void xrr_tick_pending_parts_resync();
 
 // Queue one item's se_object table for the resync above. Called from

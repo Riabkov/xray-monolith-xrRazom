@@ -2,7 +2,6 @@
 #include "pch_script.h"
 #include "xrr_net_manager.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_lua_call.h"
 #include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_trade_sync.h"
@@ -14,7 +13,6 @@
 #include "../player/xrr_player_sync.h"  // xrr_enqueue_parts_resync / xrr_tick_pending_parts_resync decls
 #include "Level.h"
 #include "ai_space.h"
-#include "script_engine.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife.h"  // CSE_ALifeObject::flCanSave (ground-drop save exclusion)
@@ -30,183 +28,6 @@
 #include "WeaponMagazinedWGrenade.h"
 #include "InventoryBox.h"     // xrr_host_container_held_item (in-container addon facts)
 #include "entity_alive.h"     // xrr_host_container_held_item (corpse check)
-
-// ── Actor (player) per-shell fire flush (ACTOR_SHOTS) ─────────────────────────
-// Drains accumulated shells (note_actor_shot, fed by CWeaponMagazined::OnShot)
-// once per tick. Routing mirrors PLAYER_STATE: host fans out, peer sends to host.
-// Reliable + coalesced = exact shell count on every proxy; no-op if nothing fired.
-void XrrNetManager::flush_actor_shots()
-{
-    if (m_pending_actor_shots == 0) return;
-    // Coalesced count clamps to u8 (a tick can't realistically fire >255 shells).
-    const u8 shells = m_pending_actor_shots > 255u ? u8(255)
-                                                   : static_cast<u8>(m_pending_actor_shots);
-    m_pending_actor_shots = 0;
-
-    XrrWriter w;
-    w.w_u64(get_my_snetid());
-    w.w_u8(shells);
-    send_up_or_fanout(XrrMsgType::ACTOR_SHOTS, w.buf);
-}
-
-// Engine-bridge sender for the weapon-state edge. Caller (CWeapon::SwitchState)
-// already applied the ParentIsLocalActor + active-item + allowlist gate; this just
-// wraps wire + routing. Reliable + ordered on the same channel PLAYER_EQUIPPED
-// rides, so the equip and its state edge can't reorder.
-void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
-                                      u8 ammo_elapsed, u8 set_next)
-{
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
-
-    XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
-    w.w_u8(S);
-    w.w_u8(sub_state);
-    w.w_u8(ammo_type);
-    w.w_u8(ammo_elapsed);
-    w.w_u8(set_next);
-    mgr->send_up_or_fanout(XrrMsgType::WPN_STATE_EDGE, w.buf);
-}
-
-// ── Internal send helpers ─────────────────────────────────────────────────────
-
-const xr_vector<HSteamNetConnection>& XrrNetManager::ready_conns(
-    HSteamNetConnection exclude, bool include_joining)
-{
-    static xr_vector<HSteamNetConnection> conns;   // see the header on lifetime
-    conns.clear();
-    for (const auto& p : m_players.peers())
-    {
-        // An invalid `exclude` means "no exclusion" — an invalid peer conn is
-        // still listed, so the fan-out reports it as the failed send it is.
-        if (exclude != k_HSteamNetConnection_Invalid && p.conn == exclude) continue;
-        if (!include_joining && !m_players.is_ready(p.netid)) continue;
-        conns.push_back(p.conn);
-    }
-    return conns;
-}
-
-void XrrNetManager::send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload)
-{
-    const auto& conns = ready_conns();
-    if (conns.empty()) return;
-    m_rpc.broadcast_reliable(conns, type, payload);
-}
-
-bool XrrNetManager::send_rpc_all_incl_joining(XrrMsgType type, const xr_vector<u8>& payload)
-{
-    const auto& conns = ready_conns(k_HSteamNetConnection_Invalid, /*include_joining=*/true);
-    if (conns.empty()) return true;   // nobody to be out of sync with
-    return m_rpc.broadcast_reliable(conns, type, payload);
-}
-
-void XrrNetManager::send_rpc_all_unreliable(XrrMsgType type, const xr_vector<u8>& payload)
-{
-    const auto& conns = ready_conns();
-    if (conns.empty()) return;
-    m_rpc.broadcast_unreliable(conns, type, payload);
-}
-
-void XrrNetManager::send_rpc_to(u64 netid, XrrMsgType type, const xr_vector<u8>& payload)
-{
-    for (const auto& p : m_players.peers())
-    {
-        if (p.netid == netid)
-        {
-            m_rpc.send_reliable(p.conn, type, payload);
-            return;
-        }
-    }
-    // Unknown netid = message DROPPED. Logged because it's a real possibility for
-    // anything sent across a peer's own level teardown (e.g. save-load gear bundle
-    // sent ~3s after its detach notice) — silence would make a lost payload
-    // indistinguishable from a delivered one in the next investigation.
-    Msg("![xrRazom] send_rpc_to: no connected peer %llu — msg 0x%02X dropped (%u bytes)",
-        netid, (u32)static_cast<u8>(type), (u32)payload.size());
-}
-
-void XrrNetManager::send_rpc_to_conn(HSteamNetConnection conn, XrrMsgType type, const xr_vector<u8>& payload)
-{
-    m_rpc.send_reliable(conn, type, payload);
-}
-
-void XrrNetManager::send_rpc_to_conn_unreliable(HSteamNetConnection conn, XrrMsgType type, const xr_vector<u8>& payload)
-{
-    m_rpc.send_unreliable(conn, type, payload);
-}
-
-// Reliable "up or fan out": host broadcasts to all peers, peer sends to host
-// (which relays where a relay path exists). Canonical routing for symmetric
-// any-originator events.
-void XrrNetManager::send_up_or_fanout(XrrMsgType type, const xr_vector<u8>& payload)
-{
-    if (m_is_host)
-        send_rpc_all(type, payload);
-    else
-        send_to_host_reliable(type, payload);
-}
-
-// Any↔any event routing: host re-broadcasts to every peer except the
-// originator — locally-originated calls pass Invalid, which matches no peer
-// and degenerates to send_rpc_all. A peer's only connection is the host, so
-// the originator is irrelevant on that side.
-void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& payload,
-                                     HSteamNetConnection originator)
-{
-    if (m_is_host)
-        send_rpc_all_except(originator, type, payload);
-    else if (m_link.is_peer_connected())
-        m_rpc.send_reliable(m_link.host_conn(), type, payload);
-}
-
-void XrrNetManager::rpc_artifact_paths_sync()
-{
-    if (!m_is_host || m_players.peers().empty()) return;
-    lua_State* const L = lua_state();
-    if (!L) return;
-
-    if (!xrr_lua_collect_table(L, "xrr_collect_artifact_paths",
-                               "rpc_artifact_paths_sync: xrr_collect_artifact_paths()"))
-        return;
-
-    int idx = 1;
-
-    lua_rawgeti(L, -1, idx++);
-    const u16 count = static_cast<u16>(lua_tointeger(L, -1));
-    lua_pop(L, 1);
-
-    XrrWriter w;
-    w.w_u16(count);
-
-    for (u16 i = 0; i < count; ++i)
-    {
-        lua_rawgeti(L, -1, idx++);
-        w.w_u32(static_cast<u32>(lua_tointeger(L, -1)));
-        lua_pop(L, 1);
-
-        lua_rawgeti(L, -1, idx++);
-        const char* path = lua_tostring(L, -1);
-        w.w_str(path ? path : "");
-        lua_pop(L, 1);
-
-        lua_rawgeti(L, -1, idx++);
-        w.w_u16(static_cast<u16>(lua_tointeger(L, -1)));
-        lua_pop(L, 1);
-
-        lua_rawgeti(L, -1, idx++);
-        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
-        lua_pop(L, 1);
-
-        lua_rawgeti(L, -1, idx++);
-        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
-        lua_pop(L, 1);
-    }
-
-    lua_pop(L, 1);  // result table
-
-    send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
-}
 
 void XrrNetManager::rpc_player_item_drop(const XrrItemSnapshot& snap, float x, float y,
                                           float z, u32 lvid, u16 gvid, u32 shared_id)
@@ -234,14 +55,6 @@ void XrrNetManager::rpc_player_item_pickup(pcstr section, float x, float y, floa
     w.w_f32(x); w.w_f32(y); w.w_f32(z);
     w.w_u32(shared_id);
     send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
-}
-
-void XrrNetManager::request_entity_despawn(u16 se_id)
-{
-    XrrWriter w;
-    w.w_u32(se_id);
-    if (!m_is_host && m_link.is_peer_connected())
-        m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::DESPAWN_REQUEST, w.buf);
 }
 
 // ── Delta-inventory senders (peer → host, ITEM_INTENT ops ADD/REMOVE/MUTATE) ─
@@ -952,58 +765,6 @@ void xrr_on_alife_actor_item_release(u16 item_id, u16 parent_id)
         if (!p) return;
         cur = p->ID_Parent;
     }
-}
-
-// ── Sleep coordination (5m proximity gate + host-authoritative time skip) ──
-
-void XrrNetManager::rpc_sleep_request(u8 hours)
-{
-    if (is_host()) return;   // peer-only request to the host authority
-    XrrWriter w;
-    w.w_u8(hours);
-    send_to_host_reliable(XrrMsgType::SLEEP_REQUEST, w.buf);
-}
-
-void XrrNetManager::rpc_sleep_begin(u8 hours)
-{
-    if (!is_host()) return;
-    XrrWriter w;
-    w.w_u8(hours);
-    send_rpc_all(XrrMsgType::SLEEP_BEGIN, w.buf);
-}
-
-// ── Peer-delegated save/load ────────────────────────────────────────────────
-
-static constexpr u32 PEER_SAVE_LOAD_COOLDOWN_MS = 3000;
-
-bool XrrNetManager::check_peer_save_load_cooldown()
-{
-    const u32 now = Device.dwTimeGlobal;
-    if (m_peer_save_load_cooldown_ms != 0 &&
-        (now - m_peer_save_load_cooldown_ms) < PEER_SAVE_LOAD_COOLDOWN_MS)
-        return false;
-    m_peer_save_load_cooldown_ms = now;
-    return true;
-}
-
-void XrrNetManager::send_peer_quicksave_request()
-{
-    XrrWriter w;
-    w.w_u64(get_my_snetid());            // host answers a refusal to this peer alone
-    send_to_host_reliable(XrrMsgType::PEER_QUICKSAVE_REQUEST, w.buf);
-}
-
-void XrrNetManager::send_peer_load_last_save_request()
-{
-    send_to_host_reliable(XrrMsgType::PEER_LOAD_LAST_SAVE_REQUEST, xr_vector<u8>{});
-}
-
-void XrrNetManager::broadcast_game_saved(pcstr save_name)
-{
-    if (!m_is_host) return;
-    XrrWriter w;
-    w.w_str(save_name);
-    send_rpc_all(XrrMsgType::HOST_GAME_SAVED, w.buf);
 }
 
 // ── Peer-to-peer item gift (ITEM_INTENT GIVE) ───────────────────────────────

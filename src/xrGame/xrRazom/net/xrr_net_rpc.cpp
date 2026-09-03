@@ -541,7 +541,7 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         // A gift is an avatar → avatar transfer: the real entity moves so the
         // id survives. Must run before the giver's ITEM_INTENT REMOVE — the
         // giver sends this message first, before tearing its copy down (see
-        // send_peer_give_item in xrr_net_manager_send.cpp).
+        // send_peer_give_item in xrr_item_intent_send.cpp).
         const u32 giver_avatar = sender_netid ? mgr->player_dummy_host_id(sender_netid) : 0;
         const bool host_is_recipient =
             (target_netid == 0 || target_netid == mgr->get_my_snetid());

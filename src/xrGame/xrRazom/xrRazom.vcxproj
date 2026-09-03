@@ -298,7 +298,7 @@
     <ClCompile Include="net\xrr_net_init.cpp" />
     <ClCompile Include="net\xrr_link.cpp" />
     <ClCompile Include="net\xrr_net_manager.cpp" />
-    <ClCompile Include="net\xrr_net_manager_send.cpp" />
+    <ClCompile Include="net\xrr_item_intent_send.cpp" />
     <ClCompile Include="net\xrr_net_rpc.cpp" />
     <ClCompile Include="net\xrr_perf_probe.cpp" />
     <ClCompile Include="net\xrr_net_send_level.cpp" />
