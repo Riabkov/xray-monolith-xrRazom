@@ -47,11 +47,16 @@ $Files = $Files | ForEach-Object {
 # vswhere first: it is the only lookup that survives a non-default install path
 # (VS does not have to live on C:) or a different edition. vswhere itself is
 # always under Program Files (x86) even when the toolchain is not.
+#
+# -version pins the search to VS 2022, which is what /p:PlatformToolset=v143
+# resolves to. Without it, -latest picks the newest VS on the machine: a VS 18
+# install answers with MSVC 14.51, whose STL dropped <hash_map>/<hash_set>, and
+# every file fails in xrCore.h before the checker reaches the code under test.
 if (-not $env:VCToolsInstallDir) {
     $vcvars  = $null
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (Test-Path $vswhere) {
-        $vcvars = @(& $vswhere -latest -products '*' `
+        $vcvars = @(& $vswhere -latest -products '*' -version '[17.0,18.0)' `
                         -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
                         -find 'VC\Auxiliary\Build\vcvars64.bat')[0]
     }
@@ -104,18 +109,23 @@ $sw.Stop()
 # ispatial.h, ...) that no xrRazom edit can affect. Show warnings only for the
 # files under test; show every error wherever it lands, since an edit CAN break
 # an engine header it instantiates.
+#
+# "fatal error" is matched explicitly: cl writes C1083 (missing include) and the
+# other C1xxx stops that way, and a pattern anchored on ": error " silently
+# drops every one of them - which reads as "FAILED - 0 error(s)", the least
+# useful thing this script can say.
 $underTest = [Collections.Generic.HashSet[string]]::new([string[]]$Files, [StringComparer]::OrdinalIgnoreCase)
-$diags = $out | Select-String -Pattern ': (error|warning) [A-Z]+\d+' | Where-Object {
+$diags = $out | Select-String -Pattern ': (fatal error|error|warning) [A-Z]+\d+' | Where-Object {
     $line = $_.Line
-    $line -match ': error ' -or $line -match '\\xrGame\\xrRazom\\' -or
+    $line -match ': (fatal )?error ' -or $line -match '\\xrGame\\xrRazom\\' -or
     ($line -match '^(.+?)\(\d+\)' -and $underTest.Contains($matches[1]))
 }
 $diags | ForEach-Object {
-    $color = if ($_.Line -match ': error ') { 'Red' } else { 'Yellow' }
+    $color = if ($_.Line -match ': (fatal )?error ') { 'Red' } else { 'Yellow' }
     Write-Host $_.Line -ForegroundColor $color
 }
 
-$errCount = ($diags | Where-Object { $_.Line -match ': error ' }).Count
+$errCount = ($diags | Where-Object { $_.Line -match ': (fatal )?error ' }).Count
 if ($code -eq 0) {
     Write-Host ("OK - no errors ({0:n1}s)" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
 } else {
