@@ -412,9 +412,11 @@ public:
     void update(lua_State* L);
     void tick();  // Lua-callable: resolves the live Lua VM itself, then update()
 
-    // Live Lua state, re-cached every update() — for DLL-fired callbacks outside
-    // the RPC dispatch path (host-local rename result). Null until the first tick.
-    lua_State* lua_state() const { return m_L; }
+    // The live Lua state — for DLL-fired callbacks outside the RPC dispatch path
+    // (host-local rename result). Resolved on every call, never cached: the
+    // engine closes and re-creates the VM (CScriptStorage::reinit) on every new
+    // game and load. Null before the first VM exists.
+    lua_State* lua_state() const;
 
     // Layer 3: replicate NPC play_cycle / add_animation to peer mirrors.
     void send_npc_script_anim(u32 host_id, LPCSTR anim, u8 flags);
@@ -542,6 +544,10 @@ public:
     // the host, which relays and fades itself. Receivers run Lua
     // OnTransitionPending (fade + input lock).
     void    notify_transition_pending(HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
+
+    // Retraction of the above: a transition that was announced and then refused.
+    // Host → every peer; a peer never sends one, so it is never relayed on.
+    void    notify_transition_cancel();
 
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
@@ -777,7 +783,6 @@ private:
     // Per-tick assert/release of the hold shroud. See shroud_release.
     void    shroud_reconcile();
 
-    lua_State*          m_L{ nullptr };      // re-cached every update(); the engine replaces the VM per world
     bool                m_is_host{ false };
 
     // Set when peer receives LOAD_LEVEL from host. Cleared in change_level()

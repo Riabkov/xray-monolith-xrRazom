@@ -25,53 +25,12 @@ struct XrrPendingSaveLoadNotify
 
 // One host level transition, from the frame its change is injected to the frame
 // the new level has settled. The instance is a file static in
-// xrr_net_level_change.cpp — reach it through xrr_host_transition(). Every field
-// is session-scoped; end_session clears the lot via xrr_host_transition_reset().
+// xrr_net_level_change.cpp — reach it through xrr_host_transition(). Every latch
+// and queue is session-scoped; end_session clears the lot via
+// xrr_host_transition_reset().
 struct XrrHostTransition
 {
-    // Post-transition broadcast settle. post_transition marks "this is a
-    // transition, not an initial join"; when the new level goes live it arms
-    // resume_at, and the AI/physics broadcast plus CLIENT_READY handling hold
-    // off until that deadline passes.
-    bool post_transition{ false };
-    u32  resume_at{ 0 };
-
-    // A change is injected and not yet live. Guards handle_peer_level_request so
-    // only ONE changer request is acted on per transition. A request that instead
-    // sat in the inbound queue THROUGH the load is purged separately in
-    // set_game_loaded — a stale one re-runs the transition.
-    bool in_flight{ false };
-
-    // Dedup latch for the TRANSITION_PENDING fade notice. Set by
-    // notify_transition_pending() at any accept-time seam, consumed in
-    // on_host_level_change() so its own seam fires only when no earlier one did.
-    // Peers set it too and never consume it — reset_for_level clears that.
-    bool notice_sent{ false };
-
-    // One-shot: armed by a transition with peers, consumed by the next
-    // on_alife_load, which then skips the sidecar reload (already written from
-    // this live PeerDb) — lossy for peer reports landing between that write and
-    // the reload.
-    bool peerdb_keep_live{ false };
-
-    // CLIENT_READY packets that arrived while settling(); replayed from update()
-    // once the window elapses.
-    xr_vector<XrrRawMessage> deferred_client_ready;
-
-    // Consecutive level-mismatch redirects issued to one peer from
-    // handle_client_ready, cleared the moment a CLIENT_READY passes validation.
-    // Bounds the redirect so a peer that cannot reach the host's level surfaces
-    // as a log line instead of an invisible LOAD_LEVEL ping-pong.
-    std::unordered_map<u64, u8> client_ready_redirects;
-
-    // Save-load LOAD_LEVELs waiting for the target world's generator to exist.
-    // Filled by on_host_save_load, drained by flush_pending_save_load_notify.
-    xr_vector<XrrPendingSaveLoadNotify> save_load_notify;
-
-    // handle_peer_level_request, right after the M_CHANGE_LEVEL inject: the
-    // engine won't reach on_host_level_change until next frame, so a second
-    // request in this same dispatch batch would inject a duplicate transition.
-    void on_request_injected() { in_flight = true; }
+    // ── The transition itself ────────────────────────────────────────────────
 
     // on_host_level_change, once LOAD_LEVEL is out to every peer.
     void begin();
@@ -80,18 +39,79 @@ struct XrrHostTransition
     // caller can purge the stale PEER_LEVEL_REQUESTs its inbound queue survived.
     bool on_level_live(u32 now);
 
-    // An injected change that never reached begin() — the readiness barrier
-    // refused it, or the last peer left first. Without this the in-flight gate
-    // stays shut and every later PEER_LEVEL_REQUEST is dropped for the rest of
-    // the session, and the unconsumed notice latch mutes the next real fade.
-    void abort() { in_flight = false; notice_sent = false; }
+    // A change that never reached begin(): the readiness barrier refused it, or
+    // the last peer left first. Clears both latches so nothing from the refused
+    // change survives into the next changer contact — a shut in-flight gate
+    // drops every later PEER_LEVEL_REQUEST for the rest of the session, and an
+    // unconsumed notice latch mutes the next real fade.
+    void abort() { m_in_flight = false; m_notice_sent = false; }
+
+    // LOAD_LEVEL is out and the new level is not yet live. Guards
+    // handle_peer_level_request so only ONE changer request is acted on per
+    // transition. A request that instead sat in the inbound queue THROUGH the
+    // load is purged separately in set_game_loaded — a stale one re-runs it.
+    bool in_flight() const { return m_in_flight; }
 
     // Inside the post-transition settle window.
-    bool settling(u32 now) const { return resume_at != 0 && now < resume_at; }
+    bool settling(u32 now) const { return m_resume_at != 0 && now < m_resume_at; }
+
+    // A save load landing inside a still-running settle window: the deadline
+    // describes a world that is being replaced. When a transition IS pending,
+    // the same function's set_game_loaded(true) re-arms it.
+    void clear_settle_deadline() { m_resume_at = 0; }
+
+    // ── TRANSITION_PENDING fade notice ───────────────────────────────────────
+
+    // Dedup latch. Set by notify_transition_pending() at any accept-time seam,
+    // consumed in on_host_level_change() so its own seam fires only when no
+    // earlier one did — and by the readiness barrier, which retracts the fade
+    // when it finds one went out. Peers set it too and never consume it —
+    // reset_for_level clears that.
+    void mark_notice_sent() { m_notice_sent = true; }
+    bool consume_notice_sent() { const bool sent = m_notice_sent; m_notice_sent = false; return sent; }
+
+    // ── PeerDb keep-live ─────────────────────────────────────────────────────
+
+    // One-shot: armed by a transition with peers, consumed by the next
+    // on_alife_load, which then skips the sidecar reload (already written from
+    // this live PeerDb) — lossy for peer reports landing between that write and
+    // the reload.
+    bool consume_peerdb_keep_live() { const bool keep = m_peerdb_keep_live; m_peerdb_keep_live = false; return keep; }
+
+    // ── CLIENT_READY held through the settle window ──────────────────────────
+
+    void defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw);
+
+    // Hands the backlog to update() for replay; false when there is none.
+    bool take_deferred_client_ready(xr_vector<XrrRawMessage>& out);
 
     // A peer dropped: its deferred CLIENT_READY must not replay, or the departed
     // netid goes back into m_ready_peers and its real rejoin bulk is skipped.
     void drop_conn(HSteamNetConnection conn);
+
+    // ── CLIENT_READY level-mismatch redirects ────────────────────────────────
+    // Consecutive redirects issued to one peer from handle_client_ready, cleared
+    // the moment a CLIENT_READY passes validation. Bounds the redirect so a peer
+    // that cannot reach the host's level surfaces as a log line instead of an
+    // invisible LOAD_LEVEL ping-pong.
+
+    u8   redirects(u64 netid) const;
+    void note_redirect(u64 netid);
+    void clear_redirects(u64 netid);
+
+    // ── Save-load LOAD_LEVEL queue ───────────────────────────────────────────
+    // Waiting for the target world's generator to exist. Filled by
+    // on_host_save_load, drained by flush_pending_save_load_notify.
+
+    void queue_save_load_notify(XrrPendingSaveLoadNotify&& n);
+    void clear_save_load_notify() { m_save_load_notify.clear(); }
+    bool save_load_notify_pending(u64 netid) const;
+
+    // Takes the whole queue: a failure part-way must not leave a half-drained
+    // one behind for the next world to replay. False when there is none.
+    bool take_save_load_notify(xr_vector<XrrPendingSaveLoadNotify>& out);
+
+    // ── Resets ───────────────────────────────────────────────────────────────
 
     // reset_level_state. The old level's deferred CLIENT_READYs describe a world
     // that is gone, and a peer's unconsumed notice latch would otherwise suppress
@@ -101,6 +121,22 @@ struct XrrHostTransition
     // end_session. Clears the queues too: a save-load notify surviving into the
     // next session suppresses that peer's gear-id reservation on rejoin.
     void reset();
+
+private:
+    // Post-transition broadcast settle. m_post_transition marks "this is a
+    // transition, not an initial join"; when the new level goes live it arms
+    // m_resume_at, and the AI/physics broadcast plus CLIENT_READY handling hold
+    // off until that deadline passes.
+    bool m_post_transition{ false };
+    u32  m_resume_at{ 0 };
+
+    bool m_in_flight{ false };
+    bool m_notice_sent{ false };
+    bool m_peerdb_keep_live{ false };
+
+    xr_vector<XrrRawMessage>            m_deferred_client_ready;
+    std::unordered_map<u64, u8>         m_client_ready_redirects;
+    xr_vector<XrrPendingSaveLoadNotify> m_save_load_notify;
 };
 
 XrrHostTransition& xrr_host_transition();

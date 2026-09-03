@@ -1,8 +1,7 @@
 #include "stdafx.h"
 #include "xrr_link.h"
-#include "xrr_net_handshake.h"      // xrr_send_hello / xrr_on_mods_diff_received
+#include "xrr_net_handshake.h"      // xrr_send_hello
 #include "xrr_transport.h"          // single-point transport (Steam SDK or standalone GNS)
-#include "../core/xrr_settings.h"   // g_xrr_player_name — the authored nickname
 #include <steam/isteamuser.h>
 #include <steam/isteamfriends.h>    // GameRichPresenceJoinRequested_t (Steam-mode only)
 #include <steam/isteamnetworkingutils.h>
@@ -80,8 +79,12 @@ struct XrrOverlayJoinListener
     STEAM_CALLBACK_MANUAL(XrrOverlayJoinListener, on_join_requested,
                           GameRichPresenceJoinRequested_t,
                           m_cb_join_requested);
-    void arm()
+    // The link is handed over rather than looked up. Register/Unregister are the
+    // only ordering between this pointer's writer (the main thread) and its
+    // reader (the Steam callback thread).
+    void arm(XrrLink* link)
     {
+        m_link  = link;
         m_armed = true;
         m_cb_join_requested.Register(this, &XrrOverlayJoinListener::on_join_requested);
     }
@@ -94,9 +97,11 @@ struct XrrOverlayJoinListener
         if (!m_armed) return;
         m_armed = false;
         m_cb_join_requested.Unregister();
+        m_link = nullptr;
     }
 
-    bool m_armed{ false };
+    bool     m_armed{ false };
+    XrrLink* m_link{ nullptr };
 };
 static XrrOverlayJoinListener s_overlay_join;
 
@@ -112,8 +117,8 @@ void XrrOverlayJoinListener::on_join_requested(GameRichPresenceJoinRequested_t* 
     u64 id = strtoull(arg + 9, nullptr, 10);
     if (!id) return;
     Msg("[xrRazom] join_requested via Steam overlay: steam64=%llu", id);
-    if (XrrLink* link = XrrLink::get())
-        link->set_pending_join_steam64(id);
+    if (s_overlay_join.m_link)
+        s_overlay_join.m_link->set_pending_join_steam64(id);
 }
 
 // ── Lifetime ──────────────────────────────────────────────────────────────────
@@ -125,15 +130,10 @@ XrrLink::XrrLink()
     // SteamID over it when Steam is up. We keep both — m_is_lan can force LAN
     // ID even when Steam is available (testing on the same machine).
     m_lan_id = xrr::transport::lan_id();
-    // g_xrr_player_name is the single source of truth for the nickname, and it is
-    // already restored from user.ltx by the time anything constructs us
-    // (execUserScript runs before the device, the menu and the Lua VM).
-    xr_strcpy(m_nickname_hello, sizeof(m_nickname_hello),
-              g_xrr_player_name[0] ? g_xrr_player_name : "Player");
 
     // Steam overlay-join is meaningful only with the Steam Friends pipe up.
     if (xrr::transport::has_friends())
-        s_overlay_join.arm();
+        s_overlay_join.arm(this);
 
     m_poll_running = true;
     m_poll_thread  = std::thread(&XrrLink::poll_loop, this);
@@ -219,22 +219,26 @@ void XrrLink::open_listen_lan(u16 port)
         port, ok ? "OK" : "FAILED", m_server.socket());
 }
 
-void XrrLink::connect_steam(u64 host_steam64, u16 virtual_port)
+bool XrrLink::connect_steam(u64 host_steam64, u16 virtual_port)
 {
     SteamNetworkingIdentity id;
     id.SetSteamID64(host_steam64);
     const bool ok = m_client.connect(id, virtual_port, &XrrLink::s_on_connection_changed);
     Msg("[xrRazom] Connecting to host steam64=%llu port=%u: %s (handle=%u)",
         host_steam64, virtual_port, ok ? "OK" : "FAILED", m_client.connection());
+    return ok;
 }
 
-void XrrLink::connect_lan(pcstr addr_port)
+bool XrrLink::connect_lan(pcstr addr_port)
 {
     m_client.disconnect();   // drop any stale handle before the new connect
-    m_is_lan = true;
     const bool ok = m_client.connect_ip(addr_port, &XrrLink::s_on_connection_changed);
+    // Latched only on success: close_session is the sole reset, and a join that
+    // never opened a handle never reaches it.
+    if (ok) m_is_lan = true;
     Msg("[xrRazom] Connecting to LAN host at %s: %s (handle=%u)",
         addr_port, ok ? "OK" : "FAILED", m_client.connection());
+    return ok;
 }
 
 void XrrLink::close_session(bool hosting, const xr_vector<HSteamNetConnection>& peer_conns)
@@ -326,7 +330,7 @@ bool XrrLink::has_parked_lost_conn() const
     return m_pending_lost_conn.load(std::memory_order_relaxed) != k_HSteamNetConnection_Invalid;
 }
 
-void XrrLink::drain_lost_connection()
+void XrrLink::drain_lost_connection(xr_vector<xr_vector<u8>>& out)
 {
     const HSteamNetConnection conn = static_cast<HSteamNetConnection>(
         m_pending_lost_conn.exchange(k_HSteamNetConnection_Invalid));
@@ -340,14 +344,11 @@ void XrrLink::drain_lost_connection()
         if (n <= 0) break;
         for (int i = 0; i < n; ++i)
         {
-            if (msgs[i]->m_cbSize > 0 &&
-                static_cast<XrrMsgType>(*static_cast<const u8*>(msgs[i]->m_pData)) ==
-                    XrrMsgType::HELLO_MODS_DIFF)
+            if (msgs[i]->m_cbSize > 0)
             {
                 const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
-                xr_vector<u8> raw;
-                raw.assign(p, p + msgs[i]->m_cbSize);
-                xrr_on_mods_diff_received(raw);
+                out.emplace_back();
+                out.back().assign(p, p + msgs[i]->m_cbSize);
             }
             msgs[i]->Release();
         }
@@ -365,6 +366,9 @@ void XrrLink::clear_handoff()
     m_pending_client_connected.store(false);
     m_pending_session_lost.store(false);
     m_pending_close_reason[0] = 0;
+    // A HELLO the GNS callback queued would otherwise go out on the closed
+    // connection and re-raise m_pending_client_connected (spurious OnConnected).
+    m_pending_hello_conn.store(k_HSteamNetConnection_Invalid);
 }
 
 int XrrLink::receive_host(SteamNetworkingMessage_t** out, int max)

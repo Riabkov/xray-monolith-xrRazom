@@ -96,8 +96,8 @@ XrrNetManager::XrrNetManager()
     // xrr_player_name is the single source of truth, and it is already restored
     // from user.ltx by the time anything constructs us (execUserScript runs
     // before the device, the menu and the Lua VM). Never the Steam persona.
-    // m_link seeds its own HELLO snapshot from the same variable.
     m_nickname = g_xrr_player_name[0] ? g_xrr_player_name : "Player";
+    m_link.set_hello_nickname(m_nickname.c_str());
     Msg("[xrRazom] self_id=%llu nickname=%s mode=%d",
         m_link.lan_id(), m_nickname.c_str(), (int)xrr::transport::mode());
 
@@ -148,7 +148,7 @@ bool XrrNetManager::host_broadcast_settling() const noexcept
 
 void XrrNetManager::defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
 {
-    xrr_host_transition().deferred_client_ready.push_back(XrrRawMessage{ conn, raw });
+    xrr_host_transition().defer_client_ready(conn, raw);
 }
 
 void XrrNetManager::set_game_loaded(bool loaded)
@@ -362,6 +362,19 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
     }
 }
 
+// HELLO_MODS_DIFF is handled here rather than queued, like the host handles
+// HELLO: it precedes a rejection close, so the queue would hand it to the
+// end_session flush instead of the log. True when the packet is consumed.
+static bool xrr_peer_msg_handled_inline(const u8* data, u32 size)
+{
+    if (size == 0 || static_cast<XrrMsgType>(data[0]) != XrrMsgType::HELLO_MODS_DIFF)
+        return false;
+    xr_vector<u8> raw;
+    raw.assign(data, data + size);
+    xrr_on_mods_diff_received(raw);
+    return true;
+}
+
 void XrrNetManager::pull_inbound_messages()
 {
     // Server side — all clients via poll group.
@@ -379,7 +392,7 @@ void XrrNetManager::pull_inbound_messages()
                     const auto* p = static_cast<const u8*>(msg->m_pData);
                     xr_vector<u8> raw;
                     raw.assign(p, p + msg->m_cbSize);
-                    xrr_on_hello_received(m_L, msg->m_conn, raw, *this);
+                    xrr_on_hello_received(lua_state(), msg->m_conn, raw, *this);
                 }
                 else
                     m_rpc.enqueue(msg->m_conn, msg->m_pData, static_cast<u32>(msg->m_cbSize));
@@ -395,19 +408,8 @@ void XrrNetManager::pull_inbound_messages()
         int n = m_link.receive_peer(msgs, 64);
         for (int i = 0; i < n; ++i)
         {
-            // HELLO_MODS_DIFF is handled inline like the host handles HELLO:
-            // it precedes a rejection close, so queueing it would leave it
-            // for the end_session flush instead of the log.
-            if (msgs[i]->m_cbSize > 0 &&
-                static_cast<XrrMsgType>(*static_cast<const u8*>(msgs[i]->m_pData)) ==
-                    XrrMsgType::HELLO_MODS_DIFF)
-            {
-                const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
-                xr_vector<u8> raw;
-                raw.assign(p, p + msgs[i]->m_cbSize);
-                xrr_on_mods_diff_received(raw);
-            }
-            else
+            const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
+            if (!xrr_peer_msg_handled_inline(p, static_cast<u32>(msgs[i]->m_cbSize)))
                 m_rpc.enqueue(msgs[i]->m_conn,
                               msgs[i]->m_pData,
                               static_cast<u32>(msgs[i]->m_cbSize));
@@ -472,20 +474,17 @@ bool XrrNetManager::any_peer_in_flight(xr_string& out_nick) const
 
 u8 XrrNetManager::client_ready_redirects(u64 netid) const
 {
-    const auto& m = xrr_host_transition().client_ready_redirects;
-    auto it = m.find(netid);
-    return it == m.end() ? u8(0) : it->second;
+    return xrr_host_transition().redirects(netid);
 }
 
 void XrrNetManager::note_client_ready_redirect(u64 netid)
 {
-    u8& n = xrr_host_transition().client_ready_redirects[netid];
-    if (n < 0xFF) ++n;
+    xrr_host_transition().note_redirect(netid);
 }
 
 void XrrNetManager::clear_client_ready_redirects(u64 netid)
 {
-    xrr_host_transition().client_ready_redirects.erase(netid);
+    xrr_host_transition().clear_redirects(netid);
 }
 
 // ── Hold shroud ──────────────────────────────────────────────────────────────
@@ -543,11 +542,6 @@ void XrrNetManager::update(lua_State* L)
     // update() being skipped on paused frames.
     xrr_probe_frame();
 
-    // Refreshed, not set once: CScriptStorage::reinit() closes and re-creates the
-    // VM on every new game and load, so a cached pointer from an earlier world is
-    // a dangling one. Both tick paths hand in the live state every frame.
-    if (L) m_L = L;
-
     m_link.drain_accepts(m_is_host);
     drain_pending_disconnects(L);
 
@@ -595,10 +589,9 @@ void XrrNetManager::update(lua_State* L)
         Msg("[xrRazom] session lost — running end_session on main thread (reason: %s)", close_reason.c_str());
         end_session();
 
-        // Surface the close reason at the main menu. While connecting, m_L is
-        // still null (menu drives us via tick(), not update(L)) so OnSessionLost
-        // never fires — the connect watchdog in xrr_menu's Update reads
-        // m_pending_error instead; mid-game loss keeps the generic message.
+        // Surface the close reason at the main menu: the connect watchdog in
+        // xrr_menu's Update reads m_pending_error, which is the only channel a
+        // peer still at the menu has. Mid-game loss keeps the generic message.
         if (was_connecting)
         {
             if (!close_reason.empty())
@@ -607,10 +600,10 @@ void XrrNetManager::update(lua_State* L)
         else
             m_pending_error = "ui_xrr_connection_lost";  // token — translated at display (menu)
 
-        if (m_L)
+        if (lua_State* live = lua_state())
         {
-            lua_pushstring(m_L, close_reason.c_str());
-            xrr_lua_call_safe(m_L, "OnSessionLost", 1);
+            lua_pushstring(live, close_reason.c_str());
+            xrr_lua_call_safe(live, "OnSessionLost", 1);
         }
         return;
     }
@@ -679,13 +672,13 @@ void XrrNetManager::update(lua_State* L)
         // while the freshly-loaded level placed its entities (see dispatch_typed).
         // dwTimeGlobal only advances per-frame, so this drains on a later frame
         // once the window has elapsed — never the same frame they were deferred.
-        if (!xrr_host_transition().deferred_client_ready.empty() && !host_broadcast_settling())
+        xr_vector<XrrRawMessage> ready_backlog;
+        if (!host_broadcast_settling()
+            && xrr_host_transition().take_deferred_client_ready(ready_backlog))
         {
-            xr_vector<XrrRawMessage> pending;
-            pending.swap(xrr_host_transition().deferred_client_ready);
             Msg("[xrRazom] HOST: replaying %u deferred CLIENT_READY (settle elapsed)",
-                (u32)pending.size());
-            for (auto& msg : pending)
+                (u32)ready_backlog.size());
+            for (auto& msg : ready_backlog)
             {
                 // Skip senders that dropped while deferred — replaying would
                 // re-insert the departed netid into m_ready_peers and silently
@@ -966,9 +959,14 @@ void XrrNetManager::update_connection_health()
     xrr::nethealth::evaluate(conns);  // empty → clears the indicator
 }
 
+lua_State* XrrNetManager::lua_state() const
+{
+    return ai().script_engine().lua();
+}
+
 void XrrNetManager::tick()
 {
-    lua_State* L = ai().script_engine().lua();
+    lua_State* L = lua_state();
     if (L) update(L);
 }
 
@@ -1150,8 +1148,13 @@ void XrrNetManager::join_host(u64 host_steam64, u16 virtual_port)
             (int)xrr::transport::mode());
         return;
     }
+    // Nothing below may run without a handle: there is no session to own the
+    // forced always-active flag (cfg_save would persist it), the rich presence
+    // or the PdaSync side, and no end_session will come to undo them.
+    if (!m_link.connect_steam(host_steam64, virtual_port))
+        return;
+
     m_is_host = false;
-    m_link.connect_steam(host_steam64, virtual_port);
     XrrPdaSync::on_session_start(false);
     xrr_force_always_active();
 
@@ -1186,8 +1189,12 @@ void XrrNetManager::join_host_lan(pcstr addr_port)
         Msg("![xrRazom] join_host_lan: no transport available — co-op disabled this run");
         return;
     }
+    // No handle, nothing armed — see join_host. Failing here also leaves the
+    // LAN identity unlatched, so self_id() keeps reporting the Steam id.
+    if (!m_link.connect_lan(addr_port))
+        return;
+
     m_is_host = false;
-    m_link.connect_lan(addr_port);
     XrrPdaSync::on_session_start(false);
     xrr_force_always_active();
 
@@ -1243,15 +1250,20 @@ void XrrNetManager::end_session()
     // Salvage handshake diagnostics from a remote-closed connection before the
     // teardown below discards the inbound queues. No-op on the host and on
     // locally-initiated disconnects.
-    m_link.drain_lost_connection();
+    xr_vector<xr_vector<u8>> salvaged;
+    m_link.drain_lost_connection(salvaged);
+    for (const xr_vector<u8>& raw : salvaged)
+        xrr_peer_msg_handled_inline(raw.data(), (u32)raw.size());
+
+    lua_State* const L = lua_state();
 
     // Peer: final own-pstor delta while the link may still be up (clean leave).
     // On a lost link the send is a harmless no-op; a crash loses ≤5 s.
-    xrr_peer_pstor_flush(this, m_L, "session end");
+    xrr_peer_pstor_flush(this, L, "session end");
     // The m_data surrogate's last full harvest: the registry fire runs at
     // boundaries only — between them the fire-free rotation keeps the host's
     // blob current. Last chance, so a skipped one is an error.
-    xrr_peer_mdata_send(this, m_L, "session end", true /* final boundary */);
+    xrr_peer_mdata_send(this, L, "session end", true /* final boundary */);
 
     // Peer mint census: flush the final segment while the session state is
     // still readable. Dump before the is_session_active flags flip.
@@ -1262,13 +1274,23 @@ void XrrNetManager::end_session()
     // logged, zero included.
     xrr_dump_possession_telemetry("session end");
 
-    // Notify connected peers that the session is ending before closing sockets.
-    if (m_is_host && !m_players.peers().empty())
-    {
-        xr_vector<HSteamNetConnection> conns;
+    // Peer conns, built once: the SESSION_RESET broadcast here and close_session
+    // at the end of the teardown are the same list, and nothing between them
+    // adds or removes a peer.
+    xr_vector<HSteamNetConnection> conns;
+    if (m_is_host)
         for (const auto& p : m_players.peers())
             conns.push_back(p.conn);
-        XrrRpcDispatcher::broadcast_reliable(conns, XrrMsgType::SESSION_RESET, xr_vector<u8>{ 0 });
+
+    // Notify connected peers that the session is ending before closing sockets.
+    if (!conns.empty())
+    {
+        // Built through XrrWriter, not xr_vector<u8>{0}: xr_vector declares its own
+        // constructors and so inherits no initializer_list one, which turns that
+        // brace into the explicit size_t ctor — an EMPTY payload, silently.
+        XrrWriter w;
+        w.w_u8(0);   // reason: host ended the session normally
+        XrrRpcDispatcher::broadcast_reliable(conns, XrrMsgType::SESSION_RESET, w.buf);
         Msg("[xrRazom] SESSION_RESET sent to %u peers", (u32)conns.size());
     }
 
@@ -1278,8 +1300,8 @@ void XrrNetManager::end_session()
 
     // Notify Lua before tearing down state — lets scripts run cleanup while
     // alife / level objects are still valid.
-    if (m_L)
-        xrr_lua_call_safe(m_L, "OnSessionEnd", 0);
+    if (L)
+        xrr_lua_call_safe(L, "OnSessionEnd", 0);
 
     // Peer only, while m_is_host is still readable: the received MCM overlay
     // dies with the session, but a HOST's map is its own authored config —
@@ -1292,10 +1314,6 @@ void XrrNetManager::end_session()
     // disconnect mid-travel would otherwise re-arm in the next session.
     xrr_time_authority_reset();
 
-    xr_vector<HSteamNetConnection> conns;
-    if (m_is_host)
-        for (const auto& p : m_players.peers())
-            conns.push_back(p.conn);
     m_link.close_session(m_is_host, conns);
 
     // Mirrors/avatar proxies are NOT torn down here: redundant (net_Stop/Unload

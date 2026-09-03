@@ -182,6 +182,13 @@ enum XrrNameChangeReason : u8
     XRR_NAME_OK            = 0xFF,  // internal: validation passed (never on the wire)
 };
 
+// Sub-action byte for TRANSITION_PENDING.
+enum XrrTransitionNotice : u8
+{
+    XRR_TRANSITION_NOTICE_PENDING = 0x00,  // a transition was accepted: fade + lock input
+    XRR_TRANSITION_NOTICE_CANCEL  = 0x01,  // host refused it after announcing: release the fade
+};
+
 // Sub-action byte for MUTANT_LOOT.
 enum XrrMutantLootSub : u8
 {

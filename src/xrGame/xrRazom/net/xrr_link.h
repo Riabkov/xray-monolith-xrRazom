@@ -29,15 +29,22 @@ public:
     // Fixed-buffer snapshot of the nickname for the poll thread's HELLO send.
     // The xr_string it comes from must never cross threads (UAF window on
     // reassignment), so the copy is taken here under the handoff mutex.
+    // XrrNetManager's constructor is the first caller; until it runs the
+    // snapshot is empty, which no HELLO can observe (one needs a connection,
+    // and only the main thread opens those).
     void set_hello_nickname(pcstr name);
 
     // ── Session establishment (main thread) ──────────────────────────────────
-    // Each opens its handle and logs the outcome. A failed handle is logged, not
-    // reported: by this point the caller has committed to the session.
+    // The listen sockets log a failed handle rather than report it: by that
+    // point the host has committed to the session.
     void open_listen_steam(u16 virtual_port);
     void open_listen_lan(u16 port);
-    void connect_steam(u64 host_steam64, u16 virtual_port);
-    void connect_lan(pcstr addr_port);
+
+    // The connects report whether a handle exists, because a join that never got
+    // one must arm no session state: connect_lan latches the LAN identity only on
+    // success, so self_id() keeps reporting the Steam id after a failed join.
+    bool connect_steam(u64 host_steam64, u16 virtual_port);
+    bool connect_lan(pcstr addr_port);
 
     // Closes every peer connection (host, peer_conns) or the link to the host
     // (peer), then the listen socket and the poll group.
@@ -72,9 +79,10 @@ public:
 
     // The mods-diff report races the close event: the host flushes it right
     // before CloseConnection, so it usually sits undrained in the dead
-    // connection's queue when session-lost fires. Pull the remnant, then free
+    // connection's queue when session-lost fires. Hands the remnant to `out` as
+    // framed packets (type byte at [0]) for the caller to classify, then frees
     // the half-closed connection GNS still tracks.
-    void drain_lost_connection();
+    void drain_lost_connection(xr_vector<xr_vector<u8>>& out);
 
     // end_session: nothing the poll thread queued may reach the next session.
     void clear_handoff();
@@ -99,11 +107,6 @@ public:
     void set_pending_join_steam64(u64 id) { m_pending_join_steam64.store(id, std::memory_order_relaxed); }
 
 private:
-    // xrr_link.cpp's Steam-overlay listener: it fires on the Steam callback
-    // thread and only stores an id, so it reaches the live link through get().
-    friend struct XrrOverlayJoinListener;
-    static XrrLink* get() noexcept { return s_instance; }
-
     static void s_on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
     void        on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
     void        poll_loop();

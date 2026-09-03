@@ -85,10 +85,12 @@ void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
 // ready peer; applied through the same OnJoinDifficulty handler the join bulk uses.
 void XrrNetManager::resync_difficulty()
 {
-    if (!m_is_host || !is_session_active() || !m_L) return;
+    if (!m_is_host || !is_session_active()) return;
+    lua_State* const L = lua_state();
+    if (!L) return;
     for (const auto& p : m_players.peers())
         if (m_players.is_ready(p.netid))
-            XrrJoinSync::difficulty(p.conn, p.netid, m_L);
+            XrrJoinSync::difficulty(p.conn, p.netid, L);
 }
 
 // ── Internal send helpers ─────────────────────────────────────────────────────
@@ -848,33 +850,35 @@ void XrrNetManager::rpc_emission_psy(bool is_psy, bool active, u32 y, u32 mo, u3
 
 void XrrNetManager::rpc_anomaly_zones_sync()
 {
-    if (!m_is_host || !m_L || m_players.peers().empty()) return;
+    if (!m_is_host || m_players.peers().empty()) return;
+    lua_State* const L = lua_state();
+    if (!L) return;
 
-    if (!xrr_lua_collect_table(m_L, "xrr_collect_anomaly_zone_states",
+    if (!xrr_lua_collect_table(L, "xrr_collect_anomaly_zone_states",
                                "rpc_anomaly_zones_sync: xrr_collect_anomaly_zone_states()"))
         return;
 
     int idx = 1;
 
-    lua_rawgeti(m_L, -1, idx++);
-    const u16 zone_count = static_cast<u16>(lua_tointeger(m_L, -1));
-    lua_pop(m_L, 1);
+    lua_rawgeti(L, -1, idx++);
+    const u16 zone_count = static_cast<u16>(lua_tointeger(L, -1));
+    lua_pop(L, 1);
 
     XrrWriter w;
     w.w_u16(zone_count);
 
     for (u16 i = 0; i < zone_count; ++i)
     {
-        lua_rawgeti(m_L, -1, idx++);
-        w.w_u16(static_cast<u16>(lua_tointeger(m_L, -1)));
-        lua_pop(m_L, 1);
+        lua_rawgeti(L, -1, idx++);
+        w.w_u16(static_cast<u16>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
 
-        lua_rawgeti(m_L, -1, idx++);
-        w.w_u8(static_cast<u8>(lua_tointeger(m_L, -1)));
-        lua_pop(m_L, 1);
+        lua_rawgeti(L, -1, idx++);
+        w.w_u8(static_cast<u8>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
     }
 
-    lua_pop(m_L, 1);  // result table
+    lua_pop(L, 1);  // result table
 
     send_rpc_all(XrrMsgType::ANOMALY_ZONES_SYNC, w.buf);
     Msg("[xrRazom] AnomalyZonesSync broadcast: %d zones", zone_count);
@@ -882,46 +886,48 @@ void XrrNetManager::rpc_anomaly_zones_sync()
 
 void XrrNetManager::rpc_artifact_paths_sync()
 {
-    if (!m_is_host || !m_L || m_players.peers().empty()) return;
+    if (!m_is_host || m_players.peers().empty()) return;
+    lua_State* const L = lua_state();
+    if (!L) return;
 
-    if (!xrr_lua_collect_table(m_L, "xrr_collect_artifact_paths",
+    if (!xrr_lua_collect_table(L, "xrr_collect_artifact_paths",
                                "rpc_artifact_paths_sync: xrr_collect_artifact_paths()"))
         return;
 
     int idx = 1;
 
-    lua_rawgeti(m_L, -1, idx++);
-    const u16 count = static_cast<u16>(lua_tointeger(m_L, -1));
-    lua_pop(m_L, 1);
+    lua_rawgeti(L, -1, idx++);
+    const u16 count = static_cast<u16>(lua_tointeger(L, -1));
+    lua_pop(L, 1);
 
     XrrWriter w;
     w.w_u16(count);
 
     for (u16 i = 0; i < count; ++i)
     {
-        lua_rawgeti(m_L, -1, idx++);
-        w.w_u32(static_cast<u32>(lua_tointeger(m_L, -1)));
-        lua_pop(m_L, 1);
+        lua_rawgeti(L, -1, idx++);
+        w.w_u32(static_cast<u32>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
 
-        lua_rawgeti(m_L, -1, idx++);
-        const char* path = lua_tostring(m_L, -1);
+        lua_rawgeti(L, -1, idx++);
+        const char* path = lua_tostring(L, -1);
         w.w_str(path ? path : "");
-        lua_pop(m_L, 1);
+        lua_pop(L, 1);
 
-        lua_rawgeti(m_L, -1, idx++);
-        w.w_u16(static_cast<u16>(lua_tointeger(m_L, -1)));
-        lua_pop(m_L, 1);
+        lua_rawgeti(L, -1, idx++);
+        w.w_u16(static_cast<u16>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
 
-        lua_rawgeti(m_L, -1, idx++);
-        w.w_f32(static_cast<float>(lua_tonumber(m_L, -1)));
-        lua_pop(m_L, 1);
+        lua_rawgeti(L, -1, idx++);
+        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
 
-        lua_rawgeti(m_L, -1, idx++);
-        w.w_f32(static_cast<float>(lua_tonumber(m_L, -1)));
-        lua_pop(m_L, 1);
+        lua_rawgeti(L, -1, idx++);
+        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
     }
 
-    lua_pop(m_L, 1);  // result table
+    lua_pop(L, 1);  // result table
 
     send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
 }
@@ -2021,15 +2027,27 @@ void XrrNetManager::send_peer_load_last_save_request()
     send_to_host_reliable(XrrMsgType::PEER_LOAD_LAST_SAVE_REQUEST, xr_vector<u8>{});
 }
 
-// TRANSITION_PENDING — accept-time "a level transition is coming" notice.
-// Empty payload; routing is the whole message (host: fan out except the
-// originator, peer: up to the host, which relays + fades itself).
+// TRANSITION_PENDING — accept-time "a level transition is coming" notice and its
+// retraction, told apart by the sub-action byte. Routing is the rest of the
+// message (host: fan out except the originator, peer: up to the host, which
+// relays + fades itself).
 void XrrNetManager::notify_transition_pending(HSteamNetConnection originator)
 {
-    route_any_to_any(XrrMsgType::TRANSITION_PENDING, xr_vector<u8>{}, originator);
+    XrrWriter w;
+    w.w_u8(XRR_TRANSITION_NOTICE_PENDING);
+    route_any_to_any(XrrMsgType::TRANSITION_PENDING, w.buf, originator);
     // Latch so on_host_level_change's seam C skips re-notifying for a transition
     // whose accept-time seam (A: Lua wrap / B: PEER_LEVEL_REQUEST) already fired.
-    xrr_host_transition().notice_sent = true;
+    xrr_host_transition().mark_notice_sent();
+}
+
+// No latch to touch: the abort that follows this clears it, and a retraction
+// announces nothing for the next transition to dedup against.
+void XrrNetManager::notify_transition_cancel()
+{
+    XrrWriter w;
+    w.w_u8(XRR_TRANSITION_NOTICE_CANCEL);
+    route_any_to_any(XrrMsgType::TRANSITION_PENDING, w.buf, k_HSteamNetConnection_Invalid);
 }
 
 void XrrNetManager::broadcast_game_saved(pcstr save_name)
