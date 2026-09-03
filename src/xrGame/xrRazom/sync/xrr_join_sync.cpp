@@ -252,7 +252,7 @@ void tasks(HSteamNetConnection conn, u64 netid, lua_State* L)
 
                 // Host-resolved task text — the peer's own title/descr functors
                 // read machine-local state and rebuild it wrong, or nil. Same
-                // field pair TASK_UPDATE carries (see rpc_get_task); a zero-
+                // field pair TASK_UPDATE carries (see xrr_pda_send_task_update); a zero-
                 // length string means the host had none either.
                 lua_getfield(L, -1, "current_title");
                 size_t      t_len = 0;

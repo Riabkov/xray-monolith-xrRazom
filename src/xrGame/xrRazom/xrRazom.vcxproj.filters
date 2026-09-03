@@ -158,6 +158,9 @@
     <ClInclude Include="net\xrr_rpc_npc_trade.h">
       <Filter>net</Filter>
     </ClInclude>
+    <ClInclude Include="net\xrr_rpc_pda.h">
+      <Filter>net</Filter>
+    </ClInclude>
     <ClInclude Include="net\xrr_rpc_player_sync.h">
       <Filter>net</Filter>
     </ClInclude>

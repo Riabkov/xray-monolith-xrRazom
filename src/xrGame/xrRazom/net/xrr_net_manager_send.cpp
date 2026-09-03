@@ -3,7 +3,6 @@
 #include "xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
-#include "../sync/xrr_join_sync.h"
 #include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_trade_sync.h"
@@ -12,10 +11,7 @@
 #include "../sync/xrr_world_items.h"
 #include "../sync/xrr_item_snapshot.h"
 #include "../sync/xrr_item_se_data.h"
-#include "../sync/xrr_relation_sync.h"
 #include "../sync/xrr_news_i18n.h"
-#include "../sync/xrr_pstor_serialize.h"
-#include "../sync/xrr_pstor_types.h"
 #include "../player/xrr_player_sync.h"  // xrr_enqueue_parts_resync / xrr_tick_pending_parts_resync decls
 #include "Level.h"
 #include "ai_space.h"
@@ -212,162 +208,7 @@ void XrrNetManager::rpc_radio_channel_state(u8 channel, u8 kind, pcstr name)
     send_rpc_all(XrrMsgType::RADIO_CHANNEL_STATE, w.buf);
 }
 
-// Dynamic tasks keep generated params (radio freq, target map, item sections) in
-// the actor pstor under task_id, written by the task's on_init effect. Peer's
-// give_task never runs that effect, so title/descr functors find no var and
-// render EMPTY — ship the host's pstor entry with the task (same data as JOIN_ACTOR_PSTOR).
-static void write_task_pstor_var(XrrWriter& w, pcstr task_id)
-{
-    lua_State* L = task_id ? ai().script_engine().lua() : nullptr;
-    if (!L || !xrr_lua_collect_table(L, "xrr_get_actor_pstor", nullptr))
-    {
-        w.w_u8(PSTOR_NIL);
-        return;
-    }
-    lua_getfield(L, -1, task_id);
-    pstor_write_value(w, L, -1, 3);
-    lua_pop(L, 2);              // value, pstor table
-}
-
-void XrrNetManager::rpc_get_task(pcstr task, u32 giver_id, u16 stage, u32 target_id,
-                                 pcstr title, pcstr descr)
-{
-    // A personal task never goes on the wire, in either direction — guarded here
-    // rather than at the callers so the give, the check_task rebroadcast and the
-    // target-drift rebroadcast are all covered at once.
-    if (XrrJoinSync::xrr_task_is_local(task)) return;
-
-    // Squad targets resolve to a mirrorable member (see resolve_task_marker_anchor);
-    // a plain NPC / item target passes through unchanged.
-    const u32 anchor = XrrJoinSync::resolve_task_marker_anchor(target_id);
-    XrrWriter w;
-    w.w_u64(get_my_snetid());
-    w.w_str(task);
-    w.w_u32(giver_id);
-    w.w_u16(stage);
-    w.w_u8(0);  // state=0 means "in progress / newly acquired"
-    w.w_u32(anchor);  // peer-mirrorable anchor for host's current_target; 0 = no target
-    XrrJoinSync::write_task_shadow_meta(w, anchor);
-    // The host's already-resolved text: without it, the peer re-runs title/descr
-    // functors against its own machine-local state, which reads wrong or nil for
-    // functors that depend on the giving machine (CGameTask::SetTitle_script gets
-    // a NULL pcstr). "" means the host had none either; the peer's wrap floors it.
-    w.w_str(title ? title : "");
-    w.w_str(descr ? descr : "");
-    write_task_pstor_var(w, task);
-    send_rpc_all(XrrMsgType::TASK_UPDATE, w.buf);
-}
-
-// Assault-task "Unknown enemy" red spot (see TASK_ENEMY_SPOT in xrr_net_rpc.h).
-// squad_srv_id is the enemy squad's srv id; resolved to a mirrorable member
-// (commander) exactly like task targets so the peer anchor chain applies.
-void XrrNetManager::rpc_task_enemy_spot(pcstr task_id, bool show, u32 squad_srv_id)
-{
-    XrrWriter w;
-    w.w_u8(show ? 1 : 0);
-    w.w_str(task_id ? task_id : "");
-    if (show)
-    {
-        const u32 anchor = XrrJoinSync::resolve_task_marker_anchor(squad_srv_id);
-        w.w_u32(anchor);
-        XrrJoinSync::write_task_shadow_meta(w, anchor);
-    }
-    send_rpc_all(XrrMsgType::TASK_ENEMY_SPOT, w.buf);
-}
-
-void XrrNetManager::rpc_forced_task_state(pcstr task_id, u8 state)
-{
-    if (XrrJoinSync::xrr_task_is_local(task_id)) return;
-    XrrWriter w;
-    w.w_u64(get_my_snetid());
-    w.w_str(task_id);
-    w.w_u8(state);
-    send_up_or_fanout(XrrMsgType::FORCED_TASK, w.buf);
-}
-
-// ── Quest sync sends ────────────────────────────────────────────────────────
-
-void XrrNetManager::rpc_quest_list_request(u32 npc_host_id)
-{
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    send_to_host_reliable(XrrMsgType::QUEST_LIST_REQUEST, w.buf);
-}
-
-void XrrNetManager::rpc_quest_list_response(HSteamNetConnection conn, u32 npc_host_id,
-                                            const char* blob, size_t blob_len)
-{
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    send_rpc_to_conn(conn, XrrMsgType::QUEST_LIST_RESPONSE, w.buf);
-}
-
-void XrrNetManager::rpc_quest_accept(pcstr task_id, u32 npc_host_id, pcstr fetch_sec, u32 fetch_count)
-{
-    // Peer → host: a peer's own personal task is never asked for either. Pseudo-ids
-    // (__barrier_*, __companion_*) are never in the registry and pass through.
-    if (XrrJoinSync::xrr_task_is_local(task_id)) return;
-    XrrWriter w;
-    w.w_str(task_id);
-    w.w_u32(npc_host_id);
-    // Peer-chosen fetch item (lttz_ll_medical_supplies & any on_init=setup_fetch_task
-    // task): the host adopts it so the shared journal agrees. Empty for non-fetch tasks.
-    w.w_str(fetch_sec ? fetch_sec : "");
-    w.w_u32(fetch_count);
-    send_to_host_reliable(XrrMsgType::QUEST_ACCEPT, w.buf);
-}
-
-void XrrNetManager::rpc_quest_skip(u32 npc_host_id)
-{
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    send_to_host_reliable(XrrMsgType::QUEST_SKIP, w.buf);
-}
-
-void XrrNetManager::rpc_quest_reward(pcstr task_id, s32 money,
-                                     pcstr items_blob, pcstr gw_blob)
-{
-    XrrWriter w;
-    w.w_str(task_id);
-    w.w_s32(money);
-    w.w_str(items_blob);
-    w.w_str(gw_blob);
-    send_rpc_all(XrrMsgType::QUEST_REWARD, w.buf);
-
-    // Host-authoritative: the reward goodwill the peers just applied to their
-    // local actors must also land on their proxies (the canonical store), so a
-    // later snapshot/restore carries it and RELATION_SYNC doesn't clobber it.
-    xrr_proxy_apply_quest_goodwill(gw_blob);
-}
-
-// ── PDA statistics / rankings / NPC messages ────────────────────────────────
-
-void XrrNetManager::rpc_stat_increment(u64 target_netid, pcstr key, u8 count,
-                                       s16 rank_delta, s16 rep_delta)
-{
-    XrrWriter w;
-    w.w_str(key);
-    w.w_u8(count);
-    w.w_i16(rank_delta);
-    w.w_i16(rep_delta);
-    if (target_netid == 0)
-        send_rpc_all(XrrMsgType::STAT_INCREMENT, w.buf);
-    else
-        send_rpc_to(target_netid, XrrMsgType::STAT_INCREMENT, w.buf);
-}
-
-void XrrNetManager::rpc_stat_increment_all(pcstr key, u8 count,
-                                           s16 rank_delta, s16 rep_delta)
-{
-    XrrWriter w;
-    w.w_str(key);
-    w.w_u8(count);
-    w.w_i16(rank_delta);
-    w.w_i16(rep_delta);
-    send_rpc_all(XrrMsgType::STAT_INCREMENT, w.buf);
-}
+// ── Peer progress / statistics persistence ──────────────────────────────────
 
 // PEER_PROGRESS — peer reports its current rank/rep to the host (persistence), or
 // the host restores a peer's rank/rep onto the recreated actor on spawn. Both are
@@ -579,52 +420,6 @@ void XrrNetManager::rpc_disguise_restore(u64 peer_netid, pcstr community)
     XrrWriter w;
     w.w_str(community ? community : "");
     send_rpc_to(peer_netid, XrrMsgType::DISGUISE_RESTORE, w.buf);
-}
-
-void XrrNetManager::rpc_ranking_request(u32 actor_rank)
-{
-    XrrWriter w;
-    w.w_u32(actor_rank);
-    send_to_host_reliable(XrrMsgType::RANKING_REQUEST, w.buf);
-}
-
-void XrrNetManager::rpc_ranking_response(HSteamNetConnection conn,
-                                         const char* blob, size_t blob_len)
-{
-    XrrWriter w;
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    send_rpc_to_conn(conn, XrrMsgType::RANKING_RESPONSE, w.buf);
-}
-
-void XrrNetManager::rpc_pda_info(const char* blob, size_t blob_len)
-{
-    XrrWriter w;
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    send_rpc_all(XrrMsgType::PDA_INFO, w.buf);
-}
-
-// peer → host: a looted NPC PDA revealed stash `box_id` (static all.spawn
-// invbox — identity id on both machines). Host assigns the authoritative
-// content and places its own map spot, which the stash channel then
-// broadcasts to every peer.
-void XrrNetManager::rpc_pda_stash_reveal(u32 box_id, pcstr spot_type, pcstr hint)
-{
-    XrrWriter w;
-    w.w_u32(box_id);
-    w.w_str(spot_type ? spot_type : "");
-    w.w_str(hint ? hint : "");
-    send_to_host_reliable(XrrMsgType::PDA_STASH_REVEAL, w.buf);
-}
-
-// host → all peers: opaque RF-receiver frequency-table blob (see RF_BIND).
-void XrrNetManager::rpc_rf_bind(const char* blob, size_t blob_len)
-{
-    XrrWriter w;
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    send_rpc_all(XrrMsgType::RF_BIND, w.buf);
 }
 
 void XrrNetManager::rpc_emission_psy(bool is_psy, bool active, u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s,

@@ -94,10 +94,6 @@ public:
     void rpc_use_intent(pcstr verb, u16 obj_id, u8 state, pcstr args);
     void rpc_door_state(u16 obj_id, pcstr section);
     void rpc_radio_channel_state(u8 channel, u8 kind, pcstr name);
-    void rpc_get_task(pcstr task, u32 giver_id, u16 stage, u32 target_id,
-                      pcstr title, pcstr descr);
-    void rpc_task_enemy_spot(pcstr task_id, bool show, u32 squad_srv_id);
-    void rpc_forced_task_state(pcstr task_id, u8 state);
     void rpc_emission_psy(bool is_psy, bool active, u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s,
                           u32 delta, u32 ay, u32 amo, u32 ad, u32 ah, u32 ami, u32 as);
     void rpc_anomaly_zones_sync();
@@ -176,18 +172,6 @@ public:
     // (xrr_achievement_sync.cpp) around the Lua apply.
     bool                m_applying_remote_achievement{ false };
 
-    // Quest sync RPCs
-    void rpc_quest_list_request(u32 npc_host_id);
-    void rpc_quest_list_response(HSteamNetConnection conn, u32 npc_host_id,
-                                 const char* blob, size_t blob_len);
-    void rpc_quest_accept(pcstr task_id, u32 npc_host_id, pcstr fetch_sec, u32 fetch_count);
-    void rpc_quest_skip(u32 npc_host_id);
-    void rpc_quest_reward(pcstr task_id, s32 money,
-                          pcstr items_blob, pcstr gw_blob);
-
-    // PDA statistics / rankings / NPC messages RPCs
-    void rpc_stat_increment(u64 target_netid, pcstr key, u8 count, s16 rank_delta, s16 rep_delta);
-    void rpc_stat_increment_all(pcstr key, u8 count, s16 rank_delta, s16 rep_delta);
     // PEER_PROGRESS — peer-authored rank/rep, host-persisted (see XrrMsgType).
     void rpc_peer_progress_report(s32 rank, s32 rep);                 // peer → host
     void rpc_peer_progress_restore(u64 peer_netid, s32 rank, s32 rep); // host → peer
@@ -237,11 +221,6 @@ public:
     // ALWAYS sent from spawn_peer_proxy (empty community = not disguised) — an empty
     // restore still ARMS the peer's disguise reporter. Host-only.
     void rpc_disguise_restore(u64 peer_netid, pcstr community);
-    void rpc_ranking_request(u32 actor_rank);
-    void rpc_ranking_response(HSteamNetConnection conn, const char* blob, size_t blob_len);
-    void rpc_pda_info(const char* blob, size_t blob_len);
-    void rpc_pda_stash_reveal(u32 box_id, pcstr spot_type, pcstr hint);
-    void rpc_rf_bind(const char* blob, size_t blob_len);
 
     // ALIFE_ONLINE_BULK accumulator — join-time bulk send (host) +
     // inbound source netid (peer). See xrr_online_bulk.h.

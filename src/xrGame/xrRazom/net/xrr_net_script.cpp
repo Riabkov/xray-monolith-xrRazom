@@ -20,6 +20,7 @@
 #include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
 #include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
 #include "xrr_rpc_join.h"                 // character select / transition notice / difficulty
+#include "xrr_rpc_pda.h"                  // task / quest / stat / ranking / pda senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
@@ -610,9 +611,9 @@ static void lua_players_send_transition_pending(XrrPlayersFacade*)
 
 static void lua_players_force_send_inventory(XrrPlayersFacade*)
 { xrr_player_inventory_send_now(M()); }
+
 static void lua_net_resync_difficulty(XrrNetManager* mgr)
 { xrr_join_resync_difficulty(mgr); }
-
 
 // Mid-session rename must be routed, not assigned: peer_db identity is keyed on
 // the nick, so an unvalidated change orphans it. Result fires OnNameChanged /
@@ -722,17 +723,17 @@ static void lua_alife_pin_shadow(XrrAlifeFacade*, u16 se_id)
 }
 
 // title / descr are the host's resolved task_info[id] strings; a Lua nil arrives
-// as NULL, which rpc_get_task coalesces to "".
+// as NULL, which xrr_pda_send_task_update coalesces to "".
 static void lua_alife_send_get_task(XrrAlifeFacade*, pcstr task, u32 giver_id, u16 stage,
                                     u32 target_id, pcstr title, pcstr descr)
-{ M()->rpc_get_task(task, giver_id, stage, target_id, title, descr); }
+{ xrr_pda_send_task_update(M(), task, giver_id, stage, target_id, title, descr); }
 
 // Host-side TASK_ENEMY_SPOT: edge sends plus a 5 s keepalive while shown.
 static void lua_alife_send_task_enemy_spot(XrrAlifeFacade*, pcstr task_id, bool show, u32 squad_srv_id)
-{ M()->rpc_task_enemy_spot(task_id, show, squad_srv_id); }
+{ xrr_pda_send_task_enemy_spot(M(), task_id, show, squad_srv_id); }
 
 static void lua_alife_send_forced_task_state(XrrAlifeFacade*, pcstr task_id, u8 state)
-{ M()->rpc_forced_task_state(task_id, state); }
+{ xrr_pda_send_forced_task_state(M(), task_id, state); }
 
 // Keeps the vanilla task generators' db.actor:is_talking() guard agreeing with
 // the GetTalkingNpc shim it guards. See xrr_engine_bridge.h.
@@ -758,24 +759,24 @@ static void lua_alife_on_trade_ui_closed(XrrAlifeFacade*)
 { xrr_on_trade_ui_closed(); }
 
 static void lua_alife_send_quest_list_request(XrrAlifeFacade*, u32 npc_host_id)
-{ M()->rpc_quest_list_request(npc_host_id); }
+{ xrr_pda_send_quest_list_request(M(), npc_host_id); }
 
 static void lua_alife_send_quest_list_response(XrrAlifeFacade*, u32 conn, u32 npc_host_id, pcstr blob)
 {
     size_t len = blob ? strlen(blob) : 0;
-    M()->rpc_quest_list_response(conn, npc_host_id, blob, len);
+    xrr_pda_send_quest_list_response(M(), conn, npc_host_id, blob, len);
 }
 
 static void lua_alife_send_quest_accept(XrrAlifeFacade*, pcstr task_id, u32 npc_host_id)
-{ M()->rpc_quest_accept(task_id, npc_host_id, "", 0); }
+{ xrr_pda_send_quest_accept(M(), task_id, npc_host_id, "", 0); }
 
 // Carries the peer's rolled fetch item so the host adopts it instead of re-rolling.
 static void lua_alife_send_quest_accept_fetch(XrrAlifeFacade*, pcstr task_id, u32 npc_host_id,
                                               pcstr fetch_sec, u32 fetch_count)
-{ M()->rpc_quest_accept(task_id, npc_host_id, fetch_sec, fetch_count); }
+{ xrr_pda_send_quest_accept(M(), task_id, npc_host_id, fetch_sec, fetch_count); }
 
 static void lua_alife_send_quest_skip(XrrAlifeFacade*, u32 npc_host_id)
-{ M()->rpc_quest_skip(npc_host_id); }
+{ xrr_pda_send_quest_skip(M(), npc_host_id); }
 
 // HOST_FACTION_SET — commands one peer (by sender conn handle) to change its
 // TRUE faction locally, leaving the host's own actor unchanged.
@@ -784,7 +785,7 @@ static void lua_alife_send_faction_set(XrrAlifeFacade*, u32 conn, pcstr communit
 
 static void lua_alife_send_quest_reward(XrrAlifeFacade*, pcstr task_id, s32 money,
                                         pcstr items_blob, pcstr gw_blob)
-{ M()->rpc_quest_reward(task_id, money, items_blob, gw_blob); }
+{ xrr_pda_send_quest_reward(M(), task_id, money, items_blob, gw_blob); }
 
 // HOST: Σ of all CONNECTED peers' holdings of `section` from peer_db (0 off host).
 // UNIT: counts uses for a multiuse section, instances otherwise — vanilla
@@ -828,27 +829,27 @@ static void lua_alife_arm_quest_consume(XrrAlifeFacade*)
 }
 
 static void lua_alife_send_stat_increment(XrrAlifeFacade*, pcstr netid_str, pcstr key, u8 count, s16 rank, s16 rep)
-{ M()->rpc_stat_increment(xrr_str_to_u64(netid_str), key, count, rank, rep); }
+{ xrr_pda_send_stat_increment(M(), xrr_str_to_u64(netid_str), key, count, rank, rep); }
 
 static void lua_alife_send_stat_increment_all(XrrAlifeFacade*, pcstr key, u8 count, s16 rank, s16 rep)
-{ M()->rpc_stat_increment_all(key, count, rank, rep); }
+{ xrr_pda_send_stat_increment_all(M(), key, count, rank, rep); }
 
 static void lua_alife_send_ranking_request(XrrAlifeFacade*, u32 actor_rank)
-{ M()->rpc_ranking_request(actor_rank); }
+{ xrr_pda_send_ranking_request(M(), actor_rank); }
 
 static void lua_alife_send_ranking_response(XrrAlifeFacade*, u32 conn, pcstr blob, u32 blob_len)
-{ M()->rpc_ranking_response(conn, blob ? blob : "", blob_len); }
+{ xrr_pda_send_ranking_response(M(), conn, blob ? blob : "", blob_len); }
 
 static void lua_alife_send_pda_info(XrrAlifeFacade*, pcstr blob, u32 blob_len)
 {
-    M()->rpc_pda_info(blob ? blob : "", blob_len);
+    xrr_pda_send_info(M(), blob ? blob : "", blob_len);
 }
 
 static void lua_alife_send_pda_stash_reveal(XrrAlifeFacade*, u32 box_id, pcstr spot_type, pcstr hint)
-{ M()->rpc_pda_stash_reveal(box_id, spot_type, hint); }
+{ xrr_pda_send_stash_reveal(M(), box_id, spot_type, hint); }
 
 static void lua_alife_send_rf_bind(XrrAlifeFacade*, pcstr blob, u32 blob_len)
-{ M()->rpc_rf_bind(blob ? blob : "", blob_len); }
+{ xrr_pda_send_rf_bind(M(), blob ? blob : "", blob_len); }
 
 // ─── XrrWorld wrappers ───────────────────────────────────────────────
 static void lua_world_send_interact(XrrWorldFacade*, u16 obj_id, u8 type, bool state)

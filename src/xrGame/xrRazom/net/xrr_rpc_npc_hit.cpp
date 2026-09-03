@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
+#include "xrr_rpc_pda.h"                 // STAT_INCREMENT for a peer's monster kill
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"   // xrr_friendly_fire — the host-side PvP gate
 #include "../sync/xrr_relation_sync.h"
@@ -175,8 +176,8 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
         // owns their counter, and its avatar branch declines the CActor-derived
         // avatar on the same IsStalker gate — so they stay here.
         if (!smart_cast<CAI_Stalker*>(target))
-            mgr->rpc_stat_increment(sender_netid, "killed_monsters",
-                                    1, /*rank_delta=*/0, /*rep_delta=*/0);
+            xrr_pda_send_stat_increment(mgr, sender_netid, "killed_monsters",
+                                        1, /*rank_delta=*/0, /*rep_delta=*/0);
     }
 
     // Sync resulting relation state to the owning peer (coalesced — this
