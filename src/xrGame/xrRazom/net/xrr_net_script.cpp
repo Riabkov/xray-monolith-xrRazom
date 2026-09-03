@@ -21,6 +21,7 @@
 #include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
 #include "xrr_rpc_join.h"                 // character select / transition notice / difficulty
 #include "xrr_rpc_pda.h"                  // task / quest / stat / ranking / pda senders
+#include "xrr_rpc_world.h"                // interact / door / radio / emission / time / weather senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
@@ -423,7 +424,7 @@ static const char* lua_players_nearest_in_range_xz(XrrPlayersFacade*, float x, f
 
 static void lua_players_send_peer_screen_msg(XrrPlayersFacade*, pcstr netid_str, int kind, pcstr arg)
 {
-    M()->rpc_peer_screen_msg(xrr_str_to_u64(netid_str), static_cast<u8>(kind), arg);
+    xrr_world_send_peer_screen_msg(M(), xrr_str_to_u64(netid_str), static_cast<u8>(kind), arg);
 }
 
 static pcstr lua_players_get_peer_faction(XrrPlayersFacade*, pcstr nickname)
@@ -853,46 +854,46 @@ static void lua_alife_send_rf_bind(XrrAlifeFacade*, pcstr blob, u32 blob_len)
 
 // ─── XrrWorld wrappers ───────────────────────────────────────────────
 static void lua_world_send_interact(XrrWorldFacade*, u16 obj_id, u8 type, bool state)
-{ M()->rpc_interact(obj_id, type, state); }
+{ xrr_world_send_interact(M(), obj_id, type, state); }
 
 static void lua_world_send_use_intent(XrrWorldFacade*, pcstr verb, u16 obj_id, u8 state, pcstr args)
-{ M()->rpc_use_intent(verb ? verb : "", obj_id, state, args ? args : ""); }
+{ xrr_world_send_use_intent(M(), verb ? verb : "", obj_id, state, args ? args : ""); }
 
 static void lua_world_send_door_state(XrrWorldFacade*, u16 obj_id, pcstr section)
-{ M()->rpc_door_state(obj_id, section ? section : ""); }
+{ xrr_world_send_door_state(M(), obj_id, section ? section : ""); }
 
 static void lua_world_send_radio_channel_state(XrrWorldFacade*, u32 channel, u32 kind, pcstr name)
-{ M()->rpc_radio_channel_state(static_cast<u8>(channel), static_cast<u8>(kind), name ? name : ""); }
+{ xrr_world_send_radio_channel_state(M(), static_cast<u8>(channel), static_cast<u8>(kind), name ? name : ""); }
 
 static void lua_world_send_emission_psy(XrrWorldFacade*, bool is_psy, bool active,
                                         u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s,
                                         u32 delta, u32 ay, u32 amo, u32 ad, u32 ah, u32 ami, u32 as)
-{ M()->rpc_emission_psy(is_psy, active, y, mo, d, h, mi, s, delta, ay, amo, ad, ah, ami, as); }
+{ xrr_world_send_emission_psy(M(), is_psy, active, y, mo, d, h, mi, s, delta, ay, amo, ad, ah, ami, as); }
 
 static void lua_world_send_anomaly_zones(XrrWorldFacade*)
-{ M()->rpc_anomaly_zones_sync(); }
+{ xrr_world_send_anomaly_zones_sync(M()); }
 
 static void lua_world_send_artifact_paths(XrrWorldFacade*)
 { M()->rpc_artifact_paths_sync(); }
 
 static void lua_world_send_pulse_anomaly(XrrWorldFacade*, pcstr level, float x, float y, float z)
-{ M()->rpc_pulse_anomaly(level ? level : "", x, y, z); }
+{ xrr_world_send_pulse_anomaly(M(), level ? level : "", x, y, z); }
 
 // UI half of the in-flight guard: Cond_Move vetoes a click with no answer yet.
 static bool lua_world_item_intent_pending(XrrWorldFacade*, u32 local_id)
 { return xrr_intent_inflight(static_cast<u16>(local_id)); }
 
 static void lua_world_send_weather_changed(XrrWorldFacade*, bool changed)
-{ M()->rpc_weather_changed(changed); }
+{ xrr_world_send_weather_changed(M(), changed); }
 
 static void lua_world_send_hud_timer(XrrWorldFacade*, u8 action, pcstr timer_id,
                                      pcstr string_id, u8 type, u32 value_ms)
-{ M()->rpc_hud_timer(action, timer_id ? timer_id : "", string_id ? string_id : "",
-                     type, value_ms); }
+{ xrr_world_send_hud_timer(M(), action, timer_id ? timer_id : "", string_id ? string_id : "",
+                           type, value_ms); }
 
 static void lua_world_send_world_effector(XrrWorldFacade*, u8 kind, pcstr name,
                                           u16 id, u8 loop, float param)
-{ M()->rpc_world_effector(kind, name ? name : "", id, loop, param); }
+{ xrr_world_send_effector(M(), kind, name ? name : "", id, loop, param); }
 
 static void lua_world_send_peer_stash_deploy(XrrWorldFacade*, pcstr section,
     float x, float y, float z, u32 lvid, u16 gvid, pcstr hint, pcstr spot_type, pcstr item_section)
@@ -901,7 +902,7 @@ static void lua_world_send_peer_stash_deploy(XrrWorldFacade*, pcstr section,
 // ── Mines sync (txr_mines.plant_bomb forwarding) ────────────────────────────
 static void lua_world_send_peer_mine_plant(XrrWorldFacade*, pcstr section, u8 mode, u8 delay,
                                            float x, float y, float z, u32 lvid, u16 gvid)
-{ M()->rpc_peer_mine_plant(section, mode, delay, x, y, z, lvid, gvid); }
+{ xrr_world_send_mine_plant(M(), section, mode, delay, x, y, z, lvid, gvid); }
 
 // Host: tag a just-planted mine, before it onlines, so its _blow entity syncs
 // through the world-item channel. Level-static explosives stay excluded.

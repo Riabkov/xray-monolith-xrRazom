@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_net_rpc.h"
+#include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 
 // ── NPC sound send ───────────────────────────────────────────────────────────
@@ -21,5 +23,11 @@ void xrr_on_npc_sound_play(pcstr sound_name, float x, float y, float z, u16 obje
     if (!mgr->has_active_peers())      return;
     if (!sound_name || !sound_name[0]) return;
 
-    mgr->rpc_custom_sound(sound_name, Fvector{x, y, z}, object_id);
+    XrrWriter w;
+    w.w_str(sound_name);
+    w.w_f32(x);
+    w.w_f32(y);
+    w.w_f32(z);
+    w.w_u32(object_id);
+    mgr->send_rpc_all(XrrMsgType::SOUND, w.buf);
 }

@@ -11,14 +11,12 @@
 #include "../sync/xrr_world_items.h"
 #include "../sync/xrr_item_snapshot.h"
 #include "../sync/xrr_item_se_data.h"
-#include "../sync/xrr_news_i18n.h"
 #include "../player/xrr_player_sync.h"  // xrr_enqueue_parts_resync / xrr_tick_pending_parts_resync decls
 #include "Level.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
-#include "alife_time_manager.h"
 #include "xrServer_Objects_ALife.h"  // CSE_ALifeObject::flCanSave (ground-drop save exclusion)
 #include "xrServer_Objects_ALife_Items.h"  // CSE_ALifeItemPDA::m_original_owner (own system PDA)
 #include "inventory_item.h"
@@ -160,52 +158,6 @@ void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& paylo
         send_rpc_all_except(originator, type, payload);
     else if (m_link.is_peer_connected())
         m_rpc.send_reliable(m_link.host_conn(), type, payload);
-}
-
-// ── Outbound: game events ─────────────────────────────────────────────────────
-
-void XrrNetManager::rpc_interact(u16 obj_id, u8 type, bool state)
-{
-    XrrWriter w;
-    w.w_u32(obj_id);
-    w.w_u8(type);
-    w.w_bool(state);
-    send_up_or_fanout(XrrMsgType::INTERACT, w.buf);
-}
-
-// WORLD_USE_INTENT — peer → host use-verb envelope; the verb string routes
-// through the host-side registry in xrr_use_intent.script (see xrr_net_rpc.h).
-void XrrNetManager::rpc_use_intent(pcstr verb, u16 obj_id, u8 state, pcstr args)
-{
-    XrrWriter w;
-    w.w_str(verb ? verb : "");
-    w.w_u32(obj_id);
-    w.w_u8(state);
-    w.w_str(args ? args : "");
-    Msg("[xrRazom][use] → verb=%s obj=%u state=%u", verb ? verb : "", obj_id, state);
-    send_to_host_reliable(XrrMsgType::WORLD_USE_INTENT, w.buf);
-}
-
-// Runtime door state — carries the active xr_logic section name (not a bool); the
-// receiver re-runs switch_to_section so st.closed/active_section stay authoritative
-// and the door physics never welds shut out-of-band. See DOOR_STATE in xrr_net_rpc.h.
-void XrrNetManager::rpc_door_state(u16 obj_id, pcstr section)
-{
-    XrrWriter w;
-    w.w_u32(obj_id);
-    w.w_str(section ? section : "");
-    send_up_or_fanout(XrrMsgType::DOOR_STATE, w.buf);
-}
-
-// Zone FM channel clock — one transition (see RADIO_CHANNEL_STATE).
-void XrrNetManager::rpc_radio_channel_state(u8 channel, u8 kind, pcstr name)
-{
-    if (!name || !*name) return;
-    XrrWriter w;
-    w.w_u8(channel);
-    w.w_u8(kind);
-    w.w_str(name);
-    send_rpc_all(XrrMsgType::RADIO_CHANNEL_STATE, w.buf);
 }
 
 // ── Peer progress / statistics persistence ──────────────────────────────────
@@ -422,68 +374,6 @@ void XrrNetManager::rpc_disguise_restore(u64 peer_netid, pcstr community)
     send_rpc_to(peer_netid, XrrMsgType::DISGUISE_RESTORE, w.buf);
 }
 
-void XrrNetManager::rpc_emission_psy(bool is_psy, bool active, u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s,
-                                     u32 delta, u32 ay, u32 amo, u32 ad, u32 ah, u32 ami, u32 as)
-{
-    // Two independent halves: inited_time anchor (y..s) resumes a running emission
-    // at the host's phase; schedule (delta + last_*_time anchor ay..as) is the
-    // countdown to the next one, ships even at rest (ay==0 = no schedule).
-    // Components only, no clock arithmetic — generate_time() rejects negative offsets.
-    XrrWriter w;
-    w.w_bool(is_psy);
-    w.w_bool(active);
-    w.w_u16(static_cast<u16>(y));
-    w.w_u8(static_cast<u8>(mo));
-    w.w_u8(static_cast<u8>(d));
-    w.w_u8(static_cast<u8>(h));
-    w.w_u8(static_cast<u8>(mi));
-    w.w_u8(static_cast<u8>(s));
-    w.w_u32(delta);
-    w.w_u16(static_cast<u16>(ay));
-    w.w_u8(static_cast<u8>(amo));
-    w.w_u8(static_cast<u8>(ad));
-    w.w_u8(static_cast<u8>(ah));
-    w.w_u8(static_cast<u8>(ami));
-    w.w_u8(static_cast<u8>(as));
-    send_rpc_all(XrrMsgType::EMISSION, w.buf);
-}
-
-void XrrNetManager::rpc_anomaly_zones_sync()
-{
-    if (!m_is_host || m_players.peers().empty()) return;
-    lua_State* const L = lua_state();
-    if (!L) return;
-
-    if (!xrr_lua_collect_table(L, "xrr_collect_anomaly_zone_states",
-                               "rpc_anomaly_zones_sync: xrr_collect_anomaly_zone_states()"))
-        return;
-
-    int idx = 1;
-
-    lua_rawgeti(L, -1, idx++);
-    const u16 zone_count = static_cast<u16>(lua_tointeger(L, -1));
-    lua_pop(L, 1);
-
-    XrrWriter w;
-    w.w_u16(zone_count);
-
-    for (u16 i = 0; i < zone_count; ++i)
-    {
-        lua_rawgeti(L, -1, idx++);
-        w.w_u16(static_cast<u16>(lua_tointeger(L, -1)));
-        lua_pop(L, 1);
-
-        lua_rawgeti(L, -1, idx++);
-        w.w_u8(static_cast<u8>(lua_tointeger(L, -1)));
-        lua_pop(L, 1);
-    }
-
-    lua_pop(L, 1);  // result table
-
-    send_rpc_all(XrrMsgType::ANOMALY_ZONES_SYNC, w.buf);
-    Msg("[xrRazom] AnomalyZonesSync broadcast: %d zones", zone_count);
-}
-
 void XrrNetManager::rpc_artifact_paths_sync()
 {
     if (!m_is_host || m_players.peers().empty()) return;
@@ -530,49 +420,6 @@ void XrrNetManager::rpc_artifact_paths_sync()
     lua_pop(L, 1);  // result table
 
     send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
-}
-
-void XrrNetManager::rpc_custom_sound(pcstr name, const Fvector& pos, u16 se_id)
-{
-    XrrWriter w;
-    w.w_str(name);
-    w.w_f32(pos.x);
-    w.w_f32(pos.y);
-    w.w_f32(pos.z);
-    w.w_u32(se_id);
-    send_rpc_all(XrrMsgType::SOUND, w.buf);
-}
-
-void XrrNetManager::rpc_time_changed()
-{
-    const CALifeSimulator* alife = ai().get_alife();
-    if (!alife) return;
-
-    XrrWriter w;
-    w.w_u64(alife->time_manager().game_time());
-    w.w_f32(alife->time_manager().time_factor());
-    send_rpc_all(XrrMsgType::TIME_SYNC, w.buf);
-}
-
-void XrrNetManager::rpc_weather_changed(bool changed)
-{
-    LPCSTR weather_name = *g_pGamePersistent->Environment().GetWeather();
-    XrrWriter w;
-    w.w_bool(changed);
-    w.w_str(weather_name ? weather_name : "");
-    send_rpc_all(XrrMsgType::WEATHER_SYNC, w.buf);
-}
-
-void XrrNetManager::rpc_pulse_anomaly(pcstr level, float x, float y, float z,
-                                       HSteamNetConnection originator)
-{
-    if (!level || !*level) return;
-    XrrWriter w;
-    w.w_str(level);
-    w.w_f32(x);
-    w.w_f32(y);
-    w.w_f32(z);
-    route_any_to_any(XrrMsgType::PULSE_ANOMALY, w.buf, originator);
 }
 
 void XrrNetManager::rpc_player_item_drop(const XrrItemSnapshot& snap, float x, float y,
@@ -1321,67 +1168,6 @@ void xrr_on_alife_actor_item_release(u16 item_id, u16 parent_id)
     }
 }
 
-// ── PDA notification broadcast ───────────────────────────────────────────────
-
-void XrrNetManager::rpc_game_news(const xr_vector<XrrNewsPart>& caption_parts,
-                                  const xr_vector<XrrNewsPart>& text_parts,
-                                  pcstr texture,
-                                  u32 delay, u32 show_time, u8 type,
-                                  pcstr sound)
-{
-    if (!is_host()) return;
-    XrrWriter w;
-    XrrNewsI18n::write_parts(w, caption_parts);
-    XrrNewsI18n::write_parts(w, text_parts);
-    w.w_str(texture);
-    w.w_u32(delay);
-    w.w_u32(show_time);
-    w.w_u8(type);
-    w.w_str(sound ? sound : "");
-    send_rpc_all(XrrMsgType::GAME_NEWS, w.buf);
-}
-
-void XrrNetManager::rpc_hud_timer(u8 action, pcstr timer_id, pcstr string_id,
-                                  u8 type, u32 value_ms)
-{
-    if (!is_host()) return;
-    XrrWriter w;
-    w.w_u8(action);
-    w.w_str(timer_id ? timer_id : "");
-    w.w_str(string_id ? string_id : "");
-    w.w_u8(type);
-    w.w_u32(value_ms);
-    send_rpc_all(XrrMsgType::WORLD_HUD_TIMER, w.buf);
-}
-
-void XrrNetManager::rpc_world_effector(u8 kind, pcstr name, u16 id, u8 loop, float param)
-{
-    if (!is_host()) return;
-    XrrWriter w;
-    w.w_u8(kind);
-    w.w_str(name ? name : "");
-    w.w_u16(id);
-    w.w_u8(loop);
-    w.w_f32(param);
-    send_rpc_all(XrrMsgType::WORLD_EFFECTOR, w.buf);
-}
-
-// ── Mines sync (txr_mines.plant_bomb forwarding) ────────────────────────────
-
-void XrrNetManager::rpc_peer_mine_plant(pcstr section, u8 mode, u8 delay,
-                                        float x, float y, float z, u32 lvid, u16 gvid)
-{
-    if (is_host()) return;   // peer-only forward to the host authority
-    XrrWriter w;
-    w.w_str(section ? section : "");
-    w.w_u8(mode);
-    w.w_u8(delay);
-    w.w_f32(x); w.w_f32(y); w.w_f32(z);
-    w.w_u32(lvid);
-    w.w_u16(gvid);
-    send_to_host_reliable(XrrMsgType::PEER_MINE_PLANT, w.buf);
-}
-
 // ── Sleep coordination (5m proximity gate + host-authoritative time skip) ──
 
 void XrrNetManager::rpc_sleep_request(u8 hours)
@@ -1398,24 +1184,6 @@ void XrrNetManager::rpc_sleep_begin(u8 hours)
     XrrWriter w;
     w.w_u8(hours);
     send_rpc_all(XrrMsgType::SLEEP_BEGIN, w.buf);
-}
-
-void XrrNetManager::rpc_time_advance_request(u16 minutes, u8 reason)
-{
-    if (is_host()) return;   // peer-only request to the host authority
-    XrrWriter w;
-    w.w_u16(minutes);
-    w.w_u8(reason);
-    send_to_host_reliable(XrrMsgType::TIME_ADVANCE_REQUEST, w.buf);
-}
-
-void XrrNetManager::rpc_peer_screen_msg(u64 target_netid, u8 kind, pcstr arg)
-{
-    if (!is_host()) return;
-    XrrWriter w;
-    w.w_u8(kind);
-    w.w_str(arg ? arg : "");
-    send_rpc_to(target_netid, XrrMsgType::PEER_SCREEN_MSG, w.buf);
 }
 
 // ── Peer-delegated save/load ────────────────────────────────────────────────

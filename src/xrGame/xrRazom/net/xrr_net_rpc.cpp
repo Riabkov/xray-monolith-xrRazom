@@ -29,6 +29,7 @@
 #include "xrr_rpc_player_sync.h" // dispatch + PEER_ANIM / MONEY_TRANSFER senders
 #include "xrr_rpc_join.h"        // dispatch + character select / transition notice / difficulty
 #include "xrr_rpc_pda.h"         // dispatch + task / quest / stat / ranking / pda senders
+#include "xrr_rpc_world.h"       // dispatch + interact / door / time / weather / effector senders
 #include "xrr_net_manager.h"
 #include "ai_space.h"        // ai().get_alife() — join-flow readiness gate
 #include "alife_simulator.h"
@@ -42,8 +43,6 @@
 
 // Domain handlers (defined in xrr_rpc_*.cpp)
 bool xrr_dispatch_alife_msg       (lua_State* L, XrrMsgType type, XrrReader& rd);
-bool xrr_dispatch_world_msg       (lua_State* L, XrrMsgType type, XrrReader& rd,
-                                   HSteamNetConnection sender, const xr_vector<u8>& raw);
 // ITEM_INTENT per-op handlers (op byte consumed by dispatch_typed below)
 void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender);

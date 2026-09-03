@@ -3,6 +3,7 @@
 #include "xrr_net_manager.h"
 #include "xrr_host_transition.h"
 #include "xrr_rpc_join.h"           // TRANSITION_PENDING notice pair
+#include "xrr_rpc_world.h"          // PEER_SCREEN_MSG (transition refusal notice)
 #include "xrr_rpc_monster_ability.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
@@ -898,7 +899,7 @@ bool XrrNetManager::handle_peer_level_request(u16 gvid, u32 lvid,
             waiting_nick.c_str());
         const u64 requester_netid = m_players.netid_by_conn(requester);
         if (requester_netid)
-            rpc_peer_screen_msg(requester_netid, 2, waiting_nick.c_str());
+            xrr_world_send_peer_screen_msg(this, requester_netid, 2, waiting_nick.c_str());
         return false;
     }
 

@@ -90,23 +90,7 @@ public:
     void request_session_reset() { m_pending_session_reset = true; }
 
     // Lua API — RPC outbound
-    void rpc_interact(u16 obj_id, u8 type, bool state);
-    void rpc_use_intent(pcstr verb, u16 obj_id, u8 state, pcstr args);
-    void rpc_door_state(u16 obj_id, pcstr section);
-    void rpc_radio_channel_state(u8 channel, u8 kind, pcstr name);
-    void rpc_emission_psy(bool is_psy, bool active, u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s,
-                          u32 delta, u32 ay, u32 amo, u32 ad, u32 ah, u32 ami, u32 as);
-    void rpc_anomaly_zones_sync();
     void rpc_artifact_paths_sync();
-    void rpc_custom_sound(pcstr name, const Fvector& pos, u16 se_id);
-    void rpc_time_changed();
-    void rpc_weather_changed(bool changed);
-    // "The Pulse" sky-thunderbolt strike (anomaly domain); same fan-out as the
-    // info-portion delta. Recipients replay it locally (level + proximity gated
-    // in Lua), so there is no reflexive guard — a replayed pulse is not
-    // re-announced.
-    void rpc_pulse_anomaly(pcstr level, float x, float y, float z,
-                           HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
     // Both addressed by the shared id; ITEM_INTENT ops DROP / TAKE_GROUND in
     // xrr_net_rpc.h. shared_id 0 is a retired key (the host's fuzzy arm is
     // deleted) — always pass the real id.
@@ -578,41 +562,10 @@ public:
     void    route_any_to_any(XrrMsgType type, const xr_vector<u8>& payload,
                              HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
 
-    // PDA notification broadcast — host → all peers. Caption/text travel as
-    // string-table parts lists so peers rebuild them in their own locale
-    // (sync/xrr_news_i18n.h).
-    void    rpc_game_news(const xr_vector<XrrNewsPart>& caption_parts,
-                          const xr_vector<XrrNewsPart>& text_parts,
-                          pcstr texture,
-                          u32 delay, u32 show_time, u8 type,
-                          pcstr sound = "");
-
-    // Host → one peer: generic screen message, composed peer-side from a kind and
-    // an opaque argument (see PEER_SCREEN_MSG). kind 0 = warfare auto-capture
-    // (arg = raw smart name), kind 1 = host refused a delegated save (arg unused),
-    // kind 2 = host refused a transition request (arg = the still-loading nick).
-    void    rpc_peer_screen_msg(u64 target_netid, u8 kind, pcstr arg);
-
-    // Cosmetic sr_timer HUD mirror — host → all peers (see WORLD_HUD_TIMER).
-    void    rpc_hud_timer(u8 action, pcstr timer_id, pcstr string_id,
-                          u8 type, u32 value_ms);
-
-    // Cosmetic effector mirror — host → all peers (see WORLD_EFFECTOR).
-    void    rpc_world_effector(u8 kind, pcstr name, u16 id, u8 loop, float param);
-
-    // Mines sync — peer→host plant forward (PEER_MINE_PLANT). Self-gating
-    // (no-op on the host).
-    void    rpc_peer_mine_plant(pcstr section, u8 mode, u8 delay,
-                                float x, float y, float z, u32 lvid, u16 gvid);
-
     // Sleep coordination — peer→host request (SLEEP_REQUEST), host→all begin
     // (SLEEP_BEGIN). Self-gating.
     void    rpc_sleep_request(u8 hours);
     void    rpc_sleep_begin(u8 hours);
-
-    // Peer → host: forward a peer action's time cost to the shared clock
-    // (TIME_ADVANCE_REQUEST, reason = XrrTimeAdvanceReason). Self-gating.
-    void    rpc_time_advance_request(u16 minutes, u8 reason);
 
     // Peer-delegated save/load.
     void    send_peer_quicksave_request();

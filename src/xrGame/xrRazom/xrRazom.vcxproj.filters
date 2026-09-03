@@ -164,6 +164,9 @@
     <ClInclude Include="net\xrr_rpc_player_sync.h">
       <Filter>net</Filter>
     </ClInclude>
+    <ClInclude Include="net\xrr_rpc_world.h">
+      <Filter>net</Filter>
+    </ClInclude>
     <ClInclude Include="net\xrr_perf_probe.h">
       <Filter>net</Filter>
     </ClInclude>
