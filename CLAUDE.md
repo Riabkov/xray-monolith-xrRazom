@@ -216,6 +216,7 @@ Never use `lua_pushnumber(L, (lua_Number)netid)` or take a `double netid` parame
 | `XrrMirrors()` | `XrrMirrorsType` | facade → `MirrorRegistry` | Mirror NPC ID lookup |
 | `XrrAlife()` | `XrrAlifeType` | facade → `XrrNetManager` | Entity lifecycle, ID mapping, tasks |
 | `XrrWorld()` | `XrrWorldType` | facade → sync modules | Weather, anomalies, interactables, containers |
+| `XrrMcm()` | `XrrMcmType` | facade → `XrrMcmSync` | Host-authored MCM settings + the peer's overlay reads |
 
 There is no `_G.GameManager` global — scripts call `XrrNet()` (and the other accessors) directly.
 

@@ -145,14 +145,14 @@ end
 function push_authored(getter, path, key)
     local ok, v = pcall(getter, path)
     if not ok then return false end
-    local net = XrrNet()
+    local mcm = XrrMcm()
     local t = type(v)
     if t == "boolean" then
-        net:McmAuthoritySetBool(key, v)
+        mcm:AuthoritySetBool(key, v)
     elseif t == "number" then
-        net:McmAuthoritySetNumber(key, v)
+        mcm:AuthoritySetNumber(key, v)
     elseif t == "string" then
-        net:McmAuthoritySetString(key, v)
+        mcm:AuthoritySetString(key, v)
     else
         return false
     end
@@ -189,18 +189,18 @@ local function collect()
         end
     end
 
-    local net = XrrNet()
+    local mcm = XrrMcm()
     local dropped = 0
     for path in pairs(prev) do
         if not now[path] then
-            net:McmAuthorityRemove(path)
+            mcm:AuthorityRemove(path)
             dropped = dropped + 1
         end
     end
 
     _authored = now
     _collected = true
-    net:McmAuthorityFlush()
+    mcm:AuthorityFlush()
     log("[xrRazom] mcm authority: collected " .. n .. " keys (" .. skipped ..
         " skipped key_bind/cmd)" .. (dropped > 0 and (", " .. dropped .. " un-declared") or ""))
 end
@@ -215,7 +215,7 @@ local function on_mcm_option_change(changed)
         if _authored[id] and push(id) then n = n + 1 end
     end
     -- No session check: the flush knows whether there is one to send to.
-    if n > 0 then XrrNet():McmAuthorityFlush() end
+    if n > 0 then XrrMcm():AuthorityFlush() end
 end
 
 local function actor_on_update()
@@ -232,10 +232,10 @@ end
 local function should_lock(curr_tree, path)
     if not (XrrIsConnected and XrrIsConnected()) then return false end
     if not (path and curr_tree and curr_tree.gr) then return false end
-    local net = XrrNet()
+    local mcm = XrrMcm()
     for i = 1, #curr_tree.gr do
         local id = curr_tree.gr[i].id
-        if id and net:McmOverlayTag(path .. "/" .. id) >= 0 then return true end
+        if id and mcm:OverlayTag(path .. "/" .. id) >= 0 then return true end
     end
     return false
 end

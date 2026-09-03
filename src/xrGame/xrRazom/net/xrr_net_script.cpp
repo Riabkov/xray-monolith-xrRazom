@@ -133,27 +133,6 @@ static void   lua_SendRouteOpened(XrrNetManager* m, pcstr map1, pcstr map2)
 static void   lua_SendEncyclopediaUnlocked(XrrNetManager* m, pcstr section)
                                                   { XrrEncyclopediaSync::send_unlocked(m, section); }
 
-// Host-authored MCM configuration: Set*/Remove author, Flush ships everything
-// touched since the last call, McmOverlay* is the peer's read half.
-static void   lua_McmAuthoritySetBool  (XrrNetManager*, pcstr path, bool v)
-                                                  { XrrMcmSync::set_bool(path, v); }
-static void   lua_McmAuthoritySetNumber(XrrNetManager*, pcstr path, double v)
-                                                  { XrrMcmSync::set_number(path, v); }
-static void   lua_McmAuthoritySetString(XrrNetManager*, pcstr path, pcstr v)
-                                                  { XrrMcmSync::set_string(path, v); }
-static void   lua_McmAuthorityRemove   (XrrNetManager*, pcstr path)
-                                                  { XrrMcmSync::remove(path); }
-static void   lua_McmAuthorityFlush    (XrrNetManager*)
-                                                  { XrrMcmSync::flush(); }
-static int    lua_McmOverlayTag        (XrrNetManager*, pcstr path)
-                                                  { return XrrMcmSync::overlay_tag(path); }
-static bool   lua_McmOverlayBool       (XrrNetManager*, pcstr path)
-                                                  { return XrrMcmSync::overlay_bool(path); }
-static double lua_McmOverlayNumber     (XrrNetManager*, pcstr path)
-                                                  { return XrrMcmSync::overlay_number(path); }
-static pcstr  lua_McmOverlayString     (XrrNetManager*, pcstr path)
-                                                  { return XrrMcmSync::overlay_string(path); }
-
 // Every u64 surfaced to Lua goes as a decimal string — lua_Number is a double
 // and truncates 64-bit IDs at 53 bits. The static buf is safe: luabind copies
 // const char* into a Lua string before returning.
@@ -170,16 +149,42 @@ struct XrrPlayersFacade {};
 struct XrrMirrorsFacade {};
 struct XrrAlifeFacade   {};
 struct XrrWorldFacade   {};
+struct XrrMcmFacade     {};
 
 static XrrPlayersFacade s_players;
 static XrrMirrorsFacade s_mirrors;
 static XrrAlifeFacade   s_alife;
 static XrrWorldFacade   s_world;
+static XrrMcmFacade     s_mcm;
 
 static XrrPlayersFacade* lua_XrrPlayers() { return &s_players; }
 static XrrMirrorsFacade* lua_XrrMirrors() { return &s_mirrors; }
 static XrrAlifeFacade*   lua_XrrAlife()   { return &s_alife; }
 static XrrWorldFacade*   lua_XrrWorld()   { return &s_world; }
+static XrrMcmFacade*     lua_XrrMcm()     { return &s_mcm; }
+
+// ─── XrrMcm wrappers ──────────────────────────────────────────────────
+// Host-authored MCM configuration: Authority* author the map, Flush ships
+// everything touched since the last call, Overlay* is the peer's read half. The
+// state is XrrMcmSync's own namespace, never the manager's — see xrr_mcm_sync.h.
+static void   lua_mcm_authority_set_bool  (XrrMcmFacade*, pcstr path, bool v)
+                                                  { XrrMcmSync::set_bool(path, v); }
+static void   lua_mcm_authority_set_number(XrrMcmFacade*, pcstr path, double v)
+                                                  { XrrMcmSync::set_number(path, v); }
+static void   lua_mcm_authority_set_string(XrrMcmFacade*, pcstr path, pcstr v)
+                                                  { XrrMcmSync::set_string(path, v); }
+static void   lua_mcm_authority_remove    (XrrMcmFacade*, pcstr path)
+                                                  { XrrMcmSync::remove(path); }
+static void   lua_mcm_authority_flush     (XrrMcmFacade*)
+                                                  { XrrMcmSync::flush(); }
+static int    lua_mcm_overlay_tag         (XrrMcmFacade*, pcstr path)
+                                                  { return XrrMcmSync::overlay_tag(path); }
+static bool   lua_mcm_overlay_bool        (XrrMcmFacade*, pcstr path)
+                                                  { return XrrMcmSync::overlay_bool(path); }
+static double lua_mcm_overlay_number      (XrrMcmFacade*, pcstr path)
+                                                  { return XrrMcmSync::overlay_number(path); }
+static pcstr  lua_mcm_overlay_string      (XrrMcmFacade*, pcstr path)
+                                                  { return XrrMcmSync::overlay_string(path); }
 
 // ─── XrrPlayers wrappers ──────────────────────────────────────────────
 static void lua_players_spawn_proxy(XrrPlayersFacade*, pcstr peer_netid_str, pcstr nickname,
@@ -1085,16 +1090,7 @@ void XrrNetManager::script_register(lua_State* L)
             .def("SendRouteOpened",             &lua_SendRouteOpened)
             .def("SendEncyclopediaUnlocked",    &lua_SendEncyclopediaUnlocked)
             .def("SetLocalStatsBlob",           &lua_set_local_stats_blob)
-            .def("SetLocalConditionBlob",       &lua_set_local_condition_blob)
-            .def("McmAuthoritySetBool",         &lua_McmAuthoritySetBool)
-            .def("McmAuthoritySetNumber",       &lua_McmAuthoritySetNumber)
-            .def("McmAuthoritySetString",       &lua_McmAuthoritySetString)
-            .def("McmAuthorityRemove",          &lua_McmAuthorityRemove)
-            .def("McmAuthorityFlush",           &lua_McmAuthorityFlush)
-            .def("McmOverlayTag",               &lua_McmOverlayTag)
-            .def("McmOverlayBool",              &lua_McmOverlayBool)
-            .def("McmOverlayNumber",            &lua_McmOverlayNumber)
-            .def("McmOverlayString",            &lua_McmOverlayString),
+            .def("SetLocalConditionBlob",       &lua_set_local_condition_blob),
 
         // ── XrrPlayers() — player proxy / peer data / animation ──────
         class_<XrrPlayersFacade>("XrrPlayersType")
@@ -1227,12 +1223,25 @@ void XrrNetManager::script_register(lua_State* L)
             .def("SendMutantLootClose",      &lua_world_send_mutant_loot_close)
             .def("SendMutantLootedEdge",     &lua_world_send_mutant_looted_edge),
 
+        // ── XrrMcm() — host-authored MCM settings ────────────────────
+        class_<XrrMcmFacade>("XrrMcmType")
+            .def("AuthoritySetBool",   &lua_mcm_authority_set_bool)
+            .def("AuthoritySetNumber", &lua_mcm_authority_set_number)
+            .def("AuthoritySetString", &lua_mcm_authority_set_string)
+            .def("AuthorityRemove",    &lua_mcm_authority_remove)
+            .def("AuthorityFlush",     &lua_mcm_authority_flush)
+            .def("OverlayTag",         &lua_mcm_overlay_tag)
+            .def("OverlayBool",        &lua_mcm_overlay_bool)
+            .def("OverlayNumber",      &lua_mcm_overlay_number)
+            .def("OverlayString",      &lua_mcm_overlay_string),
+
         // ── Global accessors ─────────────────────────────────────────
         def("XrrNet",     &lua_XrrNet),
         def("XrrPlayers", &lua_XrrPlayers),
         def("XrrMirrors", &lua_XrrMirrors),
         def("XrrAlife",   &lua_XrrAlife),
         def("XrrWorld",   &lua_XrrWorld),
+        def("XrrMcm",     &lua_XrrMcm),
         // xrr_release_direct is the ungated alias, for peer-local entities.
         def("xrr_force_destroy_object",       &lua_gated_force_destroy_object),
         def("xrr_release_entity",             &lua_gated_release_entity),
