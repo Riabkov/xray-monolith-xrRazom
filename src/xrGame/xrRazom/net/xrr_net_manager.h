@@ -127,16 +127,6 @@ public:
     // re-announced.
     void rpc_pulse_anomaly(pcstr level, float x, float y, float z,
                            HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Co-op ping/tag (PLAYER_TAG, see xrr_net_rpc.h).  Same fan-out as
-    // PULSE_ANOMALY: on host broadcasts to all peers except originator, on peer
-    // sends to host.  The payload is pre-built by xrr_tag_sync.cpp (place /
-    // remove share one message; this just routes the bytes).
-    void rpc_player_tag(const xr_vector<u8>& payload,
-                        HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Co-op text chat (PLAYER_CHAT, see xrr_net_rpc.h).  Same fan-out as
-    // PLAYER_TAG; payload is pre-built by xrr_chat.cpp.
-    void rpc_player_chat(const xr_vector<u8>& payload,
-                         HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
     // Both addressed by the shared id; ITEM_INTENT ops DROP / TAKE_GROUND in
     // xrr_net_rpc.h. shared_id 0 is a retired key (the host's fuzzy arm is
     // deleted) — always pass the real id.
@@ -185,12 +175,6 @@ public:
     // — recipient takes the transfer-failed fallback path and spawns its own
     // copy, reporting back via ITEM_INTENT ADD. Empty nick = quiet grant.
     void send_gift_section_to_peer(u64 target_netid, pcstr section, float condition);
-
-    // ── Player-to-player money transfer (MONEY_TRANSFER) ─────────────────────
-    // Clamps to the local balance, deducts, then sends; returns what was
-    // actually sent, 0 = nothing happened. A host caller verifies the target's
-    // connection BEFORE deducting: its own sends have no refund leg.
-    u32  send_money_transfer(u64 target_netid, u32 amount);
 
     // The gift no longer states its own ITEM_MOVE: broadcast_item_move (the
     // ownership seam) does the per-recipient dest-self rewrite itself (the

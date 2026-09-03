@@ -92,7 +92,7 @@ void xrr_chat_send(const char* text)
     w.w_u64(mgr->is_host() ? 0 : mgr->get_my_snetid());
     w.w_str(nick);
     w.w_str(clamped);
-    mgr->rpc_player_chat(w.buf);
+    mgr->route_any_to_any(XrrMsgType::PLAYER_CHAT, w.buf);
 }
 
 bool xrr_chat_apply_wire(XrrReader& rd)

@@ -2,7 +2,9 @@
 #include "pch_script.h"
 #include "xrr_net_rpc.h"
 #include "xrr_net_manager.h"
+#include "xrr_rpc_player_sync.h"
 #include "../core/xrr_buf.h"
+#include "../player/xrr_player_manager.h"   // PeerInfo scan in the money sender
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../player/xrr_peer_avatar.h"
@@ -1044,8 +1046,64 @@ static void handle_peer_push(XrrReader& rd)
 
 // ── MONEY_TRANSFER ───────────────────────────────────────────────────────────
 // Receive/relay/refund half — sender already clamped and deducted (see
-// send_money_transfer). Host credits its own actor when it's the target,
-// else relays; a missing target gets amount back as kind=refund.
+// xrr_player_send_money_transfer). Host credits its own actor when it's the
+// target, else relays; a missing target gets amount back as kind=refund.
+
+u32 xrr_player_send_money_transfer(XrrNetManager* mgr, u64 target_netid, u32 amount)
+{
+    if (!mgr->is_session_active() || !g_pGameLevel) return 0;
+    if (amount == 0) return 0;
+
+    CActor* actor = smart_cast<CActor*>(Level().CurrentEntity());
+    if (!actor) return 0;
+
+    const u32 have = actor->get_money();
+    if (have == 0) return 0;
+    if (amount > have) amount = have;   // overdraft sends everything
+
+    if (mgr->is_host())
+    {
+        // No refund leg exists for the host's own sends — verify the target's
+        // connection BEFORE deducting.
+        if (target_netid == 0 || target_netid == mgr->get_my_snetid())
+        {
+            Msg("![xrRazom][money] host send-to-self ignored");
+            return 0;
+        }
+        const XrrPlayerManager::PeerInfo* target = nullptr;
+        for (const auto& p : mgr->get_player_manager()->peers())
+            if (p.netid == target_netid) { target = &p; break; }
+        if (!target)
+        {
+            Msg("![xrRazom][money] send: peer %llu not connected — nothing sent", target_netid);
+            return 0;
+        }
+
+        actor->set_money(have - amount, true);
+
+        XrrWriter w;
+        w.w_u8(XRR_MONEY_SEND);
+        w.w_u64(0);                 // sender_netid: 0 = host
+        w.w_u64(target_netid);
+        w.w_str(mgr->get_nickname());
+        w.w_u32(amount);
+        mgr->send_rpc_to_conn(target->conn, XrrMsgType::MONEY_TRANSFER, w.buf);
+        Msg("[xrRazom][money] sent %u to peer %llu (host sender)", amount, target_netid);
+        return amount;
+    }
+
+    actor->set_money(have - amount, true);
+
+    XrrWriter w;
+    w.w_u8(XRR_MONEY_SEND);
+    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(target_netid);
+    w.w_str(mgr->get_nickname());
+    w.w_u32(amount);
+    mgr->send_to_host_reliable(XrrMsgType::MONEY_TRANSFER, w.buf);
+    Msg("[xrRazom][money] sent %u to %llu (via host)", amount, target_netid);
+    return amount;
+}
 
 static void credit_local_actor_money(u32 amount)
 {

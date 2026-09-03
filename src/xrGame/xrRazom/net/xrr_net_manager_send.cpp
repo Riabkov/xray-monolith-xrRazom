@@ -974,20 +974,6 @@ void XrrNetManager::rpc_pulse_anomaly(pcstr level, float x, float y, float z,
     route_any_to_any(XrrMsgType::PULSE_ANOMALY, w.buf, originator);
 }
 
-void XrrNetManager::rpc_player_tag(const xr_vector<u8>& payload,
-                                   HSteamNetConnection originator)
-{
-    if (payload.empty()) return;
-    route_any_to_any(XrrMsgType::PLAYER_TAG, payload, originator);
-}
-
-void XrrNetManager::rpc_player_chat(const xr_vector<u8>& payload,
-                                    HSteamNetConnection originator)
-{
-    if (payload.empty()) return;
-    route_any_to_any(XrrMsgType::PLAYER_CHAT, payload, originator);
-}
-
 void XrrNetManager::rpc_player_item_drop(const XrrItemSnapshot& snap, float x, float y,
                                           float z, u32 lvid, u16 gvid, u32 shared_id)
 {
@@ -2037,65 +2023,4 @@ void XrrNetManager::send_gift_section_to_peer(u64 target_netid, pcstr section, f
     snap.write(w);
     send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
     Msg("[xrRazom][use] gift-section %s cond=%.2f -> %llu", section, condition, target_netid);
-}
-
-// ── Player-to-player money transfer (MONEY_TRANSFER) ─────────────────────────
-// Sender side. Money is per-machine authoritative, so clamp + deduct happen
-// here and the wire only carries the delta; the receive/relay/refund half
-// lives in xrr_rpc_player_sync.cpp.
-
-u32 XrrNetManager::send_money_transfer(u64 target_netid, u32 amount)
-{
-    if (!is_session_active() || !g_pGameLevel) return 0;
-    if (amount == 0) return 0;
-
-    CActor* actor = smart_cast<CActor*>(Level().CurrentEntity());
-    if (!actor) return 0;
-
-    const u32 have = actor->get_money();
-    if (have == 0) return 0;
-    if (amount > have) amount = have;   // overdraft sends everything
-
-    if (m_is_host)
-    {
-        // No refund leg exists for the host's own sends — verify the target's
-        // connection BEFORE deducting.
-        if (target_netid == 0 || target_netid == get_my_snetid())
-        {
-            Msg("![xrRazom][money] host send-to-self ignored");
-            return 0;
-        }
-        const XrrPlayerManager::PeerInfo* target = nullptr;
-        for (const auto& p : m_players.peers())
-            if (p.netid == target_netid) { target = &p; break; }
-        if (!target)
-        {
-            Msg("![xrRazom][money] send: peer %llu not connected — nothing sent", target_netid);
-            return 0;
-        }
-
-        actor->set_money(have - amount, true);
-
-        XrrWriter w;
-        w.w_u8(XRR_MONEY_SEND);
-        w.w_u64(0);                 // sender_netid: 0 = host
-        w.w_u64(target_netid);
-        w.w_str(get_nickname());
-        w.w_u32(amount);
-        send_rpc_to_conn(target->conn, XrrMsgType::MONEY_TRANSFER, w.buf);
-        Msg("[xrRazom][money] sent %u to peer %llu (host sender)", amount, target_netid);
-        return amount;
-    }
-
-    actor->set_money(have - amount, true);
-
-    XrrWriter w;
-    w.w_u8(XRR_MONEY_SEND);
-    w.w_u64(get_my_snetid());
-    w.w_u64(target_netid);
-    w.w_str(get_nickname());
-    w.w_u32(amount);
-    send_to_host_reliable(XrrMsgType::MONEY_TRANSFER, w.buf);
-    Msg("[xrRazom][money] sent %u to %llu (via host)", amount, target_netid);
-    return amount;
 }

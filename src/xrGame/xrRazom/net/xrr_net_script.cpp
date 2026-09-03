@@ -18,6 +18,7 @@
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_npc_lock.h"
 #include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
+#include "xrr_rpc_player_sync.h"          // MONEY_TRANSFER send
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
@@ -378,7 +379,7 @@ static void lua_players_send_gift_section(XrrPlayersFacade*, pcstr target_netid_
 // the amount actually sent (0 = refused: broke, bad target, no session).
 static u32 lua_players_send_money(XrrPlayersFacade*, pcstr target_netid_str, u32 amount)
 {
-    return M()->send_money_transfer(xrr_str_to_u64(target_netid_str), amount);
+    return xrr_player_send_money_transfer(M(), xrr_str_to_u64(target_netid_str), amount);
 }
 
 // Host-side: nearest player within max_dist (horizontal XZ) of (x,z) — "" none,
