@@ -274,10 +274,6 @@ public:
     void rpc_pda_info(const char* blob, size_t blob_len);
     void rpc_pda_stash_reveal(u32 box_id, pcstr spot_type, pcstr hint);
     void rpc_rf_bind(const char* blob, size_t blob_len);
-    // MUTANT_LOOT — host-authoritative mutant-corpse loot (see xrr_net_rpc.h).
-    bool rpc_mutant_loot_request(u16 local_corpse_id);            // peer → host; false = no host mapping (crow/local corpse → vanilla path)
-    void rpc_mutant_loot_close(u16 local_corpse_id, bool more_loot); // peer → host; remaining table via Lua xrr_get_mutant_close_table()
-    void rpc_mutant_looted_edge(u16 host_corpse_id, bool looted); // host → all peers
 
     // ALIFE_ONLINE_BULK accumulator — join-time bulk send (host) +
     // inbound source netid (peer). See xrr_online_bulk.h.

@@ -24,6 +24,7 @@
 #include "../sync/xrr_encyclopedia_sync.h"
 #include "../sync/xrr_rename_sync.h"
 #include "../sync/xrr_wounded.h"
+#include "xrr_rpc_npc_trade.h"   // dispatch + ITEM_INTENT sub-ops + MUTANT_LOOT senders
 #include "xrr_net_manager.h"
 #include "ai_space.h"        // ai().get_alife() — join-flow readiness gate
 #include "alife_simulator.h"
@@ -44,14 +45,10 @@ bool xrr_dispatch_world_msg       (lua_State* L, XrrMsgType type, XrrReader& rd,
                                    HSteamNetConnection sender, const xr_vector<u8>& raw);
 bool xrr_dispatch_pda_msg         (lua_State* L, XrrMsgType type, XrrReader& rd,
                                    HSteamNetConnection sender);
-bool xrr_dispatch_npc_trade_msg   (lua_State* L, XrrMsgType type, XrrReader& rd,
-                                   HSteamNetConnection sender);
 // ITEM_INTENT per-op handlers (op byte consumed by dispatch_typed below)
 void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_drop  (XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_container_intent  (lua_State* L, u8 op, XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_trader_intent     (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_npc_hit_peer      (lua_State* L, XrrReader& rd);
 void xrr_apply_monster_ability_effect(XrrReader& rd);
 void xrr_handle_monster_control_edge(XrrReader& rd);

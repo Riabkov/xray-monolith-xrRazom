@@ -17,6 +17,7 @@
 #include "../sync/xrr_mcm_sync.h"        // host-authored MCM overlay (Set*/Overlay* bindings)
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_npc_lock.h"
+#include "xrr_rpc_npc_trade.h"          // MUTANT_LOOT senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
@@ -952,13 +953,13 @@ static void lua_world_disarm_time_forward(XrrWorldFacade*)
 
 // ── Mutant-corpse loot (host-authoritative virtual loot; MUTANT_LOOT) ──
 static bool lua_world_send_mutant_loot_request(XrrWorldFacade*, u32 local_corpse_id)
-{ return M()->rpc_mutant_loot_request(static_cast<u16>(local_corpse_id)); }
+{ return xrr_mutant_loot_send_request(M(), static_cast<u16>(local_corpse_id)); }
 
 static void lua_world_send_mutant_loot_close(XrrWorldFacade*, u32 local_corpse_id, bool more_loot)
-{ M()->rpc_mutant_loot_close(static_cast<u16>(local_corpse_id), more_loot); }
+{ xrr_mutant_loot_send_close(M(), static_cast<u16>(local_corpse_id), more_loot); }
 
 static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_id, bool looted)
-{ M()->rpc_mutant_looted_edge(static_cast<u16>(host_corpse_id), looted); }
+{ xrr_mutant_loot_send_looted_edge(M(), static_cast<u16>(host_corpse_id), looted); }
 
 // Peer-report blobs: Lua serializes, xrr_relation_sync.cpp owns arming/gate.
 // Adapters, not direct binds — domain functions shouldn't have parameter

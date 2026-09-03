@@ -690,65 +690,6 @@ void XrrNetManager::rpc_pda_stash_reveal(u32 box_id, pcstr spot_type, pcstr hint
     send_to_host_reliable(XrrMsgType::PDA_STASH_REVEAL, w.buf);
 }
 
-// ── MUTANT_LOOT — host-authoritative mutant-corpse loot (xrr_net_rpc.h) ──────
-
-// peer → host: take the open-lock on a dead mutant mirror and get the host's
-// rolled loot table back (STATE). Returns false when the corpse is not one of
-// ours (crow / peer-local corpse) — the caller falls back to the untouched
-// vanilla local path.
-bool XrrNetManager::rpc_mutant_loot_request(u16 local_corpse_id)
-{
-    if (m_is_host || !is_session_active()) return false;
-    if (!m_mirrors.is_mirror_or_corpse(local_corpse_id)) return false;
-    XrrWriter w;
-    w.w_u8(XRR_MLOOT_REQUEST);
-    w.w_u16(local_corpse_id);
-    send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
-    return true;
-}
-
-// peer → host: UI closed — write the remaining table back and release the
-// lock. The table is staged Lua-side (xrr_get_mutant_close_table returns and
-// clears it) because the wire shape is a pstor blob serialized off the stack.
-void XrrNetManager::rpc_mutant_loot_close(u16 local_corpse_id, bool more_loot)
-{
-    if (m_is_host || !is_session_active()) return;
-    if (!m_mirrors.is_mirror_or_corpse(local_corpse_id)) return;
-    lua_State* L = ai().script_engine().lua();
-    if (!L) return;
-
-    XrrWriter w;
-    w.w_u8(XRR_MLOOT_CLOSE);
-    w.w_u16(local_corpse_id);
-    w.w_u8(more_loot ? 1 : 0);
-
-    lua_getglobal(L, "xrr_get_mutant_close_table");
-    if (lua_isfunction(L, -1) && lua_pcall(L, 0, 1, 0) == 0)
-    {
-        pstor_write_value(w, L, -1, 3);
-        lua_pop(L, 1);
-    }
-    else
-    {
-        lua_pop(L, 1);          // non-function or pcall error string
-        w.w_u8(PSTOR_NIL);
-    }
-    send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
-}
-
-// host → all peers: the corpse's looted flag changed outside a peer's own UI
-// session (host player / host NPC looted it, or a close/disconnect released
-// the lock with loot remaining) — peers mirror the flag locally.
-void XrrNetManager::rpc_mutant_looted_edge(u16 host_corpse_id, bool looted)
-{
-    if (!m_is_host || !is_session_active()) return;
-    XrrWriter w;
-    w.w_u8(XRR_MLOOT_LOOTED);
-    w.w_u16(host_corpse_id);
-    w.w_u8(looted ? 1 : 0);
-    send_rpc_all(XrrMsgType::MUTANT_LOOT, w.buf);
-}
-
 // host → all peers: opaque RF-receiver frequency-table blob (see RF_BIND).
 void XrrNetManager::rpc_rf_bind(const char* blob, size_t blob_len)
 {
