@@ -3,6 +3,7 @@
 
 struct lua_State;
 struct XrrReader;
+class  XrrNetManager;
 
 // Host-authoritative mirror of game_statistics.actor_achievements.
 //
@@ -36,4 +37,11 @@ namespace XrrAchievementSync
     //         peers except `sender`.
     //   peer: sets the guard, calls _G.OnAchievementEarned(name).
     void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender);
+
+    // Outbound ACHIEVEMENT_EARNED delta. originator = the connection it came
+    // from (Invalid = locally originated); host broadcasts to all peers except
+    // originator, peer sends to the host. Suppressed while
+    // m_applying_remote_achievement guards the receive handler's local apply.
+    void send_earned(XrrNetManager* mgr, pcstr name,
+                     HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
 }

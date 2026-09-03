@@ -3,6 +3,7 @@
 
 struct lua_State;
 struct XrrReader;
+class  XrrNetManager;
 
 // Host-authoritative mirror of level-transition route accessibility.
 //
@@ -37,4 +38,10 @@ namespace XrrRouteSync
     // calls _G.OnRouteOpened(map1, map2) for each (apply + notify).  On the host
     // it also re-broadcasts each pair to every peer except `sender`.
     void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender);
+
+    // Outbound ROUTE_OPENED delta; same fan-out as ACHIEVEMENT_EARNED. No reflexive
+    // guard needed — the Lua apply path calls the saved original open_route, so
+    // it never re-enters the outbound wrapper.
+    void send_opened(XrrNetManager* mgr, pcstr map1, pcstr map2,
+                     HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
 }

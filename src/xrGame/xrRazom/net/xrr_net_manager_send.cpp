@@ -1085,35 +1085,6 @@ void xrr_on_actor_info_portion_disabled(const char* info_id)
         mgr->rpc_info_portion_disabled(info_id);
 }
 
-void XrrNetManager::rpc_achievement_earned(pcstr name, HSteamNetConnection originator)
-{
-    if (m_applying_remote_achievement) return;  // reflexive guard
-    if (!name || !*name) return;
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_str(name);
-    route_any_to_any(XrrMsgType::ACHIEVEMENT_EARNED, w.buf, originator);
-}
-
-void XrrNetManager::rpc_route_opened(pcstr map1, pcstr map2, HSteamNetConnection originator)
-{
-    if (!map1 || !*map1 || !map2 || !*map2) return;
-    XrrWriter w;
-    w.w_u16(1);          // count
-    w.w_str(map1);
-    w.w_str(map2);
-    route_any_to_any(XrrMsgType::ROUTE_OPENED, w.buf, originator);
-}
-
-void XrrNetManager::rpc_encyclopedia_unlocked(pcstr section, HSteamNetConnection originator)
-{
-    if (!section || !*section) return;
-    XrrWriter w;
-    w.w_u16(1);          // count
-    w.w_str(section);
-    route_any_to_any(XrrMsgType::ENCYCLOPEDIA_UNLOCKED, w.buf, originator);
-}
-
 void XrrNetManager::rpc_pulse_anomaly(pcstr level, float x, float y, float z,
                                        HSteamNetConnection originator)
 {

@@ -47,6 +47,16 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
         Msg("[xrRazom] OnAchievementBulk: applied %u names", count);
 }
 
+void send_earned(XrrNetManager* mgr, pcstr name, HSteamNetConnection originator)
+{
+    if (mgr->m_applying_remote_achievement) return;  // reflexive guard
+    if (!name || !*name) return;
+    XrrWriter w;
+    w.w_u16(1);
+    w.w_str(name);
+    mgr->route_any_to_any(XrrMsgType::ACHIEVEMENT_EARNED, w.buf, originator);
+}
+
 void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
 {
     auto* mgr = XrrNetManager::get();
@@ -84,7 +94,7 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         {
             char buf[256];
             xrr_copy_strview(buf, n);
-            mgr->rpc_achievement_earned(buf, sender);
+            send_earned(mgr, buf, sender);
         }
     }
 

@@ -121,22 +121,6 @@ public:
                                    HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
     // Filtered names (both info-portion RPCs) live in net/xrr_info_filter.h —
     // shared with the join bulk.
-    // Single achievement delta; same fan-out as rpc_info_portion, guarded by
-    // m_applying_remote_achievement during the receive handler's local apply.
-    void rpc_achievement_earned(pcstr name,
-                                HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Single route-open delta (level-transition discovery); same fan-out as
-    // rpc_info_portion. No reflexive guard needed — the Lua apply path calls
-    // the saved original open_route, so it never re-enters the outbound
-    // wrapper.
-    void rpc_route_opened(pcstr map1, pcstr map2,
-                          HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Single encyclopedia-unlock delta (craft recipe/manual note or article);
-    // same fan-out as rpc_info_portion. No reflexive guard needed — the Lua
-    // apply path calls the saved original unlock_note/unlock_article, so it
-    // never re-enters the outbound wrapper.
-    void rpc_encyclopedia_unlocked(pcstr section,
-                                   HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
     // "The Pulse" sky-thunderbolt strike (anomaly domain); same fan-out as
     // rpc_info_portion. Recipients replay it locally (level + proximity gated
     // in Lua), so there is no reflexive guard — a replayed pulse is not

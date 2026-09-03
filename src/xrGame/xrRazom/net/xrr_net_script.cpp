@@ -21,6 +21,9 @@
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
 #include "../sync/xrr_rename_sync.h"      // mid-session rename request (PLAYER_NAME_CHANGE)
+#include "../sync/xrr_achievement_sync.h"  // ACHIEVEMENT_EARNED send
+#include "../sync/xrr_route_sync.h"        // ROUTE_OPENED send
+#include "../sync/xrr_encyclopedia_sync.h" // ENCYCLOPEDIA_UNLOCKED send
 #include "../sync/xrr_relation_sync.h"    // disguise v2: host-side proxy accessors / expose
 #include "../sync/xrr_world_items.h"      // xrr_mark_planted_explosive (mine sync)
 #include "../sync/xrr_world_seed.h"       // xrr_mark_se_object_dirty (se_save_var wrap)
@@ -106,7 +109,7 @@ static const char* lua_net_unpack_i18n_text(XrrNetManager*, pcstr blob)
 
 // Locally-originated earn; suppressed inside a remote-apply scope.
 static void   lua_SendAchievementEarned(XrrNetManager* m, pcstr name)
-                                                  { m->rpc_achievement_earned(name); }
+                                                  { XrrAchievementSync::send_earned(m, name); }
 static bool   lua_IsApplyingRemoteAchievement(XrrNetManager* m)
                                                   { return m->m_applying_remote_achievement; }
 
@@ -116,11 +119,11 @@ static bool   lua_IsApplyingRemoteInfo(XrrNetManager* m)
 
 // Locally-originated open; no reflexive guard — inbound calls the saved original.
 static void   lua_SendRouteOpened(XrrNetManager* m, pcstr map1, pcstr map2)
-                                                  { m->rpc_route_opened(map1, map2); }
+                                                  { XrrRouteSync::send_opened(m, map1, map2); }
 
 // Locally-originated unlock; no reflexive guard, same as SendRouteOpened.
 static void   lua_SendEncyclopediaUnlocked(XrrNetManager* m, pcstr section)
-                                                  { m->rpc_encyclopedia_unlocked(section); }
+                                                  { XrrEncyclopediaSync::send_unlocked(m, section); }
 
 // Host-authored MCM configuration: Set*/Remove author, Flush ships everything
 // touched since the last call, McmOverlay* is the peer's read half.

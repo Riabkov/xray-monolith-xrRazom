@@ -3,6 +3,7 @@
 
 struct lua_State;
 struct XrrReader;
+class  XrrNetManager;
 
 // Shared PDA encyclopedia (craft recipes / manuals + articles).
 //
@@ -45,4 +46,10 @@ namespace XrrEncyclopediaSync
     // sections and calls _G.OnEncyclopediaUnlocked(section) for each. On the
     // host it also re-broadcasts each section to every peer except `sender`.
     void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender);
+
+    // Outbound ENCYCLOPEDIA_UNLOCKED delta; same fan-out as ACHIEVEMENT_EARNED. No
+    // reflexive guard needed — the Lua apply path calls the saved original
+    // unlock_note/unlock_article, so it never re-enters the outbound wrapper.
+    void send_unlocked(XrrNetManager* mgr, pcstr section,
+                       HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
 }
