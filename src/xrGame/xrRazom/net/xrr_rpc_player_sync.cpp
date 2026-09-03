@@ -100,7 +100,7 @@ static void finish_player_state(XrrNetManager* mgr, HSteamNetConnection sender,
     // sending now would report empty equipment and wipe the host's PeerDb.
     if (!mgr->is_host() && !xrr_player_sync_state().sent_initial_full_to_host)
     {
-        if (!mgr->has_pending_restore())
+        if (!mgr->pending_restore().has_pending())
         {
             xrr_player_sync_state().sent_initial_full_to_host = true;
             xrr_player_sync_send_full(mgr, /*to_netid (unused on peer)*/ 0);

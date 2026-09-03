@@ -246,7 +246,7 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
 void xrr_override_actor_level()
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->has_pending_join()) return;
+    if (!mgr || !mgr->pending_join().has()) return;
     if (!ai().get_alife()) return;
 
     CSE_ALifeDynamicObject* obj = ai().alife().objects().object(0, true);
@@ -254,11 +254,12 @@ void xrr_override_actor_level()
     CSE_ALifeCreatureActor* actor = smart_cast<CSE_ALifeCreatureActor*>(obj);
     if (!actor) return;
 
-    u32   gvid = mgr->pending_join_gvid();
-    u32   lvid = mgr->pending_join_lvid();
-    float x    = mgr->pending_join_x();
-    float y    = mgr->pending_join_y();
-    float z    = mgr->pending_join_z();
+    const XrrPendingJoin& pj = mgr->pending_join();
+    u32   gvid = pj.gvid();
+    u32   lvid = pj.lvid();
+    float x    = pj.x();
+    float y    = pj.y();
+    float z    = pj.z();
 
     GameGraph::_GRAPH_ID old_gvid = actor->m_tGraphID;
     GameGraph::_GRAPH_ID new_gvid = static_cast<GameGraph::_GRAPH_ID>(gvid);
@@ -276,7 +277,7 @@ void xrr_override_actor_level()
     // CEntityAlive::net_Spawn calls reinit() before CEntity::net_Spawn's
     // SetfHealth. FLOORED ALIVE always — a <=0 spawn stamps m_level_death_time,
     // breaking AlreadyDie/KillEntity; join-into-death defers to update()'s kill seam.
-    const float join_hp = mgr->pending_join_health();
+    const float join_hp = pj.health();
     mgr->set_join_died(join_hp <= 0.f);
     actor->set_health(_max(join_hp, 0.01f));
     graph.reinitialize_level(ai().alife().objects());
@@ -286,7 +287,7 @@ void xrr_override_actor_level()
         gvid, lvid, x, y, z, actor->get_health(),
         mgr->join_died() ? " (joined dead — kill deferred to world-live)" : "");
 
-    mgr->clear_pending_join();
+    mgr->pending_join().clear();
 
     // LOAD_LEVEL set host_directed_level_change to suppress re-forwarding the
     // peer's ChangeLevel. This boot places the actor by graph-move, not
@@ -341,7 +342,7 @@ void xrr_inject_peer_gear()
     // for the ordering rationale. Both seams idempotent, first one wins.
     xrr::worldseed::peer_apply_stashed_seed();
 
-    if (!mgr->has_pending_restore()) return;
+    if (!mgr->pending_restore().has_pending()) return;
     mgr->pending_restore().inject_at_world_create();
 }
 
@@ -353,7 +354,7 @@ void XrrNetManager::reset_level_state()
     // emptying early ungates xrr_is_mirror_npc() on a live, undriven AI -> CTD.
     m_mirrors.begin_level_teardown();
     clear_level_sync_state();
-    clear_pending_restore();
+    m_pending_restore.clear();
 
     // Peer load-screen hold: re-arm closed for the level we're entering. The
     // cross-level branch in handle_load_level re-sets m_pending_world_sync after

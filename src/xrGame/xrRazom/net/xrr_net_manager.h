@@ -143,36 +143,20 @@ public:
     // or when stranded in fake_start — that case sends WITH a pending join, to
     // force a host redirect. Fires at level-load completion, before the first tick.
     void on_local_actor_net_spawned();
+    // Peer-side inventory bundle waiting on a world to restore into.
     XrrPendingRestore&       pending_restore()       { return m_pending_restore; }
     const XrrPendingRestore& pending_restore() const { return m_pending_restore; }
-    void set_pending_restore(xr_vector<PeerInventoryItem>&& inv, u32 money,
-                             u8 slot = 0, bool authoritative = false)
-                             { m_pending_restore.set(std::move(inv), money, slot, authoritative); }
-    void set_pending_quickslots(const xr_string slots[4])
-                             { m_pending_restore.set_quickslots(slots); }
-    void clear_pending_restore() { m_pending_restore.clear(); }
 
-    // Pending join target — survives Lua VM restart (set on SHOW_START/LOAD_LEVEL receive).
-    // Consumed by xrr_override_actor_level() in Level_start.cpp (net_start2 hook).
-    // health defaults to full: SHOW_START is a brand-new character with no
-    // PeerDb record to carry one. LOAD_LEVEL passes the host's stored value.
-    void   set_pending_join(pcstr level, u32 lvid, u32 gvid, float x, float y, float z,
-                            float health = 1.f)
-                            { m_pending_join.set(level, lvid, gvid, x, y, z, health); }
-    void   clear_pending_join()    { m_pending_join.clear(); }
-    bool   has_pending_join() const { return m_pending_join.has(); }
-    pcstr  pending_join_level() const { return m_pending_join.level.c_str(); }
-    u32    pending_join_gvid() const { return m_pending_join.gvid(); }
-    u32    pending_join_lvid() const { return m_pending_join.lvid(); }
-    float  pending_join_x()    const { return m_pending_join.x(); }
-    float  pending_join_y()    const { return m_pending_join.y(); }
-    float  pending_join_z()    const { return m_pending_join.z(); }
-    float  pending_join_health() const { return m_pending_join.health(); }
+    // Pending join target — survives Lua VM restart (set on SHOW_START/LOAD_LEVEL
+    // receive). Consumed by xrr_override_actor_level() in Level_start.cpp
+    // (net_start2 hook).
+    XrrPendingJoin&       pending_join()       { return m_pending_join; }
+    const XrrPendingJoin& pending_join() const { return m_pending_join; }
 
     // Peer joined into a death: host's stored health was 0 (handle_player_died's
     // mark). Actor is NOT spawned dead (xrr_override_actor_level spawns at the
-    // floor, killed once the world is live) — latched here because
-    // clear_pending_join() runs before the kill seam.
+    // floor, killed once the world is live) — latched here because the pending
+    // join is cleared before the kill seam.
     void   set_join_died(bool v)  { m_join_died = v; }
     bool   join_died() const      { return m_join_died; }
     pcstr  pending_join_faction() const { return m_pending_faction.c_str(); }
@@ -568,8 +552,6 @@ private:
     MirrorRegistry                m_mirrors;
 
 public:
-    bool has_pending_restore() const { return m_pending_restore.has_pending(); }
-
     // Physics object sync — host-side broadcast loop. Tracked objects are synced at
     // 10 Hz; peer impulses and explosion blasts register objects into the tracked set.
     XrrPhysBroadcast&       phys_broadcast()       { return m_phys_broadcast; }

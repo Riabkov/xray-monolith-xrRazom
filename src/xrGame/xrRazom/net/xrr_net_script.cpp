@@ -633,7 +633,7 @@ static bool lua_net_is_join_complete(XrrNetManager* mgr)
 // True while this peer is still assembling the world it just entered — the
 // actor is already live, so anything reading its inventory reads it empty.
 static bool lua_net_join_settling(XrrNetManager* mgr)
-{ return mgr && (mgr->pending_world_sync() || mgr->has_pending_restore()); }
+{ return mgr && (mgr->pending_world_sync() || mgr->pending_restore().has_pending()); }
 
 // Co-op text chat — C++ owns the echo, transmission and overlay from here on.
 static void lua_players_send_chat(XrrPlayersFacade*, pcstr text)

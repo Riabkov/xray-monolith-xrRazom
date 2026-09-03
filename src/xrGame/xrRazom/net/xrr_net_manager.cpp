@@ -211,7 +211,7 @@ void XrrNetManager::set_game_loaded(bool loaded)
     }
     if (!loaded)
     {
-        clear_pending_join();
+        m_pending_join.clear();
         m_ai_broadcast.reset();   // drop cached state so first tick after load does a full send
         m_phys_broadcast.reset(); // drop tracked physics objects
         m_corpse_broadcast.reset(); // drop tracked corpses
@@ -1481,7 +1481,7 @@ void XrrNetManager::end_session()
     // GE_DESTROY lags a frame, un-gating xrr_is_mirror_npc() on live CObjects (CTD).
     xrr_clear_monster_ability_state();
     xrr_restore_always_active();
-    clear_pending_join();
+    m_pending_join.clear();
     clear_pending_faction();   // else a later SOLO new game inherits the co-op faction
     m_host_eco_tier = 1;       // else the next session's loadout dialog shows this one's tier
     // An unconsumed join-into-death latch must not outlive the session: the peer
@@ -1515,7 +1515,7 @@ void XrrNetManager::end_session()
     // reports at the first live frame.
     m_deferred_load_level.clear();
     m_pending_join_notices.clear();
-    clear_pending_restore();
+    m_pending_restore.clear();
     xrr_clear_synced_containers();
     xrr_clear_pending_npc_lock();
     xrr_world_items_clear();   // drops per-session state (engine destroys the entities)

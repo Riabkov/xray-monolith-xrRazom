@@ -935,7 +935,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     }
 
     // Suppress during inventory restore — sending empty state would wipe host PeerDb.
-    if (mgr->has_pending_restore()) return;
+    if (mgr->pending_restore().has_pending()) return;
 
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     if (!actor) return;
@@ -1135,7 +1135,7 @@ void xrr_player_inventory_tick(XrrNetManager* mgr)
 {
     if (mgr->is_host()) return;
     if (!mgr->is_game_loaded()) return;
-    if (mgr->has_pending_restore()) return;  // restore in progress — wait
+    if (mgr->pending_restore().has_pending()) return;  // restore in progress — wait
 
     XrrPlayerSyncState& st = s_player_sync;
     if (!st.inv_force_send) return;          // recovery-only — no periodic heartbeat

@@ -431,7 +431,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
     xr_string faction_str(faction.ptr ? faction.ptr : "", faction.len);
     if (auto* mgr = XrrNetManager::get())
     {
-        mgr->set_pending_join(level_str.c_str(), lvid, gvid, x, y, z, join_health);
+        mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, join_health);
         mgr->set_pending_faction(faction_str.c_str());
         mgr->set_host_directed_level_change(true);
 
@@ -443,7 +443,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
         // Bytes REMAINING, not rd.good(): good() is `p <= end`, so it is still
         // true once the last byte is consumed — and a DETACH (or any bundle-less
         // transition) ends exactly there. Entering on good() ran the whole block
-        // against an exhausted reader and then called set_pending_restore with an
+        // against an exhausted reader and then armed the pending restore with an
         // empty inventory AND auth_replace=true. Inert today only because every
         // consumer bails on the empty inventory before it ever reads the
         // authoritative flag; one change to that order and a DETACH would wipe
@@ -503,7 +503,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             Msg("[xrRazom] LOAD_LEVEL quickslots: [%s] [%s] [%s] [%s]",
                 pending_qs[0].c_str(), pending_qs[1].c_str(),
                 pending_qs[2].c_str(), pending_qs[3].c_str());
-            mgr->set_pending_restore(std::move(inv), money, equip_slot, auth_replace);
+            mgr->pending_restore().set(std::move(inv), money, equip_slot, auth_replace);
             // Only apply quickslots if the peer actually has saved bindings. A fresh
             // character (PEER_CHARACTER_SELECT) carries all-empty quickslots; applying
             // them would overwrite the actor.ltx defaults (medkit/bandage/medkit_army/
@@ -512,7 +512,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             const bool any_qs = !pending_qs[0].empty() || !pending_qs[1].empty()
                              || !pending_qs[2].empty() || !pending_qs[3].empty();
             if (any_qs)
-                mgr->set_pending_quickslots(pending_qs);
+                mgr->pending_restore().set_quickslots(pending_qs);
         }
     }
     XrrPdaSync::invalidate_stale_stash_anchors();
@@ -571,8 +571,8 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // ConsumePendingAutoRejoin() and calls StartGame → fresh new game →
             // xrr_override_actor_level moves actor using pending_join data.
             mgr->set_game_loaded(false);          // reset baselines
-            mgr->set_pending_join(level_str.c_str(), lvid, gvid, x, y, z,
-                                  join_health);  // re-set
+            mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z,
+                                    join_health);  // re-set
             mgr->set_host_directed_level_change(true);
             mgr->set_pending_auto_rejoin(true);
             // The world rebuild starts as soon as the menu consumes the
@@ -614,7 +614,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // (it runs right after gm:Update() drains us). Issuing StartGame here
             // too would queue a second "start server" → a second eStart while the
             // first level boot is in flight → R_ASSERT(0 == g_pGameLevel). Leave
-            // the boot to the pending auto-rejoin; our set_pending_join above
+            // the boot to the pending auto-rejoin; the pending_join().set above
             // already refreshed the target with this LOAD_LEVEL's data.
             //
             // Load-screen hold. Every path out of this branch ends with the peer
@@ -707,7 +707,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
                 // peer: next genuine level-changer transitions it ALONE,
                 // CLIENT_READY is suppressed, PLAYER_STATE frozen.
                 mgr->set_host_directed_level_change(false);
-                mgr->clear_pending_join();
+                mgr->pending_join().clear();
                 // No world build follows — nothing would ever consume the
                 // static-live-set stash, and a stale one deletes world objects.
                 xrr_peer_drop_static_live_set();
@@ -776,7 +776,9 @@ static void handle_show_start(lua_State* L, XrrReader& rd)
     xr_string level_str(level_name.ptr, level_name.len);
     if (auto* mgr = XrrNetManager::get())
     {
-        mgr->set_pending_join(level_str.c_str(), lvid, gvid, x, y, z);
+        // Full health: SHOW_START is a brand-new character, with no PeerDb record
+        // to carry one. (LOAD_LEVEL passes the host's stored value instead.)
+        mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, 1.f);
         // Must land before try_show_faction_ui below: the peer loadout dialog reads
         // it (XrrNet():HostEcoTier()) while constructing.
         mgr->set_host_eco_tier(eco_tier);
