@@ -455,13 +455,30 @@ only splitting by domain will.
 
 | # | Commit | Scope |
 | --- | --- | --- |
-| C1 | the dummy registry stops being re-exported | 16 forwards deleted; callers take `mgr->dummies()` |
-| C2 | pending join / restore stop being re-exported | 14 forwards deleted; callers take `mgr->pending_join()` / `pending_restore()` |
-| C3 | MCM leaves `XrrNet()` | 9 binds to a new `XrrMcm()` facade over the existing `sync/xrr_mcm_sync.h` |
+| C1 | the dummy registry stops being re-exported | 16 forwards deleted; callers take `mgr->dummies()` — **done, `31c0c8f15`** |
+| C2 | pending join / restore stop being re-exported | 14 forwards deleted; callers take `mgr->pending_join()` / `pending_restore()` — **done, `b8b184195`** |
+| C3 | MCM leaves `XrrNet()` | 9 binds to a new `XrrMcm()` facade over the existing `sync/xrr_mcm_sync.h` — **done, `2104d2f41`** |
 | C4 | the remaining ten off-contract binds find owners | achievement / route / encyclopedia, stats+condition blobs, teleport, info-portion block, the two apply-guards |
 
 C1 and C2 are independent of each other and of C3/C4. C3 is the smallest facade
 extraction and proves the pattern before C4 argues about the harder ten.
+
+*C1–C3 landed as described, with three corrections worth carrying into C4.*
+**The counts were right but the sets were not always.** C1's sixteen were not the
+sixteen names this section lists: `register_player_dummy` / `release_player_dummy`
+turned out to do real cross-subsystem work (mirror registry, map marker, wounded
+set) and stayed, while the two proxy-spawn-weapon forwards the grep catches went
+instead. Confirm membership by reading bodies, not by counting.
+**Two of C2's fourteen were not pure forwards.** `set_pending_join` defaulted
+`health = 1.f` where `XrrPendingJoin::set` has no default, so one SHOW_START call
+site had to pass it explicitly — an arity mismatch that the compiler caught, but
+which would have been silent had the struct also defaulted it. C2's other find:
+`pending_restore()` already existed, with three forwards layered on top of it.
+**C3 broke this section's own check.** Dropping the now-redundant `Mcm` prefix
+from the nine Lua names means "Lua-visible name and arity unchanged" no longer
+held, so it was replaced by a stronger one for a rename: extract the registered
+set and the called set separately and prove them identical. C4 should expect to
+do the same if it renames anything.
 
 ### Mechanical check, per commit
 
@@ -519,16 +536,34 @@ it. Nor the seven legitimate subsystem accessors, nor the singleton, nor
   known: explicit phases (idle / rejoin queued / booting / holding / live) with
   consume points for faction, eco tier and died (F4), and `OnLoadLevel` reduced to
   the shadow sweep with the `ChangeLevel` issue moved to C++.
+  *Its manager-side half now has a drawn boundary it did not have when this was
+  written.* Splitting `update()` (`1c00f6a97`) put five adjacent named steps —
+  `maybe_host_auto_start`, `check_coop_boot_landing`, `replay_deferred_load_level`,
+  `fire_pending_join_notices`, `tick_peer_world_entry` — around six of these
+  fields, touching almost nothing else; `reset_session_flags` and
+  `reset_level_state` hold the rest. That does not touch the reason for waiting,
+  which is `handle_load_level` and the Lua round trip, not the flags. But the
+  manager-side extraction is now a smaller, visible piece of it than "fourteen
+  booleans in a 396-line body" suggested.
 - **Reviving ADR-001 Step 1 (the lifecycle table).** Still the only mechanism
   that closes F6 for the ~35 module resets. Deliberately after step 4 and the
   peer machine: both delete manager-field resets that Step 1's design (`D4`,
   `D5`) had to hand-write around, so its job shrinks and its migration map must
   be re-extracted anyway (`xrr_step2_netmanager_decoupling.md` §8).
-- **Deduplicating the routing primitives** (F10) beyond the two `send_to_host_*`
-  bodies that ride step 5. No defect; the stats blind spot is a diagnostics gap.
-  Fold into a touched-anyway pass: `send_rpc_all` → `send_rpc_all_except(Invalid)`,
-  the two one-line forwards inlined, `relay_*` given the `is_ready` filter *only
-  after* someone argues whether a mid-join peer should receive raw relays.
+- **Deduplicating the routing primitives** (F10) — *mostly settled by `6b6cdd18b`,
+  and two items closed as refusals rather than as work.* Done: the two `relay_*`
+  now call `ready_conns(exclude, include_joining=true)` instead of re-implementing
+  it, which is behaviour-preserving precisely *because* it keeps them off the
+  `is_ready` filter — so the argument this row wanted first was never needed, and
+  giving them that filter remains an open behaviour question, not a dedup.
+  `send_rpc_all` forwards to `send_rpc_all_except`.
+  **Refused, with reasons, so a later mechanical pass does not re-open them:**
+  collapsing `send_rpc_all` *into* `send_rpc_all_except(Invalid)` as this row
+  proposed — it has 66 callers to the other's 9, so the common case would spell
+  out `k_HSteamNetConnection_Invalid` 66 times to save three lines; and inlining
+  the `send_to_host_*` pair into one bool parameter — two lines saved against 66
+  call sites made worse. The stats blind spot is untouched and still a
+  diagnostics gap.
 - **Fixing `XrrPlayerManager::peers()` being host-only** (F11). Real trap,
   documented in two headers; the fix (a `has_active_peers()` rewrite of the
   `sync/xrr_teleport_sync.cpp:79` guard, and a rename or a comment on `peers()`)
@@ -556,7 +591,7 @@ it. Nor the seven legitimate subsystem accessors, nor the singleton, nor
 | 4 host transition object | medium | F2, F3 fixed | 1–3 | 1, review with the eight-line table |
 | 5 `XrrLink` | high (threading, move size) | none intended | 2, ideally 4 | 1 long |
 | §2b R1–R11 sender re-filing | low per commit, large in total | none | none | 11 short sittings, any time — **done** |
-| §2c C1–C4 stop re-exporting | low; the risk is call-site edits, not moves | none | §2b (textual, in the header) | 4 short sittings |
+| §2c C1–C4 stop re-exporting | low; the risk is call-site edits, not moves | none | §2b (textual, in the header) | 4 short sittings — **C1–C3 done, C4 open** |
 
 Steps 1–3 land on this branch. Step 4, step 5 and the §2b programme each get
 their own branch, adversarially reviewed against the mechanical checks above

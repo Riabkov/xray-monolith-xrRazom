@@ -1,6 +1,9 @@
 # `XrrNetManager` — state of the code
 
 **Status:** Analysis, grounded against `step2-netmanager` @ `61c786492` (2026-09-02).
+**Partly superseded** — see *Landed since* below before planning off any figure
+or flaw here. Two flaws are closed and the headline measurements have moved
+twice. Everything not listed there still stands as written.
 **Scope:** the class as it stands after the Step 2 decoupling programme (commits
 `0303fccd0` → `61c786492`). No code was changed for this document.
 **Companion:** `xrr_manager_separation_plan.md` — the steps this analysis leads to.
@@ -64,6 +67,43 @@ from that.
 | ~119 unrelated domains | **123** sender-shaped public methods (`rpc_*`, `send_*`, `request_*`, `broadcast_*`, `notify_*`, `relay_*`, `route_*`) | 14 of them are routing primitives, not domain senders |
 | Lua facade | 45 binds on `XrrNetType`; 73 `.cpp` files include the header (pulling the Steam SDK) | |
 
+### Landed since
+
+Two programmes have run against this analysis: §2b sender re-filing (R1–R11 plus
+`f2c6eb08c`) and §2c C1–C3, followed by a long-method split and a DRY pass. What
+that changed, measured at `6b6cdd18b`:
+
+| Figure | Here | Now |
+| --- | --- | --- |
+| class body | 990 | **639** (header file 665) |
+| `m_` members | 68 | **43** |
+| `update()` | 396 | **87** — fourteen named private steps |
+| `end_session()` | 198 | **38** — five named private steps |
+| definitions / TUs | 185 in 8 | **101 in 6** (2,618 body lines) |
+| `XrrNetType` binds | 45 | **35** — MCM's nine left for `XrrMcm()` (C3) |
+
+**F1 is FIXED.** `m_L` is gone; `lua_state()` resolves the live VM on every call
+and the header says so. **F5 is FIXED.** `end_session` opens with a real
+re-entry guard whose comment names the double-fire it prevents.
+
+**F10 is partly closed** by `6b6cdd18b`: the two relays no longer re-implement
+`ready_conns`, and `send_rpc_all` forwards to `send_rpc_all_except`. Two of its
+items were examined and deliberately refused — merging the `send_to_host_*` pair
+(2 lines saved, 66 call sites made worse) and factoring the shared `w.w_*`
+prefix of `send_load_level` / `send_show_start` (couples two independent wire
+formats). Don't re-open either without new evidence.
+
+**F4's cluster now has a boundary.** §4's "the peer world-entry machine" was
+fourteen loose booleans somewhere inside a 396-line `update()`. After the split
+it is five adjacent named steps — `maybe_host_auto_start`,
+`check_coop_boot_landing`, `replay_deferred_load_level`,
+`fire_pending_join_notices`, `tick_peer_world_entry` — touching six of those
+fields and almost nothing else. The work is the same; the risk assessment that
+deferred it was made against the harder shape.
+
+Not re-measured: the latch inventory (§3.2), the reset-seam table (F6), and
+every flaw not named above. Their line refs have drifted.
+
 ---
 
 ## 2. What the class is today
@@ -117,7 +157,10 @@ Severity: **LIVE** = a reachable sequence produces wrong behaviour or undefined
 behaviour today; **LIVE-narrow** = reachable but needs an unusual sequence;
 **UNTIDY** = costs reading, review and change time, no wrong behaviour found.
 
-### F1 — LIVE. The cached Lua state is stale by construction.
+### F1 — FIXED. The cached Lua state is stale by construction.
+
+*`m_L` no longer exists; `lua_state()` resolves the live VM per call. The
+analysis below is kept for the reasoning, not as a live defect.*
 
 `m_L` is written at exactly one site, `xrr_net_manager.cpp:736`:
 `if (!m_L && L) m_L = L;` — set once, never refreshed, never cleared (not in
@@ -221,7 +264,10 @@ the C++ lifetime. Folding these into `XrrPendingJoin` with a single `clear()` wo
 be **wrong** for exactly the faction reason above; the correct shape is explicit
 consume points, which is the peer world-entry object the plan defers (§4).
 
-### F5 — UNTIDY, latent hazard. `end_session` claims idempotence and is not.
+### F5 — FIXED. `end_session` claims idempotence and is not.
+
+*It now opens with the re-entry guard, whose comment names the double-fire.
+Kept for the reasoning.*
 
 `xrr_net_manager.h:86` "Idempotent". A second call on a former host takes the
 peer-only branch `if (!m_is_host) XrrMcmSync::reset()` (`:1519`) because the flip
