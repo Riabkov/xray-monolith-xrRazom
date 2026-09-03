@@ -26,7 +26,8 @@
 #include "../sync/xrr_mutant_loot_sync.h"
 #include "../sync/xrr_wounded.h"
 #include "xrr_rpc_npc_trade.h"   // dispatch + ITEM_INTENT sub-ops
-#include "xrr_rpc_player_sync.h" // dispatch + MONEY_TRANSFER send
+#include "xrr_rpc_player_sync.h" // dispatch + PEER_ANIM / MONEY_TRANSFER senders
+#include "xrr_rpc_join.h"        // dispatch + character select / transition notice / difficulty
 #include "xrr_net_manager.h"
 #include "ai_space.h"        // ai().get_alife() — join-flow readiness gate
 #include "alife_simulator.h"
@@ -39,7 +40,6 @@
 #include <unordered_map>
 
 // Domain handlers (defined in xrr_rpc_*.cpp)
-bool xrr_dispatch_join_msg        (lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender);
 bool xrr_dispatch_alife_msg       (lua_State* L, XrrMsgType type, XrrReader& rd);
 bool xrr_dispatch_world_msg       (lua_State* L, XrrMsgType type, XrrReader& rd,
                                    HSteamNetConnection sender, const xr_vector<u8>& raw);

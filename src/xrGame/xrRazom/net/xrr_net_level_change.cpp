@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "xrr_net_manager.h"
 #include "xrr_host_transition.h"
+#include "xrr_rpc_join.h"           // TRANSITION_PENDING notice pair
 #include "xrr_rpc_monster_ability.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
@@ -208,7 +209,7 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
         // LOAD_LEVEL coming. Retract before the abort clears the latch that says
         // a notice went out.
         if (xrr_host_transition().consume_notice_sent())
-            mgr->notify_transition_cancel();
+            xrr_join_notify_transition_cancel(mgr);
         xrr_host_transition().abort();   // the refusal leaves no latch behind
         return true;
     }
@@ -435,7 +436,7 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
     {
         Msg("[xrRazom] transition pending (seam C: host-initiated, no Lua wrap) "
             "-> notifying %u peers", (u32)m_players.peers().size());
-        notify_transition_pending();
+        xrr_join_notify_transition_pending(this);
         // Our own send re-latched; clear it so the NEXT transition's dedup
         // starts clean (this transition is already being announced).
         tr.consume_notice_sent();

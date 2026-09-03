@@ -1,8 +1,6 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
-#include "xrr_host_transition.h"   // TRANSITION_PENDING dedup latch
-#include "xrr_info_filter.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../sync/xrr_join_sync.h"
@@ -31,8 +29,6 @@
 #include "PhysicsShellHolder.h"
 #include "ai_object_location.h"
 #include "Actor.h"
-#include "UIGameSP.h"        // xrr_infoportion_diag_event: talk-menu-shown check
-#include "ui/UITalkWnd.h"    // xrr_infoportion_diag_event: talk-menu-shown check
 #include <unordered_map>
 #include <steam/isteamnetworkingsockets.h>
 #include "eatable_item.h"
@@ -77,20 +73,6 @@ void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
     w.w_u8(ammo_elapsed);
     w.w_u8(set_next);
     mgr->send_up_or_fanout(XrrMsgType::WPN_STATE_EDGE, w.buf);
-}
-
-// ── Difficulty re-push (mid-game host settings change) ───────────────────────
-// Difficulty is a session rule: peer options are blocked by xrr_patch_difficulty,
-// so host values are the only source. Re-sends the JOIN_DIFFICULTY blob to every
-// ready peer; applied through the same OnJoinDifficulty handler the join bulk uses.
-void XrrNetManager::resync_difficulty()
-{
-    if (!m_is_host || !is_session_active()) return;
-    lua_State* const L = lua_state();
-    if (!L) return;
-    for (const auto& p : m_players.peers())
-        if (m_players.is_ready(p.netid))
-            XrrJoinSync::difficulty(p.conn, p.netid, L);
 }
 
 // ── Internal send helpers ─────────────────────────────────────────────────────
@@ -784,128 +766,6 @@ void XrrNetManager::rpc_weather_changed(bool changed)
     w.w_bool(changed);
     w.w_str(weather_name ? weather_name : "");
     send_rpc_all(XrrMsgType::WEATHER_SYNC, w.buf);
-}
-
-// True when the PEER applies a condlist section with a host-only spawn effect
-// that also self-latches +info (flag set in pick_section, current when
-// give_info_portion's sync runs). Lets the peer's restrictor close the host's
-// -info gate before its own throttled spawn — limited to these sections only.
-static bool xrr_peer_suppress_condlist_info()
-{
-    lua_State* L = ai().script_engine().lua();
-    if (!L) return false;
-    lua_getglobal(L, "xrr_suppress_condlist_info_sync");
-    const bool v = lua_toboolean(L, -1) != 0;
-    lua_pop(L, 1);
-    return v;
-}
-
-// ── Info-portion channel diagnostics (see decl in xrr_net_manager.h) ─────────
-// Bounded by construction: per-name 10s window (3 lines, 10 while the talk window
-// is open — those are the click-breaking arrivals), excess collapsed to one summary
-// line on rollover; oscillation warning at >=4 events/name in 5s, muted 60s after.
-namespace
-{
-    struct InfoPDiagRec
-    {
-        u32 win_start      = 0;  // 10s logging window
-        u16 win_events     = 0;
-        u16 win_logged     = 0;
-        u32 osc_start      = 0;  // 5s oscillation window
-        u16 osc_events     = 0;
-        u32 osc_mute_until = 0;
-    };
-
-    bool infop_talk_menu_shown()
-    {
-        CUIGameSP* ui = smart_cast<CUIGameSP*>(CurrentGameUI());
-        return ui && ui->TalkMenu && ui->TalkMenu->IsShown();
-    }
-}
-
-void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable)
-{
-    // Co-op sessions only — the outbound hook also fires in solo play, where
-    // nothing reaches the wire and the log lines would be pure noise.
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->has_active_peers()) return;
-
-    static xr_map<shared_str, InfoPDiagRec> s_records;
-
-    const u32 now  = Device.dwTimeGlobal;
-    const bool talk = infop_talk_menu_shown();
-    InfoPDiagRec& r = s_records[shared_str(name)];
-
-    if (now - r.win_start > 10000)
-    {
-        if (r.win_events > r.win_logged)
-            Msg("[xrRazom] InfoP %s: +%u more in last 10s (log rate-limited)",
-                name, u32(r.win_events - r.win_logged));
-        r.win_start  = now;
-        r.win_events = 0;
-        r.win_logged = 0;
-    }
-    ++r.win_events;
-    if (r.win_logged < (talk ? u16(10) : u16(3)))
-    {
-        ++r.win_logged;
-        Msg("[xrRazom] InfoP %s %c%s%s", inbound ? "recv" : "send",
-            is_disable ? '-' : '+', name, talk ? " [talk-open]" : "");
-    }
-
-    if (now - r.osc_start > 5000)
-    {
-        r.osc_start  = now;
-        r.osc_events = 0;
-    }
-    ++r.osc_events;
-    if (r.osc_events >= 4 && now >= r.osc_mute_until)
-    {
-        Msg("! [xrRazom] INFO-PORTION OSCILLATION: %s - %u events in 5s; "
-            "dialog-click-breaking churn, candidate for BlockInfoPortion or state alignment",
-            name, u32(r.osc_events));
-        r.osc_mute_until = now + 60000;
-    }
-}
-
-void XrrNetManager::rpc_info_portion(pcstr name, HSteamNetConnection originator)
-{
-    if (m_applying_remote_info_portion) return;  // reflexive guard
-    if (!name || !*name) return;
-    if (xrr::infofilter::is_local(name)) return;  // per-machine state, never sync
-    if (!is_host() && xrr_peer_suppress_condlist_info()) return;  // host re-derives + sets this latch itself
-    if (originator == k_HSteamNetConnection_Invalid)  // locally originated (not host relay)
-        xrr_infoportion_diag_event(name, /*inbound=*/false, /*is_disable=*/false);
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_str(name);
-    route_any_to_any(XrrMsgType::JOIN_INFO_PORTIONS, w.buf, originator);
-}
-
-void XrrNetManager::rpc_info_portion_disabled(pcstr name, HSteamNetConnection originator)
-{
-    if (m_applying_remote_info_portion) return;
-    if (!name || !*name) return;
-    if (xrr::infofilter::is_local(name)) return;  // per-machine state, never sync
-    if (!is_host() && xrr_peer_suppress_condlist_info()) return;  // host re-derives + sets this latch itself
-    if (originator == k_HSteamNetConnection_Invalid)  // locally originated (not host relay)
-        xrr_infoportion_diag_event(name, /*inbound=*/false, /*is_disable=*/true);
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_str(name);
-    route_any_to_any(XrrMsgType::INFO_PORTION_DISABLE, w.buf, originator);
-}
-
-void xrr_on_actor_info_portion(const char* info_id)
-{
-    if (auto* mgr = XrrNetManager::get())
-        mgr->rpc_info_portion(info_id);
-}
-
-void xrr_on_actor_info_portion_disabled(const char* info_id)
-{
-    if (auto* mgr = XrrNetManager::get())
-        mgr->rpc_info_portion_disabled(info_id);
 }
 
 void XrrNetManager::rpc_pulse_anomaly(pcstr level, float x, float y, float z,
@@ -1777,24 +1637,6 @@ bool XrrNetManager::check_peer_save_load_cooldown()
     return true;
 }
 
-void XrrNetManager::send_character_select(pcstr faction, u32 money,
-                                          const xr_vector<PeerInventoryItem>& items)
-{
-    XrrWriter w;
-    w.w_u64(get_my_snetid());            // host resolves this peer's nickname → PeerDb
-    w.w_str(faction ? faction : "stalker");
-    w.w_u32(money);
-    w.w_u16(static_cast<u16>(items.size()));
-    for (const auto& it : items)
-    {
-        w.w_str(it.section.c_str());
-        w.w_u16(it.count);
-    }
-    send_to_host_reliable(XrrMsgType::PEER_CHARACTER_SELECT, w.buf);
-    Msg("[xrRazom] Sent PEER_CHARACTER_SELECT: faction=%s money=%u items=%u",
-        faction ? faction : "stalker", money, (u32)items.size());
-}
-
 void XrrNetManager::send_peer_quicksave_request()
 {
     XrrWriter w;
@@ -1805,29 +1647,6 @@ void XrrNetManager::send_peer_quicksave_request()
 void XrrNetManager::send_peer_load_last_save_request()
 {
     send_to_host_reliable(XrrMsgType::PEER_LOAD_LAST_SAVE_REQUEST, xr_vector<u8>{});
-}
-
-// TRANSITION_PENDING — accept-time "a level transition is coming" notice and its
-// retraction, told apart by the sub-action byte. Routing is the rest of the
-// message (host: fan out except the originator, peer: up to the host, which
-// relays + fades itself).
-void XrrNetManager::notify_transition_pending(HSteamNetConnection originator)
-{
-    XrrWriter w;
-    w.w_u8(XRR_TRANSITION_NOTICE_PENDING);
-    route_any_to_any(XrrMsgType::TRANSITION_PENDING, w.buf, originator);
-    // Latch so on_host_level_change's seam C skips re-notifying for a transition
-    // whose accept-time seam (A: Lua wrap / B: PEER_LEVEL_REQUEST) already fired.
-    xrr_host_transition().mark_notice_sent();
-}
-
-// No latch to touch: the abort that follows this clears it, and a retraction
-// announces nothing for the next transition to dedup against.
-void XrrNetManager::notify_transition_cancel()
-{
-    XrrWriter w;
-    w.w_u8(XRR_TRANSITION_NOTICE_CANCEL);
-    route_any_to_any(XrrMsgType::TRANSITION_PENDING, w.buf, k_HSteamNetConnection_Invalid);
 }
 
 void XrrNetManager::broadcast_game_saved(pcstr save_name)

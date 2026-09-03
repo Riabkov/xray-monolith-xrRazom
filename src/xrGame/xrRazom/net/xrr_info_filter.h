@@ -2,7 +2,7 @@
 
 // The single policy point for "which info portions xrRazom refuses to
 // replicate". Every send path (the give/disable deltas in
-// xrr_net_manager_send.cpp and the join bulk in xrr_join_sync.cpp) asks
+// xrr_rpc_join.cpp and the join bulk in xrr_join_sync.cpp) asks
 // is_local() before putting a name on the wire; nothing else filters.
 //
 // The filter is SEND-side only, on both machines. There is no receive-side

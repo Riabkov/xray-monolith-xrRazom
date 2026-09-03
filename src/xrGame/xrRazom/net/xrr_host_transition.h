@@ -62,7 +62,7 @@ struct XrrHostTransition
 
     // ── TRANSITION_PENDING fade notice ───────────────────────────────────────
 
-    // Dedup latch. Set by notify_transition_pending() at any accept-time seam,
+    // Dedup latch. Set by xrr_join_notify_transition_pending() at any accept-time seam,
     // consumed in on_host_level_change() so its own seam fires only when no
     // earlier one did — and by the readiness barrier, which retracts the fade
     // when it finds one went out. Peers set it too and never consume it —

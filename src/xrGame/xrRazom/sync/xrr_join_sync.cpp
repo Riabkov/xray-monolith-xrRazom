@@ -66,7 +66,7 @@ void info_portions(HSteamNetConnection conn, u64 netid)
         alife->registry().get<CInfoPortionRegistry>().object(actor->ID);
     if (!portions || portions->empty()) return;
 
-    // Same filter as the delta send paths (rpc_info_portion): the join bulk is
+    // Same filter as the delta send paths (xrr_rpc_join.cpp): the join bulk is
     // just a replay of every give the peer missed, so a name that must not
     // cross the wire live must not cross it here either.
     xr_vector<const char*> names;

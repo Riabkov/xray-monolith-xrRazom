@@ -19,6 +19,7 @@
 #include "../sync/xrr_npc_lock.h"
 #include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
 #include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
+#include "xrr_rpc_join.h"                 // character select / transition notice / difficulty
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
 #include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
 #include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
@@ -597,7 +598,7 @@ static void lua_players_send_character_select(XrrPlayersFacade*, pcstr faction,
         if (!comma) break;
         p = comma + 1;
     }
-    M()->send_character_select(faction ? faction : "stalker", money, items);
+    xrr_join_send_character_select(M(), faction ? faction : "stalker", money, items);
 }
 
 static void lua_players_send_load_last_save_req(XrrPlayersFacade*)
@@ -605,10 +606,13 @@ static void lua_players_send_load_last_save_req(XrrPlayersFacade*)
 
 // Accept-time transition notice; a peer's goes to the host, which relays it on.
 static void lua_players_send_transition_pending(XrrPlayersFacade*)
-{ M()->notify_transition_pending(); }
+{ xrr_join_notify_transition_pending(M()); }
 
 static void lua_players_force_send_inventory(XrrPlayersFacade*)
 { xrr_player_inventory_send_now(M()); }
+static void lua_net_resync_difficulty(XrrNetManager* mgr)
+{ xrr_join_resync_difficulty(mgr); }
+
 
 // Mid-session rename must be routed, not assigned: peer_db identity is keyed on
 // the nick, so an unvalidated change orphans it. Result fires OnNameChanged /
@@ -1055,7 +1059,7 @@ void XrrNetManager::script_register(lua_State* L)
             .def("SetNewsBroadcast",         &XrrNetManager::set_news_broadcast)
             .def("PackI18nText",             &lua_net_pack_i18n_text)
             .def("UnpackI18nText",           &lua_net_unpack_i18n_text)
-            .def("ResyncDifficulty",         &XrrNetManager::resync_difficulty)
+            .def("ResyncDifficulty",         &lua_net_resync_difficulty)
             .def("SendTeleportAll",          &lua_net_send_teleport_all)
             .def("SendTeleportRequest",      &lua_net_send_teleport_request)
             .def("Update",                   &XrrNetManager::tick)

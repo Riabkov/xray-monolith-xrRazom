@@ -105,18 +105,8 @@ public:
     void rpc_custom_sound(pcstr name, const Fvector& pos, u16 se_id);
     void rpc_time_changed();
     void rpc_weather_changed(bool changed);
-    // Single info-portion delta. originator = the connection the change came
-    // from (Invalid = locally originated); host broadcasts to all peers except
-    // originator, peer sends to host. Suppressed while
-    // m_applying_remote_info_portion guards the receive handler's local apply.
-    void rpc_info_portion(pcstr name,
-                          HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    void rpc_info_portion_disabled(pcstr name,
-                                   HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-    // Filtered names (both info-portion RPCs) live in net/xrr_info_filter.h —
-    // shared with the join bulk.
-    // "The Pulse" sky-thunderbolt strike (anomaly domain); same fan-out as
-    // rpc_info_portion. Recipients replay it locally (level + proximity gated
+    // "The Pulse" sky-thunderbolt strike (anomaly domain); same fan-out as the
+    // info-portion delta. Recipients replay it locally (level + proximity gated
     // in Lua), so there is no reflexive guard — a replayed pulse is not
     // re-announced.
     void rpc_pulse_anomaly(pcstr level, float x, float y, float z,
@@ -458,16 +448,6 @@ public:
     void    note_client_ready_redirect(u64 netid);
     void    clear_client_ready_redirects(u64 netid);
 
-    // TRANSITION_PENDING accept-time notice: host fans to every peer except
-    // `originator` (Invalid = locally accepted → all peers); a peer sends up to
-    // the host, which relays and fades itself. Receivers run Lua
-    // OnTransitionPending (fade + input lock).
-    void    notify_transition_pending(HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
-
-    // Retraction of the above: a transition that was announced and then refused.
-    // Host → every peer; a peer never sends one, so it is never relayed on.
-    void    notify_transition_cancel();
-
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
 
@@ -655,11 +635,6 @@ public:
     // (TIME_ADVANCE_REQUEST, reason = XrrTimeAdvanceReason). Self-gating.
     void    rpc_time_advance_request(u16 minutes, u8 reason);
 
-    // Peer → host: faction/loadout selection from the new-game menu (PEER_CHARACTER_SELECT).
-    // items carry only section + count; the host builds the authoritative PeerPlayerData.
-    void    send_character_select(pcstr faction, u32 money,
-                                  const xr_vector<PeerInventoryItem>& items);
-
     // Peer-delegated save/load.
     void    send_peer_quicksave_request();
     void    send_peer_load_last_save_request();
@@ -674,11 +649,6 @@ public:
     // Lua toggle: suppress auto-broadcast from _give_news for the next call.
     void    set_news_broadcast(bool enabled) { m_news_broadcast = enabled; }
     bool    news_broadcast() const           { return m_news_broadcast; }
-
-    // Host mid-game difficulty re-push: re-sends the JOIN_DIFFICULTY blob to
-    // every ready peer. Lua-callable (XrrNet():ResyncDifficulty(), debounced
-    // in xrr_patch_difficulty). No-op on peer / solo / no lua state.
-    void    resync_difficulty();
 
     ~XrrNetManager(); // public: luabind_delete.h requires accessible dtor
 
@@ -860,9 +830,3 @@ public:
 private:
     static XrrNetManager* s_instance;
 };
-
-// ── Info-portion channel diagnostics ─────────────────────────────────────────
-// Permanent, rate-limited tracing: a give/disable applied while the local talk
-// window is open rebuilds the dialog question list and breaks in-flight option
-// clicks (esc_skip_angry, xrr_patch_quests.script). inbound = came off the wire.
-void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable);
