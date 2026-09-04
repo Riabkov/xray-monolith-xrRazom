@@ -345,13 +345,13 @@ local function patch_heli_kill_attribution()
         st.__xrr_heli_credited = true
 
         local peer_netid = XrrPlayers():PlayerDummyPeerNetid(enemy_id)
-        if not peer_netid or peer_netid == 0 then return end
-        local a = XrrAlife()
-        if not a then return end
+        if not peer_netid or peer_netid == "0" then return end
+        local pda = XrrPda()
+        if not pda then return end
 
         local function credit(key)
             local s = game_statistics.actor_statistics[key]
-            a:SendStatIncrement(peer_netid, key, 1, s and s.rank or 0, s and s.rept or 0)
+            pda:SendStatIncrement(peer_netid, key, 1, s and s.rank or 0, s and s.rept or 0)
         end
         credit("helicopters_downed")
         local proxy = db.storage[enemy_id] and db.storage[enemy_id].object
@@ -854,10 +854,10 @@ local function patch_game_statistics_avatar_killer()
         -- 0/0 rank/rept: the peer applies each stat's own actor-table values,
         -- and engine rank/rep rides PEER_PROGRESS_DELTA — sending it here too
         -- would double-credit.
-        local a = XrrAlife()
-        if not a then return end
-        a:SendStatIncrement(netid, "killed_stalkers", 1, 0, 0)
-        a:SendStatIncrement(netid, stat, 1, 0, 0)
+        local pda = XrrPda()
+        if not pda then return end
+        pda:SendStatIncrement(netid, "killed_stalkers", 1, 0, 0)
+        pda:SendStatIncrement(netid, stat, 1, 0, 0)
     end
     game_statistics.npc_on_death_callback = wrapped
     UnregisterScriptCallback("npc_on_death_callback", orig)

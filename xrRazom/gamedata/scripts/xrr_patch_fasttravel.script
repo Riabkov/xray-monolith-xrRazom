@@ -93,11 +93,11 @@ local function property_box_clicked_wrapper(property_ui)
         and get_console_cmd(1, "xrr_sync_teleport") then
         local d = db.actor:position()
         if XrrIsHost() then
-            XrrNet():SendTeleportAll(d.x, d.y, d.z, TP_NO_DIR,
-                                     pos0.x, pos0.y, pos0.z, gvid0)
-        else
-            XrrNet():SendTeleportRequest(d.x, d.y, d.z, TP_NO_DIR,
+            XrrPlayers():SendTeleportAll(d.x, d.y, d.z, TP_NO_DIR,
                                          pos0.x, pos0.y, pos0.z, gvid0)
+        else
+            XrrPlayers():SendTeleportRequest(d.x, d.y, d.z, TP_NO_DIR,
+                                             pos0.x, pos0.y, pos0.z, gvid0)
         end
     end
     return r

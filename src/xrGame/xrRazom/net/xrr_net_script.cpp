@@ -115,24 +115,6 @@ static const char* lua_net_unpack_i18n_text(XrrNetManager*, pcstr blob)
     return out.c_str();
 }
 
-// Locally-originated earn; suppressed inside a remote-apply scope.
-static void   lua_SendAchievementEarned(XrrNetManager* m, pcstr name)
-                                                  { XrrAchievementSync::send_earned(m, name); }
-static bool   lua_IsApplyingRemoteAchievement(XrrNetManager* m)
-                                                  { return m->m_applying_remote_achievement; }
-
-// Lets actor_on_info_callback tell a locally-ORIGINATED info from a wire one.
-static bool   lua_IsApplyingRemoteInfo(XrrNetManager* m)
-                                                  { return m->m_applying_remote_info_portion; }
-
-// Locally-originated open; no reflexive guard — inbound calls the saved original.
-static void   lua_SendRouteOpened(XrrNetManager* m, pcstr map1, pcstr map2)
-                                                  { XrrRouteSync::send_opened(m, map1, map2); }
-
-// Locally-originated unlock; no reflexive guard, same as SendRouteOpened.
-static void   lua_SendEncyclopediaUnlocked(XrrNetManager* m, pcstr section)
-                                                  { XrrEncyclopediaSync::send_unlocked(m, section); }
-
 // Every u64 surfaced to Lua goes as a decimal string — lua_Number is a double
 // and truncates 64-bit IDs at 53 bits. The static buf is safe: luabind copies
 // const char* into a Lua string before returning.
@@ -150,18 +132,21 @@ struct XrrMirrorsFacade {};
 struct XrrAlifeFacade   {};
 struct XrrWorldFacade   {};
 struct XrrMcmFacade     {};
+struct XrrPdaFacade     {};
 
 static XrrPlayersFacade s_players;
 static XrrMirrorsFacade s_mirrors;
 static XrrAlifeFacade   s_alife;
 static XrrWorldFacade   s_world;
 static XrrMcmFacade     s_mcm;
+static XrrPdaFacade     s_pda;
 
 static XrrPlayersFacade* lua_XrrPlayers() { return &s_players; }
 static XrrMirrorsFacade* lua_XrrMirrors() { return &s_mirrors; }
 static XrrAlifeFacade*   lua_XrrAlife()   { return &s_alife; }
 static XrrWorldFacade*   lua_XrrWorld()   { return &s_world; }
 static XrrMcmFacade*     lua_XrrMcm()     { return &s_mcm; }
+static XrrPdaFacade*     lua_XrrPda()     { return &s_pda; }
 
 // ─── XrrMcm wrappers ──────────────────────────────────────────────────
 // Host-authored MCM configuration: Authority* author the map, Flush ships
@@ -185,6 +170,54 @@ static double lua_mcm_overlay_number      (XrrMcmFacade*, pcstr path)
                                                   { return XrrMcmSync::overlay_number(path); }
 static pcstr  lua_mcm_overlay_string      (XrrMcmFacade*, pcstr path)
                                                   { return XrrMcmSync::overlay_string(path); }
+
+// ─── XrrPda wrappers ──────────────────────────────────────────────────
+// The actor's own knowledge and record: what it has been granted once and must
+// replicate without echoing (achievements, map routes, encyclopedia articles,
+// info portions), plus the PDA's statistics, ranking and stash entries.
+
+// Locally-originated earn; suppressed inside a remote-apply scope.
+static void   lua_pda_send_achievement_earned(XrrPdaFacade*, pcstr name)
+                                                  { XrrAchievementSync::send_earned(M(), name); }
+static bool   lua_pda_is_applying_remote_achievement(XrrPdaFacade*)
+                                                  { return M()->m_applying_remote_achievement; }
+
+// Lets actor_on_info_callback tell a locally-ORIGINATED info from a wire one.
+static bool   lua_pda_is_applying_remote_info(XrrPdaFacade*)
+                                                  { return M()->m_applying_remote_info_portion; }
+
+// Locally-originated open; no reflexive guard — inbound calls the saved original.
+static void   lua_pda_send_route_opened(XrrPdaFacade*, pcstr map1, pcstr map2)
+                                                  { XrrRouteSync::send_opened(M(), map1, map2); }
+
+// Locally-originated unlock; no reflexive guard, same as SendRouteOpened.
+static void   lua_pda_send_encyclopedia_unlocked(XrrPdaFacade*, pcstr section)
+                                                  { XrrEncyclopediaSync::send_unlocked(M(), section); }
+
+// No caller in our own scripts by design: this is the door a per-mod patch uses
+// to suppress an info portion without an engine edit. See xrr_info_filter.h.
+static void   lua_pda_block_info_portion(XrrPdaFacade*, pcstr name)
+                                                  { xrr::infofilter::block(name); }
+
+static void lua_pda_send_stat_increment(XrrPdaFacade*, pcstr netid_str, pcstr key, u8 count, s16 rank, s16 rep)
+{ xrr_pda_send_stat_increment(M(), xrr_str_to_u64(netid_str), key, count, rank, rep); }
+
+static void lua_pda_send_stat_increment_all(XrrPdaFacade*, pcstr key, u8 count, s16 rank, s16 rep)
+{ xrr_pda_send_stat_increment_all(M(), key, count, rank, rep); }
+
+static void lua_pda_send_ranking_request(XrrPdaFacade*, u32 actor_rank)
+{ xrr_pda_send_ranking_request(M(), actor_rank); }
+
+static void lua_pda_send_ranking_response(XrrPdaFacade*, u32 conn, pcstr blob, u32 blob_len)
+{ xrr_pda_send_ranking_response(M(), conn, blob ? blob : "", blob_len); }
+
+static void lua_pda_send_info(XrrPdaFacade*, pcstr blob, u32 blob_len)
+{
+    xrr_pda_send_info(M(), blob ? blob : "", blob_len);
+}
+
+static void lua_pda_send_stash_reveal(XrrPdaFacade*, u32 box_id, pcstr spot_type, pcstr hint)
+{ xrr_pda_send_stash_reveal(M(), box_id, spot_type, hint); }
 
 // ─── XrrPlayers wrappers ──────────────────────────────────────────────
 static void lua_players_spawn_proxy(XrrPlayersFacade*, pcstr peer_netid_str, pcstr nickname,
@@ -837,26 +870,6 @@ static void lua_alife_arm_quest_consume(XrrAlifeFacade*)
     xrr_arm_quest_consume_window();
 }
 
-static void lua_alife_send_stat_increment(XrrAlifeFacade*, pcstr netid_str, pcstr key, u8 count, s16 rank, s16 rep)
-{ xrr_pda_send_stat_increment(M(), xrr_str_to_u64(netid_str), key, count, rank, rep); }
-
-static void lua_alife_send_stat_increment_all(XrrAlifeFacade*, pcstr key, u8 count, s16 rank, s16 rep)
-{ xrr_pda_send_stat_increment_all(M(), key, count, rank, rep); }
-
-static void lua_alife_send_ranking_request(XrrAlifeFacade*, u32 actor_rank)
-{ xrr_pda_send_ranking_request(M(), actor_rank); }
-
-static void lua_alife_send_ranking_response(XrrAlifeFacade*, u32 conn, pcstr blob, u32 blob_len)
-{ xrr_pda_send_ranking_response(M(), conn, blob ? blob : "", blob_len); }
-
-static void lua_alife_send_pda_info(XrrAlifeFacade*, pcstr blob, u32 blob_len)
-{
-    xrr_pda_send_info(M(), blob ? blob : "", blob_len);
-}
-
-static void lua_alife_send_pda_stash_reveal(XrrAlifeFacade*, u32 box_id, pcstr spot_type, pcstr hint)
-{ xrr_pda_send_stash_reveal(M(), box_id, spot_type, hint); }
-
 static void lua_alife_send_rf_bind(XrrAlifeFacade*, pcstr blob, u32 blob_len)
 { xrr_pda_send_rf_bind(M(), blob ? blob : "", blob_len); }
 
@@ -979,11 +992,13 @@ static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_i
 // Peer-report blobs: Lua serializes, xrr_peer_report.cpp owns arming/gate.
 // Adapters, not direct binds — domain functions shouldn't have parameter
 // order fixed by luabind's this-comes-first convention.
-static void lua_set_local_stats_blob(XrrNetManager* mgr, pcstr blob)
-{ xrr_peer_stats_set(mgr, blob); }
+// The local player reporting its own persisted state upward — the write half of
+// the same story the peer-var pair on this facade tells.
+static void lua_players_set_local_stats_blob(XrrPlayersFacade*, pcstr blob)
+{ xrr_peer_stats_set(M(), blob); }
 
-static void lua_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
-{ xrr_peer_condition_set(mgr, blob); }
+static void lua_players_set_local_condition_blob(XrrPlayersFacade*, pcstr blob)
+{ xrr_peer_condition_set(M(), blob); }
 
 // ── Teleport sync (intra-level quest/dialog actor teleport) ──
 // The local actor moves only via OnTeleportApply. "No look path" rides a
@@ -991,22 +1006,22 @@ static void lua_set_local_condition_blob(XrrNetManager* mgr, pcstr blob)
 
 static constexpr float XRR_TP_NO_DIR = 9.0e9f;
 
-static void lua_net_send_teleport_all(XrrNetManager* mgr,
+static void lua_players_send_teleport_all(XrrPlayersFacade*,
     float dx, float dy, float dz, float heading,
     float ox, float oy, float oz, int gvid)
 {
-    if (!mgr) return;
+    XrrNetManager* mgr = M();
     const bool has_dir = heading < XRR_TP_NO_DIR;
     Fvector dest;   dest.set(dx, dy, dz);
     Fvector origin; origin.set(ox, oy, oz);
     xrr_teleport_send_all(mgr, dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
 }
 
-static void lua_net_send_teleport_request(XrrNetManager* mgr,
+static void lua_players_send_teleport_request(XrrPlayersFacade*,
     float dx, float dy, float dz, float heading,
     float ox, float oy, float oz, int gvid)
 {
-    if (!mgr) return;
+    XrrNetManager* mgr = M();
     const bool has_dir = heading < XRR_TP_NO_DIR;
     Fvector dest;   dest.set(dx, dy, dz);
     Fvector origin; origin.set(ox, oy, oz);
@@ -1022,10 +1037,6 @@ static void lua_net_set_client_create_gate(XrrNetManager*, bool armed)
 
 static void lua_net_set_client_create_bypass(XrrNetManager*, bool allow)
 { xrr_set_client_alife_create_bypass(allow); }
-
-// Mod extension hook; xrRazom's own names live in xrr_info_filter.cpp.
-static void lua_net_block_info_portion(XrrNetManager*, pcstr name)
-{ xrr::infofilter::block(name); }
 
 // Peer-session ownership gate on the two global teardown verbs. _G.alife_release
 // routes through xrr_release_entity, so these thunks — not alife():release — are
@@ -1070,8 +1081,6 @@ void XrrNetManager::script_register(lua_State* L)
             .def("PackI18nText",             &lua_net_pack_i18n_text)
             .def("UnpackI18nText",           &lua_net_unpack_i18n_text)
             .def("ResyncDifficulty",         &lua_net_resync_difficulty)
-            .def("SendTeleportAll",          &lua_net_send_teleport_all)
-            .def("SendTeleportRequest",      &lua_net_send_teleport_request)
             .def("Update",                   &XrrNetManager::tick)
             .def("EndSession",               &XrrNetManager::end_session)
             .def("ConsumePendingAutoRejoin", &XrrNetManager::consume_pending_auto_rejoin)
@@ -1079,18 +1088,10 @@ void XrrNetManager::script_register(lua_State* L)
             .def("SetPendingError",          &XrrNetManager::set_pending_error)
             .def("PendingError",             &XrrNetManager::pending_error)
             .def("ClearPendingError",        &XrrNetManager::clear_pending_error)
-            .def("BlockInfoPortion",         &lua_net_block_info_portion)
             .def("SetClientCreateGate",      &lua_net_set_client_create_gate)
             .def("SetClientCreateBypass",    &lua_net_set_client_create_bypass)
             .def("PendingJoinFaction",       &XrrNetManager::pending_join_faction)
-            .def("HostEcoTier",              &XrrNetManager::host_eco_tier)
-            .def("SendAchievementEarned",       &lua_SendAchievementEarned)
-            .def("IsApplyingRemoteAchievement", &lua_IsApplyingRemoteAchievement)
-            .def("IsApplyingRemoteInfo",        &lua_IsApplyingRemoteInfo)
-            .def("SendRouteOpened",             &lua_SendRouteOpened)
-            .def("SendEncyclopediaUnlocked",    &lua_SendEncyclopediaUnlocked)
-            .def("SetLocalStatsBlob",           &lua_set_local_stats_blob)
-            .def("SetLocalConditionBlob",       &lua_set_local_condition_blob),
+            .def("HostEcoTier",              &XrrNetManager::host_eco_tier),
 
         // ── XrrPlayers() — player proxy / peer data / animation ──────
         class_<XrrPlayersFacade>("XrrPlayersType")
@@ -1149,7 +1150,13 @@ void XrrNetManager::script_register(lua_State* L)
             .def("IsProxyWeaponStrapped",        &lua_players_proxy_strapped)
             .def("NearestPlayerInRangeXZ",       &lua_players_nearest_in_range_xz)
             // Host → one peer: kind + opaque arg, composed peer-side
-            .def("SendPeerScreenMsg",            &lua_players_send_peer_screen_msg),
+            .def("SendPeerScreenMsg",            &lua_players_send_peer_screen_msg)
+            // The local player's own persisted state.
+            .def("SetLocalStatsBlob",            &lua_players_set_local_stats_blob)
+            .def("SetLocalConditionBlob",        &lua_players_set_local_condition_blob)
+            // Party movement: All is the host's fan-out, Request the peer's ask.
+            .def("SendTeleportAll",              &lua_players_send_teleport_all)
+            .def("SendTeleportRequest",          &lua_players_send_teleport_request),
 
         // ── XrrMirrors() — mirror NPC registry ───────────────────────
         class_<XrrMirrorsFacade>("XrrMirrorsType")
@@ -1182,12 +1189,6 @@ void XrrNetManager::script_register(lua_State* L)
             .def("PartyItemCount",           &lua_alife_party_item_count)
             .def("ConsumePartyItems",        &lua_alife_consume_party_items)
             .def("ArmQuestConsume",          &lua_alife_arm_quest_consume)
-            .def("SendStatIncrement",        &lua_alife_send_stat_increment)
-            .def("SendStatIncrementAll",     &lua_alife_send_stat_increment_all)
-            .def("SendRankingRequest",       &lua_alife_send_ranking_request)
-            .def("SendRankingResponse",      &lua_alife_send_ranking_response)
-            .def("SendPdaInfo",              &lua_alife_send_pda_info)
-            .def("SendPdaStashReveal",       &lua_alife_send_pda_stash_reveal)
             .def("SendRfBind",               &lua_alife_send_rf_bind),
 
         // ── XrrWorld() — world state sync RPCs ───────────────────────
@@ -1223,6 +1224,21 @@ void XrrNetManager::script_register(lua_State* L)
             .def("SendMutantLootClose",      &lua_world_send_mutant_loot_close)
             .def("SendMutantLootedEdge",     &lua_world_send_mutant_looted_edge),
 
+        // ── XrrPda() — the actor's own knowledge and record ──────────
+        class_<XrrPdaFacade>("XrrPdaType")
+            .def("SendAchievementEarned",       &lua_pda_send_achievement_earned)
+            .def("IsApplyingRemoteAchievement", &lua_pda_is_applying_remote_achievement)
+            .def("IsApplyingRemoteInfo",        &lua_pda_is_applying_remote_info)
+            .def("SendRouteOpened",             &lua_pda_send_route_opened)
+            .def("SendEncyclopediaUnlocked",    &lua_pda_send_encyclopedia_unlocked)
+            .def("BlockInfoPortion",            &lua_pda_block_info_portion)
+            .def("SendStatIncrement",           &lua_pda_send_stat_increment)
+            .def("SendStatIncrementAll",        &lua_pda_send_stat_increment_all)
+            .def("SendRankingRequest",          &lua_pda_send_ranking_request)
+            .def("SendRankingResponse",         &lua_pda_send_ranking_response)
+            .def("SendPdaInfo",                 &lua_pda_send_info)
+            .def("SendPdaStashReveal",          &lua_pda_send_stash_reveal),
+
         // ── XrrMcm() — host-authored MCM settings ────────────────────
         class_<XrrMcmFacade>("XrrMcmType")
             .def("AuthoritySetBool",   &lua_mcm_authority_set_bool)
@@ -1242,6 +1258,7 @@ void XrrNetManager::script_register(lua_State* L)
         def("XrrAlife",   &lua_XrrAlife),
         def("XrrWorld",   &lua_XrrWorld),
         def("XrrMcm",     &lua_XrrMcm),
+        def("XrrPda",     &lua_XrrPda),
         // xrr_release_direct is the ungated alias, for peer-local entities.
         def("xrr_force_destroy_object",       &lua_gated_force_destroy_object),
         def("xrr_release_entity",             &lua_gated_release_entity),

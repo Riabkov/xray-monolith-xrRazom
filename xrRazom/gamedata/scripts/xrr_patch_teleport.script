@@ -41,7 +41,7 @@ end
 local function teleport_actor_wrapper(actor, npc, p)
     -- Solo / disabled / not in a session → exact vanilla behaviour.
     if not get_console_cmd(1, "xrr_sync_teleport") or not (XrrIsHosted() or XrrIsConnected())
-       or not db.actor or not XrrNet() or not (p and p[1]) then
+       or not db.actor or not XrrPlayers() or not (p and p[1]) then
         return _orig_teleport_actor(actor, npc, p)
     end
 
@@ -57,11 +57,11 @@ local function teleport_actor_wrapper(actor, npc, p)
     local send_h  = has_dir and heading or TP_NO_DIR  -- sentinel = no look path
 
     if XrrIsHost() then
-        XrrNet():SendTeleportAll(dest.x, dest.y, dest.z, send_h,
-                                    o.x, o.y, o.z, gvid)
-    else
-        XrrNet():SendTeleportRequest(dest.x, dest.y, dest.z, send_h,
+        XrrPlayers():SendTeleportAll(dest.x, dest.y, dest.z, send_h,
                                         o.x, o.y, o.z, gvid)
+    else
+        XrrPlayers():SendTeleportRequest(dest.x, dest.y, dest.z, send_h,
+                                            o.x, o.y, o.z, gvid)
     end
     -- Deliberately do NOT call _orig: the host's TELEPORT_ALL echo teleports us
     -- (and nearby teammates) through OnTeleportApply.

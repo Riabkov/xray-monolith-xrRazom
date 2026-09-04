@@ -34,16 +34,16 @@ without xrRazom; the inner `XrrNet()` check is belt-and-braces.
   - [Session state](#session-state)
   - [Starting / ending a session](#starting--ending-a-session)
   - [Settings](#settings)
-  - [Host-authored MCM settings](#host-authored-mcm-settings)
-  - [Teleport](#teleport)
   - [Cross-machine text (i18n)](#cross-machine-text-i18n)
-  - [Cross-machine event reporting](#cross-machine-event-reporting)
   - [Extension hooks](#extension-hooks)
+- [`XrrMcm()` — host-authored MCM settings](#xrrmcm--host-authored-mcm-settings)
 - [`XrrPlayers()` — peer avatars & party](#xrrplayers--peer-avatars--party)
   - [Identity / party list](#identity--party-list)
   - [Peer vars — persistent per-peer key→value store](#peer-vars--persistent-per-peer-keyvalue-store)
   - [Avatar lifecycle (internal)](#avatar-lifecycle-internal)
   - [Peer → peer actions](#peer--peer-actions)
+  - [Teleport](#teleport)
+  - [Publishing this machine's own state](#publishing-this-machines-own-state)
   - [Save / transition coordination](#save--transition-coordination)
   - [Peer posture queries (for NPC-reaction logic)](#peer-posture-queries-for-npc-reaction-logic)
   - [Wounded / rescue](#wounded--rescue)
@@ -56,8 +56,11 @@ without xrRazom; the inner `XrrNet()` check is belt-and-braces.
   - [Tasks](#tasks)
   - [Quest delegation (peer talks to an NPC that lives on the host)](#quest-delegation-peer-talks-to-an-npc-that-lives-on-the-host)
   - [Party-wide fetch items](#party-wide-fetch-items)
+  - [Radio bindings](#radio-bindings)
+- [`XrrPda()` — the actor's knowledge & record](#xrrpda--the-actors-knowledge--record)
+  - [Knowledge grants](#knowledge-grants)
   - [Stats & ranking](#stats--ranking)
-  - [PDA](#pda)
+  - [PDA contents](#pda-contents)
 - [`XrrWorld()` — world state](#xrrworld--world-state)
   - [Interactables & doors](#interactables--doors)
   - [Weather, time, anomalies](#weather-time-anomalies)
@@ -159,7 +162,27 @@ from a UI surface, with `exec_console_cmd("<cmd> on")` followed by
 | `SetNewsBroadcast(enabled)` | `bool` | Whether local news items are broadcast to the party. Not a player setting — Lua-toggled. |
 | `ResyncDifficulty()` | — | Re-push game difficulty to peers. |
 
-### Host-authored MCM settings
+### Cross-machine text (i18n)
+
+| Method | Args | Returns | Notes |
+| --- | --- | --- | --- |
+| `PackI18nText(text)` | `string` | `string` | Host-side: decompile a *just-composed* string into locale-portable parts and hex-encode it with an `XRRI18N1:` marker. Call immediately after vanilla composed the string, while the translation journal is still fresh. |
+| `UnpackI18nText(blob)` | `string` | `string` | Peer-side: rebuild in the local locale. **Anything without the marker passes through unchanged**, so it is safe to run over plain strings. |
+
+Use this for any Lua-owned channel that ships composed player-facing text
+(e.g. the task-offer preview table inside the quest-list blob).
+
+### Extension hooks
+
+| Method | Args | Notes |
+| --- | --- | --- |
+| `SetClientCreateGate(armed)` | `bool` | The peer-side alife-spawn gate. While armed, Lua-facing `alife():create` / `alife():register` on a peer return `nil` — the host owns world spawning, and a peer-minted id can collide with the host's id space. Actor-parented spawns and `create_ammo` are exempt (the peer owns its own inventory; delta-inventory syncs them like pickups). **xrRazom arms this itself on every connected peer** (`xrr_patch_client.apply`) — mods should not touch it. |
+| `SetClientCreateBypass(allow)` | `bool` | Scoped allow-window while the gate is armed, for the few legitimate non-actor peer-side spawns whose results sync anyway. Open, `pcall` the spawning code, close — an error with the window open defeats the gate for the session (see `run_peer_chain` in `xrr_patch_workshop.script`). Per-call alternative: `alife():xrr_create_direct(...)`, the ungated alias of `create`. |
+| `XrrMcmDeclare(prefix, authority)` | `string, "host"\|"local"` | **Mod extension point** (a Lua global, not a method — listed here because this is where you look for one). Declares an MCM subtree host-authored or peer-local. Full semantics and the three rules: [`XrrMcm()`](#xrrmcm--host-authored-mcm-settings). |
+
+---
+
+## `XrrMcm()` — host-authored MCM settings
 
 Third-party **MCM** settings are a separate story from the 18 above. While a
 session is live, a declared set of MCM keys reads back the *host's* values on
@@ -204,10 +227,10 @@ set, which is what makes an asymmetric mod set harmless in both directions.
 
 | Method | Args | Returns | Notes |
 | --- | --- | --- | --- |
-| `McmOverlayTag(path)` | `string` | `int` | `-1` when `path` is not host-authored right now; otherwise the stored kind (`0` bool, `1` number, `2` string). **This is the "is the host managing this?" predicate** — use it to grey your own UI. |
-| `McmOverlayBool(path)` | `string` | `bool` | Host's value, coerced from whatever kind was stored. `false` when not authored. |
-| `McmOverlayNumber(path)` | `string` | `number` | Same, `0` when not authored. |
-| `McmOverlayString(path)` | `string` | `string` | Same, `""` when not authored. |
+| `OverlayTag(path)` | `string` | `int` | `-1` when `path` is not host-authored right now; otherwise the stored kind (`0` bool, `1` number, `2` string). **This is the "is the host managing this?" predicate** — use it to grey your own UI. |
+| `OverlayBool(path)` | `string` | `bool` | Host's value, coerced from whatever kind was stored. `false` when not authored. |
+| `OverlayNumber(path)` | `string` | `number` | Same, `0` when not authored. |
+| `OverlayString(path)` | `string` | `string` | Same, `""` when not authored. |
 
 Host-side authoring. `xrr_mcm_authority` drives these from its own tree walk at
 `on_game_start` and from `mcm_option_change`; reach for them directly only to
@@ -215,11 +238,11 @@ author a value MCM does not own.
 
 | Method | Args | Notes |
 | --- | --- | --- |
-| `McmAuthoritySetBool(path, v)` | `string, bool` | Upsert into the authored map. Nothing goes on the wire until `McmAuthorityFlush`. |
-| `McmAuthoritySetNumber(path, v)` | `string, number` | `f64` on the wire — MCM numbers are Lua doubles and mods compare them literally. |
-| `McmAuthoritySetString(path, v)` | `string, string` | |
-| `McmAuthorityRemove(path)` | `string` | Un-declare one key; the peer reverts to its own value. |
-| `McmAuthorityFlush()` | — | Send everything touched since the last call. Unchanged values are skipped, so a flush after a no-op costs nothing. Silently does nothing unless hosting a live session. |
+| `AuthoritySetBool(path, v)` | `string, bool` | Upsert into the authored map. Nothing goes on the wire until `AuthorityFlush`. |
+| `AuthoritySetNumber(path, v)` | `string, number` | `f64` on the wire — MCM numbers are Lua doubles and mods compare them literally. |
+| `AuthoritySetString(path, v)` | `string, string` | |
+| `AuthorityRemove(path)` | `string` | Un-declare one key; the peer reverts to its own value. |
+| `AuthorityFlush()` | — | Send everything touched since the last call. Unchanged values are skipped, so a flush after a no-op costs nothing. Silently does nothing unless hosting a live session. |
 
 The overlay is inert on a host and in solo play: the same map holds that
 machine's *own* authored values there, and the wrap gates on `XrrIsConnected()`,
@@ -232,51 +255,6 @@ populates `_Track` but never `_Check`/`_List`/`_Input`/`_Radio`, so a checkbox o
 a locked panel stays clickable and its change silently reverts. Values are never
 wrong — the store gate, not the lock, is the correctness mechanism — but the
 affordance lies.
-
-### Teleport
-
-| Method | Args | Notes |
-| --- | --- | --- |
-| `SendTeleportAll(dx, dy, dz, heading, ox, oy, oz, gvid)` | 7×`float`, `int` | Host: teleport everyone. `dest` = `(dx,dy,dz)`, `origin` = `(ox,oy,oz)` (used with `xrr_teleport_radius` to pick who comes along), `gvid` = destination game-vertex id. **Pass `heading >= 9.0e9` to mean "no look direction"**. |
-| `SendTeleportRequest(...)` | same | Peer: ask the host to run the same teleport. |
-
-The local actor is never moved by these calls directly — it moves when the
-`OnTeleportApply` callback fires.
-
-### Cross-machine text (i18n)
-
-| Method | Args | Returns | Notes |
-| --- | --- | --- | --- |
-| `PackI18nText(text)` | `string` | `string` | Host-side: decompile a *just-composed* string into locale-portable parts and hex-encode it with an `XRRI18N1:` marker. Call immediately after vanilla composed the string, while the translation journal is still fresh. |
-| `UnpackI18nText(blob)` | `string` | `string` | Peer-side: rebuild in the local locale. **Anything without the marker passes through unchanged**, so it is safe to run over plain strings. |
-
-Use this for any Lua-owned channel that ships composed player-facing text
-(e.g. the task-offer preview table inside the quest-list blob).
-
-### Cross-machine event reporting
-
-These are "I did X locally, replicate it" one-shots. None of them need a
-reflexive guard on the caller side — the inbound apply path calls the saved
-vanilla original, never the wrapper that calls these.
-
-| Method | Args | Notes |
-| --- | --- | --- |
-| `SendAchievementEarned(name)` | `string` | Call from `actor_on_achievement_earned` after vanilla applied its own rewards. |
-| `IsApplyingRemoteAchievement()` | — → `bool` | True inside the remote-apply scope. Guard your own achievement hooks with this to avoid re-broadcasting. |
-| `IsApplyingRemoteInfo()` | — → `bool` | True while a *synced* info portion is being applied to the local actor. Lets `actor_on_info_callback` distinguish an info this client originated (local dialog/action) from one received over the wire — used to attribute restrictor-given quest items to the player who actually triggered them. |
-| `SendRouteOpened(map1, map2)` | `string, string` | Route discovery — call after the route was applied locally. |
-| `SendEncyclopediaUnlocked(section)` | `string` | Call after the vanilla `unlock_note`/`unlock_article` original returned true. |
-| `SetLocalStatsBlob(blob)` | `string` | Publish this machine's serialized stats for the party. |
-| `SetLocalConditionBlob(blob)` | `string` | Publish this machine's serialized actor-condition state. |
-
-### Extension hooks
-
-| Method | Args | Notes |
-| --- | --- | --- |
-| `BlockInfoPortion(name)` | `string` | **Mod extension point.** Adds `name` to the info-portion send filter, so giving/disabling it locally is *not* replicated to other players. Use for infos that are per-player state masquerading as world state (personal UI flags, per-actor gates). xrRazom ships its own built-in blocked list — this API exists for mods to extend it. |
-| `SetClientCreateGate(armed)` | `bool` | The peer-side alife-spawn gate. While armed, Lua-facing `alife():create` / `alife():register` on a peer return `nil` — the host owns world spawning, and a peer-minted id can collide with the host's id space. Actor-parented spawns and `create_ammo` are exempt (the peer owns its own inventory; delta-inventory syncs them like pickups). **xrRazom arms this itself on every connected peer** (`xrr_patch_client.apply`) — mods should not touch it. |
-| `SetClientCreateBypass(allow)` | `bool` | Scoped allow-window while the gate is armed, for the few legitimate non-actor peer-side spawns whose results sync anyway. Open, `pcall` the spawning code, close — an error with the window open defeats the gate for the session (see `run_peer_chain` in `xrr_patch_workshop.script`). Per-call alternative: `alife():xrr_create_direct(...)`, the ungated alias of `create`. |
-| `XrrMcmDeclare(prefix, authority)` | `string, "host"\|"local"` | **Mod extension point** (a Lua global, not a method — listed here because this is where you look for one). Declares an MCM subtree host-authored or peer-local. Full semantics and the three rules: [Host-authored MCM settings](#host-authored-mcm-settings). |
 
 ---
 
@@ -360,6 +338,26 @@ it rides the savegame (e.g. `xrr_local_arena_deposit`).
 | `SendMoneyTransfer(target_netid, amount)` | `string, number` | `number` | Clamps to the local actor's balance, deducts and sends in one step. Returns the amount **actually** sent — `0` means refused (broke, bad target, no session). Pre-clamp to `db.actor:money()` in Lua so the value fits `u32`. |
 | `SendChat(text)` | `string` | — | Co-op text chat. C++ owns the echo, transmission and overlay — there is no inbound Lua callback to write. |
 | `SetChatInputOpen(open)` | `bool` | — | Tell C++ the chat input box is focused (suppresses game input binds). |
+
+### Teleport
+
+| Method | Args | Notes |
+| --- | --- | --- |
+| `SendTeleportAll(dx, dy, dz, heading, ox, oy, oz, gvid)` | 7×`float`, `int` | Host: teleport everyone. `dest` = `(dx,dy,dz)`, `origin` = `(ox,oy,oz)` (used with `xrr_teleport_radius` to pick who comes along), `gvid` = destination game-vertex id. **Pass `heading >= 9.0e9` to mean "no look direction"**. |
+| `SendTeleportRequest(...)` | same | Peer: ask the host to run the same teleport. |
+
+The local actor is never moved by these calls directly — it moves when the
+`OnTeleportApply` callback fires.
+
+### Publishing this machine's own state
+
+The local player reporting what only it can know, for the party to read back
+through the peer queries above.
+
+| Method | Args | Notes |
+| --- | --- | --- |
+| `SetLocalStatsBlob(blob)` | `string` | Publish this machine's serialized stats for the party. |
+| `SetLocalConditionBlob(blob)` | `string` | Publish this machine's serialized actor-condition state. |
 
 ### Save / transition coordination
 
@@ -496,6 +494,36 @@ reward.
 | `ConsumePartyItems(section, count)` | `string, number(u16)` | — | Host: distribute a turn-in's remaining consume across the party after the host removed its own share. Removes by entity id, so each removal reaches its owner unambiguously. |
 | `ArmQuestConsume()` | — | — | Host: open the quest-consume window immediately before running a task's `on_complete` effects. Needed because most quest families remove their item by id from inside vanilla Lua — xrRazom never sees the id, only the moment. Self-closing; there is deliberately no `close()`. |
 
+### Radio bindings
+
+| Method | Args | Notes |
+| --- | --- | --- |
+| `SendRfBind(blob, blob_len)` | `string, number` | Radio-frequency bindings. |
+
+---
+
+## `XrrPda()` — the actor's knowledge & record
+
+Everything the actor is *granted* — once — and everything the PDA records about
+it. Two shapes share this accessor because they share a hazard: a grant applied
+from the wire must not be re-broadcast by the same hook that broadcasts a local
+one, which is what the two `IsApplyingRemote*` predicates are for.
+
+### Knowledge grants
+
+"I gained X locally, replicate it" one-shots. None of them need a reflexive
+guard on the caller side — the inbound apply path calls the saved vanilla
+original, never the wrapper that calls these.
+
+| Method | Args | Notes |
+| --- | --- | --- |
+| `SendAchievementEarned(name)` | `string` | Call from `actor_on_achievement_earned` after vanilla applied its own rewards. |
+| `IsApplyingRemoteAchievement()` | — → `bool` | True inside the remote-apply scope. Guard your own achievement hooks with this to avoid re-broadcasting. |
+| `IsApplyingRemoteInfo()` | — → `bool` | True while a *synced* info portion is being applied to the local actor. Lets `actor_on_info_callback` distinguish an info this client originated (local dialog/action) from one received over the wire — used to attribute restrictor-given quest items to the player who actually triggered them. |
+| `SendRouteOpened(map1, map2)` | `string, string` | Route discovery — call after the route was applied locally. |
+| `SendEncyclopediaUnlocked(section)` | `string` | Call after the vanilla `unlock_note`/`unlock_article` original returned true. |
+| `BlockInfoPortion(name)` | `string` | **Mod extension point.** Adds `name` to the info-portion send filter, so giving/disabling it locally is *not* replicated to other players. Use for infos that are per-player state masquerading as world state (personal UI flags, per-actor gates). xrRazom ships its own built-in blocked list — this API exists for mods to extend it. |
+
 ### Stats & ranking
 
 | Method | Args | Notes |
@@ -505,13 +533,12 @@ reward.
 | `SendRankingRequest(actor_rank)` | `number` | Peer → host. |
 | `SendRankingResponse(conn, blob, blob_len)` | `number, string, number` | Host → one peer. |
 
-### PDA
+### PDA contents
 
 | Method | Args | Notes |
 | --- | --- | --- |
 | `SendPdaInfo(blob, blob_len)` | `string, number` | Push a serialized PDA-info payload. |
 | `SendPdaStashReveal(box_id, spot_type, hint)` | `number, string, string` | Reveal a stash on the party's maps. |
-| `SendRfBind(blob, blob_len)` | `string, number` | Radio-frequency bindings. |
 
 ---
 

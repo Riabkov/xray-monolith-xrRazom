@@ -13,7 +13,7 @@
 //   - the built-in table in the .cpp — xrRazom's own policy, static data with
 //     no session lifecycle;
 //   - block(), the extension hook for mods, reachable from Lua as
-//     XrrNet():BlockInfoPortion(name).
+//     XrrPda():BlockInfoPortion(name).
 namespace xrr::infofilter
 {
     // True when `name` is per-machine state that must never reach the wire.

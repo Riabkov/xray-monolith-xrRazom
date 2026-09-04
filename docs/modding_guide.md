@@ -659,8 +659,8 @@ Complete shipped examples of the whole flow: `hf:workshop_stash` in
 detects an achievement-worthy act by a peer, route the counter to them:
 
 ```lua
-XrrAlife():SendStatIncrement(peer_netid, "helicopters_downed", 1, 0, 0)
-XrrAlife():SendStatIncrementAll("some_stat", 1, 0, 0)   -- everyone
+XrrPda():SendStatIncrement(peer_netid, "helicopters_downed", 1, 0, 0)
+XrrPda():SendStatIncrementAll("some_stat", 1, 0, 0)   -- everyone
 ```
 
 (See the heli-kill attribution in `xrr_patch_common.script`.)
@@ -670,7 +670,7 @@ to the whole party. If your mod uses one as a purely personal flag (a UI
 gate, a "seen this tip" marker), block it from replication:
 
 ```lua
-XrrNet():BlockInfoPortion("mymod_seen_intro_tip")
+XrrPda():BlockInfoPortion("mymod_seen_intro_tip")
 ```
 
 **MCM settings that affect the world.** If your mod has MCM options that
