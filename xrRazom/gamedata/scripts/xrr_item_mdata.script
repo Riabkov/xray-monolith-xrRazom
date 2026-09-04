@@ -1,0 +1,237 @@
+--[[
+  xrRazom — per-item m_data riders.
+
+  Per-item state a mod keeps at m_data[key][item_id] instead of se_object[id]:
+  same save blob, one level up and one index over, so the se_object carrier
+  cannot discover it — m_data is full of id-keyed tables that are not per-item.
+  Declared keys ride inside the item's se blob as "m_data:<key>" pairs; an absent
+  entry is an explicit nil, so a deletion propagates. Ownership is per entry —
+  the item's holder — never per key.
+
+  m_data[key] is the mod's live table only after one save_state fire, and that
+  fire is every mod's save handler (surge manager initialize, Hideout Furniture
+  object walk, db.actor reads), so it needs a live world. Until it has run,
+  captures state nothing and applies wait in `pending`.
+
+  Design: docs/plans/xrr_item_mdata.md
+]]
+
+-- Per-ITEM m_data keys. `apply(id, value)` runs after the entry is stored, for
+-- a setter with side effects; value is nil on a delete.
+manifest = {
+	-- Powered Exos — exosuit power + installed PSU.
+	{ key = "exo_devices" },
+	-- Mark Switch / 3DSS — per-weapon reticle index.
+	{ key = "mark_switch_current_marks" },
+	-- Meat Spoiling — remaining spoil time + the absolute game time it was last
+	-- charged against. Ages once per session from actor_on_first_update, so a
+	-- session that restores the entry after that tick loses no time: the next
+	-- tick subtracts the whole gap.
+	{ key = "expiration_table" },
+}
+
+-- Mod-author route, same as the other two manifests.
+function declare(key, opts)
+	for _, d in ipairs(manifest) do
+		if d.key == key then
+			d.apply = (opts and opts.apply) or d.apply
+			return
+		end
+	end
+	manifest[#manifest + 1] = { key = key, apply = opts and opts.apply }
+end
+
+local PREFIX    = "m_data:"
+local MAX_DEPTH = 8      -- matches the C++ writer and the sibling codecs
+local POLL_MS   = 1000
+
+local primed_for       -- the m_data table save_state was fired against
+local pending  = {}    -- id -> { key -> value }, applied before the prime
+local baseline         -- id -> { key -> sig }; nil = rebuild silently next pass
+local next_poll = 0
+local warned   = {}    -- undeclared inbound keys already named
+local _applied = false
+
+local function in_session()
+	return XrrIsHosted() or XrrIsConnected()
+end
+
+local function by_key(key)
+	for _, d in ipairs(manifest) do
+		if d.key == key then return d end
+	end
+end
+
+-- Content, not identity: Powered Exos mutates the table it just stored, so an
+-- identity check misses the change. Order-sensitive — a same-content table
+-- walked in another order costs one spurious voice, never a missed one.
+local function sig(v, depth)
+	if type(v) ~= "table" then return tostring(v) end
+	if depth <= 0 then return "#" end
+	local n = #v
+	if n > 0 and next(v, n) == nil then
+		local plain = true
+		for i = 1, n do
+			local t = type(v[i])
+			if t ~= "string" and t ~= "number" then plain = false; break end
+		end
+		if plain then return table.concat(v, ",") end
+	end
+	local acc = {}
+	for k, sub in pairs(v) do
+		acc[#acc + 1] = tostring(k) .. "=" .. sig(sub, depth - 1)
+	end
+	return table.concat(acc, ";")
+end
+
+-- Into the mod's live table, then the mod's own hook, then the poll baseline so
+-- the next pass does not voice it back.
+local function store(m, d, id, value)
+	local tbl = m[d.key]
+	if not tbl then
+		tbl = {}
+		m[d.key] = tbl
+	end
+	tbl[id] = value
+	if d.apply then
+		local ok, err = pcall(d.apply, id, value)
+		if not ok then
+			printe("![xrRazom][ItemMData] apply hook for %s failed: %s", d.key, tostring(err))
+		end
+	end
+	if baseline then
+		local b = baseline[id]
+		if not b then b = {}; baseline[id] = b end
+		b[d.key] = sig(value, MAX_DEPTH)
+	end
+end
+
+local function primed()
+	return primed_for ~= nil and alife_storage_manager.get_state() == primed_for
+end
+
+local function prime(m)
+	SendScriptCallback("save_state", m)
+	primed_for = m
+	baseline = nil
+
+	local n = 0
+	for id, entries in pairs(pending) do
+		for key, value in pairs(entries) do
+			local d = by_key(key)
+			if d then store(m, d, id, value); n = n + 1 end
+		end
+	end
+	pending = {}
+
+	-- The declared set is logged here rather than at declare() so a solo game,
+	-- where every patch still installs, stays silent.
+	local keys = {}
+	for _, d in ipairs(manifest) do keys[#keys + 1] = d.key end
+	printf("[xrRazom][ItemMData] primed on [%s]; %s parked entr%s flushed",
+		table.concat(keys, ", "), n, n == 1 and "y" or "ies")
+end
+
+-- Called by xrr_item_se_data.cpp. An array of pairs, not a map: the absent
+-- entry's nil is the message, and a table cannot hold a nil value. Empty
+-- outside a session and before the prime — omission states nothing.
+function xrr_item_mdata_capture(id)
+	local out = {}
+	if not (in_session() and primed()) then return out end
+	for _, d in ipairs(manifest) do
+		local tbl = primed_for[d.key]
+		local v = tbl and tbl[id]
+		local pair = { PREFIX .. d.key }
+		if v ~= nil then pair[2] = xrr_mdata_encode(v, MAX_DEPTH) end
+		out[#out + 1] = pair
+	end
+	return out
+end
+
+-- C++: one inbound pair. value nil deletes.
+function xrr_item_mdata_apply(id, key, value)
+	local d = by_key(key)
+	if not d then
+		if not warned[key] then
+			warned[key] = true
+			printe("![xrRazom][ItemMData] inbound key %s is not declared here — dropped", key)
+		end
+		return
+	end
+	if value ~= nil then value = xrr_mdata_decode(value, MAX_DEPTH) end
+	if primed() then
+		store(primed_for, d, id, value)
+	elseif value ~= nil then
+		pending[id] = pending[id] or {}
+		pending[id][key] = value
+	end
+end
+
+-- Bounded to what this machine may voice — the ownership rule itself. C++
+-- classifies, gates and coalesces (xrr_mark_se_object_dirty → the drain).
+local function poll(m)
+	local rebuild = (baseline == nil)
+	if rebuild then baseline = {} end
+	db.actor:iterate_inventory(function(_, item)
+		local id = item:id()
+		local b = baseline[id]
+		if not b then b = {}; baseline[id] = b end
+		local changed = false
+		for _, d in ipairs(manifest) do
+			local tbl = m[d.key]
+			local s = sig(tbl and tbl[id], MAX_DEPTH)
+			if b[d.key] ~= s then
+				b[d.key] = s
+				changed = true
+			end
+		end
+		if changed and not rebuild then
+			XrrWorld():MarkSeObjectDirty(id)
+		end
+	end, db.actor)
+end
+
+function actor_on_update()
+	if not in_session() then return end
+	local tg = time_global()
+	if tg < next_poll then return end
+	next_poll = tg + POLL_MS
+
+	local m = alife_storage_manager.get_state()
+	if m ~= primed_for then prime(m) end
+
+	-- A listening host with nobody connected has nobody to voice to; the join
+	-- walk serves current blobs, so the first pass after a join rebuilds silently.
+	if XrrIsHost() and XrrPlayers():GetPeerCount() == 0 then
+		baseline = nil
+		return
+	end
+	poll(m)
+end
+
+-- Ids recycle and the mods prune their tables here directly, bypassing every
+-- setter: a stale signature would silently suppress the next voice.
+function server_entity_on_unregister(se_obj)
+	local id = se_obj and se_obj.id
+	if type(id) ~= "number" then return end
+	if baseline then baseline[id] = nil end
+	pending[id] = nil
+end
+
+local function reset()
+	primed_for = nil
+	pending = {}
+	baseline = nil
+	warned = {}
+end
+
+function on_game_start()
+	if _applied then return end
+	_applied = true
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
+	xrr_register_cleanup(reset)
+end
+
+_G.xrr_item_mdata_capture = xrr_item_mdata_capture
+_G.xrr_item_mdata_apply   = xrr_item_mdata_apply

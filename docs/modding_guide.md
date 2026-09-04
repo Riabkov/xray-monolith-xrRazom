@@ -28,6 +28,7 @@ do everything described here.
    - 5.4 [Machine-local pstor keys](#54-machine-local-pstor-keys)
    - 5.5 [Choosing, at a glance](#55-choosing-at-a-glance)
    - 5.6 [World registries in `m_data`: the world manifest](#56-world-registries-in-m_data-the-world-manifest)
+   - 5.7 [Per-item state: it rides with the item](#57-per-item-state-it-rides-with-the-item)
 6. [Changing the world from a peer: `xrr_use_intent`](#6-changing-the-world-from-a-peer-xrr_use_intent)
    - 6.1 [The core idea: actor half vs. world half](#61-the-core-idea-actor-half-vs-world-half)
    - 6.2 [Registering a verb (host side)](#62-registering-a-verb-host-side)
@@ -364,6 +365,10 @@ Rules for a manifest key, whichever route you take:
   world, and restoring a stale copy onto a peer corrupts things. When a key
   mixes both, split it first. A world *registry* peers need to read goes in
   the world manifest instead (section 5.6).
+- **It must not be keyed by item id.** A table of `[item_id] = state` belongs
+  to the items, not to the player holding them today: this blob applies last,
+  at join, and would beat the live per-item channel that already carries the
+  same ids. Declare it in `xrr_item_mdata` instead (section 5.7).
 - **Plain data only**: tables, numbers, strings, booleans, up to 8 levels of
   nesting. `CTime` values are handled for you. Function references and other
   userdata will silently not survive.
@@ -452,6 +457,7 @@ save_var(db.actor, "xrr_local_arena_deposit", csv)  -- stays on this machine
 | Your mod's data lives in… | Fix |
 | --- | --- |
 | `m_data` top-level key, plain data | add the key to `xrr_peer_mdata.manifest` |
+| `m_data` table keyed by item id | `se_save_var`/`se_load_var` on the item — or, if the mod already ships the table, declare the key in `xrr_item_mdata` (5.7) |
 | actor pstor (`save_var(db.actor, …)`) | **nothing** — a peer's own values persist automatically |
 | module-local variables only | Peer Var bridge (`Set/GetPeerVar`) |
 | big / unbounded tables (>4 KB serialized) | the manifest, if it fits the shape; Peer Vars need splitting across keys |
@@ -499,6 +505,63 @@ nesting, `CTime` handled; an oversized value is dropped with a log line.
 
 Choose by reader, not by writer: a registry only host-side code ever reads
 needs no mirroring at all.
+
+### 5.7 Per-item state: it rides with the item
+
+State that belongs to an *item* — a magazine's rounds, an exosuit's charge, a
+weapon's reticle — is neither per-player nor world state. It has to follow the
+item: across a save load, and across every hand-over, drop and looting, each of
+which respawns the item under a new id on the receiving machine.
+
+**Write it to `se_object` and it rides for free.** That is what
+`se_save_var(item_id, nil, "my_key", value)` / `se_load_var(item_id, nil,
+"my_key")` do, and xrRazom's per-item carrier ships the whole sub-table on every
+channel that moves an item — join, trade, containers, corpses, drops. No
+declaration, no manifest, nothing to register:
+
+```lua
+se_save_var(mag:id(), nil, "my_rounds", { 12, "ammo_9x18_fmj" })
+local rounds = se_load_var(mag:id(), nil, "my_rounds")
+```
+
+**If your mod already keeps a top-level id-keyed table, declare it.** Plenty of
+mods hold `m_data.my_key[item_id]` — a module-local table aliased into `m_data`
+by `save_state` and pruned in `server_entity_on_unregister`. Rewriting that into
+`se_object` would break the mod's own save format, so declare the key instead
+and xrRazom carries each entry inside the item's blob:
+
+```lua
+-- in your on_game_start()
+xrr_item_mdata.declare("my_key")
+```
+
+Pass an `apply` hook when the value must go through your own setter — because it
+has side effects, or because another table aliases the same entry:
+
+```lua
+xrr_item_mdata.declare("my_key", {
+    apply = function(item_id, value) my_binder.set_data(item_id, value) end,
+})
+```
+
+The hook runs after the entry is stored, and `value` is `nil` on a delete —
+which is exactly what your own code passes when it clears an entry.
+
+Rules:
+
+- **The table must be keyed by item id and nothing else.** A key that mixes item
+  ids with section names or global flags is not per-item; split it.
+- **Plain data, up to 8 levels**, same as the other two manifests.
+- **Never also list the key in the per-player manifest** (5.2). That blob applies
+  last, at join, and would overwrite what the item's own channel just delivered.
+- **Ownership is per entry, not per key.** Whoever holds the item states its
+  entry: a peer for its own inventory, the host for the world, boxes and corpses.
+  You do not gate anything yourself — but do not *mint* a default for an item the
+  machine does not hold, because that default would be voiced as truth.
+- Change detection is a once-a-second content check over the local actor's
+  inventory, so direct table writes are picked up with no setter to wrap. An item
+  sitting in a container the host has open is the one gap: it converges when the
+  container is reopened.
 
 ---
 

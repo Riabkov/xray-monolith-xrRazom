@@ -10,6 +10,9 @@
 #include "ai_space.h"
 #include "script_engine.h"
 #include "Level.h"   // g_pGameLevel
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
+#include "xrServer_Objects_ALife_Items.h"   // CSE_ALifeItem: the m_data rider's class gate
 #include <cstring>
 
 // Keys on se_object[id] that must NOT follow an item to another machine.
@@ -60,6 +63,48 @@ static bool push_se_object_for_id(lua_State* L, u16 id)
     return true;
 }
 
+// One pair per declared m_data[key][id] rider, PSTOR_NIL when the entry is
+// absent — the nil is the delete. Items only: the seed captures fixtures through
+// this same writer, and a fixture never indexes an item-keyed table.
+static u16 write_item_mdata_pairs(XrrWriter& w, lua_State* L, u16 item_id)
+{
+    const CALifeSimulator* alife = ai().get_alife();
+    if (!alife) return 0;
+    CSE_Abstract* se = alife->objects().object(item_id, true);
+    if (!se || !smart_cast<CSE_ALifeItem*>(se)) return 0;
+
+    const int base = lua_gettop(L);
+    lua_getglobal(L, "xrr_item_mdata_capture");
+    if (!lua_isfunction(L, -1)) { lua_settop(L, base); return 0; }
+    lua_pushnumber(L, static_cast<lua_Number>(item_id));
+    if (!xrr_lua_pcall(L, 1, 1, "xrr_item_mdata_capture") || !lua_istable(L, -1))
+    {
+        lua_settop(L, base);
+        return 0;
+    }
+
+    u16 n = 0;
+    const int len = static_cast<int>(lua_objlen(L, -1));
+    for (int i = 1; i <= len; ++i)
+    {
+        lua_rawgeti(L, -1, i);                           // [pairs, pair]
+        if (!lua_istable(L, -1)) { lua_pop(L, 1); continue; }
+        lua_rawgeti(L, -1, 1);                           // [pairs, pair, key]
+        lua_rawgeti(L, -2, 2);                           // [pairs, pair, key, value|nil]
+        size_t klen = 0;
+        const char* key = lua_tolstring(L, -2, &klen);
+        if (key)
+        {
+            pstor_write_lua_str(w, key, klen);
+            pstor_write_value(w, L, -1, 8);              // 8: Lua pre-encoded to 8
+            ++n;
+        }
+        lua_pop(L, 3);
+    }
+    lua_settop(L, base);
+    return n;
+}
+
 // File-static: xrr_capture_item_se_blob is the only caller now that no channel
 // writes a blob inline mid-stream.
 static void xrr_write_item_se_data(XrrWriter& w, u16 item_id)
@@ -70,31 +115,36 @@ static void xrr_write_item_se_data(XrrWriter& w, u16 item_id)
     lua_State* L = xrr_game_lua();
     if (!L) return;
 
-    if (!push_se_object_for_id(L, item_id)) return;     // [se_object[id]]
-
     u16 count = 0;
-    lua_pushnil(L);
-    while (lua_next(L, -2) != 0)                         // key @ -2, value @ -1
+
+    // Not an early return on a missing entry: an item can carry riders alone.
+    if (push_se_object_for_id(L, item_id))               // [se_object[id]]
     {
-        // Only string keys (info/parts/unpatched/…). lua_tolstring on a number
-        // key would mutate it in place and corrupt lua_next; se_object item keys
-        // are all strings, so guard on type first and never convert.
-        if (lua_type(L, -2) == LUA_TSTRING)
+        lua_pushnil(L);
+        while (lua_next(L, -2) != 0)                     // key @ -2, value @ -1
         {
-            size_t klen = 0;
-            const char* key = lua_tolstring(L, -2, &klen);
-            const int vt = lua_type(L, -1);
-            if (!item_se_strip_key(key, klen)
-                && vt != LUA_TFUNCTION && vt != LUA_TUSERDATA && vt != LUA_TTHREAD)
+            // Only string keys (info/parts/unpatched/…). lua_tolstring on a number
+            // key would mutate it in place and corrupt lua_next; se_object item keys
+            // are all strings, so guard on type first and never convert.
+            if (lua_type(L, -2) == LUA_TSTRING)
             {
-                pstor_write_lua_str(w, key, klen);
-                pstor_write_value(w, L, -1, 6);          // depth 6: nested PDA "info"
-                ++count;
+                size_t klen = 0;
+                const char* key = lua_tolstring(L, -2, &klen);
+                const int vt = lua_type(L, -1);
+                if (!item_se_strip_key(key, klen)
+                    && vt != LUA_TFUNCTION && vt != LUA_TUSERDATA && vt != LUA_TTHREAD)
+                {
+                    pstor_write_lua_str(w, key, klen);
+                    pstor_write_value(w, L, -1, 6);      // depth 6: nested PDA "info"
+                    ++count;
+                }
             }
+            lua_pop(L, 1);                               // pop value, keep key for lua_next
         }
-        lua_pop(L, 1);                                   // pop value, keep key for lua_next
+        lua_pop(L, 1);                                   // pop se_object[id]
     }
-    lua_pop(L, 1);                                       // pop se_object[id]
+
+    count += write_item_mdata_pairs(w, L, item_id);
 
     pstor_patch_u16(w.buf, count_off, count);
 }
@@ -117,6 +167,13 @@ namespace
         ApplyingGuard() : prev(s_applying) { s_applying = true; }
         ~ApplyingGuard() { s_applying = prev; }
     };
+}
+
+// No se_object key can collide: those are bare mod names, and the colon is not
+// a Lua identifier character.
+static bool is_mdata_key(const XrrStrView& k)
+{
+    return k.len > 7 && std::strncmp(k.ptr, "m_data:", 7) == 0;
 }
 
 void xrr_read_item_se_data(XrrReader& rd, u16 new_item_id)
@@ -144,7 +201,22 @@ void xrr_read_item_se_data(XrrReader& rd, u16 new_item_id)
         XrrStrView key = rd.r_str();
         pstor_read_value(rd, L);                         // pushes value @ -1 — always, to drain
 
-        if (apply)
+        if (apply && is_mdata_key(key))
+        {
+            lua_getglobal(L, "xrr_item_mdata_apply");    // [value, fn]
+            if (lua_isfunction(L, -1))
+            {
+                lua_pushnumber(L, static_cast<lua_Number>(new_item_id));
+                lua_pushlstring(L, key.ptr + 7, key.len - 7);
+                lua_pushvalue(L, -4);                    // the value (copy; may be nil)
+                xrr_lua_pcall(L, 3, 0, "xrr_item_mdata_apply");
+            }
+            else
+            {
+                lua_pop(L, 1);                           // not a fn
+            }
+        }
+        else if (apply)
         {
             lua_getglobal(L, "se_save_var");             // [value, se_save_var]
             if (lua_isfunction(L, -1))
