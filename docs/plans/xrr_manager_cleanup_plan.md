@@ -1,7 +1,7 @@
 # `XrrNetManager` — cleanup plan (the members that are members in name only)
 
-**Status:** P1–P5b landed (2026-09-04). P6 and P7 open. See §8 for what shipped
-and what each commit changed against this plan.
+**Status:** P1–P6 landed (2026-09-04). **P7 is the only step left.** See §8 for
+what shipped and what each commit changed against this plan.
 **Grounded against** `net/sender-refile` @ `83af2783b` — **every line number below
 that plan predates §8 is now stale**; the five commits moved them. Re-grep before
 trusting any reference in §1–§5.
@@ -491,13 +491,13 @@ collapse on their own. Do not spend a commit reordering them.
 | ~~P4b news guard~~ | ✅ `d6f53bc62` | — | — | done |
 | ~~**P5a** level-change writers + seams~~ | ✅ `1bb364f96` | — | — | done |
 | ~~**P5b** host save-load seam~~ | ✅ `97cba5bd0` | — | — | done |
-| P6 one host lane | dedup + 2 members re-file | none | low code, real behaviour change | 1 medium |
+| ~~P6 one host lane~~ | ✅ `4ac0e8e2e` | — | — | done |
 | P7 `XrrWorldEntry` | ~14 fields, ~20 accessors | 39 sites; redesign stays out | medium, wide | 1 long |
 | ~~P8 riders~~ | ✅ folded into P3 (`1ab90af52`) | — | — | done |
 
-**Next is P6.** Note it changes observable behaviour (messages currently invisible
-to `g_xrr_rpc_stats` start being counted) — that is the point of it, but it means
-the gate is a stats-line comparison, not just "nothing broke".
+**P7 is all that is left.** Its §4 verdict still holds: move the state, leave
+`handle_load_level`'s redesign alone. It should be the easiest it will ever be —
+P1–P6 shrank the header it edits from 665 lines to 535.
 
 ---
 
@@ -523,6 +523,7 @@ mutable data members left on the class**.
 | `d6f53bc62` | P4b | 1 field + 6 Lua pairs; **behaviour fix** |
 | `1bb364f96` | P5a | 7 members, 44 header lines; new `net/xrr_net_level_change.h` |
 | `97cba5bd0` | P5b | 1 member, 211 body lines — the domain's largest |
+| `4ac0e8e2e` | P6 | 2 members + the duplicated send lane; **behaviour change** |
 
 ### Where the plan was wrong
 
@@ -623,6 +624,13 @@ scope does not strand.
   (`JOIN_ACHV`) was seen.
 - P4b's throw path — the deliberate "force the suppressed path to error, confirm
   the next legitimate news line still broadcasts" test was not run.
+- **All of P6, and it needs a different kind of gate.** Turn `g_xrr_rpc_stats`
+  on and compare the 5 s `[xrRazom][RPC-out]` line on the PEER against a
+  pre-P6 run: 59 message types should appear that never did before. "Nothing
+  broke" does not test this commit. Two things not to misread — the host's line
+  is unchanged (this is the peer→host lane), and `PLAYER_STATE` will show on the
+  peer and still not on the host, because the host→peer arm of `xrr_player_sync`
+  is a separate uncounted lane P6 does not touch.
 - **All of P5.** P5a and P5b landed after that session, so nothing in the level
   domain has been played since it moved. Its gate is the widest of the set: a
   host-directed cross-level transition with a peer, a host save-load with a peer
