@@ -1,7 +1,7 @@
 # `XrrNetManager` — cleanup plan (the members that are members in name only)
 
-**Status:** P1–P4b landed (2026-09-04). P5–P7 open. See §8 for what shipped and
-what each commit changed against this plan.
+**Status:** P1–P5b landed (2026-09-04). P6 and P7 open. See §8 for what shipped
+and what each commit changed against this plan.
 **Grounded against** `net/sender-refile` @ `83af2783b` — **every line number below
 that plan predates §8 is now stale**; the five commits moved them. Re-grep before
 trusting any reference in §1–§5.
@@ -489,13 +489,15 @@ collapse on their own. Do not spend a commit reordering them.
 | ~~P3 `script_register`~~ | ✅ `1ab90af52` | — | — | done |
 | ~~P4a two apply flags~~ | ✅ `5fc394070` | — | — | done |
 | ~~P4b news guard~~ | ✅ `d6f53bc62` | — | — | done |
-| **P5** level-change TU | 10 members, 540 body + ~60 header lines (11 / 662 under option 2) | `:517` raw write — take option 1 | **medium** — riskiest domain | 1 long, splittable |
+| ~~**P5a** level-change writers + seams~~ | ✅ `1bb364f96` | — | — | done |
+| ~~**P5b** host save-load seam~~ | ✅ `97cba5bd0` | — | — | done |
 | P6 one host lane | dedup + 2 members re-file | none | low code, real behaviour change | 1 medium |
 | P7 `XrrWorldEntry` | ~14 fields, ~20 accessors | 39 sites; redesign stays out | medium, wide | 1 long |
 | ~~P8 riders~~ | ✅ folded into P3 (`1ab90af52`) | — | — | done |
 
-**Next is P5.** P1 proved the accessor-only shape it depends on. Take option 1
-(leave `on_host_level_change` on the class) unless P7 has already landed.
+**Next is P6.** Note it changes observable behaviour (messages currently invisible
+to `g_xrr_rpc_stats` start being counted) — that is the point of it, but it means
+the gate is a stats-line comparison, not just "nothing broke".
 
 ---
 
@@ -519,6 +521,8 @@ mutable data members left on the class**.
 | `1ab90af52` | P3 + P8 | 1 member (208 lines), 3 dead binds + wrappers, 3 wrong comments |
 | `5fc394070` | P4a | 2 fields, both public data members |
 | `d6f53bc62` | P4b | 1 field + 6 Lua pairs; **behaviour fix** |
+| `1bb364f96` | P5a | 7 members, 44 header lines; new `net/xrr_net_level_change.h` |
+| `97cba5bd0` | P5b | 1 member, 211 body lines — the domain's largest |
 
 ### Where the plan was wrong
 
@@ -537,6 +541,14 @@ than in place, so the record of what the static pass got wrong stays readable:
 - **§3 P8, dead binds.** Two were listed; there are **three**. `ReleasePeerProxy`
   is equally dead (its C++ path runs off `drain_pending_disconnects`), found by
   review, verified across all 143 script files in the three layers.
+- **§2/§3 P5, `on_host_save_load`'s blocker.** §2 lists it as reading
+  `m_game_loaded`, and §3 treats the level-change TU as blocked enough to need
+  option 1. Neither holds for this member: its only mention of `m_game_loaded`
+  is the comment *"Don't set m_game_loaded = false"*, and the two bare member
+  calls it does make — `reset_level_state` (h:267) and `set_game_loaded` (h:58)
+  — are both in the first public block. It moved with no new accessor. The raw
+  `m_game_loaded = false` that IS a real blocker belongs to
+  `on_host_level_change` alone, which still stays.
 
 ### Where the plan left a decision, and what was decided
 
@@ -572,6 +584,21 @@ the site traceback, but it `Debug.fatal`s under `/EH-` — turning errors an
 enclosing script `pcall` used to catch into hard crashes. A print-only handler
 gives the traceback with propagation unchanged.
 
+### Method note for P6 and P7 — the field-touch scan has a blind spot
+
+§2's table, and the scan that reproduces it, match `m_*` field accesses. **That
+does not see bare member FUNCTION calls.** P5b hit it: `send_rpc_to(...)` at
+`xrr_net_level_change.cpp:710` survived the scan and failed the compile as an
+undeclared identifier.
+
+Losing a compile is the *harmless* form. The dangerous form is a bare member
+call that still compiles because a free function of the same name is visible in
+that TU — the code then silently runs a different function, with no diagnostic.
+So before moving any body, intersect every unqualified call in it against the
+full member surface of `xrr_net_manager.h` (137 names; the class has no base, so
+that header is the whole list). P5a and P5b were both cleared this way — zero
+overlap — but the check is cheap and the failure is silent.
+
 ### In-game verification
 
 One host+peer session, 08:17–08:23, both installs on the same post-P4b exe
@@ -596,3 +623,10 @@ scope does not strand.
   (`JOIN_ACHV`) was seen.
 - P4b's throw path — the deliberate "force the suppressed path to error, confirm
   the next legitimate news line still broadcasts" test was not run.
+- **All of P5.** P5a and P5b landed after that session, so nothing in the level
+  domain has been played since it moved. Its gate is the widest of the set: a
+  host-directed cross-level transition with a peer, a host save-load with a peer
+  that has sidecar data, one with a peer that does not (SESSION_RESET reason=1),
+  a peer-initiated level-changer request, and the readiness barrier refusing a
+  load while a peer is in flight. The last two also cover P2's unexercised
+  redirect bound, so run them together.
