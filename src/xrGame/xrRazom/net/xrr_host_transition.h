@@ -9,10 +9,9 @@
 static constexpr u32 XRR_TRANSITION_SETTLE_MS = 750;
 
 // A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not from
-// xrr_level_on_host_save_load: the gear bundle mints its ids as written, from
-// the world being left, not the one being entered. Once tried as an engine
-// ChangeLevel and reverted (colliding ids CTD). Inseparable from the peer's
-// fresh_rejoin path.
+// xrr_level_on_host_save_load: the gear bundle mints ids as written, from the
+// world being left, not the one entered. Tried once as an engine ChangeLevel and
+// reverted (colliding ids CTD). Inseparable from the peer's fresh_rejoin path.
 struct XrrPendingSaveLoadNotify
 {
     u64       netid;
@@ -63,12 +62,13 @@ struct XrrHostTransition
 
     // ── TRANSITION_PENDING fade notice ───────────────────────────────────────
 
-    // Dedup latch. Set by xrr_join_notify_transition_pending() at any accept-time seam,
-    // consumed in on_host_level_change() so its own seam fires only when no
-    // earlier one did — and by the readiness barrier, which retracts the fade
-    // when it finds one went out. Peers set it too and never consume it —
-    // reset_for_level clears that.
+    // Dedup latch, set by xrr_join_notify_transition_pending() at any accept-time
+    // seam. Peers set it too and never consume it — reset_for_level clears that.
     void mark_notice_sent() { m_notice_sent = true; }
+
+    // Consumed in on_host_level_change() so its own seam fires only when no earlier
+    // one did — and by the readiness barrier, which retracts the fade when it finds
+    // one went out.
     bool consume_notice_sent() { const bool sent = m_notice_sent; m_notice_sent = false; return sent; }
 
     // ── PeerDb keep-live ─────────────────────────────────────────────────────

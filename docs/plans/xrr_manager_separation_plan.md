@@ -358,11 +358,11 @@ prefix-drop; each is called out in its commit message:
 
 | Sender | Private touch | Public route, behaviour-equivalent |
 | --- | --- | --- |
-| `rpc_entity_offline` (`sync/xrr_alife_send.cpp:93`) | `m_rpc.send_reliable` to every peer, ungated | `mgr->send_rpc_all_incl_joining(...)` — same recipient set (`ready_conns(Invalid, true)`); return value ignored as today |
-| `rpc_peer_npc_killed` (`:116`) | `m_rpc.send_reliable(m_client.connection())` | `mgr->send_to_host_reliable(...)` — **not** equivalent: both lanes log a failed reliable send, but only the `m_rpc` one records rpc out-stats, so the message would vanish from `g_xrr_rpc_stats` |
-| `rpc_disguise_suspicion` (`xrr_net_manager_send.cpp:650`) | `m_rpc.send_unreliable` to one netid | `get_player_manager()->peers()` scan + `mgr->send_rpc_to_conn_unreliable(...)`; or add `send_rpc_to_unreliable(netid, …)`, the one lane F10 notes is missing |
+| `rpc_entity_offline` (`sync/xrr_alife_send.cpp:93`) | `m_rpc.send_reliable` to every peer, ungated | **Shipped (`46681f7ed`): the original per-peer loop kept, with `mgr->send_rpc_to_conn(p.conn, …)`** — the same `m_rpc.send_reliable` one call deeper, byte-identical under the transform. The route proposed here (`send_rpc_all_incl_joining`) would also have been equivalent: `include_joining=true` bypasses the `is_ready` filter entirely. The commit message's reason for avoiding it ("would add the is_ready filter") is wrong; the loop was kept for identity, not necessity |
+| `rpc_peer_npc_killed` (`:116`) | `m_rpc.send_reliable(m_client.connection())` | `mgr->send_to_host_reliable(...)` — equivalent **since P6** (`4ac0e8e2e`, cleanup plan): `XrrLink::send_to_host` now delegates to the dispatcher, so this lane records rpc out-stats too. Before P6 it did not, which is why the sender stayed a member until then |
+| `rpc_disguise_suspicion` (`xrr_net_manager_send.cpp:650`) | `m_rpc.send_unreliable` to one netid | **Shipped:** `get_player_manager()->peers()` scan + `mgr->send_rpc_to_conn_unreliable(...)` (`sync/xrr_disguise_sync.cpp`). No new lane was added |
 | `send_npc_weapon_change` (`sync/xrr_alife_send.cpp:125`) | `m_ai_broadcast.queue_edge` | `mgr->ai_broadcast().queue_edge(...)` — accessor exists |
-| `rpc_request_name_change` (`xrr_net_manager_send.cpp:577`) | `m_client.is_connected()` | `mgr->is_session_active()` (peer side: identical predicate) |
+| `rpc_request_name_change` (`xrr_net_manager_send.cpp:577`) | `m_link.is_peer_connected()` (this table used to say `m_client.is_connected()`) | ~~`mgr->is_session_active()`~~ **Shipped (`4fcafcf58`): `mgr->is_connected_to_host()`**, which is a literal forward of the same predicate. `is_session_active()` is not equivalent — it is also true on the host |
 
 ### Mechanical check, per commit
 
@@ -402,8 +402,8 @@ receiving side.
 
 None intended in R1–R11. The one exception this section used to claim — a failure
 log line gained by `rpc_peer_npc_killed` — never happened: that sender stayed on
-the class, and the premise was wrong anyway (see the special-route table above).
-Anything the gate shows is a bug in the move.
+the class through R1–R11 and left only with P6 (cleanup plan, `4ac0e8e2e`), once
+the two lanes were the same code. Anything the gate shows is a bug in the move.
 
 ### Not in this programme
 

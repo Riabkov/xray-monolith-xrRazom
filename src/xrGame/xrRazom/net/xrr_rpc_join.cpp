@@ -68,11 +68,10 @@ void XrrWorldEntry::reset()
     m_join_bulk_received      = false;
     m_fresh_rejoin_in_flight  = false;
     m_boot_in_flight          = false;
-    // m_coop_boot_latch is dropped above only for a still-queued rejoin; otherwise
-    // it survives on purpose — end_session landing mid-boot is exactly what it
-    // reports at the first live frame. m_host_auto_attempted survives too: a
-    // mid-game disconnect must not re-host. m_shroud_on is left alone here — the
-    // manager's shroud_release owns it and runs just before this.
+    // Deliberately NOT reset: m_coop_boot_latch beyond the queued-rejoin case above
+    // (end_session landing mid-boot is exactly what it reports at the first live frame),
+    // m_host_auto_attempted (a mid-game disconnect must not re-host) and m_shroud_on
+    // (the manager's shroud_release owns it and runs just before this).
     m_deferred_load_level.clear();
 }
 
@@ -116,9 +115,7 @@ static bool xrr_peer_suppress_condlist_info()
 
 // Permanent, rate-limited tracing of the channel: a give/disable applied while
 // the local talk window is open rebuilds the dialog question list and breaks
-// in-flight option clicks (esc_skip_angry, xrr_patch_quests.script). Bounded by
-// construction — per-name 10s window (3 lines, 10 while that window is open),
-// excess collapsed to one summary line; oscillation warning at >=4 events in 5s.
+// in-flight option clicks (esc_skip_angry, xrr_patch_quests.script).
 namespace
 {
     struct InfoPDiagRec
@@ -138,6 +135,8 @@ namespace
     }
 }
 
+// Bounded by construction — per-name 10s window (3 lines, 10 while the talk window is
+// open), excess collapsed to one summary line; oscillation warning at >=4 events in 5s.
 static void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable)
 {
     // Co-op sessions only — the outbound hook also fires in solo play, where
@@ -184,10 +183,9 @@ static void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable
 }
 
 // Single info-portion delta. originator = the connection the change came from
-// (Invalid = locally originated); host broadcasts to all peers except
-// originator, peer sends to host. Suppressed while InfoPortionApplyScope guards
-// the receive handler's local apply.
-// Filtered names live in net/xrr_info_filter.h — shared with the join bulk.
+// (Invalid = locally originated); host broadcasts to all peers except originator,
+// peer sends to host. Suppressed while InfoPortionApplyScope guards the receive
+// handler's local apply. Filtered names: net/xrr_info_filter.h, shared with the join bulk.
 static void send_info_portion(XrrNetManager* mgr, pcstr name,
                               HSteamNetConnection originator = k_HSteamNetConnection_Invalid)
 {
@@ -1337,10 +1335,9 @@ static void handle_join_torrid_zones(XrrReader& rd)
 }
 
 // ── TRANSITION_PENDING ───────────────────────────────────────────────────────
-// Accept-time "a level transition is coming" notice and its retraction, told
-// apart by the sub-action byte. Routing is the rest of the message (host: fan
-// out except the originator, peer: up to the host, which relays + fades itself).
-// The receive half is inline in the dispatcher below.
+// Accept-time "a level transition is coming" notice and its retraction, told apart
+// by the sub-action byte. Host fans out except the originator; peer sends up to the
+// host, which relays + fades itself. Receive half: inline in the dispatcher below.
 
 void xrr_join_notify_transition_pending(XrrNetManager* mgr, HSteamNetConnection originator)
 {

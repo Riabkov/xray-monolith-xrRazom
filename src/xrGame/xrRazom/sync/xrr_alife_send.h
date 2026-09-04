@@ -2,12 +2,10 @@
 
 class XrrNetManager;
 
-// A-Life entity mirroring, host → peer. Most of this module's writers are
-// file-static beside their readers in xrr_alife_send.cpp; these two are here
-// because they are called from other TUs.
-//
-// The module's join-bulk and STATIC_RELEASED / STATIC_LIVE_SET declarations
-// still live in xrr_destroyable_sync.h, where they were originally filed.
+// A-Life entity mirroring, host → peer. Most of this module's writers are file-static
+// beside their readers in xrr_alife_send.cpp; these are here because other TUs call them.
+// The module's join-bulk and STATIC_RELEASED / STATIC_LIVE_SET declarations still live
+// in xrr_destroyable_sync.h, where they were originally filed.
 
 // Host → all peers: an a-life entity was RELEASED. The peer despawns its
 // mirror silently (no death animation — that is NPC_DIED) and the host does

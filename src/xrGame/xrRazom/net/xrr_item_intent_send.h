@@ -2,12 +2,10 @@
 
 class XrrNetManager;
 
-// ITEM_INTENT, the send half: everything a client tells the host about items it
-// owns or touches. The delta-inventory ops (ADD / REMOVE / MUTATE) and the ground
-// DROP are driven from inside xrr_item_intent_send.cpp — engine-bridge hooks, plus
-// the deferred parts pump for the se_object blob — so they are statics there. Only
-// these three have a caller outside it. Readers: handle_inv_item_op and the
-// ITEM_INTENT switch in xrr_rpc_player_sync.cpp.
+// ITEM_INTENT, the send half: what a client tells the host about items it owns or
+// touches. Readers: handle_inv_item_op and the ITEM_INTENT switch in
+// xrr_rpc_player_sync.cpp. Only these three are called from outside the .cpp; the
+// delta ops (ADD / REMOVE / MUTATE) and ground DROP are statics driven by bridge hooks.
 
 // TAKE_GROUND — the local actor picked a world item up. Called from the
 // container module, which owns the ground-item lifecycle.

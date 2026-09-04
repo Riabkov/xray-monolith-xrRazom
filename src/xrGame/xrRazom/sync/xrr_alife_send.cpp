@@ -92,18 +92,18 @@ void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id)
     mgr->send_rpc_all(XrrMsgType::ENTITY_RELEASED, w.buf);
 }
 
+// Flags are NOT forgotten here, unlike the released path: the host keeps the entity,
+// so a re-online carrying defaults would overwrite the peer's still-correct copy —
+// that is how a trader mirror loses TRADER.
 static void send_entity_offline(XrrNetManager* mgr, u32 host_id)
 {
-    // Same wire as the released path but UNGATED, so it reaches a peer still
-    // mid-rejoin: the is_ready gate drops it in exactly the window where a
-    // transition offlines an entity that already rode the (equally ungated) join
-    // snapshot. The peer then offlines the live mirror or cancels an undrained
-    // snapshot spawn. Flags are NOT forgotten here, unlike the released path:
-    // the host keeps the entity, so a re-online carrying defaults would overwrite
-    // the peer's still-correct copy — that is how a trader mirror loses TRADER.
     if (mgr->get_player_manager()->peers().empty()) return;
     XrrWriter w;
     w.w_u32(host_id);
+    // Same wire as the released path but UNGATED, so it reaches a peer still
+    // mid-rejoin: the is_ready gate drops it in exactly the window where a transition
+    // offlines an entity that already rode the (equally ungated) join snapshot. The
+    // peer then offlines the live mirror or cancels an undrained snapshot spawn.
     for (const auto& p : mgr->get_player_manager()->peers())
         mgr->send_rpc_to_conn(p.conn, XrrMsgType::ENTITY_OFFLINE, w.buf);
 }

@@ -2,16 +2,10 @@
 #include "xrr_net_rpc.h"            // XrrRawMessage (the deferred LOAD_LEVEL backlog)
 #include "xrCore/_stl_extensions.h" // xr_string
 
-// One peer's entry into a world, from the frame something asks the engine for a
-// new one to the frame that world is live and its join bulk has landed. The
-// instance is a file static in xrr_rpc_join.cpp — reach it through
-// xrr_world_entry(). Session-scoped except where a comment says otherwise;
-// end_session clears the lot via xrr_world_entry_reset().
-//
-// This is the STATE only. The three questions that need more than these latches
-// stay on XrrNetManager and read through here: is_join_complete() (short-circuits
-// for solo/host), world_sync_ready() (also asks the mirror registry), and the
-// shroud pair (which drives engine input/sound/god flags).
+// One peer's entry into a world, the STATE only: from the frame something asks the
+// engine for a new one to the frame it is live with its join bulk landed. A file
+// static in xrr_rpc_join.cpp, reached through xrr_world_entry(). Session-scoped
+// except where a comment says otherwise; end_session clears it via xrr_world_entry_reset().
 struct XrrWorldEntry
 {
     // ── Pending join ─────────────────────────────────────────────────────────
@@ -77,11 +71,10 @@ struct XrrWorldEntry
     bool consume_coop_boot_latch()
          { const bool v = m_coop_boot_latch; m_coop_boot_latch = false; return v; }
 
-    // Once-per-world-entry decision latch: consumed the first ready frame in
-    // update() regardless of hosting, so a failed auto-start doesn't retry every
-    // tick. Re-armed only on a fresh net_Spawn, NOT reset() — a mid-game
-    // disconnect must not re-host (it would grab port 27015, blocking its own
-    // reconnect).
+    // Once-per-world-entry decision latch: consumed the first ready frame in update()
+    // regardless of hosting, so a failed auto-start doesn't retry every tick. Re-armed
+    // only on a fresh net_Spawn, NOT reset() — a mid-game disconnect must not re-host
+    // (it would grab port 27015, blocking its own reconnect).
     bool host_auto_attempted() const { return m_host_auto_attempted; }
     void mark_host_auto_attempted()  { m_host_auto_attempted = true; }
     void rearm_host_auto()           { m_host_auto_attempted = false; }
@@ -94,10 +87,9 @@ struct XrrWorldEntry
          { const bool v = m_pending_show_connecting; m_pending_show_connecting = false; return v; }
 
     // ── LOAD_LEVEL held across a peer world build ────────────────────────────
-    // Replayed from update() once the world is live, where handle_load_level's
-    // in-game branches are reachable. Arrival order is preserved. Cleared in
-    // reset() but explicitly NOT in reset_for_level(), which runs as part of the
-    // very boot this queue has to outlive.
+    // Replayed from update() once the world is live, where handle_load_level's in-game
+    // branches are reachable; arrival order preserved. Cleared in reset() but explicitly
+    // NOT in reset_for_level(), which runs as part of the very boot this queue outlives.
     void defer_load_level(HSteamNetConnection conn, const xr_vector<u8>& raw)
          { m_deferred_load_level.push_back(XrrRawMessage{ conn, raw }); }
     bool has_deferred_load_level() const { return !m_deferred_load_level.empty(); }
@@ -109,7 +101,8 @@ struct XrrWorldEntry
 
     // Arms on a host-directed cross-level transition (handle_load_level) and
     // gates xrr_should_hold_load until the host's full join bulk + mirror spawns
-    // land. XrrNetManager::world_sync_ready() is the composite question.
+    // land. XrrNetManager::world_sync_ready(), which also asks the mirror
+    // registry, is the composite question.
     void set_pending_world_sync(bool v) noexcept { m_pending_world_sync = v; }
     bool pending_world_sync() const noexcept     { return m_pending_world_sync; }
 
@@ -117,8 +110,8 @@ struct XrrWorldEntry
     bool join_bulk_received() const noexcept { return m_join_bulk_received; }
 
     // Applied state of the hold shroud, not the request: the manager's
-    // shroud_reconcile/shroud_release own the engine flags and only need to know
-    // whether they are currently asserted.
+    // shroud_reconcile/shroud_release own the engine input/sound/god flags and
+    // only need to know whether they are currently asserted.
     bool shroud_on() const   { return m_shroud_on; }
     void set_shroud_on(bool v) { m_shroud_on = v; }
 

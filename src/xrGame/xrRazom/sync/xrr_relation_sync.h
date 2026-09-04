@@ -4,10 +4,9 @@ class XrrReader;
 struct PeerPlayerData;
 
 // Relations and goodwill between host NPCs and a peer's proxy: the host-side
-// snapshot/restore across a proxy's lifetime, the RELATION_SYNC push that gives
-// the peer a matching crosshair, the community-relations matrix and mid-session
-// NPC faction swaps. Disguise (which writes the same community field, but as a
-// runtime overlay) is its own module — sync/xrr_disguise_sync.h.
+// snapshot/restore across a proxy's lifetime, the RELATION_SYNC push that gives the
+// peer a matching crosshair, the community-relations matrix and mid-session NPC
+// faction swaps. Disguise overlays the same community field: sync/xrr_disguise_sync.h.
 
 // Host-side: send the proxy's community goodwill to the owning peer (goodwill is
 // host-authoritative — combat cascade + quest rewards land on the proxy).

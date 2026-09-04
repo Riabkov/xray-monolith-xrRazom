@@ -8,11 +8,8 @@ class  XrrNetManager;
 
 // World entry and the level-transition handshake: the join bulk's inbound half,
 // the peer's character select, the TRANSITION_PENDING notice pair and the host's
-// mid-game difficulty re-push. Readers live in xrr_rpc_join.cpp.
-//
-// The info-portion deltas are the domain's fourth channel and appear nowhere
-// here: after their move both senders are reached only from that TU — once from
-// the host's re-broadcast, once from the engine bridge — so they are statics.
+// mid-game difficulty re-push. Readers live in xrr_rpc_join.cpp, as do the
+// info-portion deltas, whose two senders are statics reached only from that TU.
 
 // Inbound dispatch for this domain's rows; false = the message is not ours.
 bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd,

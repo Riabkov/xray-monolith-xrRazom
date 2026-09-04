@@ -5,14 +5,10 @@ struct lua_State;
 struct XrrReader;
 class  XrrNetManager;
 
-// The shared world: interactables and use verbs, doors, the radio clock,
-// emissions and anomaly zones, time and weather, the pulse strike, HUD timers
-// and effectors, planted mines and per-peer screen messages. Readers live in
-// xrr_rpc_world.cpp.
-//
-// Two of the domain's senders are not here. GAME_NEWS is a static: its only
-// caller is the per-tick flush in that TU. SOUND folded into its engine-bridge
-// entry point, xrr_on_npc_sound_play in sync/xrr_sound_send.cpp.
+// The shared world — the section banners below name its domains. Readers live in
+// xrr_rpc_world.cpp. Two of the domain's senders are not here: GAME_NEWS is a static
+// (its only caller is the per-tick flush in that TU), and SOUND folded into its
+// engine-bridge entry point, xrr_on_npc_sound_play in sync/xrr_sound_send.cpp.
 
 // Inbound dispatch for this domain's rows; false = the message is not ours.
 bool xrr_dispatch_world_msg(lua_State* L, XrrMsgType type, XrrReader& rd,

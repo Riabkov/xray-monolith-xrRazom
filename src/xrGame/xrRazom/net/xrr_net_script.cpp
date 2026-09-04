@@ -987,11 +987,10 @@ static void lua_world_send_mutant_loot_close(XrrWorldFacade*, u32 local_corpse_i
 static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_id, bool looted)
 { xrr_mutant_loot_send_looted_edge(M(), static_cast<u16>(host_corpse_id), looted); }
 
-// Peer-report blobs: Lua serializes, xrr_peer_report.cpp owns arming/gate.
-// Adapters, not direct binds — domain functions shouldn't have parameter
-// order fixed by luabind's this-comes-first convention.
-// The local player reporting its own persisted state upward — the write half of
-// the same story the peer-var pair on this facade tells.
+// Peer-report blobs: the local player reporting its own persisted state upward,
+// the write half of the peer-var pair on this facade. Lua serializes,
+// xrr_peer_report.cpp owns arming/gate. Adapters, not direct binds, so luabind's
+// this-comes-first convention doesn't fix the domain functions' parameter order.
 static void lua_players_set_local_stats_blob(XrrPlayersFacade*, pcstr blob)
 { xrr_peer_stats_set(M(), blob); }
 
@@ -1053,37 +1052,33 @@ static void lua_gated_release_entity(u16 id)
 
 // ═══════════════════════════════════════════════════════════════════════
 
-// Message handler for the pcall below. Runs AT the error site, while the frames
-// inside fn are still on the Lua stack, and logs them. Without it the engine's
-// own handler runs after our pcall has unwound and its traceback starts here,
-// with everything inside news_manager / treasure_manager already gone. Prints
-// only — the error object passes through untouched, so an enclosing script
-// pcall still catches what it used to catch.
-static int news_scope_traceback(lua_State*)
+// Message handler for the pcall below: runs AT the error site, while the frames
+// inside fn are still on the stack, so the logged traceback reaches into
+// news_manager / treasure_manager instead of starting after the unwind. Returns
+// the error object untouched, so an enclosing script pcall still catches it.
+static int news_scope_traceback(lua_State* L)
 {
-    ai().script_engine().print_stack();
+    // lua_tostring would convert a number error object in place; leave it alone.
+    const char* msg = lua_type(L, 1) == LUA_TSTRING ? lua_tostring(L, 1) : luaL_typename(L, 1);
+    luaL_traceback(L, L, msg, 1);
+    // One Msg per line: Msg formats into a 2 KB buffer, a deep stack overflows it.
+    for (const char* p = lua_tostring(L, -1); p && *p; )
+    {
+        const char* nl = std::strchr(p, '\n');
+        Msg("![xrRazom][news] %.*s", nl ? (int)(nl - p) : (int)std::strlen(p), p);
+        p = nl ? nl + 1 : nullptr;
+    }
+    lua_settop(L, 1);
     return 1;
 }
 
-// xrr_without_news_broadcast(fn, ...) -> fn's results
-//
-// Runs fn(...) with the host's GAME_NEWS auto-broadcast suppressed, for news
-// the other side already shows for itself. A raw lua_CFunction rather than a
-// luabind def because it forwards varargs and multiple returns.
-//
-// The pcall is what makes the C++ scope safe, and lua_error MUST stay outside
-// that scope's block. This engine builds x64 (LJ_UNWIND_EXT) with /EH-, so a
-// LuaJIT error arrives as a foreign SEH exception and MSVC runs NO destructor
-// for it. Raising inside the block would skip ~XrrNewsBroadcastSuppress and
-// pin news off for the rest of the process — the exact defect this replaced,
-// and the compiler would not say a word.
+// xrr_without_news_broadcast(fn, ...) -> fn's results. Runs fn(...) with the
+// host's GAME_NEWS auto-broadcast suppressed, for news the other side already
+// shows for itself. A raw lua_CFunction, not a luabind def: it forwards varargs
+// and multiple returns. A non-callable fn fails inside the pcall, as a bare call would.
 static int lua_without_news_broadcast(lua_State* L)
 {
-    if (!lua_isfunction(L, 1))
-    {
-        Msg("![xrRazom][news] xrr_without_news_broadcast: first argument is not a function");
-        return 0;
-    }
+    luaL_checkany(L, 1);                                  // raises before any scope exists
 
     // LuaJIT's lua_pushvalue grows the stack itself (incr_top); stock Lua 5.1
     // only asserts, so a port here would need lua_checkstack for 2+nargs.
@@ -1094,6 +1089,10 @@ static int lua_without_news_broadcast(lua_State* L)
     for (int i = 0; i < nargs; ++i)
         lua_pushvalue(L, 2 + i);
 
+    // lua_error MUST stay outside this block. x64 builds LuaJIT with
+    // LJ_UNWIND_EXT and this project with /EH-, so a Lua error is a foreign SEH
+    // exception MSVC runs no destructor for: raising inside would skip
+    // ~XrrNewsBroadcastSuppress and pin news off for the process, silently.
     int status;
     {
         XrrNewsBroadcastSuppress scope;

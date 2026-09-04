@@ -1,19 +1,21 @@
 # xrRazom Lua API
 
 Everything Lua-callable that xrRazom exports, as registered in
-`src/xrGame/xrRazom/net/xrr_net_script.cpp` (`XrrNetManager::script_register`).
+`src/xrGame/xrRazom/net/xrr_net_script.cpp` (`xrr_script_register`).
 
-Five global accessor functions return five singleton objects:
+Seven global accessor functions return seven singleton objects:
 
 | Accessor | Lua class | Domain |
 | --- | --- | --- |
 | `XrrNet()` | `XrrNetType` | session, connection, config, global toggles |
+| `XrrMcm()` | `XrrMcmType` | Host-authored MCM settings + the peer's overlay reads |
 | `XrrPlayers()` | `XrrPlayersType` | peer avatars, party list, peer→peer actions |
 | `XrrMirrors()` | `XrrMirrorsType` | mirror-NPC membership tests |
-| `XrrAlife()` | `XrrAlifeType` | entity lifecycle, tasks, quests, stats, PDA |
+| `XrrAlife()` | `XrrAlifeType` | entity lifecycle, tasks, quests |
+| `XrrPda()` | `XrrPdaType` | The actor's own knowledge and record: once-only grants that replicate without echoing, plus PDA stats and ranking |
 | `XrrWorld()` | `XrrWorldType` | world-state sync RPCs |
 
-Plus seven free functions registered in the global namespace (bottom of this doc).
+Plus eight free functions registered in the global namespace (bottom of this doc).
 
 **The accessors never return nil**, even in single-player — they are registered
 at script-engine export time and the manager is lazily constructed on first
@@ -51,7 +53,7 @@ without xrRazom; the inner `XrrNet()` check is belt-and-braces.
   - [Warfare & peer screen messages](#warfare--peer-screen-messages)
   - [Animations](#animations)
 - [`XrrMirrors()` — mirror NPCs](#xrrmirrors--mirror-npcs)
-- [`XrrAlife()` — entities, tasks, quests, stats](#xrralife--entities-tasks-quests-stats)
+- [`XrrAlife()` — entities, tasks, quests](#xrralife--entities-tasks-quests)
   - [Entity lifecycle & id resolution](#entity-lifecycle--id-resolution)
   - [Tasks](#tasks)
   - [Quest delegation (peer talks to an NPC that lives on the host)](#quest-delegation-peer-talks-to-an-npc-that-lives-on-the-host)
@@ -67,6 +69,7 @@ without xrRazom; the inner `XrrNet()` check is belt-and-braces.
   - [HUD & effectors](#hud--effectors)
   - [Containers (boxes / corpses)](#containers-boxes--corpses)
   - [Per-object script store](#per-object-script-store)
+  - [World m_data mirror](#world-m_data-mirror)
   - [Stashes](#stashes)
   - [Mines](#mines)
   - [Sleep](#sleep)
@@ -118,11 +121,9 @@ XrrIsClient()     -- not XrrIsHost()
 | `IsHost()` | — | `bool` | True on the hosting process. Also true solo. |
 | `IsListening()` | — | `bool` | Host socket is open — i.e. a session is actually up. |
 | `IsConnected()` | — | `bool` | Peer-side: client connection is established. |
-| `IsJoinComplete()` | — | `bool` | Peer join finished. Short-circuits to `true` on host / solo. |
 | `JoinSettling()` | — | `bool` | True while a just-joined peer is still settling: the world sync or the inventory restore hasn't finished. The actor is already alive in the level through both, so anything reading its inventory to decide something reads it empty — gate such checks on this. |
 | `GetMySNETID()` | — | `string` | This machine's own netid (decimal string). |
-| `GetNickName()` | — | `string` | Local player name. Authored in the `xrr_player_name` console variable; C++ owns assignment, so there is no setter here. |
-| `RequestNameChange(name)` | `string` | — | Mid-session rename. Host validates + applies locally; peer sends a request. Result arrives as the `OnNameChanged` / `OnNameRejected` Lua callbacks. The `xrr_player_name` applier routes through this while a session is live — an unvalidated assignment orphans the host-side `peer_db` entry, which is keyed on the nickname. |
+| `GetNickName()` | — | `string` | Local player name. Authored in the `xrr_player_name` console variable; C++ owns assignment, so there is no setter here. Mid-session rename goes through that same console variable — `core/xrr_settings.cpp` applies it (see `xrr_request_name_change` there). |
 | `PendingJoinFaction()` | — | `string` | Faction the host assigned this peer at join; `""` if none pending. |
 | `HostEcoTier()` | — | `number` (u8) | Economy tier the host announced in `SHOW_START`. |
 
@@ -159,7 +160,6 @@ from a UI surface, with `exec_console_cmd("<cmd> on")` followed by
 
 | Method | Args | Notes |
 | --- | --- | --- |
-| `SetNewsBroadcast(enabled)` | `bool` | Whether local news items are broadcast to the party. Not a player setting — Lua-toggled. |
 | `ResyncDifficulty()` | — | Re-push game difficulty to peers. |
 
 ### Cross-machine text (i18n)
@@ -323,7 +323,6 @@ it rides the savegame (e.g. `xrr_local_arena_deposit`).
 | Method | Args | Notes |
 | --- | --- | --- |
 | `SpawnPeerProxy(netid, nickname, visual, faction, weapon_section, active_slot, x, y, z, lvid, gvid)` | `string, string, string, string, string, number(u8), 3×float, number, number` | Host-side spawn of a peer's avatar. Driven by the join flow — you should not need this. |
-| `ReleasePeerProxy(netid)` | `string` | Teardown counterpart. Driven from C++ on disconnect. |
 | `EmitJoinSyncTo(netid)` | `string` | Host: re-send the Phase-A join snapshot bundle to one peer. |
 | `SendLoadLevel(netid, level, lvid, gvid, x, y, z, faction)` | `string, string, 2×number, 3×float, string` | Host: send a returning peer into a level. The peer's saved `peer_db` position takes precedence over the passed one when it is on the same level and resolves to a valid vertex. |
 | `SendShowStart(netid, level, lvid, gvid, x, y, z, game_mode_flags, eco_tier)` | `string, string, 2×number, 3×float, 2×number(u8)` | Host: send a *new* peer its start location + session rules. |
@@ -444,7 +443,7 @@ Mirrors have their AI severed in C++ (`xrr_is_mirror_npc` cuts `UpdateCL` and
 
 ---
 
-## `XrrAlife()` — entities, tasks, quests, stats
+## `XrrAlife()` — entities, tasks, quests
 
 ### Entity lifecycle & id resolution
 
@@ -590,6 +589,18 @@ host's authoritative result states the outcome as fact.
 | --- | --- | --- |
 | `MarkSeObjectDirty(id)` | `number` | A server object's Lua store (`se_save_var`) changed — queue it for sync. Self-gates off-session; C++ routes the write to the channel owning the entity's class and holds the coalescing/change gates. Normally never called by hand: the `_G.se_save_var` wrap in `xrr_patch_se_store.script` already marks every write. |
 
+### World m_data mirror
+
+A separate channel from the per-object store above: it mirrors selected keys
+out of the host's global `m_data` table to peers, which never save and so
+would otherwise read that table empty. The manifest in
+`xrr_world_mdata.script` bounds which keys travel; the host rotates one
+manifest key out every 5 s on its own.
+
+| Method | Args | Notes |
+| --- | --- | --- |
+| `TouchWorldMData(key)` | `string` | Host: broadcast one manifest key's current value now instead of waiting for its rotation slot. Diffs against the same cache the rotation uses, so a touch that changed nothing costs nothing. `key` must be on the `xrr_world_mdata_manifest` list — an unlisted key is refused with a log line. Self-gates off-host and with no peers connected. |
+
 ### Stashes
 
 | Method | Args | Notes |
@@ -639,6 +650,7 @@ Registered in the Lua global namespace, not on an accessor object.
 | `xrr_set_news_sound(sound)` | `string` | — | Override the sound played for the next news item. |
 | `xrr_pending_npc_lock_host_id()` | — | `number` | Host id of the NPC currently held by a pending interaction lock (`0` if none). Used to route a dialog/trade action to the right NPC when several peers reach for one at once. |
 | `xrr_spawn_actor_item(section)` | `string` | `bool` | Spawn a section directly into the local actor's inventory. Returns success. |
+| `xrr_without_news_broadcast(fn, ...)` | `function, ...` | fn's own return values | Calls `fn(...)` with the host's GAME_NEWS auto-broadcast suppressed for the call's duration, forwarding every argument and returning every result. An error raised inside `fn` is re-raised to the caller after the suppression is lifted. Use where a Lua path fires a news line the other side already shows for itself. |
 
 ---
 

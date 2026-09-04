@@ -518,16 +518,15 @@ void XrrNetManager::update(lua_State* L)
     // xrr_callbacks.actor_on_first_update, deliberately following the binder
     // alive rather than racing ahead from C++ — opening early (on bReady) ran
     // Phase B during actor load and left the binder un-scheduled (consume lock).
-    //
-    // In-session tick gate: m_game_loaded alone isn't enough — a same-level
-    // reload's late actor_on_first_update can re-raise it after OnLoadLevel tore
-    // the level down, so gates below must also see a live level or dereference a
-    // dead Level()/Actor(). Read-side only — flag stays raised for QuickLoad-reconnect.
-    //
-    // Decided ONCE and passed down: a dispatch below can flip m_game_loaded, and
-    // every gate in this tick must act on the value the tick started with.
+
+    // In-session tick gate: m_game_loaded alone isn't enough — a same-level reload's
+    // late actor_on_first_update can re-raise it after OnLoadLevel tore the level
+    // down, so gates below must also see a live level or dereference a dead
+    // Level()/Actor(). Read-side only — flag stays raised for QuickLoad-reconnect.
     const bool game_live = m_game_loaded && g_pGameLevel;
 
+    // Decided ONCE and passed down: a dispatch below can flip m_game_loaded, and
+    // every gate in this tick must act on the value the tick started with.
     if (game_live)
     {
         check_coop_boot_landing(L);
