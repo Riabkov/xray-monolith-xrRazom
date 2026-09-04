@@ -1,25 +1,36 @@
 # Per-item state in top-level `m_data` keys: declared riders on the `se_object` carrier
 
-Design doc, rev 2 (2026-09-02, after design review). Status: **DESIGNED, nothing built.**
+Design doc, rev 3 (2026-09-04). Status: **SHIPPED.** Verified host + 1 peer on GAMMA:
+exo power/PSU and meat spoil timers persisted across a save reload and a level transition.
 Closes [issue #42](https://github.com/Riabkov/xray-monolith-xrRazom/issues/42).
 Lands on `feat/item-mdata`, stacked on `fix/gamma-mags-redux`, so the carrier and the
 patch's collapse (§5 item 3) are tested in one session against the tester's build. Two
 commits on that branch: the carrier, then the patch — a structural fix and a mod patch
 never share a commit.
 
+Rev 3 changes, all from the pre-ship audit the rev 2 §4.3 asked for: the prime fires
+**only from `actor_on_update` in a live session** — never from inside a capture or an
+apply — because the `save_state` registry is not alias-only (§4.3); declared pairs are
+appended for `CSE_ALifeItem` entities only (§4.2); an undeclared inbound key is dropped
+with one warning rather than stored as an orphan (§4.3); the peerless host sets its
+baseline to nil instead of polling (§4.4); the session reset rides `xrr_register_cleanup`
+(§4.6).
+
 Rev 2 changes: the prime is keyed on the `m_data` table's identity, not the session (§4.3);
 absent declared entries are written as explicit nils so deletion propagates (§3, §4.3); the
 ejected corpse magazine rides the container creation seam, no extra broadcast (§4.5, G10);
 value depth is 8 everywhere; the host poll is gated on peers being present.
 
-No new `XrrMsgType`, no protocol bump, no sidecar bump. One new Lua module, ~40 lines
+No new `XrrMsgType`, no protocol bump, no sidecar bump. One new Lua module, ~60 lines
 of C++ in `xrr_item_se_data.cpp`, and the contents-mirror half of
-`xrr_patch_mags_redux.script` collapses into a two-line declaration.
+`xrr_patch_mags_redux.script` collapses into a three-line declaration.
 
-Canonical values read at source 2026-09-02: PeerDb sidecar carries the blob as opaque
+Canonical values read at source 2026-09-04: PeerDb sidecar carries the blob as opaque
 bytes since v5 (`player/xrr_peer_db.cpp:262`); the item drain is
-`xrr_tick_pending_parts_resync` (`net/xrr_net_manager_send.cpp:1866`). Re-read before
-coding.
+`xrr_tick_pending_parts_resync` (`net/xrr_item_intent_send.cpp:627`), fed by
+`xrr_enqueue_parts_resync` (`:614`), with ownership decided by `xrr_actor_owned_item`
+(`:362`) and `xrr_host_container_held_item` (`:392`). `net/xrr_net_manager_send.cpp` no
+longer exists — every reference below that named it means this file.
 
 ---
 
@@ -50,12 +61,13 @@ script (`profiles\G.A.M.M.A\modlist.txt` is stored highest priority first — th
 
 | `m_data` key | Winning copy | Live symptom on a peer | Declare |
 | --- | --- | --- | --- |
-| `device_condition` | `447- FDDA Redone` (over Beef's NVG and vanilla; the three differ only in whitespace around `dev_condition`) | **No.** `device_binder:update` restores `dev_condition[id]` on first update only if present, then overwrites it from `obj:condition()` every tick. The peer's device condition already arrives on `XrrItemSnapshot.condition` (join bundle, every transfer) and tracks live via `INV_F_CONDITION` — the condition-set bridge at `xrr_net_manager_send.cpp:1949` names battery drain explicitly. The table restores what the item already holds. | **No** — pure cost: every device in the inventory would re-sign each poll while draining. |
+| `device_condition` | `447- FDDA Redone` (over Beef's NVG and vanilla; the three differ only in whitespace around `dev_condition`) | **No.** `device_binder:update` restores `dev_condition[id]` on first update only if present, then overwrites it from `obj:condition()` every tick. The peer's device condition already arrives on `XrrItemSnapshot.condition` (join bundle, every transfer) and tracks live via `INV_F_CONDITION` — the condition-set bridge at `xrr_item_intent_send.cpp:686` names battery drain explicitly. The table restores what the item already holds. | **No** — pure cost: every device in the inventory would re-sign each poll while draining. |
 | `cond_t` (Artefacts Reinvention) | single copy | **No, except mint-on-look.** First update (`zz_item_artefact.script:136-158`): no entry and `condition < 1` → adopt the live condition; entry and `condition >= 1` → restore. A peer spawns every artefact with the host's live condition (`inventory_item.cpp:368` reads the CSE, our spawn writes it), so it adopts. The randomiser only fires on `condition >= 1`; the roll range is 29–44 %, so a host-rolled artefact never reads 1.0. The residual is an artefact **nobody has rolled yet** (a stash the host never opened): the peer that looks first rolls locally on a host-owned item — the same class as `item_parts.evaluate_parts`, closed for parts by the ownership gate in `xrr_patch_client.script:425`. | **No.** Optional mod-specific follow-up: gate the first-update roll to `parent == actor`, mirror of the evaluate_parts gate. |
 | `exo_devices` (Powered Exos) | `G.A.M.M.A. Armors repair like WPO` (line 398) beats `47- Powered Exos` (line 760); both copies keep the table identically (`set_data` validates `supply` against the ini cache, then stores) | **Yes.** `power` (0–400) and the installed PSU have no engine field. After a peer reload `init_data` mints `power = 0`, `exo_charged()` is false, the peer is speed-capped by `slow_player` until it finds a battery. | **Yes** |
 | `mark_switch_current_marks` | `410- 3DSS for GAMMA` (line 186) beats `409- Mark Switch` (line 189); same table, 3DSS adds upgrade-refresh hooks | **Yes.** Pure Lua state; reticle resets to mark 0 per weapon. Cosmetic. | **Yes** |
+| `expiration_table` (Meat Spoiling) | `ilrathCXV's Meat Spoiling Timer in Tooltips` (modlist line 246) beats `349- HF Expansion` (494) | **Yes.** The peer's table is empty every session, so its meat never ages — `PEER_PERSISTENCE.md:126`. `tick_expiration` has one live driver, `actor_on_first_update` (`:187`; the `actor_on_update` caller at `:51` is registered nowhere), and `actor_on_item_take` re-mints at **full** duration on re-pickup, so a rejoin resets the clock. Ageing is timestamp-based (`duration -= curr - last_update`), so a session that restores the entry after its tick defers ageing rather than losing it. | **Yes**, plain. This lifts the exclusion in `xrr_actor_pstor_ownership.md:525` — that finding refused *per-peer* persistence for an objective item property and asked for host authority; per-entry ownership by the holder is that, so the key belongs here rather than in the peer manifest. |
 | `mags_storage` (Mags Redux, tester-enabled) | three byte-identical folders, all disabled here | **Yes** — `docs/gamma/mods/mags_redux.md` §4. | **Yes**, declared by its patch (needs an apply hook, §4.3) |
-| `pouches` / `speed_loaders` (GAMMA Mags Reloaded 1.05, tester-enabled) | not in the profile; `docs/gamma/mods/mags_reloaded.md` §3.1 | **Yes** — the pouch or loader item is released at install and exists only as the entry; gone after a peer reload. Direct table writes, no setter at all. | **Yes**, from the Mags patch alongside `mags_storage`; no hook |
+| `pouches` / `speed_loaders` (GAMMA Mags Reloaded 1.05, tester-enabled) | re-extracted 2026-09-04 to `D:\GAMMA\mods\GAMMA.Mags.Reloaded-1.05`, disabled in the profile like Redux; `docs/gamma/mods/mags_reloaded.md` §3.1 | **Yes** — the pouch or loader item is released at install and exists only as the entry; gone after a peer reload. Shape re-read at source: `mag_pouches.script` keeps `pouches[outfit_id] = { section, cond }` (`:148`, aliased in `save_state :213`, pruned `:230`); `speed_loaders.script` keeps `speed_loaders[weapon_id]` (`:245`, `save_state :334`, unregister `:342`) and hand-carries the entry across a clone id (`migrate_loader :274`) — the old id's unregister prunes both machines and the new id sits in the actor's inventory, so the poll voices it. Direct table writes, no setter at all. | **Yes**, from the Mags patch alongside `mags_storage`; no hook, and declared by module presence so they stay inert while the mod is disabled |
 
 So the class in play is three mods, all GAMMA (five keys once Mags Reloaded is counted). `item_device` stays a *shape* member —
 the enumeration was right — but is not a symptom, and the design must not pay for it.
@@ -91,8 +103,8 @@ the enumeration was right — but is not a symptom, and the design must not pay 
   `m_data[key][avatar_item_id]` for a peer-held item. That is the desired state: when
   the peer drops or hands the item over, the host's capture-at-transfer reads it.
 - **Every capture funnels through `xrr_capture_item_se_blob`** (`xrr_item_snapshot.cpp:130`,
-  `xrr_world_items.cpp:665`, `xrr_world_seed.cpp:124/227/909`,
-  `xrr_net_manager_send.cpp:1908`) and every item apply through
+  `xrr_world_items.cpp:666`, `xrr_world_seed.cpp:124/227/909`,
+  `xrr_item_intent_send.cpp:665`) and every item apply through
   `xrr_read_item_se_data`. Two functions to change; no channel enumerates keys.
 
 ### 2.3 Measured: what a poll costs
@@ -133,7 +145,7 @@ ever bites.
 
 Ownership is the drain's existing rule, per **entry**: a peer voices only items parented
 to its own actor; the host voices its own and box/corpse items
-(`xrr_net_manager_send.cpp:1893-1909`). Nothing about a top-level key is host- or
+(`xrr_item_intent_send.cpp:652-666`). Nothing about a top-level key is host- or
 peer-owned wholesale, which is why the world manifest (wholesale replace, host writer)
 is the wrong instrument — it would delete every entry for a peer's own items.
 
@@ -193,6 +205,13 @@ Depth 8 on both sides — Lua pre-encodes to `MAX_DEPTH` 8, and a shallower writ
 truncate what the encoder kept. `xrr_capture_item_se_blob` keeps its `size > 2` test; it
 simply never trips for an item once a key is declared (§3).
 
+**Items only.** The pairs are appended only when `alife->objects().object(id, true)` is a
+`CSE_ALifeItem` — the same cast `xrr_mark_se_object_dirty` makes to route a write to the
+item channel. The seed captures fixtures through this very function
+(`xrr_world_seed.cpp:124/227/909`), and a fixture id never indexes an item-keyed table,
+so without the class check every fixture in the join seed would pay one nil pair per
+declared key.
+
 Cost per captured item: one pcall and N table lookups. A 100-item container snapshot
 pays ~100 µs more, plus the nil pairs (§3).
 
@@ -213,18 +232,39 @@ fire is keyed on the **identity of the `m_data` table**, not on the session: a s
 assigns a brand-new table (`alife_storage_manager.script:266`) and the mods re-alias into
 it through `load_state`, while the host's listening session survives the load. The module
 remembers which table it primed and fires again whenever `get_state()` returns another
-one — one comparison per call, no callback to depend on. Capture, apply and the poll all
-go through this check, because a capture can precede the first `actor_on_update` on the
-host.
+one — one comparison per call, no callback to depend on.
 
-The fire is the one every quicksave already performs minus the encode; the peer pays it
-today. Before shipping, grep every `save_state` body in the profile for work other than
-`mdata.x = …` assignment — a handler with side effects is the only way this fire differs
-from a save.
+**The prime fires only from `actor_on_update` in a live session.** Rev 2 let a capture or
+an apply trigger it; the pre-ship audit this doc asked for says it must not. All 265
+`save_state` bodies in the GAMMA profile plus vanilla were read: the registry is not
+alias-only. `surge_manager` / `psi_storm_manager` call `mgr:initialize()` and
+`game.get_game_time()`; `hf_obj_manager` walks `game_objects_iter()` and calls every
+wrapper's `save_data()`; `itms_manager` reads `db.actor:item_in_slot(6)` and iterates the
+inventory; `warfare` walks squads; `xr_meet` walks alife objects; `item_radio` validates
+its RF targets. The fire is a quicksave's registry fire and needs a live world — and on a
+joining peer both a capture and an apply happen during Phase A, before the actor's first
+update.
+
+So, until the prime has run against the current table:
+
+- `xrr_item_mdata_capture` returns **no pairs**. Omission is no statement, and every item
+  apply path is additive, so the receiver's copy is simply left alone.
+- `xrr_item_mdata_apply` parks the decoded value in a module-local `pending[id][key]`; the
+  prime flushes it into the freshly aliased tables through the same `store` path, so the
+  declared `apply` hooks run then.
+- A pre-prime **delete** is dropped. On a never-primed machine the mod's table holds
+  nothing the sender could be deleting, except a local mint-on-look — which the next
+  statement overwrites.
 
 A mod absent on this machine leaves `m_data[key] == nil` after the fire; the apply then
 creates the table and stores the entry — an orphan the host's next save carries and
 nothing reads. Accepted (the config fingerprint makes a script-only mismatch rare).
+
+**An undeclared inbound key is dropped**, with one warning per key per session, rather
+than stored as an orphan table. The config fingerprint makes the two mod sets identical
+and the Mags patch declares from the same mod-presence check on both machines, so an
+undeclared key is a bug worth a log line, not a save entry nothing reads. (Rev 2 accepted
+those orphans; refusing is simpler and louder.)
 
 **Hooks.** `mags_storage` declares
 `apply = function(id, v) magazine_binder.set_data(id, v) end` — the mod's own setter,
@@ -249,7 +289,7 @@ to what this machine may voice**, which is the ownership rule itself:
   update the baseline and call `XrrWorld():MarkSeObjectDirty(id)`.
 
 `MarkSeObjectDirty` → `xrr_mark_se_object_dirty` (`sync/xrr_world_seed.cpp:167`) →
-`xrr_enqueue_parts_resync` → the drain, which coalesces bursts over 500 ms, re-checks
+`xrr_enqueue_parts_resync` → the drain, which coalesces bursts over 100 ms, re-checks
 ownership and voices `ITEM_STATE(SE_DATA)` / `MUTATE(SE_DATA)` with a *fresh* capture.
 The poll is a signal that says "id touched"; C++ classifies, gates and voices —
 exactly the contract `xrr_patch_se_store.script` already states for `se_save_var`.
@@ -272,6 +312,11 @@ rebuilt **silently** from the current inventory: the join walk has already serve
 current blobs, and on the host every local item would otherwise fire once. A mint that
 lands before that pass (Mags' empty-magazine mint, `init_data`) is a deterministic
 default the other side would re-mint identically, so nothing of value is lost.
+
+**Idle host.** While a listening host has no peers the poll does not merely skip — it
+drops the baseline. Otherwise the first pass after a join would voice every change that
+accumulated peerless, one message per item, when the join walk has already served those
+blobs. A dropped baseline rebuilds silently, which is the same edge as above.
 
 **Why not the alternatives.** A whole-table walk is 1000× the cost (§2.3). Setter
 wraps need per-mod knowledge and are what the module exists to remove; a declaration
@@ -304,12 +349,17 @@ mod's next-frame write is what G10 verifies.
 - `server_entity_on_unregister` clears the baseline for the id — the mods prune their
   own tables there, bypassing every setter, and a stale signature against a recycled id
   would silently suppress the next voice (why `xrr_world_seed_forget` exists).
-- Session end clears the baseline table and the primed-table reference. A change of the
-  `m_data` table's identity mid-session (host save load) re-fires the prime and rebuilds
-  the baseline silently, the same way the session edge does.
+- Session end clears the baseline table, the parked `pending` entries, the warned-key set
+  and the primed-table reference — through `xrr_register_cleanup` (`xrr_core.script:38`),
+  fired by `xrr_session_cleanup` from `OnSessionEnd` / `OnSessionLost`. No `was_live` edge
+  detection of our own. A change of the `m_data` table's identity mid-session (host save
+  load) re-fires the prime and rebuilds the baseline silently, the same way the session
+  edge does.
 - Solo: the prime, the poll and the apply run only under `XrrIsHosted() or
   XrrIsConnected()`; the capture is reached only from session channels. Nothing is
-  written to `m_data` outside a session, and a solo save gains no key.
+  written to `m_data` outside a session, and a solo save gains no key. The declared-key
+  list is logged at the prime rather than at `declare`, so a solo game — where every
+  patch still installs — logs nothing at all (G8).
 
 ### 4.7 Compatibility
 
@@ -323,11 +373,12 @@ mod's next-frame write is what G10 verifies.
 
 ## 5. Changes
 
-1. `xrRazom/gamedata/scripts/xrr_item_mdata.script` — new, ~120 lines: manifest,
+1. `xrRazom/gamedata/scripts/xrr_item_mdata.script` — new, ~220 lines: manifest,
    `declare`, capture / apply exports, prime, poll, unregister, session reset.
 2. `src/xrGame/xrRazom/sync/xrr_item_se_data.cpp` — `xrr_write_item_se_data` no longer
-   returns early on a missing `se_object` entry and appends the capture table;
-   `xrr_read_item_se_data` routes the prefix. Header comment gains the second family.
+   returns early on a missing `se_object` entry and appends the pairs
+   `write_item_mdata_pairs` collects (class-gated, §4.2); `xrr_read_item_se_data` routes
+   the prefix. Header comment gains the second family.
 3. `xrRazom/gamedata/scripts/xrr_patch_mags_redux.script` — delete the contents-mirror
    half (dirty/synced bookkeeping, `flush`, the `set_data` alias wraps, the
    `se_save_var` hydrate wrap, `seed_from_mdata`, the before-move flush); add one
@@ -386,7 +437,7 @@ Plus the "not yet verified" item: two of five rows degrade gracefully (§2.1). T
 
 - `src/xrGame/xrRazom/sync/xrr_item_se_data.cpp` — the carrier
 - `src/xrGame/xrRazom/sync/xrr_world_seed.cpp:167` — `xrr_mark_se_object_dirty`;
-  `src/xrGame/xrRazom/net/xrr_net_manager_send.cpp:1866` — the ownership drain
+  `src/xrGame/xrRazom/net/xrr_item_intent_send.cpp:627` — the ownership drain
 - `docs/plans/xrr_parts_ownership.md` §2 — the ownership model this extends
 - `docs/gamma/mods/mags_redux.md` §5.2, §8 — the hand-rolled predecessor
 - `xrRazom/gamedata/scripts/xrr_peer_mdata.script`, `xrr_world_mdata.script` — sibling
