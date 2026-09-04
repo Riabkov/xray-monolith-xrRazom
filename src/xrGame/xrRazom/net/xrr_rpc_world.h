@@ -18,6 +18,16 @@ class  XrrNetManager;
 bool xrr_dispatch_world_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                             HSteamNetConnection sender, const xr_vector<u8>& raw);
 
+// Suppresses the host's GAME_NEWS auto-broadcast for its lifetime. For news a
+// Lua path generates that the other side already shows for itself — without it
+// the host echoes a duplicate line. Lua reaches this through the
+// xrr_without_news_broadcast() global, never by toggling a flag. Nests.
+struct XrrNewsBroadcastSuppress
+{
+    XrrNewsBroadcastSuppress();
+    ~XrrNewsBroadcastSuppress();
+};
+
 // ── Interactables, doors, radio ──────────────────────────────────────────────
 
 void xrr_world_send_interact(XrrNetManager* mgr, u16 obj_id, u8 type, bool state);

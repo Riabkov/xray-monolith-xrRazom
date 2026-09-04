@@ -386,10 +386,6 @@ public:
     pcstr   pending_error() const        { return m_pending_error.c_str(); }
     void    clear_pending_error()        { m_pending_error.clear(); }
 
-    // Lua toggle: suppress auto-broadcast from _give_news for the next call.
-    void    set_news_broadcast(bool enabled) { m_news_broadcast = enabled; }
-    bool    news_broadcast() const           { return m_news_broadcast; }
-
     ~XrrNetManager(); // public: luabind_delete.h requires accessible dtor
 
 private:
@@ -470,7 +466,6 @@ private:
     // added/removed on the edge, so set_draw_player_marks needs to know what is
     // currently drawn. The variable is the setting; this is the cache.
     bool                m_show_marks{ true };      // PDA "green_location" spot per peer
-    bool                m_news_broadcast{ true };  // Lua-toggled: auto-broadcast give_game_news
     xr_string           m_nickname;      // main-thread only (set_nickname reassigns)
     XrrPlayerManager    m_players;
     XrrPeerDb           m_peer_db;

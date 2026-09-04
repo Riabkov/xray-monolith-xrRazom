@@ -633,10 +633,8 @@ function on_pda_stash_reveal(box_id, spot_type, hint)
     end
     if not (spot_type and spot_type ~= "") then spot_type = "treasure" end
     -- Suppress the GAME_NEWS echo: the initiating peer already showed the news.
-    local mgr = XrrNet()
-    if mgr then mgr:SetNewsBroadcast(false) end
-    local ret = treasure_manager.set_random_stash(spot_type, hint, nil, box_id)
-    if mgr then mgr:SetNewsBroadcast(true) end
+    local ret = xrr_without_news_broadcast(treasure_manager.set_random_stash,
+                                           spot_type, hint, nil, box_id)
     log("[xrRazom][PDA] stash reveal: box=" .. tostring(box_id)
         .. " spot=" .. tostring(spot_type)
         .. " content=" .. (ret and "assigned" or "EMPTY"))

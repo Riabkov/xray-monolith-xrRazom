@@ -94,13 +94,26 @@ void xrr_on_campfire_toggle(u16 campfire_id, bool turned_on)
     xrr_world_send_interact(mgr, campfire_id, /*type=*/0, turned_on);
 }
 
+// Reflexive-broadcast guard, third of the family (see xrr_rpc_join.cpp and
+// xrr_achievement_sync.cpp). Suppressed while a Lua path generates news the
+// receiving side already showed for itself, so the host does not echo it back.
+//
+// A DEPTH COUNT, not a bool, and that is the one place this differs from its two
+// siblings: they wrap a single main-tick dispatch, this wraps arbitrary Lua that
+// may re-enter a wrapped news_manager function. A bool's inner scope would
+// re-enable broadcast while the outer one is still live.
+static int s_news_suppress_depth = 0;
+
+XrrNewsBroadcastSuppress::XrrNewsBroadcastSuppress()  { ++s_news_suppress_depth; }
+XrrNewsBroadcastSuppress::~XrrNewsBroadcastSuppress() { --s_news_suppress_depth; }
+
 // Engine-bridge (_give_news): queue a host→peers GAME_NEWS broadcast.
-// No-op on peer / solo / when the MCM news-broadcast toggle is off.
+// No-op on peer / solo / inside a suppress scope.
 void xrr_queue_game_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name,
                          int delay, int show_time, int type)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active() || !mgr->news_broadcast())
+    if (!mgr || !mgr->is_host() || !mgr->is_session_active() || s_news_suppress_depth)
         return;
 
     PendingNewsBroadcast nb;

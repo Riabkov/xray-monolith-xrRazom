@@ -1042,6 +1042,58 @@ static void lua_gated_release_entity(u16 id)
 
 // ═══════════════════════════════════════════════════════════════════════
 
+// Message handler for the pcall below. Runs AT the error site, while the frames
+// inside fn are still on the Lua stack, and logs them. Without it the engine's
+// own handler runs after our pcall has unwound and its traceback starts here,
+// with everything inside news_manager / treasure_manager already gone. Prints
+// only — the error object passes through untouched, so an enclosing script
+// pcall still catches what it used to catch.
+static int news_scope_traceback(lua_State*)
+{
+    ai().script_engine().print_stack();
+    return 1;
+}
+
+// xrr_without_news_broadcast(fn, ...) -> fn's results
+//
+// Runs fn(...) with the host's GAME_NEWS auto-broadcast suppressed, for news
+// the other side already shows for itself. A raw lua_CFunction rather than a
+// luabind def because it forwards varargs and multiple returns.
+//
+// The pcall is what makes the C++ scope safe, and lua_error MUST stay outside
+// that scope's block. This engine builds x64 (LJ_UNWIND_EXT) with /EH-, so a
+// LuaJIT error arrives as a foreign SEH exception and MSVC runs NO destructor
+// for it. Raising inside the block would skip ~XrrNewsBroadcastSuppress and
+// pin news off for the rest of the process — the exact defect this replaced,
+// and the compiler would not say a word.
+static int lua_without_news_broadcast(lua_State* L)
+{
+    if (!lua_isfunction(L, 1))
+    {
+        Msg("![xrRazom][news] xrr_without_news_broadcast: first argument is not a function");
+        return 0;
+    }
+
+    // LuaJIT's lua_pushvalue grows the stack itself (incr_top); stock Lua 5.1
+    // only asserts, so a port here would need lua_checkstack for 2+nargs.
+    const int nargs = lua_gettop(L) - 1;
+    lua_pushcfunction(L, &news_scope_traceback);
+    const int errfunc = lua_gettop(L);
+    lua_pushvalue(L, 1);                                  // fn above the handler
+    for (int i = 0; i < nargs; ++i)
+        lua_pushvalue(L, 2 + i);
+
+    int status;
+    {
+        XrrNewsBroadcastSuppress scope;
+        status = lua_pcall(L, nargs, LUA_MULTRET, errfunc);
+    }
+    if (status != 0)
+        return lua_error(L);                              // error object is on top
+
+    return lua_gettop(L) - errfunc;                       // whatever fn returned
+}
+
 // Single luabind entry point, so script_engine_export.cpp needs no internals.
 // Seven classes are bound here; XrrNetManager is one of them, which is why this
 // is a free function and not the engine's usual T::script_register member.
@@ -1059,7 +1111,6 @@ void xrr_script_register(lua_State* L)
             .def("GetMySNETID",              &lua_GetMySNETID)
             .def("Connect",                  &XrrNetManager::connect)
             .def("SetGameLoaded",            &XrrNetManager::set_game_loaded)
-            .def("SetNewsBroadcast",         &XrrNetManager::set_news_broadcast)
             .def("PackI18nText",             &lua_net_pack_i18n_text)
             .def("UnpackI18nText",           &lua_net_unpack_i18n_text)
             .def("ResyncDifficulty",         &lua_net_resync_difficulty)
@@ -1249,4 +1300,8 @@ void xrr_script_register(lua_State* L)
         def("xrr_pending_npc_lock_host_id",   &xrr_pending_npc_lock_host_id),
         def("xrr_spawn_actor_item",           &xrr_spawn_section_into_actor)
     ];
+
+    // Outside the module block: luabind's def() cannot carry a raw
+    // lua_CFunction, and this one needs varargs + multret.
+    lua_register(L, "xrr_without_news_broadcast", &lua_without_news_broadcast);
 }

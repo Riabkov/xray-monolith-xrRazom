@@ -8,10 +8,7 @@
 
 -- DLL callbacks fire on both host and peer — a broadcast tip would duplicate.
 local function send_tip_local(...)
-    local mgr = XrrNet()
-    if mgr then mgr:SetNewsBroadcast(false) end
-    news_manager.send_tip(...)
-    if mgr then mgr:SetNewsBroadcast(true) end
+    return xrr_without_news_broadcast(news_manager.send_tip, ...)
 end
 
 -- Shadows are peer-local and parentless: the peer ownership gate refuses the normal

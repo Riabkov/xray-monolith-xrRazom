@@ -136,11 +136,7 @@ local function patch_relocate_news_local_only()
             return
         end
         news_manager[name] = function(...)
-            local mgr = XrrNet()
-            if mgr then mgr:SetNewsBroadcast(false) end
-            local r = orig(...)
-            if mgr then mgr:SetNewsBroadcast(true) end
-            return r
+            return xrr_without_news_broadcast(orig, ...)
         end
     end
     wrap("relocate_money")
