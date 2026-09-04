@@ -531,9 +531,13 @@ by `save_state` and pruned in `server_entity_on_unregister`. Rewriting that into
 and xrRazom carries each entry inside the item's blob:
 
 ```lua
--- in your on_game_start()
-xrr_item_mdata.declare("my_key")
+-- in your on_game_start(), behind a check for the owning mod
+if my_module then xrr_item_mdata.declare("my_key") end
 ```
+
+Gate it: a declared key costs wire on *every* item blob, so one declared for a mod this
+install does not have is pure tax. `on_game_start` rather than file scope, because the
+module global you are checking is not loaded yet at file scope.
 
 Pass an `apply` hook when the value must go through your own setter — because it
 has side effects, or because another table aliases the same entry:
@@ -546,6 +550,11 @@ xrr_item_mdata.declare("my_key", {
 
 The hook runs after the entry is stored, and `value` is `nil` on a delete —
 which is exactly what your own code passes when it clears an entry.
+
+Check what your setter does with `nil` before you name it here. Some mint a default
+instead of deleting (Powered Exos' `set_data(id, nil)` stores `{ power = 0 }`), which
+turns every delete into a reset. Pass no hook in that case; the entry is written for you
+either way.
 
 Rules:
 

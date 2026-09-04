@@ -1,7 +1,9 @@
 # Per-item state in top-level `m_data` keys: declared riders on the `se_object` carrier
 
-Design doc, rev 3 (2026-09-04). Status: **SHIPPED.** Verified host + 1 peer on GAMMA:
-exo power/PSU and meat spoil timers persisted across a save reload and a level transition.
+Design doc, rev 4 (2026-09-04). Status: **awaiting re-test.** Rev 3 was verified host + 1
+peer on GAMMA — exo power/PSU and meat spoil timers persisted across a save reload and a
+level transition — but rev 4 changes the blob's wire form, so that evidence does not
+carry: §7 has to be re-run.
 Closes [issue #42](https://github.com/Riabkov/xray-monolith-xrRazom/issues/42).
 Lands on `feat/item-mdata`, stacked on `fix/gamma-mags-redux`, so the carrier and the
 patch's collapse (§5 item 3) are tested in one session against the tester's build. Two
@@ -10,18 +12,26 @@ never share a commit.
 
 Rev 3 changes, all from the pre-ship audit the rev 2 §4.3 asked for: the prime fires
 **only from `actor_on_update` in a live session** — never from inside a capture or an
-apply — because the `save_state` registry is not alias-only (§4.3); declared pairs are
+apply — because the `save_state` registry is not alias-only (§4.3); the declared set is
 appended for `CSE_ALifeItem` entities only (§4.2); an undeclared inbound key is dropped
 with one warning rather than stored as an orphan (§4.3); the peerless host sets its
 baseline to nil instead of polling (§4.4); the session reset rides `xrr_register_cleanup`
 (§4.6).
 
-Rev 2 changes: the prime is keyed on the `m_data` table's identity, not the session (§4.3);
-absent declared entries are written as explicit nils so deletion propagates (§3, §4.3); the
-ejected corpse magazine rides the container creation seam, no extra broadcast (§4.5, G10);
-value depth is 8 everywhere; the host poll is gated on peers being present.
+Rev 4 changes, from the PR review: all declared entries share **one** `"m_data"` pair
+carrying the complete set, rather than one nil-bearing pair per key — same delete
+semantics, 11 B/item instead of 80–142 (§3), and a plain map instead of the
+array-of-pairs workaround; every declaration is gated on its mod's module global, the
+built-in three included (§4.1); `store` no longer mints a mod's table to hold a nil
+(§4.3); and the holder-states-it rule is enforced where the ITEM_INTENT MUTATE relay
+could broadcast a host-side wipe to a third machine (§4.3, G15).
 
-No new `XrrMsgType`, no protocol bump, no sidecar bump. One new Lua module, ~60 lines
+Rev 2 changes: the prime is keyed on the `m_data` table's identity, not the session (§4.3);
+absent declared entries propagate deletion (§3, §4.3); the ejected corpse magazine rides
+the container creation seam, no extra broadcast (§4.5, G10); value depth is 8 everywhere;
+the host poll is gated on peers being present.
+
+No new `XrrMsgType`, no protocol bump, no sidecar bump. One new Lua module, ~50 lines
 of C++ in `xrr_item_se_data.cpp`, and the contents-mirror half of
 `xrr_patch_mags_redux.script` collapses into a three-line declaration.
 
@@ -98,10 +108,11 @@ the enumeration was right — but is not a symptom, and the design must not pay 
   machines. Not declared anyway, so the double-write concern in the issue is moot for
   rev 1; if it ever is declared, the unregister prune closes it.
 - **Both roles already apply the peer's blob into local Lua.** A peer's
-  `MUTATE(SE_DATA)` reaches `xrr_mutate_avatar_item` (`sync/xrr_possession.cpp:1608`)
-  → `xrr_apply_item_refresh` → `apply_se_data_to_cse` (`:63`). So the host will write
+  `MUTATE(SE_DATA)` reaches `xrr_mutate_avatar_item` (`sync/xrr_possession.cpp:1603`)
+  → `xrr_apply_item_refresh` → `apply_se_data_to_cse` (`:64`). So the host will write
   `m_data[key][avatar_item_id]` for a peer-held item. That is the desired state: when
-  the peer drops or hands the item over, the host's capture-at-transfer reads it.
+  the peer drops or hands the item over, the host's capture-at-transfer reads it — and
+  it is what makes the relay in §4.3 safe when it lands, and unsafe when it does not.
 - **Every capture funnels through `xrr_capture_item_se_blob`** (`xrr_item_snapshot.cpp:130`,
   `xrr_world_items.cpp:666`, `xrr_world_seed.cpp:124/227/909`,
   `xrr_item_intent_send.cpp:665`) and every item apply through
@@ -129,19 +140,31 @@ The naive signature is the trap: sorting per level is what made the first attemp
 ## 3. Shape
 
 **Declaration, not discovery — riding the existing carrier.** A declared key's per-id
-entry travels *inside the same se blob*, under a namespaced key, so every channel that
+entry travels *inside the same se blob*, under a reserved key, so every channel that
 already carries the blob carries it unchanged: `XrrItemSnapshot` (container, trade,
 gift, join world items, ITEM_INTENT ADD), the PeerDb `se_data_blob` sidecar, the join
 seed, `ITEM_STATE(SE_DATA)` host→peer and `MUTATE(SE_DATA)` peer→host.
 
-Wire form of the blob is unchanged: `u16 count, [key][value]*`. Every declared key adds
-one `[key][value]` pair whose key is `"m_data:" .. key` — **present or not**: an absent
-entry is written as an explicit nil, and the receiver deletes its copy. That is what makes
-a sender-side deletion reach the other machine, which the additive `se_object` path never
-could. Cost: about ten bytes per declared key per item on every snapshot, and once any key
-is declared no item blob is empty, so the `has_se_data == 0` fast path stops applying to
-items. Delete-by-omission at apply time would be the zero-byte equivalent if that cost
-ever bites.
+Wire form of the blob is unchanged: `u16 count, [key][value]*`. All declared keys share
+**one** pair, whose key is the reserved string `"m_data"` and whose value is a table of
+the entries this item actually has. That table is the item's **complete** declared set,
+so a declared key missing from it is a delete — which is what makes a sender-side
+deletion reach the other machine, and what the additive `se_object` path never could.
+
+The alternative — one `"m_data:<key>"` pair per declared key, an explicit nil for the
+absent ones — says the same thing and was the first shape, but it pays the key string
+per *key* rather than per *item*: `m_data:mark_switch_current_marks` alone is 35 bytes
+on every blob whether the entry exists or not. Measured against the real key set that is
+~80 B/item with the three built-ins and ~142 B with all six, versus **11 B** for the
+aggregate (2 len + 6 key + 1 tag + 2 count) — and it grows with every future
+declaration, on the join world-items walk, every container snapshot, every trader's
+stock, the PeerDb sidecar on disk. The aggregate also drops the array-of-pairs
+workaround the per-key form needed (a Lua table cannot hold a nil value), so the capture
+is a plain map and the apply is one call per item instead of one per key.
+
+Once anything is declared, no item blob is empty, so the `has_se_data == 0` fast path
+stops applying to items. With nothing declared — no such mod installed — the capture
+returns nil and the cost is exactly zero.
 
 Ownership is the drain's existing rule, per **entry**: a peer voices only items parented
 to its own actor; the host voices its own and box/corpse items
@@ -159,33 +182,37 @@ Sibling to `xrr_peer_mdata.script` and `xrr_world_mdata.script`; shares their co
 ```lua
 -- Per-ITEM m_data keys: m_data[key][item_id] = <plain data>. Each entry rides the
 -- item's se blob; ownership is per entry (the item's holder), never per key.
-manifest = {
-	-- Powered Exos — exosuit power + installed PSU.
-	{ key = "exo_devices" },
-	-- Mark Switch / 3DSS — per-weapon reticle index.
-	{ key = "mark_switch_current_marks" },
-}
+manifest = {}
 
--- Mod-author route, same as the other two manifests. `apply(id, value)` runs after
--- the entry is stored, for a setter with side effects.
+-- The mod-author route. Unlike the peer and world manifests — plain arrays an
+-- integrator edits — a declaration can carry a hook, so this one is a call.
+-- `apply(id, value)` runs after the entry is stored, for a setter with side effects.
 function declare(key, opts)
+
+-- …and in on_game_start, each behind its module:
+if item_exo_device then declare("exo_devices") end
+if z_mark_switch   then declare("mark_switch_current_marks") end
+if meat_spoiling   then declare("expiration_table") end
 ```
 
-Three exported functions, called by C++ only:
+Two exported functions, called by C++ only:
 
-- `xrr_item_mdata_capture(id)` → an array of `{ "m_data:"..key, encode(m_data[key][id]) }`
-  pairs, one per declared key, the second element nil when the entry is absent. An array
-  of pairs, not a map: a Lua table cannot hold a nil value, and the nil is the message.
-- `xrr_item_mdata_apply(id, key, value)` → ensure `m_data[key]` is the mod's live
-  table (§4.3), `m_data[key][id] = decode(value)` (nil deletes), run the declared `apply`
-  hook with the same value, seed the poll baseline for `(id, key)`.
+- `xrr_item_mdata_capture(id)` → a map `{ [key] = encode(m_data[key][id]) }` of the
+  entries this item **has**. `nil` — never an empty table — when nothing is declared,
+  outside a session, or before the prime: an empty map is the statement "everything
+  here is gone", so silence has to be spelled differently.
+- `xrr_item_mdata_apply(id, set)` → for **every** declared key, ensure `m_data[key]` is
+  the mod's live table (§4.3) and write `set[key]` decoded — nil where the sender did
+  not carry it, which is the delete. Runs each declared `apply` hook with the same
+  value and seeds the poll baseline for `(id, key)`.
 - `xrr_item_mdata_manifest()` is **not** needed: C++ never sees the key list; the two
   calls above bound the channel from the Lua side.
 
 Wiring: its own `on_game_start()` (convention 2 in the patch-wiring note) — nothing
-wraps a shared symbol. `xrr_patch_mags_redux.script` calls `declare` from its
-`install()`, after the mod-presence check, so a session without the mod declares
-nothing for it.
+wraps a shared symbol. Every declaration sits behind a check for the owning mod's
+module global, the built-in three included: a key declared for a mod this install lacks
+taxes every item blob for nothing, and at file scope those globals are not loaded yet.
+`xrr_patch_mags_redux.script` declares the same way from its `install()`.
 
 ### 4.2 Capture (C++)
 
@@ -195,9 +222,9 @@ not: the declared part is independent of the se_object part. New shape:
 ```
 count_off ← w_u16(0)
 if push_se_object_for_id: walk as today, ++count each
-xrr_item_mdata_capture(id) → for i = 1..n: pair = rawgeti(i);
-                              pstor_write_lua_str(pair[1]); pstor_write_value(pair[2], 8);
-                              ++count   (pair[2] nil → PSTOR_NIL)
+xrr_item_mdata_capture(id) → table? pstor_write_lua_str("m_data");
+                                    pstor_write_value(set, 8); ++count
+                             nil?   nothing
 patch count
 ```
 
@@ -205,25 +232,42 @@ Depth 8 on both sides — Lua pre-encodes to `MAX_DEPTH` 8, and a shallower writ
 truncate what the encoder kept. `xrr_capture_item_se_blob` keeps its `size > 2` test; it
 simply never trips for an item once a key is declared (§3).
 
-**Items only.** The pairs are appended only when `alife->objects().object(id, true)` is a
+**Items only.** The pair is appended only when `alife->objects().object(id, true)` is a
 `CSE_ALifeItem` — the same cast `xrr_mark_se_object_dirty` makes to route a write to the
 item channel. The seed captures fixtures through this very function
 (`xrr_world_seed.cpp:124/227/909`), and a fixture id never indexes an item-keyed table,
-so without the class check every fixture in the join seed would pay one nil pair per
-declared key.
+so without the class check every fixture in the join seed would pay for one.
 
 Cost per captured item: one pcall and N table lookups. A 100-item container snapshot
-pays ~100 µs more, plus the nil pairs (§3).
+pays ~100 µs more, plus 11 B per item on the wire (§3).
 
 ### 4.3 Apply (C++ routing, Lua storage)
 
-`xrr_read_item_se_data`: a key that starts with `"m_data:"` goes to
-`xrr_item_mdata_apply(new_item_id, key + 7, value)`; everything else goes through
-`se_save_var` as today. `ApplyingGuard` wraps both — the se_save_var wrap's dirty-mark
-still drops during an apply, and the poll (§4.4) never runs inside one.
+`xrr_read_item_se_data`: the reserved key `"m_data"` goes to
+`xrr_item_mdata_apply(new_item_id, set)`; everything else goes through `se_save_var` as
+today. `ApplyingGuard` wraps both — the se_save_var wrap's dirty-mark still drops during
+an apply, and the poll (§4.4) never runs inside one.
 
 `xrr_apply_se_blob_replace` is untouched: it serves the fixture channel, and a fixture id
 never indexes an item-keyed table.
+
+**Only the holder may state a set.** Because the set is complete, a capture taken where
+the entries do not live is a delete of all of them. Every cross-machine channel already
+respects this — the capture side is the owner, and the receive side refuses facts aimed
+at the local actor's inventory (`xrr_world_items.cpp` `resolve_fact_parent`,
+`xrr_possession.cpp:1716`) — with two seams that needed naming:
+
+- Four intents snapshot the *other* machine's item purely to name it (the peer's
+  container detach / unload / routed take, the trade BUY arm). Their handlers use
+  `snap.item_id` + `snap.section` as a matcher and pass `refresh=nullptr`, so the blob is
+  inert — but nothing said so, and adding a refresh there, as the owner-side intents
+  legitimately do, would wipe the holder's entries. Stated on `se_data_blob` itself.
+- `xrr_broadcast_item_state` re-reads the entity rather than forwarding the diff, so it
+  can only restate SE_DATA that `xrr_mutate_avatar_item` just landed on the host's
+  mirror. That call has two bail paths (no avatar-held item, no CSE); on either, the
+  host's own capture is a complete set naming none of the peer's entries. It now returns
+  whether it mirrored, and the MUTATE handler drops `INV_F_SE_DATA` from the relay when
+  it did not — otherwise every *other* peer's copy of that item would be wiped.
 
 **Aliasing.** Before the first read or write of `m_data[key]`, the module fires
 `SendScriptCallback("save_state", get_state())` on **both** roles (§2.2: the peer already
@@ -247,22 +291,23 @@ update.
 
 So, until the prime has run against the current table:
 
-- `xrr_item_mdata_capture` returns **no pairs**. Omission is no statement, and every item
-  apply path is additive, so the receiver's copy is simply left alone.
-- `xrr_item_mdata_apply` parks the decoded value in a module-local `pending[id][key]`; the
-  prime flushes it into the freshly aliased tables through the same `store` path, so the
-  declared `apply` hooks run then.
-- A pre-prime **delete** is dropped. On a never-primed machine the mod's table holds
-  nothing the sender could be deleting, except a local mint-on-look — which the next
-  statement overwrites.
+- `xrr_item_mdata_capture` returns **nil** — no pair at all. Omission is no statement, and
+  every item apply path is additive, so the receiver's copy is simply left alone.
+- `xrr_item_mdata_apply` parks the whole set in a module-local `pending[id]`; the prime
+  flushes it into the freshly aliased tables through the same `apply_set` path, so the
+  declared `apply` hooks run then. Parking the **set** rather than its entries is what
+  makes a second set during the join replace the first: a delete that arrives after the
+  value it deletes is not lost behind it, which the per-key form could not express.
 
-A mod absent on this machine leaves `m_data[key] == nil` after the fire; the apply then
-creates the table and stores the entry — an orphan the host's next save carries and
-nothing reads. Accepted (the config fingerprint makes a script-only mismatch rare).
+A mod absent on this machine leaves `m_data[key] == nil` after the fire. `store` refuses
+to mint the table to hold a nil, so a set that merely fails to name that key writes
+nothing at all; only a real inbound entry creates an orphan, which the host's next save
+carries and nothing reads. Accepted (the config fingerprint makes a script-only mismatch
+rare), and the presence-gated declarations make it unreachable for the built-in keys.
 
 **An undeclared inbound key is dropped**, with one warning per key per session, rather
 than stored as an orphan table. The config fingerprint makes the two mod sets identical
-and the Mags patch declares from the same mod-presence check on both machines, so an
+and every declaration sits behind the same mod-presence check on both machines, so an
 undeclared key is a bug worth a log line, not a save entry nothing reads. (Rev 2 accepted
 those orphans; refusing is simpler and louder.)
 
@@ -293,6 +338,18 @@ to what this machine may voice**, which is the ownership rule itself:
 ownership and voices `ITEM_STATE(SE_DATA)` / `MUTATE(SE_DATA)` with a *fresh* capture.
 The poll is a signal that says "id touched"; C++ classifies, gates and voices —
 exactly the contract `xrr_patch_se_store.script` already states for `se_save_var`.
+
+**The baseline advances at detection, not at send — examined, left alone.** A voice can
+still be dropped host-side: `xrr_rpc_player_sync.cpp:856` returns early for a MUTATE
+naming only `SLOT|PLACE|SE_DATA` whose pid PeerDb does not know, and Lua cannot learn
+that, so the entry stays stale on the host until the next change to it. It is not a hole
+worth plumbing a confirmation for. That early return exists for the acquisition window
+(`CInventory::Take` fires `MUTATE(SLOT|PLACE)` before `OnItemTake`'s ADD), and the ADD
+that follows carries a **fresh** capture of the item, which restates the set. Outside
+that window an unknown pid is real drift, and drift on any other field trips
+`REQUEST_INVENTORY` → a full inventory resend with fresh blobs
+(`xrr_player_sync.cpp:1096`). Making SE_DATA itself trip drift recovery would fire a
+`REQUEST_INVENTORY` on ordinary pickups instead.
 
 The item drain has no crc gate of its own (the seed channel's `s_se_last_crc` is for
 fixtures), so the Lua signature **is** the change gate. It must therefore be a
@@ -367,18 +424,27 @@ mod's next-frame write is what G10 verifies.
   wire it rides.
 - **No sidecar bump.** v5 stores the blob opaque. Old sidecars simply lack entries.
 - **Mixed builds** (should not happen; the handshake rejects most mismatches): an old
-  build receiving a prefixed key stores it in `se_object` via `se_save_var` (a nil pair
-  is vanilla's own delete there), captures it back verbatim, and a new build on the
-  other end routes it home. Nothing mis-parses.
+  build receiving the reserved key stores it in `se_object` via `se_save_var`, captures
+  it back verbatim, and a new build on the other end routes it home. Nothing mis-parses.
+- **The reserved key is not free to rename later.** The PeerDb sidecar stores the blob
+  as opaque bytes, so once a tester has played a build the key is on disk; a rename then
+  makes those pairs fall through `is_mdata_key` into `se_save_var` and write inert junk
+  into `se_object`. Which is why the aggregate shape (§3) was settled before shipping
+  rather than after the first batch of declarations.
 
 ## 5. Changes
 
 1. `xrRazom/gamedata/scripts/xrr_item_mdata.script` — new, ~220 lines: manifest,
    `declare`, capture / apply exports, prime, poll, unregister, session reset.
 2. `src/xrGame/xrRazom/sync/xrr_item_se_data.cpp` — `xrr_write_item_se_data` no longer
-   returns early on a missing `se_object` entry and appends the pairs
-   `write_item_mdata_pairs` collects (class-gated, §4.2); `xrr_read_item_se_data` routes
-   the prefix. Header comment gains the second family.
+   returns early on a missing `se_object` entry and appends the one pair
+   `write_item_mdata_pair` collects (class-gated, §4.2); `xrr_read_item_se_data` routes
+   the reserved key. Header comment gains the second family.
+2b. `sync/xrr_possession.{h,cpp}`, `net/xrr_rpc_player_sync.cpp`,
+   `sync/xrr_item_snapshot.h` — the holder-states-it rule of §4.3:
+   `xrr_mutate_avatar_item` returns whether it mirrored, the MUTATE handler drops
+   `INV_F_SE_DATA` from the relay when it did not, and `se_data_blob` carries the rule
+   for the four matcher-only capture sites.
 3. `xrRazom/gamedata/scripts/xrr_patch_mags_redux.script` — delete the contents-mirror
    half (dirty/synced bookkeeping, `flush`, the `set_data` alias wraps, the
    `se_save_var` hydrate wrap, `seed_from_mdata`, the before-move flush); add one
@@ -387,7 +453,7 @@ mod's next-frame write is what G10 verifies.
    half is untouched. `docs/gamma/mods/mags_redux.md` §5.2 gets a superseded note
    pointing here; its "unflushed seams" row in §7 closes structurally (capture reads live
    at transfer; no debounce exists to be behind) and its "host deletions" row closes
-   through the explicit-nil pairs (§3). This item is the second commit on the branch,
+   through the complete-set contract (§3). This item is the second commit on the branch,
    after the carrier — a structural fix and a mod patch never share a commit.
 4. `docs/modding_guide.md` — §5.5 gains a row *"`m_data` table keyed by item id →
    `se_save_var`, or declare the key in `xrr_item_mdata`"*; new §5.7 says: put per-item
@@ -416,7 +482,7 @@ commit if wanted.
 Plus the "not yet verified" item: two of five rows degrade gracefully (§2.1). The
 `item_device` override question is resolved (FDDA Redone wins; irrelevant to the shape).
 
-## 7. Gates (host + 1 peer, GAMMA)
+## 7. Gates (host + 1 peer on GAMMA, except G15 — host + 2)
 
 | # | Test | Pass |
 | --- | --- | --- |
@@ -427,11 +493,15 @@ Plus the "not yet verified" item: two of five rows degrade gracefully (§2.1). T
 | G5 | Mags Redux G5–G7 from `mags_redux.md` §6, unchanged expectations | pass with the mirror half deleted |
 | G6 | Sustained full-auto on a peer with Mags Redux, 30 s | ≤ 1 `MUTATE(SE_DATA)` per second for the weapon; no poll hitch visible in `rs_stats` |
 | G7 | Peer hovers a corpse exo / weapon (never looks in its own inventory) | no `MUTATE` from the peer for that id — ownership gate |
-| G8 | Solo, all three mods: play, save, inspect the save | no `m_data:` keys anywhere; no `[xrRazom][ItemMData]` line in the log |
+| G8 | Solo, all three mods: play, save, inspect the save | no `m_data` key under any `se_object[id]`; no `[xrRazom][ItemMData]` line in the log |
 | G9 | Host never saved since installing Powered Exos, hosts, peer joins and loots an exo the host charged | peer sees the charge — the host-side prime |
 | G10 | Peer ejects a magazine from a corpse (Mags Redux G1) | the magazine shows its rounds on the peer **without** reopening the corpse — the creation seam's capture lands after the mod's next-frame write |
 | G11 | Host loads a save mid-session with peers connected; after the rejoin the peer installs a PSU, drops the exo, host picks it up | host sees the PSU — the prime re-fired on the new `m_data` |
-| G12 | Peer removes a PSU from its exo, hands the exo to the host | host's copy has no PSU — the nil pair deleted the entry |
+| G12 | Peer removes a PSU from its exo, hands the exo to the host | host's copy has no PSU — the key missing from the set deleted the entry |
+| G13 | Peer picks up meat, host saves, party reloads; check the spoil timer on the peer | timer survives, and the elapsed game time is charged once, not twice |
+| G14 | Peer eats the meat / it spoils away, then hands a second meat to the host | the eaten id's entry is gone on both — the delete, on the key with no `apply` hook |
+| G15 | **Host + 2 peers.** Peer A's exo drains while peer B watches A's avatar; then A hands the exo to the host mid-drain | B's mirror of the exo never loses its power/PSU. This is the relay gate (§4.3): a host + 1 peer session cannot reach it, because the wipe only shows on the *other* peer |
+| G16 | Peer detaches a scope from a weapon inside a host corpse, then the host inspects that weapon's declared entries | unchanged — the peer's matcher snapshot must not have stated a set for a host-held item |
 
 ## 8. References
 

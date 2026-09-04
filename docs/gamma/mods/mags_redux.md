@@ -260,12 +260,12 @@ and would beat this live channel, which is exactly what the manifest comment war
 | G5 | Peer loots a full magazine off a corpse and reloads with it | the weapon gets the rounds |
 | G6 | Peer fills a magazine, host quicksaves, party reloads | after the rejoin the magazine still holds its rounds |
 | G7 | Peer hands a loaded magazine to the host | the host sees the rounds |
-| G8 | Solo (no session): eject / unload / load / retool, save, reload | unchanged from stock; no `mags_redux` key in the save |
+| G8 | Solo (no session): eject / unload / load / retool, save, reload | unchanged from stock; no `m_data` key under any `se_object[id]` in the save |
 | G8b | Solo: load a save, quit to menu, **load again**, then repeat G8 | still unchanged — the second `on_game_start` is where the drag-drop registration doubles if the re-assert is wrong |
 | G9 | Sustained full-auto fire on a peer | measure **bytes**, not messages: each mutate carries the whole `se_object[id]` sub-table, ~2 KB for a 60-round magazine |
 | G10 | Peer clicks *Eject magazine* three times before the result lands | one magazine in the corpse, not three |
 | G11 | Peer hovers a corpse weapon, takes it, checks its rounds against the host | must not differ; this is the ownership gate's test |
-| G12 | Host alone in a listening session, save, inspect the save | `mags_redux` keys are written — expected, but confirm the size is sane |
+| G12 | Host alone in a listening session, save, inspect the save | `se_object[id].m_data.mags_storage` entries are written — expected, but confirm the size is sane |
 
 ## 7. Not fixed here
 
@@ -300,9 +300,9 @@ and would beat this live channel, which is exactly what the manifest comment war
   behaviour (duplication), but admitting live NPCs is a design question about NPC inventory
   authority, not a one-liner.
 - ~~**Host-side deletions do not reach the peer.**~~ **Closed** by the per-item `m_data`
-  carrier: a declared key with no entry is written as an explicit nil pair, so the receiver
-  deletes its copy. The additive apply path is unchanged; the nil pair is the delete channel
-  it never had.
+  carrier: the item's declared entries travel as one complete set, so a key missing from
+  it is a delete and the receiver drops its copy. The additive apply path is unchanged;
+  the completeness of the set is the delete channel it never had.
 - ~~**Drop-to-ground and peer death are unflushed seams.**~~ **Closed structurally**: there is
   no debounce left to be behind. The capture reads `mags_storage[id]` live at the instant of
   the transfer, so a weapon dropped one frame after firing carries its real rounds.

@@ -10,9 +10,11 @@ struct XrrReader;
 // Two families, one blob:
 //   se_object[id]      — the whole sub-table, minus a strip-list. Generic: any
 //                        mod key rides with no per-feature code.
-//   m_data[key][id]    — DECLARED keys only (xrr_item_mdata.script), namespaced
-//                        as "m_data:<key>". A PSTOR_NIL value is a delete, the
-//                        only one the additive apply paths can express.
+//   m_data[key][id]    — DECLARED keys only (xrr_item_mdata.script), gathered
+//                        under the reserved "m_data" key as a table of the
+//                        present entries. That set is COMPLETE, so a declared
+//                        key missing from it is a delete — the only one the
+//                        additive apply paths can express.
 //
 // Wire form: u16 count, then [pstor_lua_str(key)][pstor_value(value)]*. The
 // count is always present, so the field is self-delimiting.

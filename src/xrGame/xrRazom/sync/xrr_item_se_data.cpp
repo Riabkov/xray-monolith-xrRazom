@@ -63,10 +63,15 @@ static bool push_se_object_for_id(lua_State* L, u16 id)
     return true;
 }
 
-// One pair per declared m_data[key][id] rider, PSTOR_NIL when the entry is
-// absent — the nil is the delete. Items only: the seed captures fixtures through
-// this same writer, and a fixture never indexes an item-keyed table.
-static u16 write_item_mdata_pairs(XrrWriter& w, lua_State* L, u16 item_id)
+// Reserved, like the stripped "name": an se_object key spelled this would route
+// into the m_data apply instead of se_save_var.
+static const char  MDATA_KEY[]  = "m_data";
+static const size_t MDATA_KEYLEN = sizeof(MDATA_KEY) - 1;
+
+// Lua returns the set to write, or nil to state nothing at all. Items only: the
+// seed captures fixtures through this same writer, and a fixture never indexes
+// an item-keyed table.
+static u16 write_item_mdata_pair(XrrWriter& w, lua_State* L, u16 item_id)
 {
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return 0;
@@ -83,26 +88,10 @@ static u16 write_item_mdata_pairs(XrrWriter& w, lua_State* L, u16 item_id)
         return 0;
     }
 
-    u16 n = 0;
-    const int len = static_cast<int>(lua_objlen(L, -1));
-    for (int i = 1; i <= len; ++i)
-    {
-        lua_rawgeti(L, -1, i);                           // [pairs, pair]
-        if (!lua_istable(L, -1)) { lua_pop(L, 1); continue; }
-        lua_rawgeti(L, -1, 1);                           // [pairs, pair, key]
-        lua_rawgeti(L, -2, 2);                           // [pairs, pair, key, value|nil]
-        size_t klen = 0;
-        const char* key = lua_tolstring(L, -2, &klen);
-        if (key)
-        {
-            pstor_write_lua_str(w, key, klen);
-            pstor_write_value(w, L, -1, 8);              // 8: Lua pre-encoded to 8
-            ++n;
-        }
-        lua_pop(L, 3);
-    }
+    pstor_write_lua_str(w, MDATA_KEY, MDATA_KEYLEN);
+    pstor_write_value(w, L, -1, 8);                      // 8: Lua pre-encoded to 8
     lua_settop(L, base);
-    return n;
+    return 1;
 }
 
 // File-static: xrr_capture_item_se_blob is the only caller now that no channel
@@ -144,7 +133,7 @@ static void xrr_write_item_se_data(XrrWriter& w, u16 item_id)
         lua_pop(L, 1);                                   // pop se_object[id]
     }
 
-    count += write_item_mdata_pairs(w, L, item_id);
+    count += write_item_mdata_pair(w, L, item_id);
 
     pstor_patch_u16(w.buf, count_off, count);
 }
@@ -169,11 +158,9 @@ namespace
     };
 }
 
-// No se_object key can collide: those are bare mod names, and the colon is not
-// a Lua identifier character.
 static bool is_mdata_key(const XrrStrView& k)
 {
-    return k.len > 7 && std::strncmp(k.ptr, "m_data:", 7) == 0;
+    return k.len == MDATA_KEYLEN && std::memcmp(k.ptr, MDATA_KEY, MDATA_KEYLEN) == 0;
 }
 
 void xrr_read_item_se_data(XrrReader& rd, u16 new_item_id)
@@ -203,13 +190,12 @@ void xrr_read_item_se_data(XrrReader& rd, u16 new_item_id)
 
         if (apply && is_mdata_key(key))
         {
-            lua_getglobal(L, "xrr_item_mdata_apply");    // [value, fn]
+            lua_getglobal(L, "xrr_item_mdata_apply");    // [set, fn]
             if (lua_isfunction(L, -1))
             {
                 lua_pushnumber(L, static_cast<lua_Number>(new_item_id));
-                lua_pushlstring(L, key.ptr + 7, key.len - 7);
-                lua_pushvalue(L, -4);                    // the value (copy; may be nil)
-                xrr_lua_pcall(L, 3, 0, "xrr_item_mdata_apply");
+                lua_pushvalue(L, -3);                    // the set (copy)
+                xrr_lua_pcall(L, 2, 0, "xrr_item_mdata_apply");
             }
             else
             {

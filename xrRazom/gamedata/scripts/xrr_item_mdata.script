@@ -4,9 +4,11 @@
   Per-item state a mod keeps at m_data[key][item_id] instead of se_object[id]:
   same save blob, one level up and one index over, so the se_object carrier
   cannot discover it — m_data is full of id-keyed tables that are not per-item.
-  Declared keys ride inside the item's se blob as "m_data:<key>" pairs; an absent
-  entry is an explicit nil, so a deletion propagates. Ownership is per entry —
-  the item's holder — never per key.
+
+  The declared entries ride inside the item's se blob, gathered under one
+  "m_data" pair. That pair is the item's COMPLETE declared set, so a key missing
+  from it is a delete — the only deletion an additive apply path can express.
+  Ownership is per entry — the item's holder — never per key.
 
   m_data[key] is the mod's live table only after one save_state fire, and that
   fire is every mod's save handler (surge manager initialize, Hideout Furniture
@@ -16,21 +18,12 @@
   Design: docs/plans/xrr_item_mdata.md
 ]]
 
--- Per-ITEM m_data keys. `apply(id, value)` runs after the entry is stored, for
--- a setter with side effects; value is nil on a delete.
-manifest = {
-	-- Powered Exos — exosuit power + installed PSU.
-	{ key = "exo_devices" },
-	-- Mark Switch / 3DSS — per-weapon reticle index.
-	{ key = "mark_switch_current_marks" },
-	-- Meat Spoiling — remaining spoil time + the absolute game time it was last
-	-- charged against. Ages once per session from actor_on_first_update, so a
-	-- session that restores the entry after that tick loses no time: the next
-	-- tick subtracts the whole gap.
-	{ key = "expiration_table" },
-}
+-- Per-ITEM m_data keys, filled at on_game_start. `apply(id, value)` runs after
+-- the entry is stored, for a setter with side effects; value is nil on a delete.
+manifest = {}
 
--- Mod-author route, same as the other two manifests.
+-- The mod-author route; a call rather than a table edit because a declaration
+-- can carry a hook.
 function declare(key, opts)
 	for _, d in ipairs(manifest) do
 		if d.key == key then
@@ -41,12 +34,11 @@ function declare(key, opts)
 	manifest[#manifest + 1] = { key = key, apply = opts and opts.apply }
 end
 
-local PREFIX    = "m_data:"
 local MAX_DEPTH = 8      -- matches the C++ writer and the sibling codecs
 local POLL_MS   = 1000
 
 local primed_for       -- the m_data table save_state was fired against
-local pending  = {}    -- id -> { key -> value }, applied before the prime
+local pending  = {}    -- id -> encoded set, arrived before the prime
 local baseline         -- id -> { key -> sig }; nil = rebuild silently next pass
 local next_poll = 0
 local warned   = {}    -- undeclared inbound keys already named
@@ -88,11 +80,13 @@ end
 -- the next pass does not voice it back.
 local function store(m, d, id, value)
 	local tbl = m[d.key]
-	if not tbl then
-		tbl = {}
-		m[d.key] = tbl
+	if tbl then
+		tbl[id] = value
+	elseif value ~= nil then
+		-- Never minted to hold a nil: a declaration whose mod is absent here
+		-- would otherwise gain an empty orphan table in this machine's save.
+		m[d.key] = { [id] = value }
 	end
-	tbl[id] = value
 	if d.apply then
 		local ok, err = pcall(d.apply, id, value)
 		if not ok then
@@ -110,17 +104,25 @@ local function primed()
 	return primed_for ~= nil and alife_storage_manager.get_state() == primed_for
 end
 
+-- Over the manifest, not over `set`: a key the sender omitted must be written as
+-- nil, which is the delete.
+local function apply_set(m, id, set)
+	for _, d in ipairs(manifest) do
+		local v = set[d.key]
+		if v ~= nil then v = xrr_mdata_decode(v, MAX_DEPTH) end
+		store(m, d, id, v)
+	end
+end
+
 local function prime(m)
 	SendScriptCallback("save_state", m)
 	primed_for = m
 	baseline = nil
 
 	local n = 0
-	for id, entries in pairs(pending) do
-		for key, value in pairs(entries) do
-			local d = by_key(key)
-			if d then store(m, d, id, value); n = n + 1 end
-		end
+	for id, set in pairs(pending) do
+		apply_set(m, id, set)
+		n = n + 1
 	end
 	pending = {}
 
@@ -128,42 +130,36 @@ local function prime(m)
 	-- where every patch still installs, stays silent.
 	local keys = {}
 	for _, d in ipairs(manifest) do keys[#keys + 1] = d.key end
-	printf("[xrRazom][ItemMData] primed on [%s]; %s parked entr%s flushed",
-		table.concat(keys, ", "), n, n == 1 and "y" or "ies")
+	printf("[xrRazom][ItemMData] primed on [%s]; %s parked item%s flushed",
+		table.concat(keys, ", "), n, n == 1 and "" or "s")
 end
 
--- Called by xrr_item_se_data.cpp. An array of pairs, not a map: the absent
--- entry's nil is the message, and a table cannot hold a nil value. Empty
--- outside a session and before the prime — omission states nothing.
+-- Called by xrr_item_se_data.cpp. `nil`, never an empty table, when there is
+-- nothing to say: an empty set means "everything here is gone".
 function xrr_item_mdata_capture(id)
+	if #manifest == 0 or not (in_session() and primed()) then return nil end
 	local out = {}
-	if not (in_session() and primed()) then return out end
 	for _, d in ipairs(manifest) do
 		local tbl = primed_for[d.key]
 		local v = tbl and tbl[id]
-		local pair = { PREFIX .. d.key }
-		if v ~= nil then pair[2] = xrr_mdata_encode(v, MAX_DEPTH) end
-		out[#out + 1] = pair
+		if v ~= nil then out[d.key] = xrr_mdata_encode(v, MAX_DEPTH) end
 	end
 	return out
 end
 
--- C++: one inbound pair. value nil deletes.
-function xrr_item_mdata_apply(id, key, value)
-	local d = by_key(key)
-	if not d then
-		if not warned[key] then
+-- Parked whole before the prime: a set is complete, so a later one replaces it.
+function xrr_item_mdata_apply(id, set)
+	if type(set) ~= "table" then return end
+	for key in pairs(set) do
+		if not by_key(key) and not warned[key] then
 			warned[key] = true
 			printe("![xrRazom][ItemMData] inbound key %s is not declared here — dropped", key)
 		end
-		return
 	end
-	if value ~= nil then value = xrr_mdata_decode(value, MAX_DEPTH) end
 	if primed() then
-		store(primed_for, d, id, value)
-	elseif value ~= nil then
-		pending[id] = pending[id] or {}
-		pending[id][key] = value
+		apply_set(primed_for, id, set)
+	else
+		pending[id] = set
 	end
 end
 
@@ -192,7 +188,7 @@ local function poll(m)
 end
 
 function actor_on_update()
-	if not in_session() then return end
+	if #manifest == 0 or not in_session() then return end
 	local tg = time_global()
 	if tg < next_poll then return end
 	next_poll = tg + POLL_MS
@@ -225,9 +221,19 @@ local function reset()
 	warned = {}
 end
 
+-- Not at file scope: the module globals these read are not loaded yet there.
+-- Gated because a key declared for an absent mod taxes every item blob.
+local function declare_builtins()
+	if item_exo_device then declare("exo_devices") end                -- Powered Exos: power + PSU
+	if z_mark_switch   then declare("mark_switch_current_marks") end  -- Mark Switch / 3DSS: reticle
+	if meat_spoiling   then declare("expiration_table") end           -- Meat Spoiling: spoil clock
+end
+
 function on_game_start()
 	if _applied then return end
 	_applied = true
+
+	declare_builtins()
 	RegisterScriptCallback("actor_on_update", actor_on_update)
 	RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
 	xrr_register_cleanup(reset)
