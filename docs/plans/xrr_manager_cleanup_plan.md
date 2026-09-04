@@ -1,7 +1,7 @@
 # `XrrNetManager` — cleanup plan (the members that are members in name only)
 
-**Status:** P1–P6 landed (2026-09-04). **P7 is the only step left.** See §8 for
-what shipped and what each commit changed against this plan.
+**Status: COMPLETE.** P1–P7 all landed (2026-09-04). See §8 for what shipped,
+what each commit changed against this plan, and which gates are still owed.
 **Grounded against** `net/sender-refile` @ `83af2783b` — **every line number below
 that plan predates §8 is now stale**; the five commits moved them. Re-grep before
 trusting any reference in §1–§5.
@@ -492,12 +492,20 @@ collapse on their own. Do not spend a commit reordering them.
 | ~~**P5a** level-change writers + seams~~ | ✅ `1bb364f96` | — | — | done |
 | ~~**P5b** host save-load seam~~ | ✅ `97cba5bd0` | — | — | done |
 | ~~P6 one host lane~~ | ✅ `4ac0e8e2e` | — | — | done |
-| P7 `XrrWorldEntry` | ~14 fields, ~20 accessors | 39 sites; redesign stays out | medium, wide | 1 long |
+| ~~P7 `XrrWorldEntry`~~ | ✅ `602e3aed8` | — | — | done |
 | ~~P8 riders~~ | ✅ folded into P3 (`1ab90af52`) | — | — | done |
 
-**P7 is all that is left.** Its §4 verdict still holds: move the state, leave
-`handle_load_level`'s redesign alone. It should be the easiest it will ever be —
-P1–P6 shrank the header it edits from 665 lines to 535.
+**All eight rows are done.** `net/xrr_net_manager.h` went **665 → 428 lines**,
+43 fields → 26, and the class has no public mutable data members left. What the
+programme did NOT do is unchanged and still deliberate: §6's refusals stand,
+`handle_load_level` was never redesigned (§4), and the access blocks were never
+collapsed (§5) — though four of the units §5 named have now been extracted, so
+several of those blocks have merged on their own, exactly as §5 predicted they
+would.
+
+**The open work is testing, not code.** See the gate list at the end of §8:
+three of the eleven gates have never been exercised, and two of them share one
+setup.
 
 ---
 
@@ -524,6 +532,7 @@ mutable data members left on the class**.
 | `1bb364f96` | P5a | 7 members, 44 header lines; new `net/xrr_net_level_change.h` |
 | `97cba5bd0` | P5b | 1 member, 211 body lines — the domain's largest |
 | `4ac0e8e2e` | P6 | 2 members + the duplicated send lane; **behaviour change** |
+| `602e3aed8` | P7 | 14 fields + ~20 accessors; new `net/xrr_world_entry.h` |
 
 ### Where the plan was wrong
 
@@ -625,6 +634,13 @@ scope does not strand.
 - ~~P4a's achievement echo~~ **— PASSED.** `ACHV_EARN` appears in the peer's
   outbound line, so a mid-game `ACHIEVEMENT_EARNED` crossed the wire and the
   apply scope did not echo it back.
+- **All of P7 — unexercised.** It landed after the second session, so nothing in
+  the join flow has been played since the latches moved. Its gate is that flow
+  end to end, and it must cover all three boot shapes the moved latches exist to
+  tell apart: a fresh join, a same-level reload (the auto-rejoin boot), a
+  save-load rejoin, and a cross-level transition. Watch for a peer stuck behind
+  the load-screen hold (pending_world_sync / join_bulk_received) or a "co-op
+  rejoin boot finished in fake_start" line (the coop latch).
 - P4b's throw path — **still unexercised.** News broadcasts survived the whole
   session (`GAME_NEWS` still going out at the last stats line), which is good
   passive evidence the scope does not strand, but the deliberate "force the
