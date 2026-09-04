@@ -32,6 +32,10 @@ struct XrrNewsBroadcastSuppress
 
 void xrr_world_send_interact(XrrNetManager* mgr, u16 obj_id, u8 type, bool state);
 
+// DESPAWN_REQUEST — peer asks the host to drop a server entity it cannot
+// release itself. No-op on the host, which releases directly.
+void xrr_world_request_entity_despawn(XrrNetManager* mgr, u16 se_id);
+
 // WORLD_USE_INTENT — peer -> host use-verb envelope; the verb string routes
 // through the host-side registry in xrr_use_intent.script (see xrr_net_rpc.h).
 void xrr_world_send_use_intent(XrrNetManager* mgr, pcstr verb, u16 obj_id, u8 state, pcstr args);

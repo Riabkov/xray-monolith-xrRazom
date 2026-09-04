@@ -1149,8 +1149,8 @@ void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& paylo
 {
     if (m_is_host)
         send_rpc_all_except(originator, type, payload);
-    else if (m_link.is_peer_connected())
-        m_rpc.send_reliable(m_link.host_conn(), type, payload);
+    else
+        send_to_host_reliable(type, payload);   // same lane send_up_or_fanout takes
 }
 
 void XrrNetManager::send_to_host_unreliable(XrrMsgType type, const xr_vector<u8>& payload)
@@ -1213,14 +1213,6 @@ void XrrNetManager::flush_actor_shots()
     w.w_u64(get_my_snetid());
     w.w_u8(shells);
     send_up_or_fanout(XrrMsgType::ACTOR_SHOTS, w.buf);
-}
-
-void XrrNetManager::request_entity_despawn(u16 se_id)
-{
-    XrrWriter w;
-    w.w_u32(se_id);
-    if (!m_is_host && m_link.is_peer_connected())
-        m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::DESPAWN_REQUEST, w.buf);
 }
 
 // ── Sleep coordination (5m proximity gate + host-authoritative time skip) ──

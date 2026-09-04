@@ -350,6 +350,16 @@ static void handle_emission(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnEmissionPsy", 15);
 }
 
+// Peer → host: drop a server entity the peer cannot release itself. Host-side
+// calls are a no-op — the host releases directly rather than asking itself.
+void xrr_world_request_entity_despawn(XrrNetManager* mgr, u16 se_id)
+{
+    if (mgr->is_host()) return;
+    XrrWriter w;
+    w.w_u32(se_id);
+    mgr->send_to_host_reliable(XrrMsgType::DESPAWN_REQUEST, w.buf);
+}
+
 static void handle_despawn_request(lua_State* L, XrrReader& rd)
 {
     u32 server_id = rd.r_u32();

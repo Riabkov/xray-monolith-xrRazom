@@ -241,7 +241,7 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
 
         // Move to the corpse set BEFORE calling Die so the engine death
         // callback (xrr_on_entity_die peer path) doesn't route back through
-        // rpc_peer_npc_killed (which would notify the host that the peer
+        // PEER_NPC_KILLED (which would notify the host that the peer
         // killed an NPC the host already killed). The id stays registered, so
         // corpse container sync still resolves it.
         mgr->mirrors().move_to_dead(client_id);

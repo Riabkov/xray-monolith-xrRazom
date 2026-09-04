@@ -715,7 +715,7 @@ static bool lua_mirrors_is_mirror_or_corpse(XrrMirrorsFacade*, u32 id)
 
 // ─── XrrAlife wrappers ───────────────────────────────────────────────
 static void lua_alife_request_despawn(XrrAlifeFacade*, u16 se_id)
-{ M()->request_entity_despawn(se_id); }
+{ xrr_world_request_entity_despawn(M(), se_id); }
 
 // A HOST world-item id IS the local id, so this answers presence (0xFFFF = absent).
 static u16 lua_alife_local_item_by_host(XrrAlifeFacade*, u32 host_id)

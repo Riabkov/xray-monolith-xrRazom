@@ -87,22 +87,10 @@ public:
     // Defer end_session() to the next update() tick. See m_pending_session_reset.
     void request_session_reset() { m_pending_session_reset = true; }
 
-    // DESPAWN_REQUEST — peer asks the host to drop a server entity. Stays on the
-    // class: it writes straight to m_rpc on the link's host connection. Both lanes
-    // log a failed reliable send identically; what the public one (send_to_host_reliable,
-    // via XrrLink) does not do is count the message into the rpc out-stats.
-    void request_entity_despawn(u16 se_id);
-
     // ALIFE_ONLINE_BULK accumulator — join-time bulk send (host) +
     // inbound source netid (peer). See xrr_online_bulk.h.
     OnlineBulkAccumulator&       online_bulk()       { return m_online_bulk; }
     const OnlineBulkAccumulator& online_bulk() const { return m_online_bulk; }
-
-    // A-Life entity mirroring — runtime delta. The rest of this domain's
-    // writers are free functions in sync/xrr_alife_send.{h,cpp}; this one holds
-    // because it sends through m_rpc on the peer's own connection, which has no
-    // public route (send_to_host_reliable is the link's raw path, not m_rpc).
-    void rpc_peer_npc_killed(u16 npc_id);   // peer→host; shared id space, no resolve
 
     // Peer-side mirror registry. State, weapon/torch/detector helpers, and
     // per-tick drain queues live in mirror/xrr_mirror_registry.h. Engine bridges

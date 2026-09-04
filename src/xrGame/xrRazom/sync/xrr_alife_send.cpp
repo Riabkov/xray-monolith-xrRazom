@@ -115,13 +115,13 @@ static void send_npc_died(XrrNetManager* mgr, u32 host_id)
     mgr->send_rpc_all(XrrMsgType::NPC_DIED, w.buf);
 }
 
-void XrrNetManager::rpc_peer_npc_killed(u16 npc_id)
+static void send_peer_npc_killed(XrrNetManager* mgr, u16 npc_id)
 {
+    if (mgr->is_host()) return;
     XrrWriter w;
-    w.w_u64(get_my_snetid());  // sender netid → host resolves peer's proxy for kill attribution
+    w.w_u64(mgr->get_my_snetid());  // sender netid → host resolves peer's proxy for kill attribution
     w.w_u16(npc_id);
-    if (!m_is_host && m_link.is_peer_connected())
-        m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::PEER_NPC_KILLED, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_NPC_KILLED, w.buf);
 }
 
 void xrr_alife_send_artifact_paths(XrrNetManager* mgr)
@@ -931,7 +931,7 @@ void xrr_on_entity_die(CGameObject* victim)
     // move_to_dead() before Die(), so is_mirror() returns false here.
     if (!mgr->mirrors().is_mirror(victim->ID())) return;
     if (mgr->dummies().is_dummy_local(victim->ID())) return;   // avatar death is PLAYER_DIED
-    mgr->rpc_peer_npc_killed(victim->ID());
+    send_peer_npc_killed(mgr, victim->ID());
 }
 
 // ── Engine bridge: crow died ─────────────────────────────────────────────────
@@ -958,6 +958,6 @@ void xrr_on_crow_die(CGameObject* crow)
         // Move to the corpse set first so the NPC_DIED that bounces back
         // from host doesn't re-fire Die() or echo PEER_NPC_KILLED.
         mgr->mirrors().move_to_dead(crow->ID());
-        mgr->rpc_peer_npc_killed(crow->ID());
+        send_peer_npc_killed(mgr, crow->ID());
     }
 }

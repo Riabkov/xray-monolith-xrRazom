@@ -391,15 +391,13 @@ void XrrLink::send_to_host(bool reliable, XrrMsgType type, const xr_vector<u8>& 
 {
     if (!m_client.is_connected()) return;
 
-    xr_vector<u8> pkt;
-    pkt.push_back(static_cast<u8>(type));
-    pkt.insert(pkt.end(), payload.begin(), payload.end());
-
-    const EResult res = send_raw(m_client.connection(), pkt, reliable);
-    // Loud on failure — same contract as XrrRpcDispatcher::send_reliable.
-    if (reliable && res != k_EResultOK)
-        Msg("![xrRazom][RPC] RELIABLE SEND FAILED type=0x%02X (%u bytes) res=%d — host will desync",
-            (u32)static_cast<u8>(type), (u32)pkt.size(), (int)res);
+    // Delegated, not re-implemented: this used to frame the packet and log a
+    // failure itself, which meant the peer→host lane skipped the RPC out-stats
+    // and spelled the failure differently from every other send.
+    if (reliable)
+        XrrRpcDispatcher::send_reliable(m_client.connection(), type, payload);
+    else
+        XrrRpcDispatcher::send_unreliable(m_client.connection(), type, payload);
 }
 
 EResult XrrLink::send_raw(HSteamNetConnection conn, const xr_vector<u8>& packet, bool reliable)

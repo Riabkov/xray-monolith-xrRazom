@@ -537,7 +537,7 @@ void MirrorRegistry::drain_pending_mirror_setups()
                     {
                         // Move to the corpse set BEFORE Die so the death
                         // callback path (xrr_on_entity_die peer path →
-                        // rpc_peer_npc_killed) doesn't echo back. The id stays
+                        // PEER_NPC_KILLED) doesn't echo back. The id stays
                         // registered for corpse container sync.
                         move_to_dead(entry.client_id);
                         ea->Die(ea);

@@ -93,6 +93,17 @@ items were examined and deliberately refused — merging the `send_to_host_*` pa
 prefix of `send_load_level` / `send_show_start` (couples two independent wire
 formats). Don't re-open either without new evidence.
 
+**The stats blind spot itself is closed** by P6 (the cleanup plan's §3 P6).
+`XrrLink::send_to_host` delegates to `XrrRpcDispatcher` instead of re-building
+the packet, so the whole peer→host lane — 59 message types — now records into
+`s_rpc_out_stats` and logs failures by name. `send_up_or_fanout` and
+`route_any_to_any` take that same lane, so the "two primitives disagree" item is
+gone too. What remains uncounted, deliberately or not:
+`XrrLink::send_raw` (the relays — a peer's packet, already framed and counted on
+the way in) and the **host→peer** arm of `player/xrr_player_sync.cpp`, which
+still hand-rolls its frame. That last one is a real remaining hole, not a
+decision: `PLAYER_STATE` shows in a peer's RPC-out line and not the host's.
+
 **F4's cluster now has a boundary.** §4's "the peer world-entry machine" was
 fourteen loose booleans somewhere inside a 396-line `update()`. After the split
 it is five adjacent named steps — `maybe_host_auto_start`,
@@ -353,13 +364,14 @@ members; today it is a rule reviewers must remember.
 `send_rpc_to_conn` / `send_rpc_to_conn_unreliable` are one-line forwards
 (`xrr_net_manager_send.cpp:150-158`). `send_rpc_all(t,p)` is
 `send_rpc_all_except(Invalid,t,p)` exactly (`:111` vs `xrr_net_manager.cpp:1291`;
-`ready_conns` treats `Invalid` as no-exclusion, `:104`). `send_to_host_reliable` /
-`_unreliable` and both `relay_*` (`xrr_net_manager.cpp:1227-1289`) build packets
-and call `SteamNetworkingSockets()` directly, bypassing `m_rpc` — so their 76 call
-sites never reach `s_rpc_out_stats` (`xrr_net_rpc.cpp:331,356,386`) and their
-failure logs print raw hex instead of `xrr_msg_type_name()`. `send_up_or_fanout`
-and `route_any_to_any` (`:163-182`) are the same routing with a different peer
-leg (guarded `send_to_host_reliable` vs bare `m_rpc.send_reliable`). The
+`ready_conns` treats `Invalid` as no-exclusion, `:104`). ~~`send_to_host_reliable` /
+`_unreliable` and both `relay_*` build packets and call `SteamNetworkingSockets()`
+directly, bypassing `m_rpc`, so their call sites never reach `s_rpc_out_stats`
+and their failure logs print raw hex. `send_up_or_fanout` and `route_any_to_any`
+are the same routing with a different peer leg.~~ **Half fixed by P6** — see the
+note under F10 above: `send_to_host_*` now delegate to the dispatcher, and both
+primitives take that one lane. Still true of the `relay_*` pair, which forwards a
+peer's already-framed, already-counted packet and must stay raw. The
 `relay_*` pair loops `m_players.peers()` raw while every `send_rpc_all*` filters
 on `is_ready` — two definitions of "all peers" in one class. There is no
 unreliable broadcast-except, so `sync/xrr_artifact_sync.cpp:368-372` hand-rolls

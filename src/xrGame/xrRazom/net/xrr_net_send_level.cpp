@@ -240,7 +240,7 @@ void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
     // peer's generator has never allocated. Host mints the ID lease above it.
     // Known here because CLIENT_READY always follows the world bootstrap.
     w.w_u16(static_cast<u16>(xrr::idspace::peer_virgin_frontier_block()));
-    m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::CLIENT_READY, w.buf);
+    send_to_host_reliable(XrrMsgType::CLIENT_READY, w.buf);
     Msg("[xrRazom] ClientReady sent: visual=%s faction=%s pos=(%.1f,%.1f,%.1f) lvid=%u gvid=%u weapon=%s slot=%u",
         visual, faction, x, y, z, lvid, gvid, weapon_section.c_str(), active_slot);
 }

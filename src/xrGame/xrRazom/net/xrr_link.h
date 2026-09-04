@@ -93,13 +93,14 @@ public:
     int receive_peer(SteamNetworkingMessage_t** out, int max);
 
     // ── Send ─────────────────────────────────────────────────────────────────
-    // Peer → host. Frames [type][payload] and sends it straight to GNS, so it
-    // bypasses XrrRpcDispatcher and its stats (F10). Reliable sends log a
-    // failure, matching XrrRpcDispatcher::send_reliable's contract.
+    // Peer → host. Delegates to XrrRpcDispatcher, so this lane frames, counts
+    // and logs exactly like every other send — it is the same code.
     void send_to_host(bool reliable, XrrMsgType type, const xr_vector<u8>& payload);
 
     // Already-framed packet (type byte at [0]) to one connection — the relay
-    // lanes, which forward a peer's packet untouched. Same dispatcher bypass.
+    // lanes, which forward a peer's packet untouched. This one does bypass the
+    // dispatcher: the packet is the peer's, already framed and already counted
+    // on its way in, so re-framing it is impossible and re-counting it is wrong.
     EResult send_raw(HSteamNetConnection conn, const xr_vector<u8>& packet, bool reliable);
 
     // Cold-start "+connect <id>" parse in xrr_steam.cpp, before Lua and the
