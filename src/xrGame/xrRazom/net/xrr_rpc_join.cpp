@@ -1212,7 +1212,7 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
     // the peer kept its items, so nothing is re-minted and identity holds
     // across the crossing). Corpse loot, MUTATE refresh and death settlement
     // all address this inventory from here on.
-    // Queued, not immediate: spawn_peer_proxy's switch_online only QUEUES the
+    // Queued, not immediate: xrr_proxy_spawn's switch_online only QUEUES the
     // avatar's client object on the game-event queue ("later this frame"), so
     // net_Find is still null right here. The per-tick drain waits for it.
     if (pd)

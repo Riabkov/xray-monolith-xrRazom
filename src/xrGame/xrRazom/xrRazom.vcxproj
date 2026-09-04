@@ -361,6 +361,7 @@
     <ClCompile Include="player\xrr_peer_db.cpp" />
     <ClCompile Include="player\xrr_pending_restore.cpp" />
     <ClCompile Include="player\xrr_player_dummy_registry.cpp" />
+    <ClInclude Include="player\xrr_peer_proxy.h" />
     <ClInclude Include="player\xrr_peer_data.h" />
     <ClInclude Include="player\xrr_peer_db.h" />
     <ClInclude Include="player\xrr_pending_restore.h" />

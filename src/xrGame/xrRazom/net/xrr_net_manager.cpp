@@ -13,6 +13,7 @@
 #include "../core/xrr_perf_stats.h"   // always-on workload counters
 #include "../core/xrr_id_space.h"     // shared-ID-space high-water telemetry
 #include "../player/xrr_player_sync.h"
+#include "../player/xrr_peer_proxy.h"      // host-side peer avatar lifecycle
 #include "../mirror/xrr_mirror_helpers.h"  // xrr_dummy_is_scoped — scope crow tier
 #include "../sync/xrr_mcm_sync.h"        // host-authored MCM overlay (session-scoped)
 #include "../sync/xrr_pda_sync.h"
@@ -329,7 +330,7 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
         // NPCs this peer held so we can finish the unlock below.
         xr_vector<u32> released_locks = xrr_npc_lock_release_all(conn);
 
-        release_peer_proxy(netid);
+        xrr_proxy_release(this, netid);
         m_ai_broadcast.prune_peer(netid);   // drop this peer's per-entity AI baselines
         XrrSquadSync::on_peer_disconnected(netid);  // forget squad bulk-sent tick (fresh full snapshot on reconnect)
         m_peer_db.mark_disconnected(nick.c_str());
@@ -1488,7 +1489,7 @@ void XrrNetManager::end_session()
 
     // ── Per-module session state ────────────────────────────────────────────
     // Where a new module's file-scope state is reset unless it needs a specific
-    // seam — the ordered ones stay in the steps above (drop_host_actor_wire_id
+    // seam — the ordered ones stay in the steps above (the host-actor wire-id drop
     // before the flags flip, shroud_release before its flag, the clear_* before the maps).
     xrr::nethealth::clear();          // stale link warning must not reach the menu
     xrr_peer_report_session_reset();  // rank/rep, stats, condition, peer-var mirror
@@ -1515,7 +1516,7 @@ void XrrNetManager::send_final_peer_reports(lua_State* L)
     // still readable. Dump before the is_session_active flags flip.
     xrr::idspace::dump_mint_stats("session end");
     // A later session in the same world mints its own stand-in.
-    drop_host_actor_wire_id("session end");
+    xrr_proxy_drop_host_actor_wire_id("session end");
     // How often did an id-addressed possession intent lose a race? Always
     // logged, zero included.
     xrr_dump_possession_telemetry("session end");

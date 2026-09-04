@@ -8,6 +8,7 @@
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_sync.h"
 #include "../player/xrr_peer_avatar.h"
+#include "../player/xrr_peer_proxy.h"     // proxy spawn / release, join sync, host avatar id
 #include "Level.h"
 #include "Actor.h"
 #include "InventoryOwner.h"
@@ -223,11 +224,11 @@ static void lua_pda_send_stash_reveal(XrrPdaFacade*, u32 box_id, pcstr spot_type
 static void lua_players_spawn_proxy(XrrPlayersFacade*, pcstr peer_netid_str, pcstr nickname,
     pcstr visual, pcstr faction, pcstr weapon_section, u8 active_slot,
     float x, float y, float z, u32 lvid, u32 gvid)
-{ M()->spawn_peer_proxy(xrr_str_to_u64(peer_netid_str), nickname, visual, faction,
-                        weapon_section, active_slot, x, y, z, lvid, gvid); }
+{ xrr_proxy_spawn(M(), xrr_str_to_u64(peer_netid_str), nickname, visual, faction,
+                  weapon_section, active_slot, x, y, z, lvid, gvid); }
 
 static void lua_players_release_proxy(XrrPlayersFacade*, pcstr peer_netid_str)
-{ M()->release_peer_proxy(xrr_str_to_u64(peer_netid_str)); }
+{ xrr_proxy_release(M(), xrr_str_to_u64(peer_netid_str)); }
 
 // Lua passes obj:id() — a LOCAL id, equal to host_id only on the host.
 static bool lua_players_is_dummy(XrrPlayersFacade*, u32 local_id)
@@ -242,7 +243,7 @@ static const char* lua_players_dummy_peer_netid(XrrPlayersFacade*, u32 host_id)
 }
 
 static void lua_players_emit_join_sync(XrrPlayersFacade*, pcstr peer_netid_str)
-{ M()->emit_join_sync_to(xrr_str_to_u64(peer_netid_str)); }
+{ xrr_proxy_emit_join_sync_to(M(), xrr_str_to_u64(peer_netid_str)); }
 
 static bool lua_players_has_peer_data(XrrPlayersFacade*, pcstr nickname)
 { return M()->has_peer_data_lua(nickname); }
@@ -273,7 +274,7 @@ static u32 lua_players_peer_host_id_at(XrrPlayersFacade*, u32 idx_1based)
 // Party-HUD leader star; 0 on the host itself, so its own list stays guests-only.
 static bool lua_players_is_peer_host_at(XrrPlayersFacade* f, u32 idx_1based)
 {
-    const u32 host_avatar = M()->host_avatar_host_id();
+    const u32 host_avatar = xrr_proxy_host_avatar_host_id(M());
     if (host_avatar == 0) return false;
     return lua_players_peer_host_id_at(f, idx_1based) == host_avatar;
 }

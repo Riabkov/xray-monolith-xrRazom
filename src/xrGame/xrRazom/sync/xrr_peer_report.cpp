@@ -87,7 +87,7 @@ static PeerReportState s_pr;
 
 // The peer→host report of each pair is file-local: its only caller is the poll /
 // setter directly below it. The host→peer restore halves are public — they are
-// driven from spawn_peer_proxy.
+// driven from xrr_proxy_spawn.
 
 static void send_peer_progress_report(XrrNetManager* mgr, s32 rank, s32 rep)
 {

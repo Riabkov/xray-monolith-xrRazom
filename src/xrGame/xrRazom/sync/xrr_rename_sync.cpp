@@ -63,7 +63,7 @@ void set_player_display_name(u16 client_id, pcstr name)
         CSE_Abstract* se = alife->objects().object(client_id, true);
         if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
         {
-            // Same fields spawn_peer_proxy seeds (xrr_peer_proxy.cpp).
+            // Same fields xrr_proxy_spawn seeds (xrr_peer_proxy.cpp).
             trader->m_character_name_str = name;
             trader->m_character_name     = TranslateName(name);
         }

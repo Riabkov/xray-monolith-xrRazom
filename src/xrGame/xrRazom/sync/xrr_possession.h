@@ -158,7 +158,7 @@ void xrr_forget_gear_reservations();
 void xrr_reserve_gear_ids_at_alife_load();
 
 // Host: queue the avatar's inventory materialisation. NOT done inline at
-// CLIENT_READY: spawn_peer_proxy's switch_online only QUEUES the avatar's client
+// CLIENT_READY: xrr_proxy_spawn's switch_online only QUEUES the avatar's client
 // object, so net_Find is still null when handle_client_ready returns. Also arms
 // the gear-in-flight window immediately, so the weapon-arm drain doesn't
 // fallback-spawn while we wait.

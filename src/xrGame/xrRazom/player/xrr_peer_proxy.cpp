@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "pch_script.h"
+#include "xrr_peer_proxy.h"
 #include "../net/xrr_net_manager.h"
 #include "../sync/xrr_alife_send.h"   // ENTITY_RELEASED send
 #include "../core/xrr_buf.h"
@@ -46,15 +47,16 @@
 // static.
 
 // The host actor's peer-facing id. 0 = not minted yet for this world entry.
-// Contract and rationale in xrr_net_manager.h. The two functions below are the
+// Contract and rationale in xrr_peer_proxy.h. The two functions below are the
 // only code that reads or writes it, so the cache sits with them.
 static u16 s_host_actor_wire_id = 0;
 
-u16 XrrNetManager::host_actor_wire_id()
+// Static: bulk_add_host_actor below is the only caller. The drop is exported.
+static u16 host_actor_wire_id(XrrNetManager* mgr)
 {
     if (s_host_actor_wire_id != 0)
         return s_host_actor_wire_id;
-    if (!is_host() || !g_pGameLevel || !Level().Server)
+    if (!mgr->is_host() || !g_pGameLevel || !Level().Server)
         return 0;   // caller falls back to the actor's real id (pre-stage-3)
 
     // Frontier 0 = "resolve it yourself": host_mint_possession_id takes the max
@@ -78,7 +80,7 @@ u16 XrrNetManager::host_actor_wire_id()
     return s_host_actor_wire_id;
 }
 
-void XrrNetManager::drop_host_actor_wire_id(const char* reason)
+void xrr_proxy_drop_host_actor_wire_id(const char* reason)
 {
     if (!s_host_actor_wire_id)
         return;
@@ -363,7 +365,7 @@ static bool bulk_add_host_actor(XrrNetManager* mgr, u64 peer_netid)
     // The host's avatar goes out under its stand-in id, not a->ID() —
     // that is 0, which every receiver reads as its OWN actor. Falls
     // back to the real id if the mint could not run.
-    const u16 minted  = mgr->host_actor_wire_id();
+    const u16 minted  = host_actor_wire_id(mgr);
     const u16 wire_id = minted ? minted : a->ID();
     mgr->online_bulk().add_entity(wire_id, proxy_section_for_faction(host_faction),
                                   pos.x, pos.y, pos.z, xrr_spawn_body_yaw(a),
@@ -420,9 +422,9 @@ static void send_join_inventories(XrrNetManager* mgr, u64 peer_netid, CObjectLis
     Msg("[xrRazom][Server] EmitJoinSync: inventory for %u stalkers → peer %llu", inv_count, peer_netid);
 }
 
-void XrrNetManager::emit_join_sync_to(u64 peer_netid)
+void xrr_proxy_emit_join_sync_to(XrrNetManager* mgr, u64 peer_netid)
 {
-    if (!is_host() || !is_session_active() || !g_pGameLevel) return;
+    if (!mgr->is_host() || !mgr->is_session_active() || !g_pGameLevel) return;
 
     CObjectList& list = Level().Objects;
     const u32    n    = list.o_count();
@@ -430,10 +432,10 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
     // Joining peer's own proxy host id — skipped from the bulk so the peer
     // doesn't spawn a mirror of itself. Other peer proxies ARE emitted as
     // player-dummies so the joining peer sees existing peers.
-    const u32 joining_proxy_id = m_dummies.host_id(peer_netid);
+    const u32 joining_proxy_id = mgr->dummies().host_id(peer_netid);
 
     // ── Phase 1: ALIFE_ONLINE_BULK ───────────────────────────────────────────
-    m_online_bulk.begin(peer_netid);
+    mgr->online_bulk().begin(peer_netid);
     u32 bulk_count = 0;
 
     for (u32 i = 0; i < n; ++i)
@@ -449,13 +451,13 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
         // Section check catches a dummy whose registration hasn't landed yet.
         // Emit with PLANNER_PLAYER_DUMMY + owner_netid so the peer registers it correctly.
         const bool is_dummy =
-            m_dummies.is_dummy(host_id) ||
+            mgr->dummies().is_dummy(host_id) ||
             std::strncmp(section, "stalker_xrr_proxy", 17) == 0 ||
             std::strcmp(section, AVATAR_SECTION) == 0;
 
         if (is_dummy)
         {
-            if (bulk_add_peer_avatar(this, o, host_id, section, peer_netid, joining_proxy_id))
+            if (bulk_add_peer_avatar(mgr, o, host_id, section, peer_netid, joining_proxy_id))
                 ++bulk_count;
             continue;
         }
@@ -465,7 +467,7 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
 
         if (CAI_Crow* crow = smart_cast<CAI_Crow*>(o))
         {
-            bulk_add_crow(this, crow);
+            bulk_add_crow(mgr, crow);
             ++bulk_count;
             continue;
         }
@@ -473,18 +475,18 @@ void XrrNetManager::emit_join_sync_to(u64 peer_netid)
         CCustomMonster* mon = smart_cast<CCustomMonster*>(o);
         if (!mon) continue;
 
-        bulk_add_creature(this, o, mon, host_id, section);
+        bulk_add_creature(mgr, o, mon, host_id, section);
         ++bulk_count;
     }
 
     // Host actor as a player-dummy proxy entry so the peer sees the host avatar.
-    if (bulk_add_host_actor(this, peer_netid))
+    if (bulk_add_host_actor(mgr, peer_netid))
         ++bulk_count;
 
-    m_online_bulk.flush();
+    mgr->online_bulk().flush();
     Msg("[xrRazom][Server] EmitJoinSync: %u entities → peer %llu", bulk_count, peer_netid);
 
-    send_join_inventories(this, peer_netid, list, n);
+    send_join_inventories(mgr, peer_netid, list, n);
 }
 
 // ── Peer proxy lifecycle (host side) ────────────────────────────────────────
@@ -663,11 +665,11 @@ static void restore_peer_session_state(XrrNetManager* mgr, u64 peer_netid, u16 p
     xrr_player_sync_send_full(mgr, peer_netid);
 }
 
-void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visual,
-                                     pcstr faction, pcstr weapon_section, u8 active_slot,
-                                     float x, float y, float z, u32 lvid, u32 gvid)
+void xrr_proxy_spawn(XrrNetManager* mgr, u64 peer_netid, pcstr nickname, pcstr visual,
+                     pcstr faction, pcstr weapon_section, u8 active_slot,
+                     float x, float y, float z, u32 lvid, u32 gvid)
 {
-    if (!is_host() || !is_session_active() || !g_pGameLevel) return;
+    if (!mgr->is_host() || !mgr->is_session_active() || !g_pGameLevel) return;
 
     CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!alife) return;
@@ -691,13 +693,13 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
                                          bounded ? want : u16(-1));
     if (!se)
     {
-        Msg("![xrRazom][Server] spawn_peer_proxy: alife create failed for peer %llu", peer_netid);
+        Msg("![xrRazom][Server] xrr_proxy_spawn: alife create failed for peer %llu", peer_netid);
         return;
     }
 
     const u16 proxy_id = se->ID;
 
-    PeerPlayerData* pd = m_peer_db.find(nickname);
+    PeerPlayerData* pd = mgr->peer_db().find(nickname);
     seed_proxy_cse(se, nickname, visual, pd);
 
     // Seed community on the CSE — MUST happen before switch_online (like rep/rank
@@ -707,41 +709,41 @@ void XrrNetManager::spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visua
     if (applied_comm[0])
         xrr_seed_cse_community(se, applied_comm);
 
-    register_player_dummy(peer_netid, proxy_id, proxy_id);
+    mgr->register_player_dummy(peer_netid, proxy_id, proxy_id);
 
     if (weapon_section && weapon_section[0] && active_slot > 0)
-        m_dummies.register_proxy_weapon(proxy_id, active_slot, weapon_section);
+        mgr->dummies().register_proxy_weapon(proxy_id, active_slot, weapon_section);
 
     pin_proxy_online(alife, se);
-    restore_peer_session_state(this, peer_netid, proxy_id, pd, applied_comm);
+    restore_peer_session_state(mgr, peer_netid, proxy_id, pd, applied_comm);
 
     Msg("[xrRazom][Server] Spawned peer proxy id=%u nick=%s section=%s comm=%s for peer %llu",
         proxy_id, nickname ? nickname : "?", proxy_section,
         applied_comm[0] ? applied_comm : "(none)", peer_netid);
 }
 
-void XrrNetManager::release_peer_proxy(u64 peer_netid)
+void xrr_proxy_release(XrrNetManager* mgr, u64 peer_netid)
 {
-    if (!is_host()) return;
+    if (!mgr->is_host()) return;
 
-    const u32 host_id = m_dummies.host_id(peer_netid);
+    const u32 host_id = mgr->dummies().host_id(peer_netid);
     if (host_id == 0)
     {
         // No proxy was registered (peer disconnected before reaching CLIENT_READY).
-        release_player_dummy(peer_netid);  // idempotent — clears any partial state
+        mgr->release_player_dummy(peer_netid);  // idempotent — clears any partial state
         return;
     }
 
     // Snapshot proxy relations before destroying the entity.
-    xr_string nick = get_player_manager()->peer_nickname(peer_netid);
-    PeerPlayerData* pd = m_peer_db.find(nick.c_str());
+    xr_string nick = mgr->get_player_manager()->peer_nickname(peer_netid);
+    PeerPlayerData* pd = mgr->peer_db().find(nick.c_str());
     if (pd && g_pGameLevel)
     {
         xrr_snapshot_proxy_relations(static_cast<u16>(host_id), *pd);
         xrr_absorb_proxy_progress_drift(static_cast<u16>(host_id), *pd);
     }
     else
-        Msg("![xrRazom] release_peer_proxy: cannot snapshot relations — nick='%s' pd=%p level=%p",
+        Msg("![xrRazom] xrr_proxy_release: cannot snapshot relations — nick='%s' pd=%p level=%p",
             nick.c_str(), pd, g_pGameLevel);
 
     // Release the alife server entity: xrr_release_entity sends GE_DESTROY for an
@@ -755,12 +757,12 @@ void XrrNetManager::release_peer_proxy(u64 peer_netid)
     }
 
     // Notify peers so their mirror copies of this proxy go away too.
-    xrr_alife_send_entity_released(this, host_id);
+    xrr_alife_send_entity_released(mgr, host_id);
 
     // Drop the player-dummy registration and any queued initial weapon.
-    release_player_dummy(peer_netid);
+    mgr->release_player_dummy(peer_netid);
     u8 dummy_slot; xr_string dummy_sec;
-    m_dummies.consume_proxy_weapon(static_cast<u16>(host_id), dummy_slot, dummy_sec);
+    mgr->dummies().consume_proxy_weapon(static_cast<u16>(host_id), dummy_slot, dummy_sec);
 
     Msg("[xrRazom][Server] Released peer proxy id=%u for peer %llu", host_id, peer_netid);
 }
@@ -768,17 +770,23 @@ void XrrNetManager::release_peer_proxy(u64 peer_netid)
 // Snapshot every live proxy's relations into PeerDb, called right before the
 // sidecar is serialized (host save), so a mid-session save persists current
 // reputation/rank/goodwill instead of stale values from the last
-// release_peer_proxy — without this, save→reload re-seeds from last-disconnect state.
-void XrrNetManager::snapshot_all_proxy_relations()
+// xrr_proxy_release — without this, save→reload re-seeds from last-disconnect state.
+void xrr_proxy_snapshot_all_relations(XrrNetManager* mgr)
 {
-    if (!is_host() || !g_pGameLevel) return;
+    if (!mgr->is_host() || !g_pGameLevel) return;
 
-    for (const auto& peer : get_player_manager()->peers())
+    for (const auto& peer : mgr->get_player_manager()->peers())
     {
-        const u32 host_id = m_dummies.host_id(peer.netid);
+        const u32 host_id = mgr->dummies().host_id(peer.netid);
         if (host_id == 0) continue;
-        PeerPlayerData* pd = m_peer_db.find(peer.nickname.c_str());
+        PeerPlayerData* pd = mgr->peer_db().find(peer.nickname.c_str());
         if (pd)
             xrr_snapshot_proxy_relations(static_cast<u16>(host_id), *pd);
     }
+}
+
+u32 xrr_proxy_host_avatar_host_id(const XrrNetManager* mgr)
+{
+    const u64 h = mgr->online_bulk().inbound_source_netid();
+    return h ? mgr->dummies().host_id(h) : 0;
 }

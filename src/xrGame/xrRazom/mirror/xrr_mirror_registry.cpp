@@ -9,6 +9,7 @@
 #include "../core/xrr_id_space.h"     // host_reserve_lease_records_after_load (Wave 1)
 #include "../sync/xrr_possession.h"   // xrr_forget_gear_reservations (Wave 2 Stage 1)
 #include "../ai/xrr_ai_broadcast.h"   // alive-NPC registry — crow-set population
+#include "../player/xrr_peer_proxy.h" // proxy relation snapshot + host wire-id drop
 #include "xrr_mirror_lean.h"
 #include "../sync/xrr_entity_release.h"
 #include "Level.h"                          // Level().Objects — resolve_obj / crow-set rebuild
@@ -436,7 +437,7 @@ void xrr_on_alife_save(const char* save_name)
     // Refresh live proxies' reputation/rank/goodwill into PeerDb so this save
     // persists current values, not the stale snapshot from the last peer
     // disconnect. Both calls no-op when not hosting / no peers connected.
-    mgr->snapshot_all_proxy_relations();
+    xrr_proxy_snapshot_all_relations(mgr);
     mgr->peer_db().save(save_name);
 }
 
@@ -461,7 +462,7 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
         // with no entity behind it, exactly like a gear id — the rebuilt
         // generator has no record of it. Forget it here and let the next join
         // mint a fresh one; a host save-load forces a peer rejoin anyway.
-        mgr->drop_host_actor_wire_id("alife load");
+        xrr_proxy_drop_host_actor_wire_id("alife load");
         // …and re-take them immediately. The generator now holds exactly the
         // ids the save carried and nothing else has minted from it yet, so this
         // is both the earliest and the only collision-free instant to do it.

@@ -194,40 +194,6 @@ public:
     XrrPlayerDummyRegistry&       dummies()       { return m_dummies; }
     const XrrPlayerDummyRegistry& dummies() const { return m_dummies; }
 
-    // Join-time bulk: walks Level().Objects, sends ALIFE_ONLINE_BULK + per-stalker
-    // CONTAINER_SNAPSHOT kind=Npc (full list) to a single peer. Replaces Lua
-    // emit_online_entities_to_peer and send_inventories_to_peer. Called from
-    // Lua OnClientReady.
-    void    emit_join_sync_to(u64 peer_netid);
-
-    // Spawn / release the peer's host-side avatar (proxy stalker). Replaces the
-    // alife_create + RegisterPlayerDummy + RegisterProxySpawnWeapon + SendPlayerSyncFull
-    // sequence formerly in Lua OnClientReady, and the alife_release + SendEntityReleased
-    // + ReleasePlayerDummy sequence in OnPlayerDisconnected.
-    void    spawn_peer_proxy(u64 peer_netid, pcstr nickname, pcstr visual,
-                             pcstr faction, pcstr weapon_section, u8 active_slot,
-                             float x, float y, float z, u32 lvid, u32 gvid);
-    void    release_peer_proxy(u64 peer_netid);
-
-    // The host actor's PEER-FACING id: the engine hard-assigns real id 0 to the
-    // actor locally on every machine, so Actor()->ID() on the wire is ambiguous.
-    // Host mints a stand-in instead (bounded generator reservation) — dropped,
-    // never freed: freeing across a rebuilt generator is unchecked-vfFreeID heap corruption.
-    u16     host_actor_wire_id();
-    void    drop_host_actor_wire_id(const char* reason);
-
-    // The peer-side counterpart: WHICH registered avatar is the host's. Since
-    // the host's id is minted (not fixed), agreement between the dummy
-    // registry's owner_netid and the bulk header's inbound_source_netid is
-    // what "this is the host's avatar" means. 0 = "not yet", never a real id.
-    u32     host_avatar_host_id()                  const
-            { const u64 h = m_online_bulk.inbound_source_netid();
-              return h ? m_dummies.host_id(h) : 0; }
-
-    // Host-side: snapshot every live proxy's reputation/rank/goodwill into PeerDb.
-    // Called before the sidecar is serialized so a mid-session save is current.
-    void    snapshot_all_proxy_relations();
-
     // Host-side: called from CALifeUpdateManager::change_level() before the engine
     // processes the level transition. Broadcasts LOAD_LEVEL to all peers and resets
     // per-level + broadcast state. Proxies need no deferred release — see the note

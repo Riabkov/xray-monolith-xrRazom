@@ -236,6 +236,9 @@
     <ClCompile Include="player\xrr_peer_proxy.cpp">
       <Filter>player</Filter>
     </ClCompile>
+    <ClInclude Include="player\xrr_peer_proxy.h">
+      <Filter>player</Filter>
+    </ClInclude>
     <ClCompile Include="player\xrr_peer_db.cpp">
       <Filter>player</Filter>
     </ClCompile>

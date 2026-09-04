@@ -17,6 +17,7 @@
 #include "../core/xrr_buf.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../player/xrr_peer_data.h"    // ITEM_STATE apply: PeerInventoryItem diff
+#include "../player/xrr_peer_proxy.h"   // host avatar id — the host-actor parent decode
 #include "Level.h"
 #include "InventoryBox.h"       // creation seam: deliverable-parent classification
 #include "InventoryOwner.h"     // refresh_if_container: live-owner arm
@@ -1613,7 +1614,7 @@ static bool try_link_existing_world_item(const XrrItemSnapshot& snap,
 static u16 host_actor_parent_id()
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    return mgr ? static_cast<u16>(mgr->host_avatar_host_id()) : 0;
+    return mgr ? static_cast<u16>(xrr_proxy_host_avatar_host_id(mgr)) : 0;
 }
 
 // Ids are shared, so this resolves presence, not a value. The registry questions
