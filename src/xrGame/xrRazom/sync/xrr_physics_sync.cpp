@@ -171,7 +171,7 @@ static bool get_player_positions(XrrNetManager* mgr, xr_vector<Fvector>& out)
     out.clear();
     out.push_back(actor->Position());
 
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
     {
         if (CObject* dummy = Level().Objects.net_Find(static_cast<u16>(hid)))
             out.push_back(dummy->Position());
@@ -231,7 +231,7 @@ static bool is_character_on_top(CObject* prop, const xr_vector<Fvector>& players
 
 // Uses the cached `players` vector gathered once per on_host_tick via
 // get_player_positions() — contains the host actor + every connected peer
-// dummy.  Avoids per-call iteration over player_dummy_host_ids + net_Find,
+// dummy.  Avoids per-call iteration over the dummy host ids + net_Find,
 // and correctly handles 3+ peer sessions (the prior single-peer cache
 // short-circuited after the first dummy).
 static bool is_character_near(CObject* prop, float range,

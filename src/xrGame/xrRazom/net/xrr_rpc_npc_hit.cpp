@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
+#include "xrr_rpc_pda.h"                 // STAT_INCREMENT for a peer's monster kill
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"   // xrr_friendly_fire — the host-side PvP gate
 #include "../sync/xrr_relation_sync.h"
@@ -52,7 +53,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     if (!mgr) return;
 
     // Resolve attacker: peer's host-side proxy stalker.
-    const u32 attacker_host_id = mgr->player_dummy_host_id(sender_netid);
+    const u32 attacker_host_id = mgr->dummies().host_id(sender_netid);
     if (attacker_host_id == 0)
     {
         Msg("![xrRazom] PEER_NPC_HIT: no proxy for peer %llu (pre-CLIENT_READY?)", sender_netid);
@@ -147,7 +148,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     // PROXY over time, and the peer cannot self-credit any of it (its mirror hit
     // path relays-and-returns; mirror deaths are self-Die) — so the periodic
     // PEER_PROGRESS_DELTA tick forwards the proxy's rank/rep drift instead
-    // (forward_progress_delta, xrr_relation_sync.cpp).
+    // (forward_progress_delta, xrr_peer_report.cpp).
 
     // The KILL cascade (when it runs on the victim's update tick) treats the proxy
     // exactly like the host actor: personal goodwill toward the victim's squad + a
@@ -175,8 +176,8 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
         // owns their counter, and its avatar branch declines the CActor-derived
         // avatar on the same IsStalker gate — so they stay here.
         if (!smart_cast<CAI_Stalker*>(target))
-            mgr->rpc_stat_increment(sender_netid, "killed_monsters",
-                                    1, /*rank_delta=*/0, /*rep_delta=*/0);
+            xrr_pda_send_stat_increment(mgr, sender_netid, "killed_monsters",
+                                        1, /*rank_delta=*/0, /*rep_delta=*/0);
     }
 
     // Sync resulting relation state to the owning peer (coalesced — this
@@ -380,7 +381,7 @@ void xrr_send_peer_npc_hit(u16 target_client_id, const SHit& hit)
     // move_to_dead, but a shot on a dead body still relays to the host, which
     // shoves the authoritative ragdoll (CORPSE_POSE echoes the reaction back).
     if (!mgr->mirrors().is_mirror_or_corpse(target_client_id)) return;
-    if (mgr->is_player_dummy_local(target_client_id)) return;
+    if (mgr->dummies().is_dummy_local(target_client_id)) return;
 
     // Attacker must be the local actor (not another NPC or an explosion).
     if (!g_pGameLevel) return;
@@ -413,7 +414,7 @@ void xrr_send_peer_actor_hit(u16 target_client_id, const SHit& hit)
 
     // Target must be a player dummy on this peer — the host's avatar, or (3+
     // players) another peer's.
-    if (!mgr->is_player_dummy_local(target_client_id)) return;
+    if (!mgr->dummies().is_dummy_local(target_client_id)) return;
 
     // Attacker must be the local actor (not another NPC, not a hit relay).
     if (!g_pGameLevel) return;
@@ -425,7 +426,7 @@ void xrr_send_peer_actor_hit(u16 target_client_id, const SHit& hit)
     // peer-side owner map (XrrPlayerManager::peers() is host-only) and holds at
     // most MaxPlayers entries, so the scan is trivial.
     u64 target_netid = 0;
-    for (const auto& kv : mgr->player_dummy_netid_to_client())
+    for (const auto& kv : mgr->dummies().netid_to_client())
         if (kv.second == target_client_id) { target_netid = kv.first; break; }
     if (target_netid == 0) return;          // unowned avatar — nowhere to route
 
@@ -451,7 +452,7 @@ void xrr_relay_npc_hit_to_peer(u16 target_local_id, const SHit& hit)
     if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return;
 
     // Target must be a player dummy (the peer's proxy stalker on the host).
-    if (!mgr->is_player_dummy_local(target_local_id)) return;
+    if (!mgr->dummies().is_dummy_local(target_local_id)) return;
 
     // Anomaly hits are NOT relayed: zones are synced, so the peer's local actor
     // already runs the authoritative vanilla zone path (pull/blowout with actor
@@ -477,8 +478,16 @@ void xrr_relay_npc_hit_to_peer(u16 target_local_id, const SHit& hit)
     if (attacker_host_id != 0)
         xrr_debug_log_npc_attitude(static_cast<u16>(attacker_host_id), target_local_id);
 
-    mgr->relay_npc_hit_to_peer(attacker_host_id, proxy_host_id,
-                                hit.power, hit.dir,
-                                hit.boneID, static_cast<u8>(hit.hit_type),
-                                hit.impulse);
+    // No-op if the proxy is not a registered dummy.
+    const u64 peer_netid = mgr->dummies().peer_netid(proxy_host_id);
+    if (peer_netid == 0) return;
+
+    XrrWriter w;
+    w.w_u16(static_cast<u16>(attacker_host_id));   // 0 = no / non-NPC attacker
+    w.w_f32(hit.power);
+    w.w_f32(hit.dir.x); w.w_f32(hit.dir.y); w.w_f32(hit.dir.z);
+    w.w_u16(hit.boneID);
+    w.w_u8(static_cast<u8>(hit.hit_type));
+    w.w_f32(hit.impulse);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::NPC_HIT_PEER, w.buf);
 }

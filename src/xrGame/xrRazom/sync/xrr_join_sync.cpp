@@ -66,7 +66,7 @@ void info_portions(HSteamNetConnection conn, u64 netid)
         alife->registry().get<CInfoPortionRegistry>().object(actor->ID);
     if (!portions || portions->empty()) return;
 
-    // Same filter as the delta send paths (rpc_info_portion): the join bulk is
+    // Same filter as the delta send paths (xrr_rpc_join.cpp): the join bulk is
     // just a replay of every give the peer missed, so a name that must not
     // cross the wire live must not cross it here either.
     xr_vector<const char*> names;
@@ -252,7 +252,7 @@ void tasks(HSteamNetConnection conn, u64 netid, lua_State* L)
 
                 // Host-resolved task text — the peer's own title/descr functors
                 // read machine-local state and rebuild it wrong, or nil. Same
-                // field pair TASK_UPDATE carries (see rpc_get_task); a zero-
+                // field pair TASK_UPDATE carries (see xrr_pda_send_task_update); a zero-
                 // length string means the host had none either.
                 lua_getfield(L, -1, "current_title");
                 size_t      t_len = 0;

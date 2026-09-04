@@ -19,8 +19,9 @@ local function authored(k)
     if not (k and XrrNet) then return nil end
     local net = XrrNet()
     if not (net and net:IsConnected()) then return nil end
-    if net:McmOverlayTag(k) < 0 then return nil end
-    return net
+    local mcm = XrrMcm()
+    if mcm:OverlayTag(k) < 0 then return nil end
+    return mcm
 end
 
 local announced = {}
@@ -50,17 +51,17 @@ local function install()
     cfg.r_value = function(self, s, k, typ, def)
         local ok = overlay_key(s, k)
         if ok then
-            local net = authored(ok)
-            if net then
+            local mcm = authored(ok)
+            if mcm then
                 if not announced[ok] then
                     announced[ok] = true
                     log("[xrRazom] mcm overlay: " .. ok .. " → host")
                 end
                 -- typ codes are ini_file_ex's own: 1 boolean, 2 number,
                 -- anything else the raw string.
-                if typ == 1 then return net:McmOverlayBool(ok) end
-                if typ == 2 then return net:McmOverlayNumber(ok) end
-                return net:McmOverlayString(ok)
+                if typ == 1 then return mcm:OverlayBool(ok) end
+                if typ == 2 then return mcm:OverlayNumber(ok) end
+                return mcm:OverlayString(ok)
             end
         end
         return orig_r(self, s, k, typ, def)

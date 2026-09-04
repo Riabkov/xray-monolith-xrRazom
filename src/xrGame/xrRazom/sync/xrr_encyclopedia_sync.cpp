@@ -14,7 +14,7 @@
 // — the Lua apply callbacks call the SAVED originals, never the wrapped
 // ones, so an applied section never re-enters the outbound wrapper.  Host
 // fan-out for peer-originated unlocks is done explicitly below
-// (rpc_encyclopedia_unlocked with sender).
+// (send_unlocked with sender).
 
 namespace XrrEncyclopediaSync
 {
@@ -33,6 +33,15 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
     const u16 count = xrr_apply_lua_string_list(rd, L, "OnEncyclopediaBulk",
                                                 /*skip_when_empty=*/false);
     Msg("[xrRazom] OnEncyclopediaBulk: applied %u section(s)", count);
+}
+
+void send_unlocked(XrrNetManager* mgr, pcstr section, HSteamNetConnection originator)
+{
+    if (!section || !*section) return;
+    XrrWriter w;
+    w.w_u16(1);          // count
+    w.w_str(section);
+    mgr->route_any_to_any(XrrMsgType::ENCYCLOPEDIA_UNLOCKED, w.buf, originator);
 }
 
 void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
@@ -57,7 +66,7 @@ void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         {
             char sec[128];
             xrr_copy_strview(sec, s);
-            mgr->rpc_encyclopedia_unlocked(sec, sender);
+            send_unlocked(mgr, sec, sender);
         }
     }
 

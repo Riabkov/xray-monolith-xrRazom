@@ -8,10 +8,10 @@
 // mid-placement. Tunable; ~0.75 s covers the alife online/placement burst.
 static constexpr u32 XRR_TRANSITION_SETTLE_MS = 750;
 
-// A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not on_host_save_load:
-// the gear bundle mints its ids as written, from the world being left, not the
-// one being entered. Once tried as an engine ChangeLevel and reverted (colliding
-// ids CTD). Inseparable from the peer's fresh_rejoin path.
+// A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not from
+// xrr_level_on_host_save_load: the gear bundle mints ids as written, from the
+// world being left, not the one entered. Tried once as an engine ChangeLevel and
+// reverted (colliding ids CTD). Inseparable from the peer's fresh_rejoin path.
 struct XrrPendingSaveLoadNotify
 {
     u64       netid;
@@ -47,7 +47,7 @@ struct XrrHostTransition
     void abort() { m_in_flight = false; m_notice_sent = false; }
 
     // LOAD_LEVEL is out and the new level is not yet live. Guards
-    // handle_peer_level_request so only ONE changer request is acted on per
+    // xrr_level_handle_peer_request so only ONE changer request is acted on per
     // transition. A request that instead sat in the inbound queue THROUGH the
     // load is purged separately in set_game_loaded — a stale one re-runs it.
     bool in_flight() const { return m_in_flight; }
@@ -62,20 +62,21 @@ struct XrrHostTransition
 
     // ── TRANSITION_PENDING fade notice ───────────────────────────────────────
 
-    // Dedup latch. Set by notify_transition_pending() at any accept-time seam,
-    // consumed in on_host_level_change() so its own seam fires only when no
-    // earlier one did — and by the readiness barrier, which retracts the fade
-    // when it finds one went out. Peers set it too and never consume it —
-    // reset_for_level clears that.
+    // Dedup latch, set by xrr_join_notify_transition_pending() at any accept-time
+    // seam. Peers set it too and never consume it — reset_for_level clears that.
     void mark_notice_sent() { m_notice_sent = true; }
+
+    // Consumed in on_host_level_change() so its own seam fires only when no earlier
+    // one did — and by the readiness barrier, which retracts the fade when it finds
+    // one went out.
     bool consume_notice_sent() { const bool sent = m_notice_sent; m_notice_sent = false; return sent; }
 
     // ── PeerDb keep-live ─────────────────────────────────────────────────────
 
     // One-shot: armed by a transition with peers, consumed by the next
-    // on_alife_load, which then skips the sidecar reload (already written from
-    // this live PeerDb) — lossy for peer reports landing between that write and
-    // the reload.
+    // xrr_level_on_alife_load (the PeerDb seam, not the bridge entry point of
+    // the similar name), which then skips the sidecar reload — already written
+    // from this live PeerDb. Lossy for peer reports landing in between.
     bool consume_peerdb_keep_live() { const bool keep = m_peerdb_keep_live; m_peerdb_keep_live = false; return keep; }
 
     // ── CLIENT_READY held through the settle window ──────────────────────────
@@ -101,7 +102,7 @@ struct XrrHostTransition
 
     // ── Save-load LOAD_LEVEL queue ───────────────────────────────────────────
     // Waiting for the target world's generator to exist. Filled by
-    // on_host_save_load, drained by flush_pending_save_load_notify.
+    // xrr_level_on_host_save_load, drained by xrr_level_flush_save_load_notify.
 
     void queue_save_load_notify(XrrPendingSaveLoadNotify&& n);
     void clear_save_load_notify() { m_save_load_notify.clear(); }

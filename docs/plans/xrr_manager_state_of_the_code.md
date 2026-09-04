@@ -1,6 +1,9 @@
 # `XrrNetManager` — state of the code
 
 **Status:** Analysis, grounded against `step2-netmanager` @ `61c786492` (2026-09-02).
+**Partly superseded** — see *Landed since* below before planning off any figure
+or flaw here. Two flaws are closed and the headline measurements have moved
+twice. Everything not listed there still stands as written.
 **Scope:** the class as it stands after the Step 2 decoupling programme (commits
 `0303fccd0` → `61c786492`). No code was changed for this document.
 **Companion:** `xrr_manager_separation_plan.md` — the steps this analysis leads to.
@@ -64,6 +67,57 @@ from that.
 | ~119 unrelated domains | **123** sender-shaped public methods (`rpc_*`, `send_*`, `request_*`, `broadcast_*`, `notify_*`, `relay_*`, `route_*`) | 14 of them are routing primitives, not domain senders |
 | Lua facade | 45 binds on `XrrNetType`; 73 `.cpp` files include the header (pulling the Steam SDK) | |
 
+### Landed since
+
+Two programmes have run against this analysis: §2b sender re-filing (R1–R11 plus
+`f2c6eb08c`) and §2c C1–C3, followed by a long-method split and a DRY pass. What
+that changed, measured at `6b6cdd18b`:
+
+| Figure | Here | Now |
+| --- | --- | --- |
+| class body | 990 | **639** (header file 665) |
+| `m_` members | 68 | **43** |
+| `update()` | 396 | **87** — fourteen named private steps |
+| `end_session()` | 198 | **38** — five named private steps |
+| definitions / TUs | 185 in 8 | **101 in 6** (2,618 body lines) |
+| `XrrNetType` binds | 45 | **35** — MCM's nine left for `XrrMcm()` (C3) |
+
+**F1 is FIXED.** `m_L` is gone; `lua_state()` resolves the live VM on every call
+and the header says so. **F5 is FIXED.** `end_session` opens with a real
+re-entry guard whose comment names the double-fire it prevents.
+
+**F10 is partly closed** by `6b6cdd18b`: the two relays no longer re-implement
+`ready_conns`, and `send_rpc_all` forwards to `send_rpc_all_except`. Two of its
+items were examined and deliberately refused — merging the `send_to_host_*` pair
+(2 lines saved, 66 call sites made worse) and factoring the shared `w.w_*`
+prefix of `send_load_level` / `send_show_start` (couples two independent wire
+formats). Don't re-open either without new evidence.
+
+**The stats blind spot itself is closed** by P6 (the cleanup plan's §3 P6).
+`XrrLink::send_to_host` delegates to `XrrRpcDispatcher` instead of re-building
+the packet, so the whole peer→host lane — 59 message types — now records into
+`s_rpc_out_stats` and logs failures by name. `send_up_or_fanout` and
+`route_any_to_any` take that same lane, so the "two primitives disagree" item is
+gone too. What remains uncounted, deliberately or not:
+`XrrLink::send_raw` (the relays — a peer's packet, already framed and counted on
+the way in) and `xrr_player_sync`'s one-shot `send_full`, which hand-rolls its
+frame straight to `SendMessageToConnection`. The second is a genuine hole but a
+small one, and measured rather than guessed: the host's per-tick PLAYER_STATE
+broadcast goes through `send_rpc_all_unreliable` and always was counted, so only
+the handful of full-sync pushes at proxy spawn/restore are missing — 5 against
+6511 counted in one session.
+
+**F4's cluster now has a boundary.** §4's "the peer world-entry machine" was
+fourteen loose booleans somewhere inside a 396-line `update()`. After the split
+it is five adjacent named steps — `maybe_host_auto_start`,
+`check_coop_boot_landing`, `replay_deferred_load_level`,
+`fire_pending_join_notices`, `tick_peer_world_entry` — touching six of those
+fields and almost nothing else. The work is the same; the risk assessment that
+deferred it was made against the harder shape.
+
+Not re-measured: the latch inventory (§3.2), the reset-seam table (F6), and
+every flaw not named above. Their line refs have drifted.
+
 ---
 
 ## 2. What the class is today
@@ -117,7 +171,10 @@ Severity: **LIVE** = a reachable sequence produces wrong behaviour or undefined
 behaviour today; **LIVE-narrow** = reachable but needs an unusual sequence;
 **UNTIDY** = costs reading, review and change time, no wrong behaviour found.
 
-### F1 — LIVE. The cached Lua state is stale by construction.
+### F1 — FIXED. The cached Lua state is stale by construction.
+
+*`m_L` no longer exists; `lua_state()` resolves the live VM per call. The
+analysis below is kept for the reasoning, not as a live defect.*
 
 `m_L` is written at exactly one site, `xrr_net_manager.cpp:736`:
 `if (!m_L && L) m_L = L;` — set once, never refreshed, never cleared (not in
@@ -221,7 +278,10 @@ the C++ lifetime. Folding these into `XrrPendingJoin` with a single `clear()` wo
 be **wrong** for exactly the faction reason above; the correct shape is explicit
 consume points, which is the peer world-entry object the plan defers (§4).
 
-### F5 — UNTIDY, latent hazard. `end_session` claims idempotence and is not.
+### F5 — FIXED. `end_session` claims idempotence and is not.
+
+*It now opens with the re-entry guard, whose comment names the double-fire.
+Kept for the reasoning.*
 
 `xrr_net_manager.h:86` "Idempotent". A second call on a former host takes the
 peer-only branch `if (!m_is_host) XrrMcmSync::reset()` (`:1519`) because the flip
@@ -307,13 +367,14 @@ members; today it is a rule reviewers must remember.
 `send_rpc_to_conn` / `send_rpc_to_conn_unreliable` are one-line forwards
 (`xrr_net_manager_send.cpp:150-158`). `send_rpc_all(t,p)` is
 `send_rpc_all_except(Invalid,t,p)` exactly (`:111` vs `xrr_net_manager.cpp:1291`;
-`ready_conns` treats `Invalid` as no-exclusion, `:104`). `send_to_host_reliable` /
-`_unreliable` and both `relay_*` (`xrr_net_manager.cpp:1227-1289`) build packets
-and call `SteamNetworkingSockets()` directly, bypassing `m_rpc` — so their 76 call
-sites never reach `s_rpc_out_stats` (`xrr_net_rpc.cpp:331,356,386`) and their
-failure logs print raw hex instead of `xrr_msg_type_name()`. `send_up_or_fanout`
-and `route_any_to_any` (`:163-182`) are the same routing with a different peer
-leg (guarded `send_to_host_reliable` vs bare `m_rpc.send_reliable`). The
+`ready_conns` treats `Invalid` as no-exclusion, `:104`). ~~`send_to_host_reliable` /
+`_unreliable` and both `relay_*` build packets and call `SteamNetworkingSockets()`
+directly, bypassing `m_rpc`, so their call sites never reach `s_rpc_out_stats`
+and their failure logs print raw hex. `send_up_or_fanout` and `route_any_to_any`
+are the same routing with a different peer leg.~~ **Half fixed by P6** — see the
+note under F10 above: `send_to_host_*` now delegate to the dispatcher, and both
+primitives take that one lane. Still true of the `relay_*` pair, which forwards a
+peer's already-framed, already-counted packet and must stay raw. The
 `relay_*` pair loops `m_players.peers()` raw while every `send_rpc_all*` filters
 on `is_ready` — two definitions of "all peers" in one class. There is no
 unreliable broadcast-except, so `sync/xrr_artifact_sync.cpp:368-372` hand-rolls

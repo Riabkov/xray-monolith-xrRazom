@@ -100,7 +100,7 @@ static void xrr_teardown_mirror(u32 host_id)
     // branch above: release_player_dummy drops the mirror entry, so going first
     // would leave the object alive. Host-id keyed — under an xrr_adopt_host_id
     // fallback the local id differs.
-    if (const u64 netid = mgr->player_dummy_peer_netid(host_id))
+    if (const u64 netid = mgr->dummies().peer_netid(host_id))
     {
         Msg("[xrRazom] EntityReleased: avatar host=%u peer=%llu — dropping registration",
             host_id, netid);
@@ -241,7 +241,7 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
 
         // Move to the corpse set BEFORE calling Die so the engine death
         // callback (xrr_on_entity_die peer path) doesn't route back through
-        // rpc_peer_npc_killed (which would notify the host that the peer
+        // PEER_NPC_KILLED (which would notify the host that the peer
         // killed an NPC the host already killed). The id stays registered, so
         // corpse container sync still resolves it.
         mgr->mirrors().move_to_dead(client_id);
@@ -370,7 +370,7 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         CObject* killer_obj = nullptr;
         if (auto* mgr = XrrNetManager::get())
         {
-            u32 killer_id = mgr->player_dummy_host_id(sender_netid);
+            u32 killer_id = mgr->dummies().host_id(sender_netid);
             if (killer_id != 0)
                 killer_obj = Level().Objects.net_Find(static_cast<u16>(killer_id));
         }

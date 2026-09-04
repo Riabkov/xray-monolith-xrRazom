@@ -16,16 +16,16 @@ local OVERLAY_PREFIX = "options/xrrazom/xrr_session/"
 -- host both fall back to the local console variable.
 local function overlay(key)
     if not (XrrIsConnected and XrrIsConnected()) then return nil end
-    local net = XrrNet()
-    return (net and net:McmOverlayTag(key) >= 0) and net or nil
+    local mcm = XrrMcm()
+    return (mcm and mcm:OverlayTag(key) >= 0) and mcm or nil
 end
 
 -- Also the options page's curr functors, which render from the main menu —
 -- where xrr_core may not have loaded its predicates yet.
 function gather_radius()
     local key = OVERLAY_PREFIX .. "gather_radius"
-    local net = overlay(key)
-    if net then return net:McmOverlayNumber(key) end
+    local mcm = overlay(key)
+    if mcm then return mcm:OverlayNumber(key) end
     return tonumber(get_console_cmd(0, "xrr_gather_radius")) or 10
 end
 
@@ -33,8 +33,8 @@ end
 -- sleep keep theirs unconditionally.
 function party_fast_travel()
     local key = OVERLAY_PREFIX .. "party_fast_travel"
-    local net = overlay(key)
-    if net then return net:McmOverlayBool(key) end
+    local mcm = overlay(key)
+    if mcm then return mcm:OverlayBool(key) end
     return get_console_cmd(1, "xrr_party_fast_travel") and true or false
 end
 

@@ -72,8 +72,8 @@ end
 -- Internal ui_pda_encyclopedia_tab callers reach the wrappers too — the
 -- script's module env IS the published table.
 local function announce(section)
-    if section and XrrNet() and (XrrIsHosted() or XrrIsConnected()) then
-        XrrNet():SendEncyclopediaUnlocked(tostring(section))
+    if section and XrrPda() and (XrrIsHosted() or XrrIsConnected()) then
+        XrrPda():SendEncyclopediaUnlocked(tostring(section))
     end
 end
 

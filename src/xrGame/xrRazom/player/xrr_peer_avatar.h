@@ -19,7 +19,7 @@ struct SHit;
 //    xrr_core.bind_avatar, never vanilla's — bind_stalker.actor_init on a
 //    second actor would clobber db.actor.
 //  - flCanSave = FALSE, online-pinned, registered as a player dummy — all done
-//    by the class-agnostic spawn sites (spawn_peer_proxy / mirror spawn drain).
+//    by the class-agnostic spawn sites (xrr_proxy_spawn / mirror spawn drain).
 class CXrrPeerAvatar : public CActorMP
 {
     typedef CActorMP inherited;

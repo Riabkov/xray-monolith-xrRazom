@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "../net/xrr_net_manager.h"
+#include "xrr_alife_send.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lua_call.h"   // xrr_lua_collect_table (artifact-path collector)
 #include "../core/xrr_engine_bridge.h"
 #include "xrr_pda_sync.h"
 #include "xrr_container_sync.h"
@@ -45,13 +47,13 @@ extern bool g_xrr_trace_prop_sync;
 // gate when these fire. Bulk-accumulator state and methods live in
 // sync/xrr_online_bulk.{h,cpp}.
 
-void XrrNetManager::rpc_alife_entity_online(u32 host_id, pcstr section,
-                                             float x, float y, float z, float yaw, u16 gvid, u32 lvid, u8 alive,
-                                             pcstr weapon_section, u8 active_slot,
-                                             pcstr visual_name, pcstr character_name,
-                                             u8 body_state, u8 mental_state, u8 movement_type,
-                                             u8 flags, u8 planner_state, u8 invulnerable,
-                                             u64 owner_netid, pcstr community)
+static void send_entity_online(XrrNetManager* mgr, u32 host_id, pcstr section,
+                               float x, float y, float z, float yaw, u16 gvid, u32 lvid, u8 alive,
+                               pcstr weapon_section, u8 active_slot,
+                               pcstr visual_name, pcstr character_name,
+                               u8 body_state, u8 mental_state, u8 movement_type,
+                               u8 flags, u8 planner_state, u8 invulnerable = 0,
+                               u64 owner_netid = 0, pcstr community = "")
 {
     XrrWriter w;
     w.w_u32(host_id);
@@ -79,50 +81,98 @@ void XrrNetManager::rpc_alife_entity_online(u32 host_id, pcstr section,
     // Current capability flags (talkable / trader); flips after this ride
     // NPC_FLAGS edges.
     w.w_u8(xrr_npc_flags_get(static_cast<u16>(host_id)));
-    send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
+    mgr->send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
 }
 
-void XrrNetManager::rpc_entity_released(u32 host_id)
+void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id)
 {
     xrr_npc_flags_forget(static_cast<u16>(host_id));
     XrrWriter w;
     w.w_u32(host_id);
-    send_rpc_all(XrrMsgType::ENTITY_RELEASED, w.buf);
+    mgr->send_rpc_all(XrrMsgType::ENTITY_RELEASED, w.buf);
 }
 
-void XrrNetManager::rpc_entity_offline(u32 host_id)
+// Flags are NOT forgotten here, unlike the released path: the host keeps the entity,
+// so a re-online carrying defaults would overwrite the peer's still-correct copy —
+// that is how a trader mirror loses TRADER.
+static void send_entity_offline(XrrNetManager* mgr, u32 host_id)
 {
-    // Same wire as rpc_entity_released but UNGATED, so it reaches a peer still
-    // mid-rejoin: the is_ready gate drops it in exactly the window where a
-    // transition offlines an entity that already rode the (equally ungated) join
-    // snapshot. The peer then offlines the live mirror or cancels an undrained
-    // snapshot spawn. Flags are NOT forgotten here, unlike rpc_entity_released:
-    // the host keeps the entity, so a re-online carrying defaults would overwrite
-    // the peer's still-correct copy — that is how a trader mirror loses TRADER.
-    if (m_players.peers().empty()) return;
+    if (mgr->get_player_manager()->peers().empty()) return;
     XrrWriter w;
     w.w_u32(host_id);
-    for (const auto& p : m_players.peers())
-        m_rpc.send_reliable(p.conn, XrrMsgType::ENTITY_OFFLINE, w.buf);
+    // Same wire as the released path but UNGATED, so it reaches a peer still
+    // mid-rejoin: the is_ready gate drops it in exactly the window where a transition
+    // offlines an entity that already rode the (equally ungated) join snapshot. The
+    // peer then offlines the live mirror or cancels an undrained snapshot spawn.
+    for (const auto& p : mgr->get_player_manager()->peers())
+        mgr->send_rpc_to_conn(p.conn, XrrMsgType::ENTITY_OFFLINE, w.buf);
 }
 
-void XrrNetManager::rpc_npc_died(u32 host_id)
+static void send_npc_died(XrrNetManager* mgr, u32 host_id)
 {
     XrrWriter w;
     w.w_u32(host_id);
-    send_rpc_all(XrrMsgType::NPC_DIED, w.buf);
+    mgr->send_rpc_all(XrrMsgType::NPC_DIED, w.buf);
 }
 
-void XrrNetManager::rpc_peer_npc_killed(u16 npc_id)
+static void send_peer_npc_killed(XrrNetManager* mgr, u16 npc_id)
 {
+    if (mgr->is_host()) return;
     XrrWriter w;
-    w.w_u64(get_my_snetid());  // sender netid → host resolves peer's proxy for kill attribution
+    w.w_u64(mgr->get_my_snetid());  // sender netid → host resolves peer's proxy for kill attribution
     w.w_u16(npc_id);
-    if (!m_is_host && m_link.is_peer_connected())
-        m_rpc.send_reliable(m_link.host_conn(), XrrMsgType::PEER_NPC_KILLED, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_NPC_KILLED, w.buf);
 }
 
-void XrrNetManager::send_npc_weapon_change(u32 host_id, pcstr section, u8 slot)
+void xrr_alife_send_artifact_paths(XrrNetManager* mgr)
+{
+    if (!mgr->is_host() || mgr->get_player_manager()->peers().empty()) return;
+    lua_State* const L = mgr->lua_state();
+    if (!L) return;
+
+    if (!xrr_lua_collect_table(L, "xrr_collect_artifact_paths",
+                               "xrr_alife_send_artifact_paths: xrr_collect_artifact_paths()"))
+        return;
+
+    int idx = 1;
+
+    lua_rawgeti(L, -1, idx++);
+    const u16 count = static_cast<u16>(lua_tointeger(L, -1));
+    lua_pop(L, 1);
+
+    XrrWriter w;
+    w.w_u16(count);
+
+    for (u16 i = 0; i < count; ++i)
+    {
+        lua_rawgeti(L, -1, idx++);
+        w.w_u32(static_cast<u32>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        const char* path = lua_tostring(L, -1);
+        w.w_str(path ? path : "");
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        w.w_u16(static_cast<u16>(lua_tointeger(L, -1)));
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, -1, idx++);
+        w.w_f32(static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+    }
+
+    lua_pop(L, 1);  // result table
+
+    mgr->send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
+}
+
+void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot)
 {
     XrrWriter w;
     w.w_u16(static_cast<u16>(host_id));
@@ -130,33 +180,12 @@ void XrrNetManager::send_npc_weapon_change(u32 host_id, pcstr section, u8 slot)
     w.w_u8(slot);
     // NPC_EDGE_BATCH (audit item 11): coalesced with MONSTER_CONTROL_EDGE /
     // STALKER_PLANNER_EDGE instead of its own per-change reliable send.
-    m_ai_broadcast.queue_edge(XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, w.buf);
+    mgr->ai_broadcast().queue_edge(XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, w.buf);
 }
 
 // ── Layer 3: NPC script animation replication ────────────────────────────────
 
-void XrrNetManager::send_npc_script_anim(u32 host_id, LPCSTR anim, u8 flags)
-{
-    if (!anim || !anim[0]) return;
-    u8 name_len = static_cast<u8>(std::min(std::strlen(anim), size_t(255)));
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(host_id));
-    w.w_u8(flags);
-    w.w_u8(name_len);
-    w.w_raw(anim, name_len);
-    send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
-}
-
-void XrrNetManager::send_npc_script_anim_clear(u32 host_id)
-{
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(host_id));
-    w.w_u8(0xFFu);  // sentinel: clear all script animations
-    w.w_u8(0u);     // name_len = 0
-    send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
-}
-
-// Engine-bridge: self-gating wrappers for the script-anim senders. Gated on
+// Engine-bridge: self-gating entry points for the script-anim wire. Gated on
 // host + active session so SOLO play never broadcasts. Mirror/dummy filtering
 // lives here so call sites carry no session logic.
 
@@ -165,7 +194,15 @@ void xrr_send_npc_script_anim(u16 npc_id, pcstr anim, u8 flags)
     XrrNetManager* nm = XrrNetManager::get();
     if (!nm || !nm->is_host() || !nm->is_session_active()) return;
     if (xrr_is_mirror_npc(npc_id)) return;   // covers player dummies (subset)
-    nm->send_npc_script_anim(static_cast<u32>(npc_id), anim, flags);
+    if (!anim || !anim[0]) return;
+
+    u8 name_len = static_cast<u8>(std::min(std::strlen(anim), size_t(255)));
+    XrrWriter w;
+    w.w_u16(npc_id);
+    w.w_u8(flags);
+    w.w_u8(name_len);
+    w.w_raw(anim, name_len);
+    nm->send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
 }
 
 void xrr_send_npc_script_anim_clear(u16 npc_id)
@@ -173,26 +210,12 @@ void xrr_send_npc_script_anim_clear(u16 npc_id)
     XrrNetManager* nm = XrrNetManager::get();
     if (!nm || !nm->is_host() || !nm->is_session_active()) return;
     if (xrr_is_mirror_npc(npc_id)) return;
-    nm->send_npc_script_anim_clear(static_cast<u32>(npc_id));
-}
 
-// Reuses the ALIFE_NPC_SCRIPT_ANIM wire shape with sentinel flags so the
-// peer's existing reader path handles prop attach/detach via the same dispatch
-// branch as regular script anims.  flags=0xFE = attach prop, 0xFD = detach prop;
-// `name` field carries the prop section (e.g. "guitar_a", "vodka", "anim_binoc").
-void XrrNetManager::send_npc_prop_attach(u32 host_id, LPCSTR section, bool attached)
-{
-    if (!section || !section[0]) return;
-    u8 name_len = static_cast<u8>(std::min(std::strlen(section), size_t(255)));
     XrrWriter w;
-    w.w_u16(static_cast<u16>(host_id));
-    w.w_u8(attached ? 0xFEu : 0xFDu);
-    w.w_u8(name_len);
-    w.w_raw(section, name_len);
-    if (g_xrr_trace_prop_sync)
-        Msg("[xrRazom][prop] HOST send npc=%u sec=%s %s", host_id, section,
-            attached ? "ATTACH" : "DETACH");
-    send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
+    w.w_u16(npc_id);
+    w.w_u8(0xFFu);  // sentinel: clear all script animations
+    w.w_u8(0u);     // name_len = 0
+    nm->send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
 }
 
 // Engine-bridge: called from CScriptGameObject::enable_attachable_item when
@@ -215,7 +238,20 @@ void xrr_on_npc_prop_attach(u16 owner_id, pcstr section, bool attached)
     if (!obj) return;
     if (!smart_cast<CAI_Stalker*>(obj)) return;
 
-    nm->send_npc_prop_attach(static_cast<u32>(owner_id), section, attached);
+    // Reuses the ALIFE_NPC_SCRIPT_ANIM wire shape with sentinel flags so the
+    // peer's existing reader path handles prop attach/detach via the same
+    // dispatch branch as regular script anims. flags=0xFE = attach prop,
+    // 0xFD = detach; the `name` field carries the prop section.
+    u8 name_len = static_cast<u8>(std::min(std::strlen(section), size_t(255)));
+    XrrWriter w;
+    w.w_u16(owner_id);
+    w.w_u8(attached ? 0xFEu : 0xFDu);
+    w.w_u8(name_len);
+    w.w_raw(section, name_len);
+    if (g_xrr_trace_prop_sync)
+        Msg("[xrRazom][prop] HOST send npc=%u sec=%s %s", owner_id, section,
+            attached ? "ATTACH" : "DETACH");
+    nm->send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
 }
 
 // ── Engine bridge: object came online ─────────────────────────────────────────
@@ -281,13 +317,13 @@ void xrr_on_object_net_spawn(CGameObject* obj)
     {
         const u16 dummy_id = obj->ID();
         const bool is_dummy =
-            mgr->is_player_dummy(dummy_id) ||
+            mgr->dummies().is_dummy(dummy_id) ||
             std::strncmp(obj->cNameSect().c_str(), "stalker_xrr_proxy", 17) == 0 ||
             std::strcmp(obj->cNameSect().c_str(), "xrr_avatar") == 0;
 
         if (is_dummy)
         {
-            const u64 owner_netid = mgr->player_dummy_peer_netid(dummy_id);
+            const u64 owner_netid = mgr->dummies().peer_netid(dummy_id);
             if (owner_netid != 0)
             {
                 if (auto* iown = smart_cast<CInventoryOwner*>(obj))
@@ -305,7 +341,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
                             char_name = trader->m_character_name_str.c_str();
                     }
                     const Fvector& pos = obj->Position();
-                    mgr->rpc_alife_entity_online(
+                    send_entity_online(mgr,
                         dummy_id, obj->cNameSect().c_str(),
                         pos.x, pos.y, pos.z, xrr_spawn_body_yaw(obj),
                         obj->ai_location().game_vertex_id(),
@@ -322,7 +358,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
             // Queued initial weapon equip.
             u8        qslot = 0;
             xr_string qsec;
-            if (mgr->consume_proxy_spawn_weapon(dummy_id, qslot, qsec))
+            if (mgr->dummies().consume_proxy_weapon(dummy_id, qslot, qsec))
                 mgr->mirrors().ensure_weapon(dummy_id, qslot, qsec.c_str());
             return;
         }
@@ -339,7 +375,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
         const Fvector& pos = obj->Position();
         const u32 lvid = crow->ai_location().level_vertex_id();
         const u16 gvid = crow->ai_location().game_vertex_id();
-        mgr->rpc_alife_entity_online(obj->ID(), obj->cNameSect().c_str(),
+        send_entity_online(mgr, obj->ID(), obj->cNameSect().c_str(),
                                      pos.x, pos.y, pos.z, xrr_spawn_body_yaw(obj),
                                      gvid, lvid, u8(crow->g_Alive() ? 1 : 0),
                                      "", 0, "", "", 0, 0, 0, 0, 0);
@@ -422,7 +458,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
         }
     }
 
-    mgr->rpc_alife_entity_online(host_id, section_name,
+    send_entity_online(mgr, host_id, section_name,
                                  pos.x, pos.y, pos.z, xrr_spawn_body_yaw(mon),
                                  gvid, lvid, u8(mon->g_Alive() ? 1 : 0),
                                  weapon_sec, active_slot,
@@ -457,7 +493,7 @@ void xrr_on_alife_npc_offline(u16 id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
-    if (mgr->is_player_dummy_local(id)) return;
+    if (mgr->dummies().is_dummy_local(id)) return;
 
     if (!g_pGameLevel) return;
     CObject* obj = Level().Objects.net_Find(id);
@@ -469,7 +505,7 @@ void xrr_on_alife_npc_offline(u16 id)
     mgr->ai_broadcast().prune_entity(static_cast<u32>(id));
 
     // Offline the mirror on every peer (host-authoritative offline — see header note).
-    mgr->rpc_entity_offline(static_cast<u32>(id));
+    send_entity_offline(mgr, static_cast<u32>(id));
 }
 
 // ── Engine bridge: a-life entity truly released (host) ───────────────────────
@@ -836,11 +872,11 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
     }
 
     const u16 id = static_cast<u16>(se->ID);
-    if (mgr->is_player_dummy_local(id)) return;   // proxy teardown owns dummy release
+    if (mgr->dummies().is_dummy_local(id)) return;   // proxy teardown owns dummy release
 
     mgr->ai_broadcast().prune_entity(static_cast<u32>(id));
     mgr->corpse_broadcast().on_object_removed(static_cast<u16>(id));  // stop streaming a released corpse
-    mgr->rpc_entity_released(static_cast<u32>(id));
+    xrr_alife_send_entity_released(mgr, static_cast<u32>(id));
 }
 
 // ── Engine bridge: entity died ────────────────────────────────────────────────
@@ -875,9 +911,9 @@ void xrr_on_entity_die(CGameObject* victim)
 
         // Player dummy death is driven by PLAYER_DIED, not NPC_DIED — skip to
         // avoid double-Die() on peers when the proxy is killed via PLAYER_DIED.
-        if (mgr->is_player_dummy_local(victim->ID())) return;
+        if (mgr->dummies().is_dummy_local(victim->ID())) return;
 
-        mgr->rpc_npc_died(victim->ID());
+        send_npc_died(mgr, victim->ID());
 
         // Start streaming the corpse's ragdoll so peers see the same fall and
         // resting pose, and reactions (push/shot/grenade) echo back. Tolerant of
@@ -894,8 +930,8 @@ void xrr_on_entity_die(CGameObject* victim)
     // Echo prevention: when NPC_DIED arrives from host, its handler calls
     // move_to_dead() before Die(), so is_mirror() returns false here.
     if (!mgr->mirrors().is_mirror(victim->ID())) return;
-    if (mgr->is_player_dummy_local(victim->ID())) return;   // avatar death is PLAYER_DIED
-    mgr->rpc_peer_npc_killed(victim->ID());
+    if (mgr->dummies().is_dummy_local(victim->ID())) return;   // avatar death is PLAYER_DIED
+    send_peer_npc_killed(mgr, victim->ID());
 }
 
 // ── Engine bridge: crow died ─────────────────────────────────────────────────
@@ -913,7 +949,7 @@ void xrr_on_crow_die(CGameObject* crow)
 
     if (mgr->is_host())
     {
-        mgr->rpc_npc_died(crow->ID());
+        send_npc_died(mgr, crow->ID());
     }
     else
     {
@@ -922,6 +958,6 @@ void xrr_on_crow_die(CGameObject* crow)
         // Move to the corpse set first so the NPC_DIED that bounces back
         // from host doesn't re-fire Die() or echo PEER_NPC_KILLED.
         mgr->mirrors().move_to_dead(crow->ID());
-        mgr->rpc_peer_npc_killed(crow->ID());
+        send_peer_npc_killed(mgr, crow->ID());
     }
 }

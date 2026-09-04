@@ -25,7 +25,7 @@ inline u64 xrr_str_to_u64(const char* s)
 //   nresults — number of return values Lua will push after the call
 //   ctx      — optional label printed with the error message (may be nullptr)
 // Returns true on success; on failure pops the error string and returns false.
-// The msgh (message handler) slot is always 0 — we never use custom handlers.
+// The msgh (message handler) slot is 0: the error object comes back untransformed.
 inline bool xrr_lua_pcall(lua_State* L, int nargs, int nresults, const char* ctx = nullptr)
 {
     if (lua_pcall(L, nargs, nresults, 0) == 0) return true;

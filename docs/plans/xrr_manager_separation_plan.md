@@ -358,11 +358,11 @@ prefix-drop; each is called out in its commit message:
 
 | Sender | Private touch | Public route, behaviour-equivalent |
 | --- | --- | --- |
-| `rpc_entity_offline` (`sync/xrr_alife_send.cpp:93`) | `m_rpc.send_reliable` to every peer, ungated | `mgr->send_rpc_all_incl_joining(...)` — same recipient set (`ready_conns(Invalid, true)`); return value ignored as today |
-| `rpc_peer_npc_killed` (`:116`) | `m_rpc.send_reliable(m_client.connection())` | `mgr->send_to_host_reliable(...)` — adds the failure log line, nothing else |
-| `rpc_disguise_suspicion` (`xrr_net_manager_send.cpp:650`) | `m_rpc.send_unreliable` to one netid | `get_player_manager()->peers()` scan + `mgr->send_rpc_to_conn_unreliable(...)`; or add `send_rpc_to_unreliable(netid, …)`, the one lane F10 notes is missing |
+| `rpc_entity_offline` (`sync/xrr_alife_send.cpp:93`) | `m_rpc.send_reliable` to every peer, ungated | **Shipped (`46681f7ed`): the original per-peer loop kept, with `mgr->send_rpc_to_conn(p.conn, …)`** — the same `m_rpc.send_reliable` one call deeper, byte-identical under the transform. The route proposed here (`send_rpc_all_incl_joining`) would also have been equivalent: `include_joining=true` bypasses the `is_ready` filter entirely. The commit message's reason for avoiding it ("would add the is_ready filter") is wrong; the loop was kept for identity, not necessity |
+| `rpc_peer_npc_killed` (`:116`) | `m_rpc.send_reliable(m_client.connection())` | `mgr->send_to_host_reliable(...)` — equivalent **since P6** (`4ac0e8e2e`, cleanup plan): `XrrLink::send_to_host` now delegates to the dispatcher, so this lane records rpc out-stats too. Before P6 it did not, which is why the sender stayed a member until then |
+| `rpc_disguise_suspicion` (`xrr_net_manager_send.cpp:650`) | `m_rpc.send_unreliable` to one netid | **Shipped:** `get_player_manager()->peers()` scan + `mgr->send_rpc_to_conn_unreliable(...)` (`sync/xrr_disguise_sync.cpp`). No new lane was added |
 | `send_npc_weapon_change` (`sync/xrr_alife_send.cpp:125`) | `m_ai_broadcast.queue_edge` | `mgr->ai_broadcast().queue_edge(...)` — accessor exists |
-| `rpc_request_name_change` (`xrr_net_manager_send.cpp:577`) | `m_client.is_connected()` | `mgr->is_session_active()` (peer side: identical predicate) |
+| `rpc_request_name_change` (`xrr_net_manager_send.cpp:577`) | `m_link.is_peer_connected()` (this table used to say `m_client.is_connected()`) | ~~`mgr->is_session_active()`~~ **Shipped (`4fcafcf58`): `mgr->is_connected_to_host()`**, which is a literal forward of the same predicate. `is_session_active()` is not equivalent — it is also true on the host |
 
 ### Mechanical check, per commit
 
@@ -400,15 +400,120 @@ receiving side.
 
 ### Behaviour change
 
-None intended in R1–R11 except the failure log line `rpc_peer_npc_killed` gains.
-Anything else the gate shows is a bug in the move.
+None intended in R1–R11. The one exception this section used to claim — a failure
+log line gained by `rpc_peer_npc_killed` — never happened: that sender stayed on
+the class through R1–R11 and left only with P6 (cleanup plan, `4ac0e8e2e`), once
+the two lanes were the same code. Anything the gate shows is a bug in the move.
 
 ### Not in this programme
 
 The four senders that stay; the routing-primitive dedup (F10) beyond the file
-move; making the ITEM_INTENT members free functions (they can stay members in the
-renamed TU; that is a later filing decision); the `OnlineBulkAccumulator`
-back-reference.
+move; the `OnlineBulkAccumulator` back-reference.
+
+*Landed since:* making the ITEM_INTENT members free functions, deferred here as
+"a later filing decision", is `f2c6eb08c` — twelve became statics and three
+public, because the question this programme asks of a sender ("does it need to be
+a member?") had simply not been asked of them.
+
+---
+
+## 2c. Second independent programme — the class stops re-exporting what it owns
+
+**Not part of steps 1–5 and not §2b.** §2b asked one question — *is this sender
+filed beside its reader?* — and answered it for ~100 functions. It never asked the
+other one: *does the class need to expose this at all?* What is left in
+`xrr_net_manager.h` after R11 and `f2c6eb08c` is 664 lines (from 955), 42 member
+fields and ten alternating `public:`/`private:` blocks. The interleaving is the
+symptom: each concern arrived with its own access block because none of them share
+one.
+
+### The finding
+
+Three groups, measured against the header as it stands:
+
+| Group | Count | What it is |
+| --- | --- | --- |
+| Forwards to `m_dummies` | 16 | `is_player_dummy`, `player_dummy_host_id`, `player_dummy_armor`, `player_dummy_netid_to_client`, … |
+| Forwards to `m_pending_join` / `m_pending_restore` | 14 | `pending_join_x` / `_y` / `_z` / `_gvid` / `_lvid` / `_health`, `has_pending_join`, … |
+| `XrrNet()` binds that are not session / connection / config | 19 of 44 | 9 MCM authority+overlay, `SendAchievementEarned` / `SendRouteOpened` / `SendEncyclopediaUnlocked`, 2 local stats/condition blobs, 2 teleport, `BlockInfoPortion`, 2 `IsApplyingRemote*` |
+
+The first two are one-line forwards to objects that are *already their own types*
+(`XrrPlayerDummyRegistry`, `XrrPendingJoin`, `XrrPendingRestore`), re-exported
+member by member. `pending_join_x()`, `pending_join_y()` and `pending_join_z()` as
+three separate class methods is the clearest single tell. The manager already
+demonstrates the alternative on seven subsystems — `mirrors()`, `peer_db()`,
+`get_player_manager()`, `ai_broadcast()`, `phys_broadcast()`, `corpse_broadcast()`,
+`online_bulk()` each hand out the object once. Those are the composition root doing
+its job and are **not** in scope; they are the shape the other thirty converge on.
+
+The third is a different defect with the same cause. `XrrNet()` is documented
+(CLAUDE.md) as "Session / connection / config"; it is in fact the default bucket —
+anything without an obvious facade landed there. Renaming buckets will not hold;
+only splitting by domain will.
+
+### What moves, per commit
+
+| # | Commit | Scope |
+| --- | --- | --- |
+| C1 | the dummy registry stops being re-exported | 16 forwards deleted; callers take `mgr->dummies()` — **done, `31c0c8f15`** |
+| C2 | pending join / restore stop being re-exported | 14 forwards deleted; callers take `mgr->pending_join()` / `pending_restore()` — **done, `b8b184195`** |
+| C3 | MCM leaves `XrrNet()` | 9 binds to a new `XrrMcm()` facade over the existing `sync/xrr_mcm_sync.h` — **done, `2104d2f41`** |
+| C4 | the remaining ten off-contract binds find owners | achievement / route / encyclopedia, stats+condition blobs, teleport, info-portion block, the two apply-guards |
+
+C1 and C2 are independent of each other and of C3/C4. C3 is the smallest facade
+extraction and proves the pattern before C4 argues about the harder ten.
+
+*C1–C3 landed as described, with three corrections worth carrying into C4.*
+**The counts were right but the sets were not always.** C1's sixteen were not the
+sixteen names this section lists: `register_player_dummy` / `release_player_dummy`
+turned out to do real cross-subsystem work (mirror registry, map marker, wounded
+set) and stayed, while the two proxy-spawn-weapon forwards the grep catches went
+instead. Confirm membership by reading bodies, not by counting.
+**Two of C2's fourteen were not pure forwards.** `set_pending_join` defaulted
+`health = 1.f` where `XrrPendingJoin::set` has no default, so one SHOW_START call
+site had to pass it explicitly — an arity mismatch that the compiler caught, but
+which would have been silent had the struct also defaulted it. C2's other find:
+`pending_restore()` already existed, with three forwards layered on top of it.
+**C3 broke this section's own check.** Dropping the now-redundant `Mcm` prefix
+from the nine Lua names means "Lua-visible name and arity unchanged" no longer
+held, so it was replaced by a stronger one for a rename: extract the registered
+set and the called set separately and prove them identical. C4 should expect to
+do the same if it renames anything.
+
+### Mechanical check, per commit
+
+Different from §2b's, and the difference matters: **the byte-identity check does
+not apply.** Nothing relocates — call sites change instead, in files that are not
+otherwise touched. So:
+
+1. `grep -rn '<each deleted method>' src/` → nothing.
+2. The header diff is pure deletion plus, for C1/C2, one accessor added.
+3. Every changed call site is `mgr->X(a)` → `mgr->obj().X(a)`; the compiler is the
+   arity check, and a review reads the argument lists (the §2b lesson: a
+   type-compatible transposition survives the build).
+4. For C3/C4: the `.def` table diff shows a facade move, with Lua-visible name and
+   arity unchanged. `grep` the new name across `xrRazom/gamedata/scripts/`.
+5. MSBuild DX11-AVX exit 0, no warning in an xrRazom file.
+
+### In-game gate, per commit
+
+C1: a peer joins, its proxy spawns, a mirror NPC shoots it, the peer leaves —
+the dummy registry is read on every one. C2: a join with a saved character, a
+level transition, a rejoin. C3: change an MCM setting on the host and see the peer
+take the overlay; then a fresh join, which pushes the whole authority map. C4: one
+of each — an achievement, a route, a teleport, a stats blob round trip.
+
+### Behaviour change
+
+None in any of C1–C4. Every one is a visibility or routing-of-declarations change;
+no wire format, no gate, no ordering.
+
+### Not in this programme
+
+The peer world-entry machine — it is §3's entry, with its own reasons for waiting
+and its shape already described there; C1–C4 do not touch it and do not depend on
+it. Nor the seven legitimate subsystem accessors, nor the singleton, nor
+`update()`.
 
 ---
 
@@ -431,16 +536,34 @@ back-reference.
   known: explicit phases (idle / rejoin queued / booting / holding / live) with
   consume points for faction, eco tier and died (F4), and `OnLoadLevel` reduced to
   the shadow sweep with the `ChangeLevel` issue moved to C++.
+  *Its manager-side half now has a drawn boundary it did not have when this was
+  written.* Splitting `update()` (`1c00f6a97`) put five adjacent named steps —
+  `maybe_host_auto_start`, `check_coop_boot_landing`, `replay_deferred_load_level`,
+  `fire_pending_join_notices`, `tick_peer_world_entry` — around six of these
+  fields, touching almost nothing else; `reset_session_flags` and
+  `reset_level_state` hold the rest. That does not touch the reason for waiting,
+  which is `handle_load_level` and the Lua round trip, not the flags. But the
+  manager-side extraction is now a smaller, visible piece of it than "fourteen
+  booleans in a 396-line body" suggested.
 - **Reviving ADR-001 Step 1 (the lifecycle table).** Still the only mechanism
   that closes F6 for the ~35 module resets. Deliberately after step 4 and the
   peer machine: both delete manager-field resets that Step 1's design (`D4`,
   `D5`) had to hand-write around, so its job shrinks and its migration map must
   be re-extracted anyway (`xrr_step2_netmanager_decoupling.md` §8).
-- **Deduplicating the routing primitives** (F10) beyond the two `send_to_host_*`
-  bodies that ride step 5. No defect; the stats blind spot is a diagnostics gap.
-  Fold into a touched-anyway pass: `send_rpc_all` → `send_rpc_all_except(Invalid)`,
-  the two one-line forwards inlined, `relay_*` given the `is_ready` filter *only
-  after* someone argues whether a mid-join peer should receive raw relays.
+- **Deduplicating the routing primitives** (F10) — *mostly settled by `6b6cdd18b`,
+  and two items closed as refusals rather than as work.* Done: the two `relay_*`
+  now call `ready_conns(exclude, include_joining=true)` instead of re-implementing
+  it, which is behaviour-preserving precisely *because* it keeps them off the
+  `is_ready` filter — so the argument this row wanted first was never needed, and
+  giving them that filter remains an open behaviour question, not a dedup.
+  `send_rpc_all` forwards to `send_rpc_all_except`.
+  **Refused, with reasons, so a later mechanical pass does not re-open them:**
+  collapsing `send_rpc_all` *into* `send_rpc_all_except(Invalid)` as this row
+  proposed — it has 66 callers to the other's 9, so the common case would spell
+  out `k_HSteamNetConnection_Invalid` 66 times to save three lines; and inlining
+  the `send_to_host_*` pair into one bool parameter — two lines saved against 66
+  call sites made worse. The stats blind spot is untouched and still a
+  diagnostics gap.
 - **Fixing `XrrPlayerManager::peers()` being host-only** (F11). Real trap,
   documented in two headers; the fix (a `has_active_peers()` rewrite of the
   `sync/xrr_teleport_sync.cpp:79` guard, and a rename or a comment on `peers()`)
@@ -467,11 +590,16 @@ back-reference.
 | 3 `end_session` guard + eco tier | low | second call no-op; tier reset | 2 | 1 |
 | 4 host transition object | medium | F2, F3 fixed | 1–3 | 1, review with the eight-line table |
 | 5 `XrrLink` | high (threading, move size) | none intended | 2, ideally 4 | 1 long |
-| §2b R1–R11 sender re-filing | low per commit, large in total | one log line | none | 11 short sittings, any time |
+| §2b R1–R11 sender re-filing | low per commit, large in total | none | none | 11 short sittings, any time — **done** |
+| §2c C1–C4 stop re-exporting | low; the risk is call-site edits, not moves | none | §2b (textual, in the header) | 4 short sittings — **C1–C3 done, C4 open** |
 
 Steps 1–3 land on this branch. Step 4, step 5 and the §2b programme each get
 their own branch, adversarially reviewed against the mechanical checks above
 before the user builds and runs the gate. §2b is outside ADR-001 Step 2's scope
-and outside this plan's step sequence; it conflicts textually with step 5 only
-in `xrr_net_manager_send.cpp`'s routing-primitive block, so whichever lands
-second rebases that one region.
+and outside this plan's step sequence; it conflicted textually with step 5 only
+in the routing-primitive block, which R11 moved to `xrr_net_manager.cpp`.
+
+§2c follows §2b because both edit the same header, not because it depends on the
+result. Its risk profile is the inverse of §2b's: nothing relocates, so the
+byte-identity check that carried R1–R11 buys nothing, and the verification weight
+shifts onto the compiler and a call-site review.

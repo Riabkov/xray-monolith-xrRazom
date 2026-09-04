@@ -354,7 +354,7 @@ void CPoltergeist::apply_local_detection_effect(float factor)
 
 // Host → nearest peer proxy: stream that peer its own detection factor (throttled to
 // ≤10 Hz, on meaningful change). On a peer / single-player / peerless host the send is
-// a no-op (xrr_is_host() false, or player_dummy_peer_netid resolves to nothing).
+// a no-op (xrr_is_host() false, or the dummy registry resolves no owning peer).
 void CPoltergeist::send_proxy_detection()
 {
 	if (!xrr_is_host()) return;

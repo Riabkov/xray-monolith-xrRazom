@@ -3,11 +3,15 @@
 #include "xrr_mirror_registry.h"
 #include "xrr_mirror_apply.h"   // xrr_erase_monster_ability_state
 #include "../net/xrr_net_manager.h"
+#include "../sync/xrr_alife_send.h"   // ENTITY_RELEASED send
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_perf_stats.h"   // crow_forced / sched_bubble counters
 #include "../core/xrr_id_space.h"     // host_reserve_lease_records_after_load (Wave 1)
 #include "../sync/xrr_possession.h"   // xrr_forget_gear_reservations (Wave 2 Stage 1)
 #include "../ai/xrr_ai_broadcast.h"   // alive-NPC registry — crow-set population
+#include "../player/xrr_peer_proxy.h" // proxy relation snapshot + host wire-id drop
+#include "../net/xrr_net_level_change.h"  // PeerDb world seam + save-load notify flush
+#include "../net/xrr_world_entry.h"       // the load-screen hold latch
 #include "xrr_mirror_lean.h"
 #include "../sync/xrr_entity_release.h"
 #include "Level.h"                          // Level().Objects — resolve_obj / crow-set rebuild
@@ -296,7 +300,7 @@ bool xrr_is_mirror_npc(u16 id)
 bool xrr_is_player_dummy(u16 id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->is_player_dummy_local(id);
+    return mgr && mgr->dummies().is_dummy_local(id);
 }
 
 bool xrr_is_mirror_or_corpse(u16 id)
@@ -386,7 +390,7 @@ u32 xrr_player_dummy_ids(u16* out, u32 cap)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return 0;
     u32 n = 0;
-    for (u32 host_id : mgr->player_dummy_host_ids())
+    for (u32 host_id : mgr->dummies().host_ids())
     {
         if (n >= cap) break;
         out[n++] = u16(host_id);
@@ -406,7 +410,7 @@ void xrr_send_entity_released(u16 host_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (mgr && mgr->is_session_active() && mgr->is_host())
-        mgr->rpc_entity_released(host_id);
+        xrr_alife_send_entity_released(mgr, host_id);
 }
 
 void xrr_tick(lua_State* L)
@@ -435,7 +439,7 @@ void xrr_on_alife_save(const char* save_name)
     // Refresh live proxies' reputation/rank/goodwill into PeerDb so this save
     // persists current values, not the stale snapshot from the last peer
     // disconnect. Both calls no-op when not hosting / no peers connected.
-    mgr->snapshot_all_proxy_relations();
+    xrr_proxy_snapshot_all_relations(mgr);
     mgr->peer_db().save(save_name);
 }
 
@@ -460,7 +464,7 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
         // with no entity behind it, exactly like a gear id — the rebuilt
         // generator has no record of it. Forget it here and let the next join
         // mint a fresh one; a host save-load forces a peer rejoin anyway.
-        mgr->drop_host_actor_wire_id("alife load");
+        xrr_proxy_drop_host_actor_wire_id("alife load");
         // …and re-take them immediately. The generator now holds exactly the
         // ids the save carried and nothing else has minted from it yet, so this
         // is both the earliest and the only collision-free instant to do it.
@@ -472,8 +476,8 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
     // bootstrap-frontier capture; save reloads keep it (§3.3.4 ratchet fix).
     xrr::idspace::peer_on_world_created(loaded_from_save);
     // Sidecar = single source of truth: PeerDb always mirrors the world that
-    // was just created. See XrrNetManager::on_alife_load / bridge contract.
-    mgr->on_alife_load(game_name, loaded_from_save);
+    // was just created. See xrr_level_on_alife_load / bridge contract.
+    xrr_level_on_alife_load(mgr, game_name, loaded_from_save);
 
     // …and only NOW can a save-load's LOAD_LEVEL go out: its gear bundle is
     // minted as it is written, from THIS world's generator, so the ids it hands
@@ -481,7 +485,7 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
     // re-read from that save's sidecar above, which is the data the bundle is
     // built from.
     if (mgr->is_host())
-        mgr->flush_pending_save_load_notify();
+        xrr_level_flush_save_load_notify(mgr);
 }
 
 // Peer-side hard invariant for the alife switch-online path (Stage E of the NPC
@@ -495,7 +499,7 @@ bool xrr_peer_blocks_online(u16 id)
         return false;                          // host / solo — vanilla path untouched
     if (mgr->mirrors().is_mirror(id))          // host-driven mirror creature — allowed online
         return false;
-    if (mgr->is_player_dummy_local(id))        // remote-player avatar proxy — allowed online
+    if (mgr->dummies().is_dummy_local(id))     // remote-player avatar proxy — allowed online
         return false;
     return true;                               // peer's own native creature/squad — block
 }
@@ -503,13 +507,13 @@ bool xrr_peer_blocks_online(u16 id)
 bool xrr_should_hold_load()
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->pending_world_sync())
+    if (!mgr || !xrr_world_entry().pending_world_sync())
         return false;
     if (mgr->world_sync_ready())
     {
         // Full join bulk landed and mirror NPCs have spawned — release the hold
         // and disarm so subsequent frames (and a same-frame re-poll) don't re-hold.
-        mgr->set_pending_world_sync(false);
+        xrr_world_entry().set_pending_world_sync(false);
         // Lift the shroud here, not a tick later in shroud_reconcile: this runs
         // inside the game_loaded() call that goes on to create the prompt, so the
         // player is handed input, damage and sound back in the very same frame.
@@ -522,7 +526,7 @@ bool xrr_should_hold_load()
 void xrr_on_host_save_load(const char* save_name)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr) mgr->on_host_save_load(save_name);
+    if (mgr) xrr_level_on_host_save_load(mgr, save_name);
 }
 
 void xrr_broadcast_game_saved(const char* save_name)
@@ -551,7 +555,7 @@ CEntityAlive* xrr_find_nearest_proxy(const Fvector& pos, float max_dist)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return nullptr;
 
-    const auto& ids = mgr->player_dummy_host_ids();
+    const auto& ids = mgr->dummies().host_ids();
     if (ids.empty()) return nullptr;
 
     CEntityAlive* best = nullptr;
@@ -705,7 +709,7 @@ void xrr_crow_set_rebuild()
     // position (dist 0 < core), so the old position test force-crowed every
     // dummy whenever peers existed. Keeps proxy locomotion + prop contact
     // physics full-rate; their held weapons crow through owner-id membership.
-    for (u32 hid : mgr->player_dummy_host_ids())
+    for (u32 hid : mgr->dummies().host_ids())
         s_crow_set.push_back(static_cast<u16>(hid));
     const u32 n_dummy = static_cast<u32>(s_crow_set.size());  // every member so far is a dummy
 

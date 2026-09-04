@@ -44,7 +44,7 @@ namespace XrrJoinSync
     //   str section, f32 x, f32 y, f32 z, u32 lvid, u16 gvid
     // Empty section + zeros indicates "no shadow possible". Used by both the
     // join bulk (xrr_join_sync.cpp tasks()) and the runtime TASK_UPDATE delta
-    // (xrr_net_manager_send.cpp rpc_get_task) so peer's OnJoinTask /
+    // (xrr_rpc_pda.cpp xrr_pda_send_task_update) so peer's OnJoinTask /
     // OnPlayerTask can spawn an offline anchor for off-level story NPCs that
     // can't exist on peer due to suppressed smart-terrain respawns.
     void write_task_shadow_meta(XrrWriter& w, u32 target_id);

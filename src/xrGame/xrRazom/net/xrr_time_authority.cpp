@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
+#include "xrr_rpc_world.h"   // TIME_SYNC / TIME_ADVANCE_REQUEST senders
 #include "../core/xrr_engine_bridge.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
@@ -80,7 +81,7 @@ bool xrr_time_advance_blocked(u32 days, u32 hours, u32 mins)
         Msg("[xrRazom][time] forwarding blocked jump +%u min to host (reason=%u)",
             total_min, reason);
         if (XrrNetManager* mgr = XrrNetManager::get())
-            mgr->rpc_time_advance_request(u16(total_min), reason);
+            xrr_world_send_time_advance_request(mgr, u16(total_min), reason);
         return true;
     }
 
@@ -117,7 +118,7 @@ void xrr_on_engine_time_advanced()
     if (!xrr_is_host() || !xrr_has_active_peers())
         return;
     if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->rpc_time_changed();
+        xrr_world_send_time_changed(mgr);
 }
 
 bool xrr_time_factor_blocked(float tf)
@@ -146,7 +147,7 @@ void xrr_on_engine_time_factor_changed(float prev)
     if (fsimilar(prev, alife->time_manager().time_factor()))
         return;  // watchdog & restores re-set the same value constantly
     if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->rpc_time_changed();
+        xrr_world_send_time_changed(mgr);
 }
 
 bool xrr_device_time_factor_blocked(float requested)

@@ -6,6 +6,8 @@
 #include "../core/xrr_perf_stats.h"  // dispatch counters
 #include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar
 #include "xrr_perf_probe.h"          // xrr_probe_note_inbound() — per-frame inbound tap
+#include "xrr_host_transition.h"     // CLIENT_READY held through the settle window
+#include "xrr_world_entry.h"         // LOAD_LEVEL held through a peer world build
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_destroyable_sync.h"
 #include "../core/xrr_id_space.h"   // lease grant/refill handlers
@@ -14,6 +16,8 @@
 #include "../sync/xrr_heli_sync.h"
 #include "../sync/xrr_telekinesis_sync.h"
 #include "../sync/xrr_relation_sync.h"
+#include "../sync/xrr_disguise_sync.h"
+#include "../sync/xrr_peer_report.h"
 #include "../sync/xrr_peer_pstor.h"
 #include "../sync/xrr_world_mdata.h"
 #include "../sync/xrr_send_to_peer.h"
@@ -23,7 +27,13 @@
 #include "../sync/xrr_route_sync.h"
 #include "../sync/xrr_encyclopedia_sync.h"
 #include "../sync/xrr_rename_sync.h"
+#include "../sync/xrr_mutant_loot_sync.h"
 #include "../sync/xrr_wounded.h"
+#include "xrr_rpc_npc_trade.h"   // dispatch + ITEM_INTENT sub-ops
+#include "xrr_rpc_player_sync.h" // dispatch + PEER_ANIM / MONEY_TRANSFER senders
+#include "xrr_rpc_join.h"        // dispatch + character select / transition notice / difficulty
+#include "xrr_rpc_pda.h"         // dispatch + task / quest / stat / ranking / pda senders
+#include "xrr_rpc_world.h"       // dispatch + interact / door / time / weather / effector senders
 #include "xrr_net_manager.h"
 #include "ai_space.h"        // ai().get_alife() — join-flow readiness gate
 #include "alife_simulator.h"
@@ -36,22 +46,11 @@
 #include <unordered_map>
 
 // Domain handlers (defined in xrr_rpc_*.cpp)
-bool xrr_dispatch_join_msg        (lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender);
 bool xrr_dispatch_alife_msg       (lua_State* L, XrrMsgType type, XrrReader& rd);
-bool xrr_dispatch_player_sync_msg (lua_State* L, XrrMsgType type, XrrReader& rd,
-                                   HSteamNetConnection sender, const xr_vector<u8>& raw);
-bool xrr_dispatch_world_msg       (lua_State* L, XrrMsgType type, XrrReader& rd,
-                                   HSteamNetConnection sender, const xr_vector<u8>& raw);
-bool xrr_dispatch_pda_msg         (lua_State* L, XrrMsgType type, XrrReader& rd,
-                                   HSteamNetConnection sender);
-bool xrr_dispatch_npc_trade_msg   (lua_State* L, XrrMsgType type, XrrReader& rd,
-                                   HSteamNetConnection sender);
 // ITEM_INTENT per-op handlers (op byte consumed by dispatch_typed below)
 void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_drop  (XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_container_intent  (lua_State* L, u8 op, XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_trader_intent     (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_npc_hit_peer      (lua_State* L, XrrReader& rd);
 void xrr_apply_monster_ability_effect(XrrReader& rd);
 void xrr_handle_monster_control_edge(XrrReader& rd);
@@ -544,8 +543,8 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         // A gift is an avatar → avatar transfer: the real entity moves so the
         // id survives. Must run before the giver's ITEM_INTENT REMOVE — the
         // giver sends this message first, before tearing its copy down (see
-        // send_peer_give_item in xrr_net_manager_send.cpp).
-        const u32 giver_avatar = sender_netid ? mgr->player_dummy_host_id(sender_netid) : 0;
+        // xrr_item_intent_give in xrr_item_intent_send.cpp).
+        const u32 giver_avatar = sender_netid ? mgr->dummies().host_id(sender_netid) : 0;
         const bool host_is_recipient =
             (target_netid == 0 || target_netid == mgr->get_my_snetid());
 
@@ -558,7 +557,7 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         }
         else
         {
-            const u32 rcv_avatar = mgr->player_dummy_host_id(target_netid);
+            const u32 rcv_avatar = mgr->dummies().host_id(target_netid);
             if (rcv_avatar) dst = static_cast<u16>(rcv_avatar);
         }
 
@@ -714,7 +713,7 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     if (type == XrrMsgType::LOAD_LEVEL)
     {
         auto* mgr = XrrNetManager::get();
-        if (mgr && !mgr->is_host() && mgr->boot_in_flight())
+        if (mgr && !mgr->is_host() && xrr_world_entry().boot_in_flight())
         {
             u8 kind = XRR_LOAD_TRANSITION;
             const bool have_kind = xrr_peek_load_level_kind(raw, kind);
@@ -724,13 +723,13 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
             // anything is held, so is everything after it.
             const bool inline_ok = have_kind
                                 && kind == XRR_LOAD_SAVE_LOAD
-                                && mgr->fresh_rejoin_in_flight()
-                                && !mgr->has_deferred_load_level();
+                                && xrr_world_entry().fresh_rejoin_in_flight()
+                                && !xrr_world_entry().has_deferred_load_level();
             if (!inline_ok)
             {
-                mgr->defer_load_level(sender, raw);
+                xrr_world_entry().defer_load_level(sender, raw);
                 Msg("[xrRazom] deferring LOAD_LEVEL (boot in flight) kind=%u fresh_rejoin=%d",
-                    have_kind ? (u32)kind : 0xFFu, (int)mgr->fresh_rejoin_in_flight());
+                    have_kind ? (u32)kind : 0xFFu, (int)xrr_world_entry().fresh_rejoin_in_flight());
                 return;
             }
         }
@@ -743,9 +742,9 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     if (type == XrrMsgType::CLIENT_READY)
     {
         auto* mgr = XrrNetManager::get();
-        if (mgr && mgr->is_host() && mgr->host_broadcast_settling())
+        if (mgr && mgr->host_broadcast_settling())   // already includes is_host
         {
-            mgr->defer_client_ready(sender, raw);
+            xrr_host_transition().defer_client_ready(sender, raw);
             Msg("[xrRazom] HOST: CLIENT_READY deferred (post-transition settle)");
             return;
         }
@@ -826,6 +825,7 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     case XrrMsgType::SLEEP_BEGIN:                 handle_sleep_begin(L, rd); break;
     case XrrMsgType::PEER_TELEPORT_REQUEST:       handle_peer_teleport_request(rd); break;
     case XrrMsgType::TELEPORT_ALL:                handle_teleport_all(rd); break;
+    case XrrMsgType::MUTANT_LOOT:                 xrr_handle_mutant_loot(L, rd, sender); break;
     case XrrMsgType::ACHIEVEMENT_EARNED:          XrrAchievementSync::handle_earned(rd, L, sender); break;
     case XrrMsgType::ROUTE_OPENED:                XrrRouteSync::handle_opened(rd, L, sender); break;
     case XrrMsgType::ENCYCLOPEDIA_UNLOCKED:       XrrEncyclopediaSync::handle_unlocked(rd, L, sender); break;

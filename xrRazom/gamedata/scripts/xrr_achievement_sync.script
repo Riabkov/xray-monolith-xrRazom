@@ -65,10 +65,7 @@ local function apply_local_rewards(name)
     if msg then
         -- Suppress GAME_NEWS auto-broadcast: the originator's vanilla functor
         -- already broadcast it; re-broadcasting echoes a duplicate news line.
-        local mgr = XrrNet()
-        if mgr then mgr:SetNewsBroadcast(false) end
-        news_manager.send_tip(db.actor, msg, nil, name, nil, nil)
-        if mgr then mgr:SetNewsBroadcast(true) end
+        xrr_without_news_broadcast(news_manager.send_tip, db.actor, msg, nil, name, nil, nil)
     end
 
     local entry = game_statistics.actor_achievements[name]
@@ -157,8 +154,8 @@ local function on_actor_achievement_earned(achievement, _)
     if not achievement then return end
     if not (XrrIsHosted() or XrrIsConnected()) then return end
     -- Don't echo a remote apply back onto the wire.
-    if XrrNet() and XrrNet():IsApplyingRemoteAchievement() then return end
-    XrrNet():SendAchievementEarned(tostring(achievement))
+    if XrrPda() and XrrPda():IsApplyingRemoteAchievement() then return end
+    XrrPda():SendAchievementEarned(tostring(achievement))
     log("[xrRazom][achv] forwarded local earn → wire: " .. tostring(achievement))
 end
 

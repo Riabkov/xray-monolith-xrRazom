@@ -76,10 +76,7 @@ end
 
 -- Tip without the GAME_NEWS auto-broadcast: the counterpart shows its own copy.
 local function money_tip(text)
-    local mgr = XrrNet()
-    if mgr then mgr:SetNewsBroadcast(false) end
-    news_manager.send_tip(db.actor, text, nil, "nano", 8000)
-    if mgr then mgr:SetNewsBroadcast(true) end
+    xrr_without_news_broadcast(news_manager.send_tip, db.actor, text, nil, "nano", 8000)
 end
 
 function on_game_start()

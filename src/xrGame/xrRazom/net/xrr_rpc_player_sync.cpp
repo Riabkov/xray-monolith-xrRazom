@@ -2,7 +2,9 @@
 #include "pch_script.h"
 #include "xrr_net_rpc.h"
 #include "xrr_net_manager.h"
+#include "xrr_rpc_player_sync.h"
 #include "../core/xrr_buf.h"
+#include "../player/xrr_player_manager.h"   // peers() scans in the anim and money senders
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../player/xrr_peer_avatar.h"
@@ -65,7 +67,7 @@ static CObject* resolve_dummy_object(XrrNetManager* mgr, u64 sender_netid, const
     // One lookup for both sides: the host registers its proxy as (proxy_id,
     // proxy_id) and the peer's avatar mirror adopts that same id, so
     // the netid→client map is the answer everywhere.
-    const u16 client_id = mgr->player_dummy_client_id(sender_netid);
+    const u16 client_id = mgr->dummies().client_id(sender_netid);
     if (client_id == u16(-1))
     {
         Msg("![xrRazom][player-sync] %s: no avatar for peer=%llu", tag, sender_netid);
@@ -98,7 +100,7 @@ static void finish_player_state(XrrNetManager* mgr, HSteamNetConnection sender,
     // sending now would report empty equipment and wipe the host's PeerDb.
     if (!mgr->is_host() && !xrr_player_sync_state().sent_initial_full_to_host)
     {
-        if (!mgr->has_pending_restore())
+        if (!mgr->pending_restore().has_pending())
         {
             xrr_player_sync_state().sent_initial_full_to_host = true;
             xrr_player_sync_send_full(mgr, /*to_netid (unused on peer)*/ 0);
@@ -251,9 +253,9 @@ static void handle_player_equipped(XrrReader& rd, HSteamNetConnection sender,
 
     // Outfit section retained per netid on every side (host + fan-out
     // receivers) — feeds the party-HUD portrait (GetPeerOutfitAt).
-    mgr->set_player_dummy_armor(sender_netid, armor.c_str());
+    mgr->dummies().set_armor(sender_netid, armor.c_str());
 
-    u16 client_id = mgr->player_dummy_client_id(sender_netid);
+    u16 client_id = mgr->dummies().client_id(sender_netid);
     if (client_id != u16(-1))
     {
         if (CObject* obj = Level().Objects.net_Find(client_id))
@@ -506,7 +508,7 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
     const u16 item_id = (shared_id <= 0xFFFFu) ? static_cast<u16>(shared_id) : u16(-1);
 
     const u64 netid     = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 avatar_h  = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 avatar_h  = netid ? mgr->dummies().host_id(netid) : 0;
     const u16 avatar_id = avatar_h ? static_cast<u16>(avatar_h) : u16(-1);
 
     // ── Arm 1: transfer the avatar-held entity out ──────────────────────────
@@ -578,7 +580,7 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     xrr_copy_strview(sec_buf, section_sv);
 
     const u64 netid    = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 avatar_h = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 avatar_h = netid ? mgr->dummies().host_id(netid) : 0;
 
     if (shared_id == 0 || shared_id > 0xFFFFu)
     {
@@ -769,7 +771,7 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
     // inventory. u16(-1) when the peer has no live avatar (pre-CLIENT_READY)
     // — the entity half is then simply skipped.
     const u64 sender_netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 avatar_host  = sender_netid ? mgr->player_dummy_host_id(sender_netid) : 0;
+    const u32 avatar_host  = sender_netid ? mgr->dummies().host_id(sender_netid) : 0;
     const u16 avatar_id    = avatar_host ? static_cast<u16>(avatar_host) : u16(-1);
     const u16 item_id      = (pid <= 0xFFFFu) ? static_cast<u16>(pid) : u16(-1);
 
@@ -942,6 +944,71 @@ static void handle_player_quickslots(XrrReader& rd, HSteamNetConnection sender)
 
 // ── PEER_ANIM ────────────────────────────────────────────────────────────────
 
+// The recipient set of a host fan-out, asked as a question: is there anyone
+// past the join gate? Same peers send_rpc_all would pick.
+static bool any_ready_peer(XrrNetManager* mgr)
+{
+    XrrPlayerManager* players = mgr->get_player_manager();
+    for (const auto& p : players->peers())
+        if (players->is_ready(p.netid)) return true;
+    return false;
+}
+
+static void send_peer_anim(XrrNetManager* mgr, pcstr motion, u8 flags, float duration,
+                           pcstr sound, pcstr item_section)
+{
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    w.w_str(motion);
+    w.w_u8(flags);
+    w.w_f32(duration);
+    w.w_str(sound ? sound : "");
+    w.w_str(item_section ? item_section : "");
+
+    // One-way channel with no ack: without this line a gesture that never shows
+    // up on the other machine cannot be told from one that was never sent.
+    const char* drop = mgr->is_host()
+        ? (any_ready_peer(mgr)             ? "" : " [DROPPED: no ready peer]")
+        : (mgr->is_connected_to_host()     ? "" : " [DROPPED: not connected]");
+    Msg("%s[xrRazom][peer-anim] send '%s' flags=0x%02X dur=%.2f item='%s' snd='%s'%s",
+        drop[0] ? "!" : "", motion ? motion : "", (u32)flags, duration,
+        item_section ? item_section : "", sound ? sound : "", drop);
+
+    mgr->send_up_or_fanout(XrrMsgType::PEER_ANIM, w.buf);
+}
+
+void xrr_player_send_anim(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u, duration, sound, "");
+}
+
+void xrr_player_send_anim_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u, duration, sound, item);
+}
+
+// Flag 0x10: the clip is authored full-body but must play as a torso-only
+// overlay (play_use_anim would otherwise route it to the full-body override,
+// freezing the legs). For stock stalker_animation.omf consumable clips —
+// currently the stoya_kurit_in2 smoking drag.
+void xrr_player_send_anim_torso_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u | 0x10u, duration, sound, item);
+}
+
+void xrr_player_send_anim_loop_item(XrrNetManager* mgr, pcstr motion, float duration, pcstr sound, pcstr item)
+{
+    send_peer_anim(mgr, motion, 0x01u | 0x02u | 0x04u, duration, sound, item);
+}
+
+// Flag 0x08: abort whatever gesture this player's avatar is holding and drop
+// its prop, ahead of the deadline. For gestures that end on an event rather
+// than a timer — a rescue hold the player breaks early.
+void xrr_player_send_anim_cancel(XrrNetManager* mgr)
+{
+    send_peer_anim(mgr, "", 0x08u, 0.f, "", "");
+}
+
 static void handle_peer_anim(lua_State* L, XrrReader& rd, HSteamNetConnection sender,
                              const xr_vector<u8>& raw)
 {
@@ -1044,8 +1111,64 @@ static void handle_peer_push(XrrReader& rd)
 
 // ── MONEY_TRANSFER ───────────────────────────────────────────────────────────
 // Receive/relay/refund half — sender already clamped and deducted (see
-// send_money_transfer). Host credits its own actor when it's the target,
-// else relays; a missing target gets amount back as kind=refund.
+// xrr_player_send_money_transfer). Host credits its own actor when it's the
+// target, else relays; a missing target gets amount back as kind=refund.
+
+u32 xrr_player_send_money_transfer(XrrNetManager* mgr, u64 target_netid, u32 amount)
+{
+    if (!mgr->is_session_active() || !g_pGameLevel) return 0;
+    if (amount == 0) return 0;
+
+    CActor* actor = smart_cast<CActor*>(Level().CurrentEntity());
+    if (!actor) return 0;
+
+    const u32 have = actor->get_money();
+    if (have == 0) return 0;
+    if (amount > have) amount = have;   // overdraft sends everything
+
+    if (mgr->is_host())
+    {
+        // No refund leg exists for the host's own sends — verify the target's
+        // connection BEFORE deducting.
+        if (target_netid == 0 || target_netid == mgr->get_my_snetid())
+        {
+            Msg("![xrRazom][money] host send-to-self ignored");
+            return 0;
+        }
+        const XrrPlayerManager::PeerInfo* target = nullptr;
+        for (const auto& p : mgr->get_player_manager()->peers())
+            if (p.netid == target_netid) { target = &p; break; }
+        if (!target)
+        {
+            Msg("![xrRazom][money] send: peer %llu not connected — nothing sent", target_netid);
+            return 0;
+        }
+
+        actor->set_money(have - amount, true);
+
+        XrrWriter w;
+        w.w_u8(XRR_MONEY_SEND);
+        w.w_u64(0);                 // sender_netid: 0 = host
+        w.w_u64(target_netid);
+        w.w_str(mgr->get_nickname());
+        w.w_u32(amount);
+        mgr->send_rpc_to_conn(target->conn, XrrMsgType::MONEY_TRANSFER, w.buf);
+        Msg("[xrRazom][money] sent %u to peer %llu (host sender)", amount, target_netid);
+        return amount;
+    }
+
+    actor->set_money(have - amount, true);
+
+    XrrWriter w;
+    w.w_u8(XRR_MONEY_SEND);
+    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(target_netid);
+    w.w_str(mgr->get_nickname());
+    w.w_u32(amount);
+    mgr->send_to_host_reliable(XrrMsgType::MONEY_TRANSFER, w.buf);
+    Msg("[xrRazom][money] sent %u to %llu (via host)", amount, target_netid);
+    return amount;
+}
 
 static void credit_local_actor_money(u32 amount)
 {
@@ -1164,6 +1287,26 @@ static void handle_actor_shots(XrrReader& rd, HSteamNetConnection sender,
 }
 
 // ── WPN_STATE_EDGE ───────────────────────────────────────────────────────────
+
+// Engine-bridge sender for the weapon-state edge. Caller (CWeapon::SwitchState)
+// already applied the ParentIsLocalActor + active-item + allowlist gate; this just
+// wraps wire + routing. Reliable + ordered on the same channel PLAYER_EQUIPPED
+// rides, so the equip and its state edge can't reorder.
+void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
+                                      u8 ammo_elapsed, u8 set_next)
+{
+    auto* mgr = XrrNetManager::get();
+    if (!mgr || !mgr->is_session_active()) return;
+
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    w.w_u8(S);
+    w.w_u8(sub_state);
+    w.w_u8(ammo_type);
+    w.w_u8(ammo_elapsed);
+    w.w_u8(set_next);
+    mgr->send_up_or_fanout(XrrMsgType::WPN_STATE_EDGE, w.buf);
+}
 // Consolidated state edge for the player's held item: one reliable ordered
 // SwitchState transition (CWeapon reload/GL-toggle/bore, or CMissile throw).
 // ammo_type/ammo_elapsed/set_next travel for wire fidelity but aren't applied.

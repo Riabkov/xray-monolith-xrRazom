@@ -9,9 +9,15 @@ struct RemovedDummy { u32 host_id{ 0 }; u16 client_id{ u16(-1) }; };
 
 class XrrPlayerDummyRegistry
 {
-public:
+    // A dummy's arrival and departure also drive the mirror registry, its map
+    // marker and the wounded set — only XrrNetManager::register_player_dummy /
+    // release_player_dummy do all of that. Private so no holder of the registry
+    // can write it directly and skip the rest.
+    friend class XrrNetManager;
     void    add(u64 peer_netid, u32 host_id, u16 client_id);
     RemovedDummy remove(u64 peer_netid);
+
+public:
     void    clear();
 
     bool    is_dummy(u32 host_id)    const { return m_host_ids.count(host_id) > 0; }

@@ -298,7 +298,7 @@
     <ClCompile Include="net\xrr_net_init.cpp" />
     <ClCompile Include="net\xrr_link.cpp" />
     <ClCompile Include="net\xrr_net_manager.cpp" />
-    <ClCompile Include="net\xrr_net_manager_send.cpp" />
+    <ClCompile Include="net\xrr_item_intent_send.cpp" />
     <ClCompile Include="net\xrr_net_rpc.cpp" />
     <ClCompile Include="net\xrr_perf_probe.cpp" />
     <ClCompile Include="net\xrr_net_send_level.cpp" />
@@ -317,7 +317,15 @@
     <ClCompile Include="net\xrr_steam.cpp" />
     <ClCompile Include="net\xrr_transport.cpp" />
     <ClInclude Include="net\xrr_link.h" />
+    <ClInclude Include="net\xrr_item_intent_send.h" />
+    <ClInclude Include="net\xrr_rpc_join.h" />
+    <ClInclude Include="net\xrr_rpc_npc_trade.h" />
+    <ClInclude Include="net\xrr_rpc_pda.h" />
+    <ClInclude Include="net\xrr_rpc_player_sync.h" />
+    <ClInclude Include="net\xrr_rpc_world.h" />
     <ClInclude Include="net\xrr_host_transition.h" />
+    <ClInclude Include="net\xrr_net_level_change.h" />
+    <ClInclude Include="net\xrr_world_entry.h" />
     <ClInclude Include="net\xrr_info_filter.h" />
     <ClInclude Include="net\xrr_net_handshake.h" />
     <ClInclude Include="net\xrr_net_health.h" />
@@ -355,6 +363,7 @@
     <ClCompile Include="player\xrr_peer_db.cpp" />
     <ClCompile Include="player\xrr_pending_restore.cpp" />
     <ClCompile Include="player\xrr_player_dummy_registry.cpp" />
+    <ClInclude Include="player\xrr_peer_proxy.h" />
     <ClInclude Include="player\xrr_peer_data.h" />
     <ClInclude Include="player\xrr_peer_db.h" />
     <ClInclude Include="player\xrr_pending_restore.h" />
@@ -387,7 +396,10 @@
     <ClCompile Include="sync\xrr_physics_sync.cpp" />
     <ClCompile Include="sync\xrr_corpse_sync.cpp" />
     <ClCompile Include="sync\xrr_telekinesis_sync.cpp" />
+    <ClCompile Include="sync\xrr_disguise_sync.cpp" />
+    <ClCompile Include="sync\xrr_peer_report.cpp" />
     <ClCompile Include="sync\xrr_relation_sync.cpp" />
+    <ClCompile Include="sync\xrr_mutant_loot_sync.cpp" />
     <ClCompile Include="sync\xrr_teleport_sync.cpp" />
     <ClCompile Include="sync\xrr_artifact_sync.cpp" />
     <ClCompile Include="sync\xrr_news_i18n.cpp" />
@@ -433,7 +445,11 @@
     <ClInclude Include="sync\xrr_physics_sync.h" />
     <ClInclude Include="sync\xrr_corpse_sync.h" />
     <ClInclude Include="sync\xrr_telekinesis_sync.h" />
+    <ClInclude Include="sync\xrr_disguise_sync.h" />
+    <ClInclude Include="sync\xrr_peer_report.h" />
     <ClInclude Include="sync\xrr_relation_sync.h" />
+    <ClInclude Include="sync\xrr_alife_send.h" />
+    <ClInclude Include="sync\xrr_mutant_loot_sync.h" />
     <ClInclude Include="sync\xrr_teleport_sync.h" />
     <ClInclude Include="sync\xrr_artifact_sync.h" />
     <ClInclude Include="sync\xrr_news_i18n.h" />

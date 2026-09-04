@@ -324,9 +324,9 @@ function on_game_start()
         local now = time_global()
         if now - _ranking_last_request < RANKING_COOLDOWN_MS then return end
         _ranking_last_request = now
-        local a = XrrAlife()
-        if a and db.actor then
-            a:SendRankingRequest(db.actor:character_rank())
+        local xpda = XrrPda()   -- not `pda`: this file patches the vanilla pda module
+        if xpda and db.actor then
+            xpda:SendRankingRequest(db.actor:character_rank())
         end
     end
 
@@ -455,10 +455,10 @@ function on_game_start()
             if not XrrIsHost() then return end
             local info = se_load_var(pda_id, nil, "info")
             if not info then return end
-            local a = XrrAlife()
-            if not a then return end
+            local xpda = XrrPda()
+            if not xpda then return end
             local blob = pack_pda_info(pda_id, info)
-            a:SendPdaInfo(blob, #blob)
+            xpda:SendPdaInfo(blob, #blob)
             _pda_cache[pda_id] = info
         end
     end
@@ -514,8 +514,8 @@ function on_game_start()
                       .. "\\n%c[default]\\n%c[160,100,100,200]"
                       .. game.translate_string("st_stash_of") .. " "
                       .. (self.contact and self.contact.name or "")
-            local a = XrrAlife()
-            if a then a:SendPdaStashReveal(msg.stash, spot_type, hint) end
+            local xpda = XrrPda()
+            if xpda then xpda:SendPdaStashReveal(msg.stash, spot_type, hint) end
         end
     end
 end
@@ -590,8 +590,8 @@ function on_ranking_request(conn, actor_rank)
     end
 
     local blob = pack_ranking_response(place, entries)
-    local a = XrrAlife()
-    if a then a:SendRankingResponse(conn, blob, #blob) end
+    local xpda = XrrPda()
+    if xpda then xpda:SendRankingResponse(conn, blob, #blob) end
 end
 
 function on_ranking_response(blob)
@@ -633,10 +633,8 @@ function on_pda_stash_reveal(box_id, spot_type, hint)
     end
     if not (spot_type and spot_type ~= "") then spot_type = "treasure" end
     -- Suppress the GAME_NEWS echo: the initiating peer already showed the news.
-    local mgr = XrrNet()
-    if mgr then mgr:SetNewsBroadcast(false) end
-    local ret = treasure_manager.set_random_stash(spot_type, hint, nil, box_id)
-    if mgr then mgr:SetNewsBroadcast(true) end
+    local ret = xrr_without_news_broadcast(treasure_manager.set_random_stash,
+                                           spot_type, hint, nil, box_id)
     log("[xrRazom][PDA] stash reveal: box=" .. tostring(box_id)
         .. " spot=" .. tostring(spot_type)
         .. " content=" .. (ret and "assigned" or "EMPTY"))

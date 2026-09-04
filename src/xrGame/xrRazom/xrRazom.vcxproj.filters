@@ -68,7 +68,7 @@
     <ClCompile Include="net\xrr_net_manager.cpp">
       <Filter>net</Filter>
     </ClCompile>
-    <ClCompile Include="net\xrr_net_manager_send.cpp">
+    <ClCompile Include="net\xrr_item_intent_send.cpp">
       <Filter>net</Filter>
     </ClCompile>
     <ClCompile Include="net\xrr_net_rpc.cpp">
@@ -134,6 +134,12 @@
     <ClInclude Include="net\xrr_host_transition.h">
       <Filter>net</Filter>
     </ClInclude>
+    <ClInclude Include="net\xrr_net_level_change.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_world_entry.h">
+      <Filter>net</Filter>
+    </ClInclude>
     <ClInclude Include="net\xrr_info_filter.h">
       <Filter>net</Filter>
     </ClInclude>
@@ -150,6 +156,24 @@
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_net_rpc.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_item_intent_send.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_rpc_join.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_rpc_npc_trade.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_rpc_pda.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_rpc_player_sync.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_rpc_world.h">
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_perf_probe.h">
@@ -218,6 +242,9 @@
     <ClCompile Include="player\xrr_peer_proxy.cpp">
       <Filter>player</Filter>
     </ClCompile>
+    <ClInclude Include="player\xrr_peer_proxy.h">
+      <Filter>player</Filter>
+    </ClInclude>
     <ClCompile Include="player\xrr_peer_db.cpp">
       <Filter>player</Filter>
     </ClCompile>
@@ -355,7 +382,16 @@
     <ClCompile Include="sync\xrr_encyclopedia_sync.cpp">
       <Filter>sync</Filter>
     </ClCompile>
+    <ClCompile Include="sync\xrr_disguise_sync.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
+    <ClCompile Include="sync\xrr_peer_report.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
     <ClCompile Include="sync\xrr_relation_sync.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
+    <ClCompile Include="sync\xrr_mutant_loot_sync.cpp">
       <Filter>sync</Filter>
     </ClCompile>
     <ClCompile Include="sync\xrr_teleport_sync.cpp">
@@ -436,7 +472,19 @@
     <ClInclude Include="sync\xrr_route_sync.h">
       <Filter>sync</Filter>
     </ClInclude>
+    <ClInclude Include="sync\xrr_disguise_sync.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_peer_report.h">
+      <Filter>sync</Filter>
+    </ClInclude>
     <ClInclude Include="sync\xrr_relation_sync.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_alife_send.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_mutant_loot_sync.h">
       <Filter>sync</Filter>
     </ClInclude>
     <ClInclude Include="sync\xrr_teleport_sync.h">

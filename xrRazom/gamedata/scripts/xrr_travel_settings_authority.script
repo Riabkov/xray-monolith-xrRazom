@@ -44,18 +44,18 @@ end
 -- appended without re-running init_opt_coder, so ui_options.get cannot reach
 -- them — push them by cvar name. Read back by xrr_group_action.
 local function push_session_rules()
-    local net = XrrNet()
+    local mcm = XrrMcm()
     local r = tonumber(get_console_cmd(0, "xrr_gather_radius"))
-    if r then net:McmAuthoritySetNumber(PREFIX .. "xrrazom/xrr_session/gather_radius", r) end
-    net:McmAuthoritySetBool(PREFIX .. "xrrazom/xrr_session/party_fast_travel",
-                            get_console_cmd(1, "xrr_party_fast_travel") and true or false)
+    if r then mcm:AuthoritySetNumber(PREFIX .. "xrrazom/xrr_session/gather_radius", r) end
+    mcm:AuthoritySetBool(PREFIX .. "xrrazom/xrr_session/party_fast_travel",
+                         get_console_cmd(1, "xrr_party_fast_travel") and true or false)
 end
 
 -- Cheap: 16 pushes, C++ no-ops unchanged values before flushing a delta.
 local function collect()
     for _, path in ipairs(DECLARED) do push(path) end
     push_session_rules()
-    XrrNet():McmAuthorityFlush()
+    XrrMcm():AuthorityFlush()
 end
 
 -- on_option_change carries no argument, so an unrelated Apply (video, sound,

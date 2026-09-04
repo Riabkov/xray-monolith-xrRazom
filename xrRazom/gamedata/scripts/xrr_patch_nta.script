@@ -44,10 +44,10 @@ local TP_NO_DIR = 1.0e10
 -- origin_obj (0 = whole level), so a far-away teammate is not dragged along.
 local function party_teleport(dest, origin_obj)
     if not origin_obj then return end
-    if XrrIsHosted() and XrrNet() and get_console_cmd(1, "xrr_sync_teleport") then
+    if XrrIsHosted() and XrrPlayers() and get_console_cmd(1, "xrr_sync_teleport") then
         local o = origin_obj:position()
-        XrrNet():SendTeleportAll(dest.x, dest.y, dest.z, TP_NO_DIR,
-                                 o.x, o.y, o.z, origin_obj:game_vertex_id())
+        XrrPlayers():SendTeleportAll(dest.x, dest.y, dest.z, TP_NO_DIR,
+                                     o.x, o.y, o.z, origin_obj:game_vertex_id())
     elseif db.actor and origin_obj:id() == db.actor:id() then
         nta_utils.teleport_visual()
         db.actor:set_actor_position(dest)

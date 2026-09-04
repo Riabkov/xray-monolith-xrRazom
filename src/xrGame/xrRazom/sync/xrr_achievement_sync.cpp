@@ -7,22 +7,23 @@
 #include "../core/xrr_lua_call.h"
 #include "xrr_lua_string_list.h"
 
+// Reflexive-broadcast guard, mirroring xrr_rpc_join.cpp's. Set around the Lua
+// apply so the actor_on_achievement_earned hook fired from inside the apply
+// path doesn't re-send back onto the wire. Entered and left inside one
+// main-tick dispatch, so a plain file-static bool suffices.
+static bool s_applying_remote_achievement = false;
+
+namespace XrrAchievementSync
+{
+    bool applying_remote() { return s_applying_remote_achievement; }
+}
+
 namespace
 {
-    // RAII guard mirroring InfoPortionApplyScope in xrr_rpc_join.cpp.  Set
-    // around the Lua apply call so the actor_on_achievement_earned hook
-    // fired from inside the apply path doesn't re-send back onto the wire.
     struct AchievementApplyScope
     {
-        XrrNetManager* mgr;
-        explicit AchievementApplyScope(XrrNetManager* m) : mgr(m)
-        {
-            if (mgr) mgr->m_applying_remote_achievement = true;
-        }
-        ~AchievementApplyScope()
-        {
-            if (mgr) mgr->m_applying_remote_achievement = false;
-        }
+        AchievementApplyScope()  { s_applying_remote_achievement = true; }
+        ~AchievementApplyScope() { s_applying_remote_achievement = false; }
     };
 }
 
@@ -47,6 +48,16 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
         Msg("[xrRazom] OnAchievementBulk: applied %u names", count);
 }
 
+void send_earned(XrrNetManager* mgr, pcstr name, HSteamNetConnection originator)
+{
+    if (s_applying_remote_achievement) return;  // reflexive guard
+    if (!name || !*name) return;
+    XrrWriter w;
+    w.w_u16(1);
+    w.w_str(name);
+    mgr->route_any_to_any(XrrMsgType::ACHIEVEMENT_EARNED, w.buf, originator);
+}
+
 void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
 {
     auto* mgr = XrrNetManager::get();
@@ -60,7 +71,7 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
     names.reserve(count);
 
     {
-        AchievementApplyScope scope(mgr);
+        AchievementApplyScope scope;
         for (u16 i = 0; i < count && rd.good(); ++i)
         {
             XrrStrView name = rd.r_str();
@@ -84,7 +95,7 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         {
             char buf[256];
             xrr_copy_strview(buf, n);
-            mgr->rpc_achievement_earned(buf, sender);
+            send_earned(mgr, buf, sender);
         }
     }
 

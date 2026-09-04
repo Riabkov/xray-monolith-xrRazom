@@ -3,6 +3,7 @@
 #include "xrr_ai_broadcast.h"
 #include "xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
+#include "../sync/xrr_alife_send.h"   // ALIFE_NPC_WEAPON_CHANGE send
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"   // xrr_send_monster_control_edge
@@ -514,7 +515,7 @@ void XrrAiBroadcast::backfill_alive_npcs(XrrNetManager* mgr)
     {
         CObject* obj = list.o_get_by_iterator(i);
         if (!obj || !obj->Local()) continue;
-        if (mgr->is_player_dummy_local(static_cast<u16>(obj->ID()))) continue;
+        if (mgr->dummies().is_dummy_local(static_cast<u16>(obj->ID()))) continue;
         if (!smart_cast<CAI_Stalker*>(obj) && !smart_cast<CBaseMonster*>(obj))
             continue;
         NpcClass& nc = m_alive_npcs[static_cast<u32>(obj->ID())];
@@ -638,7 +639,7 @@ void xrr_on_weapon_shot(CGameObject* parent)
     // Host-owned NPC stalker → NPC_SHOTS (host-only, needs a peer to send to).
     if (!mgr->is_host() || !mgr->has_active_peers()) return;
     if (!smart_cast<CAI_Stalker*>(parent)) return;          // monsters don't fire guns
-    if (mgr->is_player_dummy_local(static_cast<u16>(parent->ID()))) return;  // proxy replay
+    if (mgr->dummies().is_dummy_local(static_cast<u16>(parent->ID()))) return;  // proxy replay
 
     mgr->ai_broadcast().note_npc_shot(parent->ID());
 }
@@ -976,7 +977,7 @@ void XrrAiBroadcast::extract_and_dispatch_global(XrrNetManager* mgr, u32 host_id
         // "", matches the baseline, and still sends nothing.
         if (xr_strcmp(cur.weapon_section, prev.last_weapon_section.c_str()) != 0)
         {
-            mgr->send_npc_weapon_change(host_id, cur.weapon_section, cur.slot);
+            xrr_alife_send_npc_weapon_change(mgr, host_id, cur.weapon_section, cur.slot);
             prev.last_weapon_section = cur.weapon_section;
         }
 
@@ -1050,7 +1051,7 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     for (const auto& p : pm->peers())
     {
         if (!pm->is_ready(p.netid)) continue;
-        const u32 hid = mgr->player_dummy_host_id(p.netid);
+        const u32 hid = mgr->dummies().host_id(p.netid);
         if (hid == 0) continue;                                // proxy not registered yet
         CObject* dummy = Level().Objects.net_Find(static_cast<u16>(hid));
         if (!dummy) continue;
@@ -1101,7 +1102,7 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         CObject* obj = Level().Objects.net_Find(static_cast<u16>(host_id));
         if (!obj) { to_prune.push_back(host_id); continue; }
         if (!obj->Local()) continue;
-        if (mgr->is_player_dummy_local(static_cast<u16>(host_id))) continue;
+        if (mgr->dummies().is_dummy_local(static_cast<u16>(host_id))) continue;
 
         if (!nc.classified || nc.obj != obj)
             classify_npc(obj, nc);

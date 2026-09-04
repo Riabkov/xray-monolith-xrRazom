@@ -339,8 +339,8 @@ void xrr_note_translation(const shared_str& str_id, const shared_str& value)
 {
     // Record while HOSTING, peers or not: spots/news composed before the first
     // peer joins still need their pieces journaled for the join-bulk capture.
-    // (No news_broadcast gate either — that flag toggles during suppress
-    // windows, and recording is side-effect free.)
+    // (No suppress-scope gate either — that only silences the broadcast, and
+    // recording is side-effect free.)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host() || !mgr->is_session_active())
         return;

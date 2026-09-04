@@ -32,7 +32,7 @@
 #include "../sync/xrr_mirror_map.h"
 #include "../core/xrr_perf_stats.h"
 #include "../sync/xrr_physics_sync.h"
-#include "../sync/xrr_relation_sync.h"  // xrr_apply_disguise_community
+#include "../sync/xrr_disguise_sync.h"  // xrr_apply_disguise_community
 #include "../net/xrr_net_manager.h"
 #include "../../xrphysics/PhysicsShell.h"
 #include "../../xrServerEntities/PHSynchronize.h"
@@ -142,7 +142,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
             // Wave 5 stages 2 + 3: every mirror takes the host's id, so one
             // creature reads as the same number on every machine. Avatars joined
             // in stage 3, once the host's own actor stopped riding the wire as
-            // the relative id 0 (see XrrNetManager::host_actor_wire_id).
+            // the relative id 0 (see player/xrr_peer_proxy.h).
             //
             // Probing first is mandatory, not defensive: PerformIDgen on a taken
             // id is an R_ASSERT CTD, not a failure code. xrr_adopt_host_id owns
@@ -181,7 +181,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
             // after spawn_item/register_object, not via CALifeSimulatorBase::create
             // — so it touches only the save path, never runtime alife control.
             // (Replaced the old deferred stale-mirror collect/release machinery;
-            // host proxies use the same flag in xrr_peer_proxy::spawn_peer_proxy.)
+            // host proxies use the same flag in xrr_proxy_spawn.)
             if (auto* ao = smart_cast<CSE_ALifeObject*>(se))
                 ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 
@@ -196,7 +196,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
             // CInventoryOwner::load (called during net_Spawn) reassigns
             // m_game_name = TranslateName(m_character_name_str.c_str()), which
             // clobbers a m_character_name-only assignment with TranslateName("").
-            // Match spawn_peer_proxy's pattern: raw key in *_str, translated in
+            // Match xrr_proxy_spawn's pattern: raw key in *_str, translated in
             // the display field.
             if (!entry.char_name.empty())
             {
@@ -537,7 +537,7 @@ void MirrorRegistry::drain_pending_mirror_setups()
                     {
                         // Move to the corpse set BEFORE Die so the death
                         // callback path (xrr_on_entity_die peer path →
-                        // rpc_peer_npc_killed) doesn't echo back. The id stays
+                        // PEER_NPC_KILLED) doesn't echo back. The id stays
                         // registered for corpse container sync.
                         move_to_dead(entry.client_id);
                         ea->Die(ea);
@@ -582,7 +582,7 @@ void MirrorRegistry::drain_pending_mirror_setups()
             {
                 if (XrrNetManager* mgr = XrrNetManager::get())
                 {
-                    const xr_string comm = mgr->player_dummy_community(entry.netid);
+                    const xr_string comm = mgr->dummies().community(entry.netid);
                     if (!comm.empty())
                         xrr_apply_disguise_community(entry.client_id, comm.c_str());
                 }

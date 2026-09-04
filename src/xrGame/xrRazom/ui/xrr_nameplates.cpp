@@ -94,7 +94,7 @@ void xrr_render_nameplates()
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    const auto& dummies = mgr->player_dummy_netid_to_client();
+    const auto& dummies = mgr->dummies().netid_to_client();
     if (dummies.empty()) return;
 
     if (!s_show_names.load(std::memory_order_relaxed)) return;

@@ -12,7 +12,7 @@
 // the vanilla txr_routes path.  Loop-freedom is structural — the Lua apply
 // callbacks call the SAVED original open_route, never the wrapped one, so an
 // applied route never re-enters the outbound wrapper.  Host fan-out for peer-
-// originated routes is done explicitly below (rpc_route_opened with sender).
+// originated routes is done explicitly below (send_opened with sender).
 
 namespace XrrRouteSync
 {
@@ -91,6 +91,16 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
             opened ? 1 : 0, count);
 }
 
+void send_opened(XrrNetManager* mgr, pcstr map1, pcstr map2, HSteamNetConnection originator)
+{
+    if (!map1 || !*map1 || !map2 || !*map2) return;
+    XrrWriter w;
+    w.w_u16(1);          // count
+    w.w_str(map1);
+    w.w_str(map2);
+    mgr->route_any_to_any(XrrMsgType::ROUTE_OPENED, w.buf, originator);
+}
+
 void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
 {
     auto* mgr = XrrNetManager::get();
@@ -124,7 +134,7 @@ void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
             char a[64], b[64];
             xrr_copy_strview(a, pr.a);
             xrr_copy_strview(b, pr.b);
-            mgr->rpc_route_opened(a, b, sender);
+            send_opened(mgr, a, b, sender);
         }
     }
 

@@ -56,3 +56,8 @@ private:
 // letting callers that also need the netid distinguish.
 PeerPlayerData* xrr_peer_data_for_conn(XrrNetManager* mgr, HSteamNetConnection conn,
                                        u64* out_netid = nullptr);
+
+// The same scaffold keyed by a proxy's host-side object id instead of a
+// connection: proxy → netid → nickname → PeerPlayerData. Host-only; nullptr off
+// host, for an unmapped proxy, or with no PeerDb record.
+PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id);

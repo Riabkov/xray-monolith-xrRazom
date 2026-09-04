@@ -1664,10 +1664,7 @@ function apply()
         end
         -- News pops are generated locally on every process from synced task state,
         -- so broadcasting them as GAME_NEWS too would double-notify the peer.
-        local mgr = XrrNet()
-        if mgr then mgr:SetNewsBroadcast(false) end
-        without_dialog_sham(_orig_nm_send_task, actor, type, tsk)
-        if mgr then mgr:SetNewsBroadcast(true) end
+        xrr_without_news_broadcast(without_dialog_sham, _orig_nm_send_task, actor, type, tsk)
     end
 
     -- The other three is_talking()-branching news helpers reachable from a task's

@@ -16,6 +16,7 @@
 #include "InventoryOwner.h"
 #include "entity_alive.h"
 #include "../player/xrr_player_manager.h"
+#include "xrr_rpc_npc_trade.h"
 
 // ── Container sync handlers ──────────────────────────────────────────────────
 
@@ -27,7 +28,7 @@ static u16 sender_avatar_id(XrrNetManager* mgr, HSteamNetConnection sender)
 {
     if (!mgr || !mgr->is_host()) return u16(-1);
     const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 hid   = netid ? mgr->dummies().host_id(netid) : 0;
     return hid ? static_cast<u16>(hid) : u16(-1);
 }
 
@@ -162,7 +163,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         auto* mgr = XrrNetManager::get();
         if (!mgr || !mgr->is_host()) return;
         const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-        const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+        const u32 hid   = netid ? mgr->dummies().host_id(netid) : 0;
         xrr_host_container_disassemble(L, sender, kind, static_cast<u16>(cont_id),
                                        item_id, sec, tool,
                                        hid ? static_cast<u16>(hid) : u16(-1));
@@ -185,7 +186,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
     // peer whose intent this is (u16(-1) = not materialised yet — a PUT still
     // degrades inside the apply; a TAKE refuses).
     const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u32 hid   = netid ? mgr->player_dummy_host_id(netid) : 0;
+    const u32 hid   = netid ? mgr->dummies().host_id(netid) : 0;
     const u16 taker_avatar_id = hid ? static_cast<u16>(hid) : u16(-1);
 
     if (op == XRR_INTENT_TAKE)
@@ -254,7 +255,7 @@ static bool host_can_peer_interact(lua_State* L, u32 npc_host_id,
     if (mgr)
     {
         u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-        u32 proxy_hid = (netid != 0) ? mgr->player_dummy_host_id(netid) : 0;
+        u32 proxy_hid = (netid != 0) ? mgr->dummies().host_id(netid) : 0;
         if (proxy_hid != 0)
         {
             CObject*      proxy_obj = Level().Objects.net_Find(static_cast<u16>(proxy_hid));
@@ -367,7 +368,7 @@ static void handle_npc_lock(lua_State* L, XrrReader& rd, HSteamNetConnection sen
             // as the actor — sound replication carries it back. Nobody pressed
             // use for a trade request, so it stays silent.
             const u64 netid     = mgr->get_player_manager()->netid_by_conn(sender);
-            const u32 proxy_hid = (netid != 0) ? mgr->player_dummy_host_id(netid) : 0;
+            const u32 proxy_hid = (netid != 0) ? mgr->dummies().host_id(netid) : 0;
             if (proxy_hid != 0 && purpose == XRR_LOCK_TALK)
             {
                 lua_pushnumber(L, npc_host_id);
@@ -609,99 +610,6 @@ void xrr_handle_trader_intent(u8 op, XrrReader& rd, HSteamNetConnection sender)
         xrr_host_process_sell(npc_host_id, snap, sender, avatar);
 }
 
-// ── MUTANT_LOOT — host-authoritative mutant-corpse loot ──────────────────────
-// Wire spec in xrr_net_rpc.h. Host logic lives in Lua (xrr_net_server.script:
-// OnMutantLootRequest/OnMutantLootClose — it drives vanilla ui_mutant_loot
-// state); peer logic in xrr_net_client/xrr_patch_client. This handler only
-// marshals ids (host↔local mapping, same policy as container sync) and the
-// pstor loot-table blob.
-static void handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
-{
-    const u8 sub = rd.r_u8();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    switch (sub)
-    {
-    case XRR_MLOOT_REQUEST:   // host: take lock + roll, reply STATE to sender
-    {
-        if (!mgr->is_host()) return;
-        const u16 host_id = rd.r_u16();
-        const u64 netid   = mgr->get_player_manager()->netid_by_conn(sender);
-
-        lua_getglobal(L, "OnMutantLootRequest");
-        if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return; }
-        lua_pushnumber(L, host_id);
-        xrr_lua_push_u64_str(L, netid);
-        if (lua_pcall(L, 2, 2, 0) != 0)
-        {
-            Msg("[xrRazom] Lua error in OnMutantLootRequest: %s", lua_tostring(L, -1));
-            lua_pop(L, 1);
-            return;
-        }
-        // stack: verdict (number), loot table (or nil)
-        const u8 verdict = static_cast<u8>(lua_tonumber(L, -2));
-        XrrWriter w;
-        w.w_u8(XRR_MLOOT_STATE);
-        w.w_u16(host_id);
-        w.w_u8(verdict);
-        if (verdict == 0)
-            pstor_write_value(w, L, -1, 3);
-        lua_pop(L, 2);
-        mgr->send_rpc_to_conn(sender, XrrMsgType::MUTANT_LOOT, w.buf);
-        return;
-    }
-    case XRR_MLOOT_STATE:     // peer: verdict + table for our pending open
-    {
-        if (mgr->is_host()) return;
-        const u16 host_id = rd.r_u16();
-        const u8  verdict = rd.r_u8();
-        if (!mgr->mirrors().is_mirror_or_corpse(host_id))
-        {
-            Msg("![xrRazom] MUTANT_LOOT state: no local mirror for host_id=%u", host_id);
-            return;
-        }
-        lua_pushnumber(L, host_id);
-        lua_pushnumber(L, verdict);
-        int nargs = 2;
-        if (verdict == 0)
-        {
-            pstor_read_value(rd, L);
-            ++nargs;
-        }
-        xrr_lua_call_safe(L, "OnMutantLootState", nargs);
-        return;
-    }
-    case XRR_MLOOT_CLOSE:     // host: write remaining table back, release lock
-    {
-        if (!mgr->is_host()) return;
-        const u16 host_id = rd.r_u16();
-        const u8  more    = rd.r_u8();
-        const u64 netid   = mgr->get_player_manager()->netid_by_conn(sender);
-        lua_pushnumber(L, host_id);
-        lua_pushboolean(L, more != 0);
-        pstor_read_value(rd, L);   // remaining loot table (or nil)
-        xrr_lua_push_u64_str(L, netid);
-        xrr_lua_call_safe(L, "OnMutantLootClose", 4);
-        return;
-    }
-    case XRR_MLOOT_LOOTED:    // peer: mirror the host's looted-flag edge
-    {
-        if (mgr->is_host()) return;
-        const u16 host_id = rd.r_u16();
-        const u8  looted  = rd.r_u8();
-        if (!mgr->mirrors().is_mirror_or_corpse(host_id)) return;   // not mirrored here (e.g. released)
-        lua_pushnumber(L, host_id);
-        lua_pushboolean(L, looted != 0);
-        xrr_lua_call_safe(L, "OnMutantLootedEdge", 2);
-        return;
-    }
-    default:
-        Msg("![xrRazom] MUTANT_LOOT: unknown sub-action %u", sub);
-        return;
-    }
-}
-
 // NPC_FLAGS — host-computed per-NPC capability edge (talkable / trader).
 // Peer stores the byte; xrr_npc_talk_allowed and xrr_npc_is_trader read it.
 static void handle_npc_flags(XrrReader& rd)
@@ -720,7 +628,6 @@ bool xrr_dispatch_npc_trade_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
 {
     switch (type)
     {
-    case XrrMsgType::MUTANT_LOOT:         handle_mutant_loot(L, rd, sender); return true;
     case XrrMsgType::CONTAINER_OPEN:      handle_container_open(L, rd, sender); return true;
     case XrrMsgType::CONTAINER_SNAPSHOT:  xrr_receive_container_snapshot(L, rd); return true;
     case XrrMsgType::NPC_LOCK:            handle_npc_lock(L, rd, sender); return true;

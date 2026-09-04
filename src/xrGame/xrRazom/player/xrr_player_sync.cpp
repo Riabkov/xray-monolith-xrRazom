@@ -6,6 +6,7 @@
 #include "../ai/xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_rpc_player_sync.h"  // PEER_ANIM senders (item-use gestures)
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"  // xrr_on_actor_item_use declaration
@@ -386,7 +387,7 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
     // Iterate the dummy registry directly — XrrPlayerManager::peers() is only
     // populated on the host (its HELLO handler is the sole add_peer caller),
     // so peer-side pushes would otherwise loop over an empty list.
-    for (const auto& kv : mgr->player_dummy_netid_to_client())
+    for (const auto& kv : mgr->dummies().netid_to_client())
     {
         const u64 target_netid = kv.first;
         const u16 client_id    = kv.second;
@@ -934,7 +935,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     }
 
     // Suppress during inventory restore — sending empty state would wipe host PeerDb.
-    if (mgr->has_pending_restore()) return;
+    if (mgr->pending_restore().has_pending()) return;
 
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     if (!actor) return;
@@ -1134,7 +1135,7 @@ void xrr_player_inventory_tick(XrrNetManager* mgr)
 {
     if (mgr->is_host()) return;
     if (!mgr->is_game_loaded()) return;
-    if (mgr->has_pending_restore()) return;  // restore in progress — wait
+    if (mgr->pending_restore().has_pending()) return;  // restore in progress — wait
 
     XrrPlayerSyncState& st = s_player_sync;
     if (!st.inv_force_send) return;          // recovery-only — no periodic heartbeat
@@ -1189,7 +1190,7 @@ void xrr_player_quickslots_poll(XrrNetManager* mgr)
 
 // ── Engine bridge: local actor consumed an item → mirror as a peer animation ──
 // Called from CInventory::Eat (LOCAL actor only — it gates on m_inventory==this);
-// rpc_peer_anim_item fans the torso anim to peers. Branch order is load-bearing:
+// xrr_player_send_anim_item fans the torso anim to peers. Branch order is load-bearing:
 // IsTablets first among i_medical, IsCigar before IsDrink (smokables are i_drink).
 void xrr_on_actor_item_use(pcstr section)
 {
@@ -1261,7 +1262,7 @@ void xrr_on_actor_item_use(pcstr section)
 
     if (!motion) return;
     if (stock_torso)
-        mgr->rpc_peer_anim_torso_item(motion, dur, "", section);
+        xrr_player_send_anim_torso_item(mgr, motion, dur, "", section);
     else
-        mgr->rpc_peer_anim_item(motion, dur, "", section);
+        xrr_player_send_anim_item(mgr, motion, dur, "", section);
 }

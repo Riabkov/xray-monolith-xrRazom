@@ -155,7 +155,7 @@ public:
 
     // Drop all per-(entity,peer) baselines for a peer that disconnected. Frees the
     // inner-map entries across every entity and guards against netid reuse on rejoin.
-    // Called from the disconnect path (release_peer_proxy / remove_peer).
+    // Called from the disconnect path (xrr_proxy_release / remove_peer).
     void prune_peer(u64 netid);
 
     // Add a host-local NPC (CAI_Stalker / CBaseMonster) to the scan registry.

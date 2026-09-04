@@ -63,7 +63,7 @@ struct PeerPlayerData
     // false until the first PEER_DISGUISE_INPUT of the current proxy incarnation,
     // so a restored disguise can't be judged on the stale default item_factor (100
     // = max equipment suspicion → insta-expose right after a save-load). Cleared
-    // at proxy spawn (spawn_peer_proxy).
+    // at proxy spawn (xrr_proxy_spawn).
     u8         disguise_item_factor{ 100 };
     u8         disguise_spike{ 0 };
     bool       disguise_input_seen{ false };
@@ -74,7 +74,7 @@ struct PeerPlayerData
     // next update tick) KILL rank/rep on the PROXY — the peer can't run any of
     // it locally — so the host periodically forwards proxy_now − base.
     // NOT serialized; invalid until re-seeded each proxy incarnation
-    // (spawn_peer_proxy) so a restored rank can't diff against a stale base.
+    // (xrr_proxy_spawn) so a restored rank can't diff against a stale base.
     s32        fwd_rank_base{ 0 };
     s32        fwd_rep_base{ 0 };
     bool       fwd_base_valid{ false };

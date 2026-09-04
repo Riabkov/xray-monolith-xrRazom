@@ -175,8 +175,8 @@ bool MirrorRegistry::reconcile_active_weapon(u16 client_id)
 static bool mirror_is_avatar(u16 client_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && (mgr->is_host() ? mgr->is_player_dummy(client_id)
-                                  : mgr->is_player_dummy_local(client_id));
+    return mgr && (mgr->is_host() ? mgr->dummies().is_dummy(client_id)
+                                  : mgr->dummies().is_dummy_local(client_id));
 }
 
 // Mints the peer's own bolt for an avatar — a machine-local prop that rides no

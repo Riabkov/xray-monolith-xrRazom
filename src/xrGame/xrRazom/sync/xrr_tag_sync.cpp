@@ -72,7 +72,7 @@ void send_remove(XrrNetManager* mgr, u64 owner)
     XrrWriter w;
     w.w_u8(1);          // op = REMOVE
     w.w_u64(owner);
-    mgr->rpc_player_tag(w.buf);
+    mgr->route_any_to_any(XrrMsgType::PLAYER_TAG, w.buf);
 }
 
 void send_place(XrrNetManager* mgr, const XrrTag& tag, u16 duration_sec)
@@ -93,7 +93,7 @@ void send_place(XrrNetManager* mgr, const XrrTag& tag, u16 duration_sec)
         w.w_f32(tag.pos.y);
         w.w_f32(tag.pos.z);
     }
-    mgr->rpc_player_tag(w.buf);
+    mgr->route_any_to_any(XrrMsgType::PLAYER_TAG, w.buf);
 }
 
 } // namespace

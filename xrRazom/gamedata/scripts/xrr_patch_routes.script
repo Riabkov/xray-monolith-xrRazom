@@ -11,8 +11,8 @@ local _orig_open_route = nil
 
 local function open_route_wrapper(map1, map2, no_msg)
     _orig_open_route(map1, map2, no_msg)
-    if map1 and map2 and XrrNet() and (XrrIsHosted() or XrrIsConnected()) then
-        XrrNet():SendRouteOpened(tostring(map1), tostring(map2))
+    if map1 and map2 and XrrPda() and (XrrIsHosted() or XrrIsConnected()) then
+        XrrPda():SendRouteOpened(tostring(map1), tostring(map2))
     end
 end
 
