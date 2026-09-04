@@ -6,6 +6,7 @@
 #include "xrr_rpc_join.h"
 #include "xrr_info_filter.h"          // is_local — the info-portion send-side policy
 #include "xrr_host_transition.h"       // TRANSITION_PENDING dedup latch
+#include "xrr_world_entry.h"           // the world-entry latches this TU owns
 #include "xrr_net_level_change.h"      // LOAD_LEVEL writer + peer level-request handler
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"  // xrr_on_actor_info_portion* definitions
@@ -36,6 +37,44 @@
 #include "ai_object_location.h"
 #include "../../TorridZone.h"
 #include "../../../xrEngine/objectanimator.h"
+
+// ── The world-entry machine ───────────────────────────────────────────────────
+// Filed here because handle_load_level below is its main writer and reader. The
+// object is state only; see xrr_world_entry.h for what deliberately stays on
+// XrrNetManager.
+
+static XrrWorldEntry s_world_entry;
+
+XrrWorldEntry& xrr_world_entry()  { return s_world_entry; }
+void xrr_world_entry_reset()      { s_world_entry.reset(); }
+
+void XrrWorldEntry::reset()
+{
+    clear_pending_faction();   // else a later SOLO new game inherits the co-op faction
+    m_host_eco_tier = 1;       // else the next session's loadout dialog shows this one's tier
+    // An unconsumed join-into-death latch must not outlive the session: the peer
+    // can disconnect mid-load, before the kill seam ever sees a live world, and
+    // the next actor it owns may be a SOLO one.
+    m_join_died     = false;
+    m_join_complete = false;
+    // A rejoin still QUEUED here never issued its boot, so there's no build for
+    // the fake_start latch to report on — drop it, or the next solo new game
+    // (which legitimately passes through fake_start) reads as a lost session.
+    // A rejoin already consumed leaves the latch armed — the case it exists for.
+    if (m_pending_auto_rejoin) m_coop_boot_latch = false;
+    m_pending_auto_rejoin     = false;  // else host-quit during a queued rejoin boots an unwanted new game
+    m_pending_show_connecting = false;
+    m_pending_world_sync      = false;
+    m_join_bulk_received      = false;
+    m_fresh_rejoin_in_flight  = false;
+    m_boot_in_flight          = false;
+    // m_coop_boot_latch is dropped above only for a still-queued rejoin; otherwise
+    // it survives on purpose — end_session landing mid-boot is exactly what it
+    // reports at the first live frame. m_host_auto_attempted survives too: a
+    // mid-game disconnect must not re-host. m_shroud_on is left alone here — the
+    // manager's shroud_release owns it and runs just before this.
+    m_deferred_load_level.clear();
+}
 
 // ── Join-sync message handlers ────────────────────────────────────────────────
 
@@ -431,7 +470,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
     if (auto* mgr = XrrNetManager::get())
     {
         mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, join_health);
-        mgr->set_pending_faction(faction_str.c_str());
+        xrr_world_entry().set_pending_faction(faction_str.c_str());
         mgr->set_host_directed_level_change(true);
 
         // Drop per-level state. Mirror NPCs + peer-side player dummies spawn
@@ -573,12 +612,12 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z,
                                     join_health);  // re-set
             mgr->set_host_directed_level_change(true);
-            mgr->set_pending_auto_rejoin(true);
+            xrr_world_entry().set_pending_auto_rejoin(true);
             // The world rebuild starts as soon as the menu consumes the
             // auto-rejoin; from here to world-ready, further LOAD_LEVELs are
             // held rather than half-applied into the build.
-            mgr->arm_boot_in_flight();
-            mgr->arm_coop_boot_latch();
+            xrr_world_entry().arm_boot_in_flight();
+            xrr_world_entry().arm_coop_boot_latch();
             // A DETACH is followed by the bundle on a second LOAD_LEVEL that
             // lands while we are already booting; without this it would re-enter
             // the pre-game boot branch below (consume_pending_auto_rejoin has
@@ -586,7 +625,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // DETACH arms it — a lone SAVE_LOAD (no detach preceding it) still
             // has to be able to boot us from the menu.
             if (load_kind == XRR_LOAD_SAVE_LOAD_DETACH)
-                mgr->set_fresh_rejoin_in_flight(true);
+                xrr_world_entry().set_fresh_rejoin_in_flight(true);
 
             // Load-screen hold, same as the cross-level transition branch below:
             // without it, a save load walks the peer into the new world ahead of
@@ -596,7 +635,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // above clears the flag every pass — arming only on the DETACH would
             // have the bundle disarm it again; the bundle still lands before the
             // actor's first update, so this stays in time.
-            mgr->set_pending_world_sync(true);
+            xrr_world_entry().set_pending_world_sync(true);
             Msg("[xrRazom] LOAD_LEVEL | %s — disconnect + fresh rejoin, "
                 "load-screen hold armed  game_loaded=%d",
                 same_level ? "same-level reload" : "save load (cross-level)",
@@ -624,8 +663,8 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // it lands HERE rather than in the fresh_rejoin branch that armed the
             // hold on the DETACH — and reset_level_state() above has just cleared
             // that arm.
-            mgr->set_pending_world_sync(true);
-            if (mgr->fresh_rejoin_in_flight())
+            xrr_world_entry().set_pending_world_sync(true);
+            if (xrr_world_entry().fresh_rejoin_in_flight())
             {
                 // Roll back the header's host_directed_level_change arm — this
                 // path is the one LOAD_LEVEL that never leads to a boot or a
@@ -671,10 +710,10 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
                 // avoid. Drop it; the Phase-B catch-up sweeps this path.
                 xrr_peer_drop_static_live_set();
             }
-            else if (!mgr->is_auto_rejoin_pending())
+            else if (!xrr_world_entry().auto_rejoin_pending())
             {
-                mgr->arm_boot_in_flight();
-                mgr->arm_coop_boot_latch();
+                xrr_world_entry().arm_boot_in_flight();
+                xrr_world_entry().arm_coop_boot_latch();
                 try_start_game(L);
             }
             else
@@ -687,16 +726,16 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // ChangeLevel call, nil'd by us before the pcall). Only then arm the
             // load-screen hold so the new level's "Press Any Key" screen waits
             // until the host's full bulk + mirror spawns land. reset_level_state
-            // above already cleared m_join_bulk_received, so the gate starts closed.
+            // above already cleared join_bulk_received, so the gate starts closed.
             lua_getglobal(L, "XrrChangeLevelIssued");
             const bool change_level_issued = lua_toboolean(L, -1) != 0;
             lua_pop(L, 1);
             if (change_level_issued)
             {
-                mgr->set_pending_world_sync(true);
+                xrr_world_entry().set_pending_world_sync(true);
                 // No coop-boot latch here: a ChangeLevel from a live world
                 // places the actor itself and can never end at fake_start.
-                mgr->arm_boot_in_flight();
+                xrr_world_entry().arm_boot_in_flight();
                 Msg("[xrRazom] LOAD_LEVEL | cross-level transition — load-screen hold armed");
             }
             else
@@ -780,7 +819,7 @@ static void handle_show_start(lua_State* L, XrrReader& rd)
         mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, 1.f);
         // Must land before try_show_faction_ui below: the peer loadout dialog reads
         // it (XrrNet():HostEcoTier()) while constructing.
-        mgr->set_host_eco_tier(eco_tier);
+        xrr_world_entry().set_host_eco_tier(eco_tier);
     }
 
     write_game_mode_config(L, game_flags);
@@ -1243,7 +1282,7 @@ static void handle_join_pre_complete(lua_State* L, XrrReader& /*rd*/)
         mgr ? (int)mgr->is_game_loaded() : -1,
         g_pGameLevel ? Level().name().c_str() : "none");
     if (mgr)
-        mgr->mark_join_complete();
+        xrr_world_entry().mark_join_complete();
     xrr_lua_call_safe(L, "OnJoinPreComplete", 0);
 }
 
@@ -1255,10 +1294,10 @@ static void handle_join_bulk_complete(lua_State* /*L*/, XrrReader& /*rd*/)
 {
     auto* mgr = XrrNetManager::get();
     Msg("[xrRazom] JOIN_BULK_COMPLETE received  pending_world_sync=%d  has_pending_spawns=%d",
-        mgr ? (int)mgr->pending_world_sync() : -1,
+        mgr ? (int)xrr_world_entry().pending_world_sync() : -1,
         mgr ? (int)mgr->mirrors().has_pending_spawns() : -1);
     if (mgr)
-        mgr->mark_join_bulk_received();
+        xrr_world_entry().mark_join_bulk_received();
 }
 
 // ── Torrid zone (walking anomaly) animation seek ────────────────────────────

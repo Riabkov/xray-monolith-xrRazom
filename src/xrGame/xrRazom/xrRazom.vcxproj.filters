@@ -137,6 +137,9 @@
     <ClInclude Include="net\xrr_net_level_change.h">
       <Filter>net</Filter>
     </ClInclude>
+    <ClInclude Include="net\xrr_world_entry.h">
+      <Filter>net</Filter>
+    </ClInclude>
     <ClInclude Include="net\xrr_info_filter.h">
       <Filter>net</Filter>
     </ClInclude>

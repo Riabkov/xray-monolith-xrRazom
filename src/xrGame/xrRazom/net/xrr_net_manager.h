@@ -116,22 +116,6 @@ public:
     XrrPendingJoin&       pending_join()       { return m_pending_join; }
     const XrrPendingJoin& pending_join() const { return m_pending_join; }
 
-    // Peer joined into a death: host's stored health was 0 (handle_player_died's
-    // mark). Actor is NOT spawned dead (xrr_override_actor_level spawns at the
-    // floor, killed once the world is live) — latched here because the pending
-    // join is cleared before the kill seam.
-    void   set_join_died(bool v)  { m_join_died = v; }
-    bool   join_died() const      { return m_join_died; }
-    pcstr  pending_join_faction() const { return m_pending_faction.c_str(); }
-    void   set_pending_faction(pcstr f) { m_pending_faction = f ? f : ""; }
-    void   clear_pending_faction()      { m_pending_faction.clear(); }
-
-    // Host's Progression-difficulty (economy) tier, delivered on SHOW_START so the
-    // peer faction/loadout dialog shows the host session's point budget and item
-    // availability. 1 = easiest (also the pre-SHOW_START default). Lua: XrrNet():HostEcoTier().
-    u8     host_eco_tier() const     { return m_host_eco_tier; }
-    void   set_host_eco_tier(u8 t)   { m_host_eco_tier = t ? t : u8(1); }
-
     // Called every game tick from xrEngine update — drains RPC queue, dispatches to Lua
     void update(lua_State* L);
     void tick();  // Lua-callable: resolves the live Lua VM itself, then update()
@@ -170,21 +154,14 @@ public:
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
 
-    // ── Level-transition load-screen hold (peer side) ─────────────────────────
-    // m_pending_world_sync arms on a host-directed cross-level transition
-    // (handle_load_level) and gates xrr_should_hold_load until the host's full
-    // join bulk + mirror spawns land. Both flags reset on reset_level_state/end_session.
-    void    set_pending_world_sync(bool v) noexcept { m_pending_world_sync = v; }
-    bool    pending_world_sync()     const noexcept { return m_pending_world_sync; }
-    void    mark_join_bulk_received()      noexcept { m_join_bulk_received = true; }
     // World is ready to be handed to the player: the join bulk completion sentinel
-    // has landed AND the mirror spawn/setup queues have drained into live objects.
-    bool    world_sync_ready() const noexcept
-            { return m_join_bulk_received && !m_mirrors.has_pending_spawns(); }
+    // has landed (XrrWorldEntry) AND the mirror spawn/setup queues have drained
+    // into live objects. The composite is here because only this class sees both.
+    bool    world_sync_ready() const noexcept;
 
     // Hold shroud: while the load screen is held the live world behind it is
     // sealed off from the player (input locked, invulnerable, sound muted).
-    // Derived from m_pending_world_sync, asserted every tick by
+    // Driven by XrrWorldEntry's pending_world_sync, asserted every tick by
     // shroud_reconcile. Idempotent — also called from end_session, where update() may never run again.
     void    shroud_release(pcstr reason);
 
@@ -199,54 +176,6 @@ public:
     // Lua may be absent or the host may still be at the menu; drained from
     // update() once the level is live. A notice never outlives its session.
     void    queue_join_notice(pcstr nick, pcstr stage, pcstr arg);
-
-    // Peer-side: set when same-level reload requires disconnect + fresh start.
-    // Checked by main_menu:Update after engine restart; triggers StartGame.
-    void    set_pending_auto_rejoin(bool v)  { m_pending_auto_rejoin = v; }
-    bool    consume_pending_auto_rejoin()
-            {
-                bool v = m_pending_auto_rejoin;
-                m_pending_auto_rejoin = false;
-                // The menu calls StartGame the moment this returns true.
-                if (v) { arm_boot_in_flight(); arm_coop_boot_latch(); }
-                return v;
-            }
-    // Non-consuming peek: handle_load_level checks this before issuing its own
-    // pre-game StartGame, so a fresh LOAD_LEVEL arriving at the menu while an
-    // auto-rejoin is still queued doesn't queue a second "start server".
-    bool    is_auto_rejoin_pending() const   { return m_pending_auto_rejoin; }
-
-    // Peer: a fresh rejoin is between "we left the old world" and "the new one
-    // is live". A save load sends TWO LOAD_LEVELs — a bare evict, then the gear
-    // bundle once the host's world exists — and the second lands mid-boot,
-    // after consume_pending_auto_rejoin cleared the guard that would stop it.
-    void    set_fresh_rejoin_in_flight(bool v) noexcept { m_fresh_rejoin_in_flight = v; }
-    bool    fresh_rejoin_in_flight()     const noexcept { return m_fresh_rejoin_in_flight; }
-
-    // Peer: a world build from the join flow, between "asked the engine for
-    // it" and "new world live" — spans all 3 boot shapes (auto-rejoin,
-    // pre-game StartGame, host-directed ChangeLevel), which neither
-    // m_fresh_rejoin_in_flight (DETACH-only) nor m_pending_world_sync (reset per LOAD_LEVEL) covers.
-    void    arm_boot_in_flight() noexcept { m_boot_in_flight = true; }
-    bool    boot_in_flight() const noexcept { return m_boot_in_flight; }
-
-    // A LOAD_LEVEL that arrived while boot_in_flight(); replayed from update()
-    // once the world is live, where handle_load_level's in-game branches are
-    // reachable. Arrival order is preserved.
-    void    defer_load_level(HSteamNetConnection conn, const xr_vector<u8>& raw)
-            { m_deferred_load_level.push_back(XrrRawMessage{ conn, raw }); }
-    bool    has_deferred_load_level() const { return !m_deferred_load_level.empty(); }
-
-    // One-shot: a co-op REJOIN boot was issued. Consumed at the first live
-    // frame; if the session is gone by then and the actor is in fake_start, the
-    // level override never ran. Deliberately NOT cleared by end_session — a
-    // session dying mid-boot is the case this exists to catch.
-    void    arm_coop_boot_latch() noexcept { m_coop_boot_latch = true; }
-
-    // Peer-side: set in connect() when a new client connection handle is
-    // established. Polled by main_menu:Update to raise the "Connecting..."
-    // dialog uniformly for manual-IP and Steam-overlay joins.
-    bool    consume_show_connecting()        { bool v = m_pending_show_connecting; m_pending_show_connecting = false; return v; }
 
     // Level-state teardown, phase 1: releases mirror attachments + clears
     // per-level sync caches + pending restore. Mirror/dummy ID maps are
@@ -348,41 +277,12 @@ private:
     u32                 m_peer_save_load_cooldown_ms{ 0 };
 
     XrrPendingJoin      m_pending_join;
-    bool                m_join_died{ false };
     XrrPendingRestore   m_pending_restore;
-    xr_string           m_pending_faction;
-    u8                  m_host_eco_tier{ 1 };
 
     bool                m_game_loaded{ false };
     // Enforces one update() per Device.dwFrame: every CActor-derived object's
     // UpdateCL (host actor + each peer avatar) calls xrr_tick.
     u32                 m_last_update_frame{ 0 };
-    bool                m_pending_auto_rejoin{ false };
-    bool                m_pending_show_connecting{ false };
-
-    // Peer-side level-transition load-screen hold. See set_pending_world_sync.
-    bool                m_pending_world_sync{ false };
-    // Hold shroud latch — the effects are applied. See shroud_release.
-    bool                m_shroud_on{ false };
-    // See set_fresh_rejoin_in_flight.
-    bool                m_fresh_rejoin_in_flight{ false };
-    // See arm_boot_in_flight.
-    bool                m_boot_in_flight{ false };
-    // See arm_coop_boot_latch. Survives end_session on purpose — unless a rejoin
-    // was still queued there, which drops it (no issued boot to report on).
-    bool                m_coop_boot_latch{ false };
-    // LOAD_LEVELs held across a peer world build (see defer_load_level). Swapped
-    // empty by update()'s replay, and cleared in end_session — but explicitly NOT
-    // in reset_level_state(), which runs as part of the very boot this queue has to
-    // outlive; clearing it there would drop the message the replay delivers.
-    xr_vector<XrrRawMessage> m_deferred_load_level;
-    bool                m_join_bulk_received{ false };
-
-    // Once-per-world-entry decision latch: consumed the first ready frame in
-    // update() regardless of hosting, so a failed auto-start doesn't retry
-    // every tick. Re-armed only on a fresh net_Spawn, NOT end_session — a
-    // mid-game disconnect must not re-host (would grab port 27015, blocking its own reconnect).
-    bool                m_host_auto_attempted{ false };
 
     // See queue_join_notice.
     struct PendingJoinNotice
@@ -392,13 +292,6 @@ private:
         xr_string arg;
     };
     xr_vector<PendingJoinNotice> m_pending_join_notices;
-    // Peer-side: flips true when JOIN_PRE_COMPLETE arrives. Read via
-    // is_join_complete() (which short-circuits to true for solo / host).
-    // Reset to false in end_session.
-    bool                m_join_complete{ false };
-public:
-    void                mark_join_complete() noexcept { m_join_complete = true; }
-private:
     // Applied state of xrr_show_marks, not the authored value: the map spots are
     // added/removed on the edge, so set_draw_player_marks needs to know what is
     // currently drawn. The variable is the setting; this is the cache.

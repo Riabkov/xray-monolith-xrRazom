@@ -325,6 +325,7 @@
     <ClInclude Include="net\xrr_rpc_world.h" />
     <ClInclude Include="net\xrr_host_transition.h" />
     <ClInclude Include="net\xrr_net_level_change.h" />
+    <ClInclude Include="net\xrr_world_entry.h" />
     <ClInclude Include="net\xrr_info_filter.h" />
     <ClInclude Include="net\xrr_net_handshake.h" />
     <ClInclude Include="net\xrr_net_health.h" />

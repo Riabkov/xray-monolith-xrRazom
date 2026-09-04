@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "xrr_net_manager.h"
 #include "xrr_net_level_change.h"   // the two LOAD_LEVEL writers this TU defines
+#include "xrr_world_entry.h"        // host-auto re-arm on a fresh net_Spawn
 #include "../core/xrr_buf.h"
 #include "../core/xrr_id_space.h"  // peer_virgin_frontier_block (Wave 1 lease)
 #include "../sync/xrr_possession.h"   // xrr_mint_peer_gear_ids (Wave 2 Stage 1)
@@ -254,7 +255,7 @@ void XrrNetManager::on_local_actor_net_spawned()
     // net_Spawn), so a peer that just left a session no longer re-hosts on 27015 and
     // blocks its own reconnect. Runs before the not-connected early return below so
     // it also re-arms a fresh solo/host actor.
-    m_host_auto_attempted = false;
+    xrr_world_entry().rearm_host_auto();
 
     if (!m_link.is_peer_connected())  return;  // solo or host — nothing to send
 
@@ -288,5 +289,5 @@ void XrrNetManager::on_local_actor_net_spawned()
                       pos.x, pos.y, pos.z, lvid, gvid);
 
     Msg("[xrRazom] on_local_actor_net_spawned: CLIENT_READY sent  game_loaded=%d  auto_rejoin=%d",
-        (int)m_game_loaded, (int)m_pending_auto_rejoin);
+        (int)m_game_loaded, (int)xrr_world_entry().auto_rejoin_pending());
 }

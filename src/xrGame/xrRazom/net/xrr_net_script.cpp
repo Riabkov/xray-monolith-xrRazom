@@ -22,6 +22,7 @@
 #include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
 #include "xrr_rpc_join.h"                 // character select / transition notice / difficulty
 #include "xrr_net_level_change.h"         // LOAD_LEVEL / SHOW_START writers
+#include "xrr_world_entry.h"              // world-entry latches the menu polls
 #include "xrr_rpc_pda.h"                  // task / quest / stat / ranking / pda senders
 #include "xrr_rpc_world.h"                // interact / door / radio / emission / time / weather senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
@@ -660,7 +661,15 @@ static void lua_net_resync_difficulty(XrrNetManager* mgr)
 // True while this peer is still assembling the world it just entered — the
 // actor is already live, so anything reading its inventory reads it empty.
 static bool lua_net_join_settling(XrrNetManager* mgr)
-{ return mgr && (mgr->pending_world_sync() || mgr->pending_restore().has_pending()); }
+{ return mgr && (xrr_world_entry().pending_world_sync() || mgr->pending_restore().has_pending()); }
+
+// The world-entry latches the menu polls. Wrappers rather than direct member
+// pointers because the state left XrrNetManager for XrrWorldEntry; the bind
+// names below are unchanged.
+static bool        lua_net_consume_auto_rejoin(XrrNetManager*)   { return xrr_world_entry().consume_pending_auto_rejoin(); }
+static bool        lua_net_consume_show_connecting(XrrNetManager*) { return xrr_world_entry().consume_show_connecting(); }
+static const char* lua_net_pending_join_faction(XrrNetManager*)  { return xrr_world_entry().pending_faction(); }
+static u8          lua_net_host_eco_tier(XrrNetManager*)         { return xrr_world_entry().host_eco_tier(); }
 
 // Co-op text chat — C++ owns the echo, transmission and overlay from here on.
 static void lua_players_send_chat(XrrPlayersFacade*, pcstr text)
@@ -1118,15 +1127,15 @@ void xrr_script_register(lua_State* L)
             .def("ResyncDifficulty",         &lua_net_resync_difficulty)
             .def("Update",                   &XrrNetManager::tick)
             .def("EndSession",               &XrrNetManager::end_session)
-            .def("ConsumePendingAutoRejoin", &XrrNetManager::consume_pending_auto_rejoin)
-            .def("ConsumeShowConnecting",    &XrrNetManager::consume_show_connecting)
+            .def("ConsumePendingAutoRejoin", &lua_net_consume_auto_rejoin)
+            .def("ConsumeShowConnecting",    &lua_net_consume_show_connecting)
             .def("SetPendingError",          &XrrNetManager::set_pending_error)
             .def("PendingError",             &XrrNetManager::pending_error)
             .def("ClearPendingError",        &XrrNetManager::clear_pending_error)
             .def("SetClientCreateGate",      &lua_net_set_client_create_gate)
             .def("SetClientCreateBypass",    &lua_net_set_client_create_bypass)
-            .def("PendingJoinFaction",       &XrrNetManager::pending_join_faction)
-            .def("HostEcoTier",              &XrrNetManager::host_eco_tier),
+            .def("PendingJoinFaction",       &lua_net_pending_join_faction)
+            .def("HostEcoTier",              &lua_net_host_eco_tier),
 
         // ── XrrPlayers() — player proxy / peer data / animation ──────
         class_<XrrPlayersFacade>("XrrPlayersType")

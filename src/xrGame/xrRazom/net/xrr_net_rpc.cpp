@@ -7,6 +7,7 @@
 #include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar
 #include "xrr_perf_probe.h"          // xrr_probe_note_inbound() — per-frame inbound tap
 #include "xrr_host_transition.h"     // CLIENT_READY held through the settle window
+#include "xrr_world_entry.h"         // LOAD_LEVEL held through a peer world build
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_destroyable_sync.h"
 #include "../core/xrr_id_space.h"   // lease grant/refill handlers
@@ -712,7 +713,7 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     if (type == XrrMsgType::LOAD_LEVEL)
     {
         auto* mgr = XrrNetManager::get();
-        if (mgr && !mgr->is_host() && mgr->boot_in_flight())
+        if (mgr && !mgr->is_host() && xrr_world_entry().boot_in_flight())
         {
             u8 kind = XRR_LOAD_TRANSITION;
             const bool have_kind = xrr_peek_load_level_kind(raw, kind);
@@ -722,13 +723,13 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
             // anything is held, so is everything after it.
             const bool inline_ok = have_kind
                                 && kind == XRR_LOAD_SAVE_LOAD
-                                && mgr->fresh_rejoin_in_flight()
-                                && !mgr->has_deferred_load_level();
+                                && xrr_world_entry().fresh_rejoin_in_flight()
+                                && !xrr_world_entry().has_deferred_load_level();
             if (!inline_ok)
             {
-                mgr->defer_load_level(sender, raw);
+                xrr_world_entry().defer_load_level(sender, raw);
                 Msg("[xrRazom] deferring LOAD_LEVEL (boot in flight) kind=%u fresh_rejoin=%d",
-                    have_kind ? (u32)kind : 0xFFu, (int)mgr->fresh_rejoin_in_flight());
+                    have_kind ? (u32)kind : 0xFFu, (int)xrr_world_entry().fresh_rejoin_in_flight());
                 return;
             }
         }

@@ -3,6 +3,7 @@
 #include "xrr_net_manager.h"
 #include "xrr_net_level_change.h"
 #include "xrr_host_transition.h"
+#include "xrr_world_entry.h"
 #include "xrr_rpc_join.h"           // TRANSITION_PENDING notice pair
 #include "xrr_rpc_world.h"          // PEER_SCREEN_MSG (transition refusal notice)
 #include "xrr_rpc_monster_ability.h"
@@ -181,7 +182,7 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
         // standing in one, not real intent. Dropped, not deferred: a queued
         // request would fire a stale group transition once the hold lifts —
         // stepping out and back in after release re-triggers it normally.
-        if (mgr->pending_world_sync())
+        if (xrr_world_entry().pending_world_sync())
         {
             Msg("! [xrRazom] PEER_LEVEL_REQUEST suppressed — load-screen hold active");
             return true;
@@ -274,14 +275,14 @@ void xrr_override_actor_level()
     // SetfHealth. FLOORED ALIVE always — a <=0 spawn stamps m_level_death_time,
     // breaking AlreadyDie/KillEntity; join-into-death defers to update()'s kill seam.
     const float join_hp = pj.health();
-    mgr->set_join_died(join_hp <= 0.f);
+    xrr_world_entry().set_join_died(join_hp <= 0.f);
     actor->set_health(_max(join_hp, 0.01f));
     graph.reinitialize_level(ai().alife().objects());
     graph.add(actor, new_gvid);
 
     Msg("[xrRazom] Actor start level overridden: gvid=%u lvid=%u pos=(%.1f,%.1f,%.1f) hp=%.3f%s",
         gvid, lvid, x, y, z, actor->get_health(),
-        mgr->join_died() ? " (joined dead — kill deferred to world-live)" : "");
+        xrr_world_entry().join_died() ? " (joined dead — kill deferred to world-live)" : "");
 
     mgr->pending_join().clear();
 
@@ -353,12 +354,10 @@ void XrrNetManager::reset_level_state()
     m_pending_restore.clear();
 
     // Peer load-screen hold: re-arm closed for the level we're entering. The
-    // cross-level branch in handle_load_level re-sets m_pending_world_sync after
+    // cross-level branch in handle_load_level re-arms pending_world_sync after
     // this; the host's broadcast-settle fields are intentionally left untouched
     // (on_host_level_change manages them).
-    m_pending_world_sync = false;
-    m_join_bulk_received = false;
-    m_join_complete      = false;   // peer must wait for the NEW level's JOIN_PRE_COMPLETE
+    xrr_world_entry().reset_for_level();
 
     // Deferred CLIENT_READYs reference the OLD level's world — replaying them
     // after a transition/save-load would sync a peer against stale state. And a

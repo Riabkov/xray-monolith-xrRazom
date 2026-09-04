@@ -11,6 +11,7 @@
 #include "../ai/xrr_ai_broadcast.h"   // alive-NPC registry — crow-set population
 #include "../player/xrr_peer_proxy.h" // proxy relation snapshot + host wire-id drop
 #include "../net/xrr_net_level_change.h"  // PeerDb world seam + save-load notify flush
+#include "../net/xrr_world_entry.h"       // the load-screen hold latch
 #include "xrr_mirror_lean.h"
 #include "../sync/xrr_entity_release.h"
 #include "Level.h"                          // Level().Objects — resolve_obj / crow-set rebuild
@@ -506,13 +507,13 @@ bool xrr_peer_blocks_online(u16 id)
 bool xrr_should_hold_load()
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->pending_world_sync())
+    if (!mgr || !xrr_world_entry().pending_world_sync())
         return false;
     if (mgr->world_sync_ready())
     {
         // Full join bulk landed and mirror NPCs have spawned — release the hold
         // and disarm so subsequent frames (and a same-frame re-poll) don't re-hold.
-        mgr->set_pending_world_sync(false);
+        xrr_world_entry().set_pending_world_sync(false);
         // Lift the shroud here, not a tick later in shroud_reconcile: this runs
         // inside the game_loaded() call that goes on to create the prompt, so the
         // player is handed input, damage and sound back in the very same frame.

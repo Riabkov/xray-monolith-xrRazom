@@ -3,6 +3,7 @@
 #include "xrr_net_manager.h"
 #include "xrr_link.h"             // the GNS link this class owns
 #include "xrr_host_transition.h"   // the host's in-flight level transition
+#include "xrr_world_entry.h"       // the peer's world-entry latches
 #include "xrr_net_handshake.h"
 #include "xrr_net_rpc.h"
 #include "xrr_perf_probe.h"   // xrr_probe_frame() — per-tick stutter/timer probe
@@ -186,8 +187,7 @@ void XrrNetManager::set_game_loaded(bool loaded)
 
         // The rebuilt world is live — a save load's second LOAD_LEVEL (the gear
         // bundle) can no longer be mistaken for a fresh boot request.
-        m_fresh_rejoin_in_flight = false;
-        m_boot_in_flight         = false;
+        xrr_world_entry().clear_boot_latches();
 
         // Host post-transition: the new level just went live. Arms the broadcast
         // settle so the AI/physics broadcast and deferred CLIENT_READY wait for the
@@ -454,7 +454,7 @@ extern bool g_bDisableAllInput;   // Level_input.cpp — the flag behind level.d
 
 void XrrNetManager::shroud_reconcile()
 {
-    if (!m_is_host && m_pending_world_sync)
+    if (!m_is_host && xrr_world_entry().pending_world_sync())
     {
         // Re-asserted every tick rather than once: the engine restores master
         // volume when precache ends (device.cpp) and a load-time script may call
@@ -462,21 +462,21 @@ void XrrNetManager::shroud_reconcile()
         ::Sound->set_master_volume(0.f);
         g_bDisableAllInput = true;
         psActorFlags.set(AF_GODMODE_RT, TRUE);
-        if (!m_shroud_on)
+        if (!xrr_world_entry().shroud_on())
         {
-            m_shroud_on = true;
+            xrr_world_entry().set_shroud_on(true);
             Msg("[xrRazom] hold shroud ON — input locked, god RT set, sound muted");
         }
         return;
     }
-    if (m_shroud_on)
+    if (xrr_world_entry().shroud_on())
         shroud_release("flag cleared");
 }
 
 void XrrNetManager::shroud_release(pcstr reason)
 {
-    if (!m_shroud_on) return;
-    m_shroud_on = false;
+    if (!xrr_world_entry().shroud_on()) return;
+    xrr_world_entry().set_shroud_on(false);
     ::Sound->set_master_volume(1.f);
     g_bDisableAllInput = false;
     // Unconditional clear, exactly as show_indicators() does at the equivalent
@@ -600,7 +600,7 @@ bool XrrNetManager::service_session_lifecycle(lua_State* L)
             // Mirror connect()'s post-step: raise the "Connecting..." dialog signal
             // that main_menu:Update polls.
             if (m_link.is_peer_connected())
-                m_pending_show_connecting = true;
+                xrr_world_entry().arm_show_connecting();
         }
     }
 
@@ -650,17 +650,17 @@ bool XrrNetManager::service_session_lifecycle(lua_State* L)
 }
 
 // Host auto-start runs off the engine tick, not Lua's actor_on_first_update
-// (skippable by a load race). m_host_auto_attempted is a once-per-world-entry
+// (skippable by a load race). host_auto_attempted is a once-per-world-entry
 // decision window, re-armed only on a fresh net_Spawn — never in end_session,
 // or a mid-game disconnect would make the peer auto-host against its own reconnect.
 void XrrNetManager::maybe_host_auto_start(lua_State* L)
 {
-    if (m_host_auto_attempted
+    if (xrr_world_entry().host_auto_attempted()
         || !g_pGameLevel || !g_pGameLevel->bReady || !Actor()
         || 0 == xr_strcmp("fake_start", Level().name().c_str()))
         return;
 
-    m_host_auto_attempted = true;   // decision window for this world-entry consumed
+    xrr_world_entry().mark_host_auto_attempted();   // decision window for this world-entry consumed
     if (xrr_setting(XRR_SET_HOST_SESSION) && !m_is_host && !m_link.is_peer_connected())
     {
         int mode = start_host_auto(u16(g_xrr_host_lan_port),
@@ -680,9 +680,8 @@ void XrrNetManager::maybe_host_auto_start(lua_State* L)
 // vanilla transient, hence gating on the latch, not the level name.
 void XrrNetManager::check_coop_boot_landing(lua_State* L)
 {
-    if (m_is_host || !m_coop_boot_latch) return;
+    if (m_is_host || !xrr_world_entry().consume_coop_boot_latch()) return;
 
-    m_coop_boot_latch = false;
     if (!m_link.is_peer_connected()
         && 0 == xr_strcmp("fake_start", Level().name().c_str()))
     {
@@ -726,10 +725,10 @@ void XrrNetManager::replay_deferred_client_ready(lua_State* L)
 // (it alone carries the save's full inventory); CLIENT_READY's level check redirects if stale.
 void XrrNetManager::replay_deferred_load_level(lua_State* L)
 {
-    if (!L || m_deferred_load_level.empty()) return;
+    if (!L || !xrr_world_entry().has_deferred_load_level()) return;
 
     xr_vector<XrrRawMessage> pending;
-    pending.swap(m_deferred_load_level);
+    xrr_world_entry().take_deferred_load_level(pending);
 
     size_t pick = pending.size() - 1;
     for (size_t i = pending.size(); i-- > 0; )
@@ -888,20 +887,21 @@ void XrrNetManager::tick_peer_world_entry(lua_State* L, bool game_live)
     // landed and the actor's first update has run (same world-ready pair as the
     // kill seam below). Firing it during Phase A would run every mod's
     // load_state against a half-built world. One-shot — flag consumed inside.
-    if (!m_is_host && game_live && !m_pending_world_sync)
+    if (!m_is_host && game_live && !xrr_world_entry().pending_world_sync())
         xrr_peer_mdata_fire_if_ready(this, L);
 
     // Join-into-death kill seam: the actor spawns ALIVE despite 0 stored health
     // (a dead world-create hangs the load screen); killing it here, not at spawn,
     // lets shedule_Update run the ordinary Die() path. Must run BEFORE the
     // PLAYER_STATE tick (last_alive) or PLAYER_DIED never edges — standing avatar.
-    if (m_join_died && !m_is_host && game_live && !m_pending_world_sync
+    if (xrr_world_entry().join_died() && !m_is_host && game_live
+        && !xrr_world_entry().pending_world_sync()
         && xrr_player_sync_state().last_alive)
     {
         CActor* actor = Actor();
         if (actor && actor->g_Alive())
         {
-            m_join_died = false;
+            xrr_world_entry().set_join_died(false);
             actor->SetfHealth(0.f);
             Msg("[xrRazom] joined dead — actor killed at world-live; "
                 "engine death sequence takes over");
@@ -915,7 +915,7 @@ void XrrNetManager::run_player_streams(bool game_live)
     // the sim runs behind it (bulk applies) but the actor isn't truly live yet,
     // so streaming position would show the peer before the world is placed.
     // Skipped hosting with zero peers: a later joiner learns alive/dead from the snapshot.
-    if (game_live && !m_pending_world_sync
+    if (game_live && !xrr_world_entry().pending_world_sync()
         && (m_is_host ? !m_players.peers().empty() : m_link.is_peer_connected()))
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
@@ -1271,7 +1271,12 @@ bool XrrNetManager::is_join_complete() const noexcept
 {
     if (!is_session_active()) return true;  // solo: no gate
     if (m_is_host)            return true;  // host: no bulk to wait for
-    return m_join_complete;
+    return xrr_world_entry().join_complete();
+}
+
+bool XrrNetManager::world_sync_ready() const noexcept
+{
+    return xrr_world_entry().join_bulk_received() && !m_mirrors.has_pending_spawns();
 }
 
 // ── Hosting / joining ─────────────────────────────────────────────────────────
@@ -1535,38 +1540,16 @@ void XrrNetManager::reset_session_flags()
     xrr_clear_monster_ability_state();
     xrr_restore_always_active();
     m_pending_join.clear();
-    clear_pending_faction();   // else a later SOLO new game inherits the co-op faction
-    m_host_eco_tier = 1;       // else the next session's loadout dialog shows this one's tier
-    // An unconsumed join-into-death latch must not outlive the session: the peer
-    // can disconnect mid-load, before the kill seam ever sees a live world, and
-    // the next actor it owns may be a SOLO one.
-    m_join_died     = false;
     m_is_host       = false;
     m_game_loaded   = false;
-    m_join_complete = false;
     m_had_peers     = false;
-    // A rejoin still QUEUED here never issued its boot, so there's no build for
-    // the fake_start latch to report on — drop it, or the next solo new game
-    // (which legitimately passes through fake_start) reads as a lost session.
-    // A rejoin already consumed leaves the latch armed — the case it exists for.
-    if (m_pending_auto_rejoin) m_coop_boot_latch = false;
-    m_pending_auto_rejoin     = false;  // else host-quit during a queued rejoin boots an unwanted new game
-    m_pending_show_connecting = false;
     m_host_directed_level_change = false;  // host-directed transition can't outlive the session
     m_pending_actor_shots = 0;   // drop any un-flushed local-actor shells (ACTOR_SHOTS)
-    // Level-transition load-screen hold + host broadcast-settle state.
-    // shroud_release reads only m_shroud_on, so its order against the flags below
-    // does not matter — but it must run at all: update(), the per-tick reconcile
-    // that would otherwise lift it, may never run again for this session.
+    // shroud_release reads only the shroud's own latch, so its order against the
+    // world-entry reset does not matter — but it must run at all: update(), the
+    // per-tick reconcile that would otherwise lift it, may never run again.
     shroud_release("session teardown");
-    m_pending_world_sync    = false;
-    m_join_bulk_received    = false;
-    m_fresh_rejoin_in_flight = false;
-    m_boot_in_flight        = false;
-    // m_coop_boot_latch is dropped above only for a still-queued rejoin; otherwise
-    // it survives on purpose — end_session landing mid-boot is exactly what it
-    // reports at the first live frame.
-    m_deferred_load_level.clear();
+    xrr_world_entry_reset();
     m_pending_join_notices.clear();
     m_pending_restore.clear();
 }
@@ -1665,5 +1648,5 @@ void XrrNetManager::connect(pcstr input)
     // address). main_menu:Update polls this to raise the "Connecting..." dialog,
     // unifying the manual-IP and Steam-overlay join paths.
     if (m_link.is_peer_connected())
-        m_pending_show_connecting = true;
+        xrr_world_entry().arm_show_connecting();
 }
