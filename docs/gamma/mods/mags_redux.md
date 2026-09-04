@@ -192,6 +192,16 @@ Two deliberate behaviour changes:
 
 ### 5.2 Magazine contents → the per-item `se_object` carrier
 
+> **Superseded.** This section describes the hand-rolled mirror that shipped first: five
+> setter-alias wraps, a 700 ms debounce, an `se_save_var` hydrate wrap and a session-start
+> seed, all of it mirroring `mags_storage[id]` onto `se_object[id].mags_redux`. That whole
+> half is deleted. `mags_storage` is now a **declared key on the per-item `m_data` carrier**
+> — one `xrr_item_mdata.declare("mags_storage", { apply = … })` in the patch's `install()`,
+> with `pouches` and `speed_loaders` declared alongside it when Mags Reloaded is present.
+> The generic module does the change detection, the ownership gate and the id-lifetime
+> bookkeeping this section hand-built per mod. Design: `docs/plans/xrr_item_mdata.md`.
+> The reasoning below is kept because it is what motivated the generalisation.
+
 `xrr_item_se_data` is a *generic* rider: it serialises the whole of
 `alife_storage_manager.get_state().se_object[id]` (minus `name`), and every item channel already
 carries it — `XrrItemSnapshot` (container snapshots, trade, gift, join world items), the PeerDb
@@ -263,8 +273,8 @@ and would beat this live channel, which is exactly what the manifest comment war
   pool. Three adopt refusals in one join in the evidence log. This is an id-space sizing question
   (`xrr_id_space.h`, lease refill), not a Mags-Redux bug — the mod only makes it visible.
 - **`carried_mags` (vest loadout) is lost on a peer reload.** Same m_data locality as §4, but it
-  is a UI assignment, not ammo. Remedy if it becomes annoying: carry a per-magazine flag in the
-  same `se_object` blob.
+  is a UI assignment, not ammo. It is a second per-item key, aliased entry-for-entry to
+  `mags_storage`, so the remedy is now one more declaration with a re-aliasing `apply` hook.
 - **`actor_stash_patch.script`** (shipped inside this mod) replaces
   `item_backpack.UICreateStash:OnAccept` — which `xrr_patch_client.script:844` also replaces, at
   `on_game_start`, so ours wins and peer backpack stashes keep working, but the mod's own
@@ -289,12 +299,13 @@ and would beat this live channel, which is exactly what the manifest comment war
   stalker so the verb is refused — a feature that works in solo. Still better than the unrouted
   behaviour (duplication), but admitting live NPCs is a design question about NPC inventory
   authority, not a one-liner.
-- **Host-side deletions do not reach the peer.** `flush` writes nil to remove the key, but the item
-  apply path is additive (`xrr_read_item_se_data` returns early on an empty blob), so a magazine
-  the host emptied to nothing keeps its old contents on the peer.
-- **Drop-to-ground and peer death are unflushed seams.** `xrr_on_actor_item_drop` captures
-  immediately, so a weapon dropped within 700 ms of firing carries stale rounds — and once it is on
-  the ground the peer no longer owns it, so the late resync is dropped.
+- ~~**Host-side deletions do not reach the peer.**~~ **Closed** by the per-item `m_data`
+  carrier: a declared key with no entry is written as an explicit nil pair, so the receiver
+  deletes its copy. The additive apply path is unchanged; the nil pair is the delete channel
+  it never had.
+- ~~**Drop-to-ground and peer death are unflushed seams.**~~ **Closed structurally**: there is
+  no debounce left to be behind. The capture reads `mags_storage[id]` live at the instant of
+  the transfer, so a weapon dropped one frame after firing carries its real rounds.
 - **Lazy mint-on-look still diverges.** The ownership gate stops a fabrication being *voiced*, but
   each machine still mints its own defaults for an item neither has looked at. Closing that needs
   the host to mint at snapshot-serve time, which is exactly what `xrr_mint_parts_on_look`
@@ -326,6 +337,11 @@ Neither half needed a new mechanism, which is the answer to "is this a class or 
   second mod needs the same bridge, lift §5.2 into `xrr_item_mdata_bridge.script` parameterised by
   (key, get, set aliases) and let both patches register against it — the four parts above are the
   ones that were individually easy to get wrong here, so they are the ones worth centralising.
+  **Done**, and better than parameterising the wraps: `xrr_item_mdata.script` carries the whole
+  bridge for a *declared key*, with change detection by content poll instead of setter aliases —
+  so a mod that writes its table directly, with no setter at all (Mags Reloaded's `pouches` /
+  `speed_loaders`), is covered by the same one-line declaration. Issue #42,
+  `docs/plans/xrr_item_mdata.md`.
 - One thing the next mod of this shape will hit the same way: "the host re-runs the mod's own
   dispatcher" imports that dispatcher's *local-click* semantics wholesale — its action lock, its
   key-cancellable loops, its sounds. That is a mechanism question, not a coverage one, and it is
@@ -335,3 +351,5 @@ Neither half needed a new mechanism, which is the answer to "is this a class or 
 the per-player m_data manifest, the pstor, Peer Vars and the world manifest — nothing for *per-item*
 state — and `se_object` appears only in §6.4 as a host→peer "bridge key" for a use-intent resolve.
 A mod author following that table lands on the manifest and gets a third of this fix. Worth a §5.7.
+**Written**: §5.7 "Per-item state: it rides with the item", plus the §5.5 row and an explicit
+"not keyed by item id" rule in §5.2.

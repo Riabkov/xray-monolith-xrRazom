@@ -2,7 +2,7 @@
   xrRazom — STALKER Anomaly Co-op
 
   Module: Anomaly Magazines Redux (Arti / RavenAscendant) — container verbs on
-  the use-intent seam, magazine contents on the per-item se_object carrier.
+  the use-intent seam, magazine contents on the per-item m_data carrier.
 
   Two independent gaps, both about where the mod keeps things.
 
@@ -17,18 +17,11 @@
   2. A magazine's rounds live in magazine_binder's id-keyed table, saved into
      m_data. m_data is machine-local, and a peer's save load is a fresh new game
      — so magazines arrive empty after every reload and after every transfer
-     between machines. Mirroring each write onto se_object[id] puts them on the
-     generic per-item rider that every item channel already carries.
+     between machines. Magazine contents, pouches and speed loaders are declared
+     xrr_item_mdata keys — the per-item carrier does the rest.
 
   Design, evidence and verification plan: docs/gamma/mods/mags_redux.md
 ]]
-
--- se_object[item_id] key carrying the item's own mag_data table.
-local MAG_KEY = "mags_redux"
-
--- Mirror debounce. prep_weapon rewrites the weapon's table on every shot and
--- the C++ resync queue has no change gate, so the wire cost is ours to bound.
-local FLUSH_MS = 700
 
 local VERB_EJECT  = "mags:eject"
 local VERB_UNLOAD = "mags:unload"
@@ -37,133 +30,7 @@ local VERB_DROP   = "mags:drop"
 local _applied = false
 
 -- Mod originals, captured in on_game_start.
-local _orig_set_data, _orig_get_data
 local _orig_eject, _orig_unload_ammo, _orig_fast_unload, _orig_fast_load, _orig_drag
-local _orig_se_save_var
-
--- Mirror bookkeeping. `synced` is the last signature written to or read from
--- se_object, so an unchanged rewrite costs nothing and an inbound apply cannot
--- be voiced back at its sender.
-local dirty      = {}
-local synced     = {}
-local next_flush = 0
-local mirroring  = false
-local was_live   = false
-
-local function session_live()
-	return XrrIsHosted() or XrrIsConnected()
-end
-
--- ══ MAGAZINE CONTENTS ════════════════════════════════════════════════════════
-
-local function signature(data)
-	if type(data) ~= "table" then return "" end
-	return tostring(data.section) .. "|" .. (data.is_weapon and "1" or "0")
-		.. "|" .. table.concat(data.loaded or {}, ",")
-end
-
--- Who may state this item's contents. The mod mints defaults on whichever
--- machine LOOKS at an item first — a FULL magazine for a weapon, an empty one
--- for a magazine — so a peer hovering a corpse weapon holds fabricated data,
--- and voicing it would overwrite the host's real contents. Same ownership rule
--- the C++ resync drain applies, and the same shape as the
--- item_parts.evaluate_parts gate in xrr_patch_client.
--- nil means "not now, ask again" — an item mid-transfer is briefly not online.
-local function may_voice(id)
-	if XrrIsHost() then return true end
-	local obj = level.object_by_id(id)
-	if not obj then return nil end
-	local p = obj:parent()
-	return p ~= nil and p:id() == AC_ID
-end
-
--- False when the id must stay dirty.
-local function flush(id)
-	local voice = may_voice(id)
-	if voice == nil then return false end
-	if not voice then return true end
-
-	local data = _orig_get_data(id)
-	local sig  = signature(data)
-	if synced[id] == sig then return true end
-
-	-- pcall, and the flag cleared on both arms: se_save_var reaches
-	-- MarkSeObjectDirty and alife_object, and a raise that left `mirroring` set
-	-- would silently swallow every inbound apply for the rest of the session.
-	mirroring = true
-	local ok, err = pcall(se_save_var, id, nil, MAG_KEY, (sig ~= "") and data or nil)
-	mirroring = false
-	if not ok then
-		printe("![xrRazom][mags] se_save_var failed for id %s: %s", id, tostring(err))
-		return true
-	end
-	synced[id] = sig
-	return true
-end
-
--- Every transfer channel captures se_object at the moment of the transfer, so
--- the debounce has to be closed at each seam where an item can leave this
--- machine — otherwise the receiver gets the blob one flush behind.
-local function flush_all()
-	if not session_live() or not next(dirty) then return end
-	local keep
-	for id in pairs(dirty) do
-		if not flush(id) then
-			keep = keep or {}
-			keep[id] = true
-		end
-	end
-	dirty = keep or {}
-end
-
--- The other machine's contents arrived. Straight into the mod's table through
--- the ORIGINAL setter: our own wrap would mark it dirty and echo it back.
-local function hydrate(id, data)
-	synced[id] = signature(data)
-	dirty[id]  = nil
-	_orig_set_data(id, (type(data) == "table") and data or nil)
-end
-
--- Everything the loaded save already knows about. After a save load
--- magazine_binder.load_state holds a reference to this very table, so it is the
--- live set — which is what covers magazines stashed before the session opened.
-local function seed_from_mdata()
-	local stored = alife_storage_manager.get_state().mags_storage
-	if type(stored) ~= "table" then return end
-	local n = 0
-	for id in pairs(stored) do
-		if type(id) == "number" then dirty[id] = true; n = n + 1 end
-	end
-	printf("[xrRazom][mags] session start: %s magazine record(s) queued for mirroring", n)
-end
-
-function actor_on_update()
-	local tg = time_global()
-	if tg < next_flush then return end
-	next_flush = tg + FLUSH_MS
-
-	local live = session_live()
-	if live and not was_live then seed_from_mdata() end
-	was_live = live
-	flush_all()
-end
-
-function actor_menu_on_item_before_move()
-	flush_all()
-end
-
--- Both maps are id-keyed and ids recycle. The mod clears its own storage
--- directly here (magazine_binder's se_item_on_unregister), bypassing the
--- wrapped setter — so without this a re-minted magazine with the same section
--- and rounds matches the dead one's signature and is never mirrored again.
--- Same reason xrr_world_seed_forget exists on the C++ side.
-function server_entity_on_unregister(se_obj)
-	local id = se_obj and se_obj.id
-	if type(id) == "number" then
-		synced[id] = nil
-		dirty[id]  = nil
-	end
-end
 
 -- ══ CONTAINER VERBS ══════════════════════════════════════════════════════════
 
@@ -203,12 +70,11 @@ local function host_resolve(obj_id, verb)
 	return obj, cont, kind
 end
 
--- Flush first so the snapshot carries what the mod just wrote. Eject is the one
--- exception and cannot be fixed here: the new magazine's rounds are written by
--- timer_eject_magazine on the NEXT frame, so they ride the SE-mutation channel
--- one flush later instead.
+-- Eject is the one verb whose result the snapshot cannot carry: the new
+-- magazine's rounds are written by timer_eject_magazine on the NEXT frame. That
+-- magazine is a fresh entity, so the container creation seam announces it with a
+-- capture that reads the entry live.
 local function host_settle(cont, kind)
-	flush_all()
 	XrrWorld():BroadcastContainerContents(cont:id(), kind)
 end
 
@@ -234,7 +100,7 @@ local function host_unload(obj_id)
 		host_refuse(VERB_UNLOAD, "not a magazine", obj_id)
 		return
 	end
-	local data = _orig_get_data(mag:id())
+	local data = magazine_binder.get_data(mag:id())
 	if not (type(data) == "table" and data.loaded and #data.loaded > 0) then
 		host_refuse(VERB_UNLOAD, "magazine is empty host-side", obj_id)
 		return
@@ -320,8 +186,6 @@ end
 -- ══ WIRING ═══════════════════════════════════════════════════════════════════
 
 local function install()
-	_orig_set_data    = magazine_binder.set_data
-	_orig_get_data    = magazine_binder.get_data
 	_orig_eject       = magazines.eject_magazine
 	_orig_unload_ammo = magazines.func_unload_ammo
 	_orig_fast_unload = magazines.fast_unload_magazine
@@ -352,29 +216,16 @@ local function install()
 		magazines.func_unload_ammo = peer_unload_ammo
 	end
 
-	-- ── contents mirror ──────────────────────────────────────────────────────
-	-- Every alias the mod took by value; the base setter alone would miss all
-	-- the hot writers.
-	local function set_data(id, data)
-		_orig_set_data(id, data)
-		if type(id) == "number" then dirty[id] = true end
-	end
-	magazine_binder.set_data = set_data
-	magazines.set_mag_data   = set_data
-	if mags_patches   then mags_patches.set_data   = set_data end
-	if magazines_loot then magazines_loot.set_data = set_data end
-	if ammo_check_mcm then ammo_check_mcm.set_data = set_data end
-
-	_orig_se_save_var = se_save_var
-	_G.se_save_var = function(id, name, varname, val)
-		_orig_se_save_var(id, name, varname, val)
-		if mirroring or varname ~= MAG_KEY or type(id) ~= "number" then return end
-		hydrate(id, val)
-	end
-
-	RegisterScriptCallback("actor_on_update", actor_on_update)
-	RegisterScriptCallback("ActorMenu_on_item_before_move", actor_menu_on_item_before_move)
-	RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
+	-- ── contents: declared riders on the per-item carrier ────────────────────
+	-- set_data is the mod's own setter: it re-aliases carried_mags[id] when the
+	-- magazine is in the vest, and a nil is what the mod itself passes on delete.
+	xrr_item_mdata.declare("mags_storage", {
+		apply = function(id, v) magazine_binder.set_data(id, v) end,
+	})
+	-- GAMMA Mags Reloaded: the pouch / loader item is released at install and
+	-- exists only as the entry. Direct table writes, nothing to hook.
+	if mag_pouches   then xrr_item_mdata.declare("pouches") end
+	if speed_loaders then xrr_item_mdata.declare("speed_loaders") end
 end
 
 function on_game_start()
