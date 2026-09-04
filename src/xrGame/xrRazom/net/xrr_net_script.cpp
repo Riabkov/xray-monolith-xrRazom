@@ -227,9 +227,6 @@ static void lua_players_spawn_proxy(XrrPlayersFacade*, pcstr peer_netid_str, pcs
 { xrr_proxy_spawn(M(), xrr_str_to_u64(peer_netid_str), nickname, visual, faction,
                   weapon_section, active_slot, x, y, z, lvid, gvid); }
 
-static void lua_players_release_proxy(XrrPlayersFacade*, pcstr peer_netid_str)
-{ xrr_proxy_release(M(), xrr_str_to_u64(peer_netid_str)); }
-
 // Lua passes obj:id() — a LOCAL id, equal to host_id only on the host.
 static bool lua_players_is_dummy(XrrPlayersFacade*, u32 local_id)
 { return M()->dummies().is_dummy_local(static_cast<u16>(local_id)); }
@@ -658,17 +655,6 @@ static void lua_players_force_send_inventory(XrrPlayersFacade*)
 static void lua_net_resync_difficulty(XrrNetManager* mgr)
 { xrr_join_resync_difficulty(mgr); }
 
-// Mid-session rename must be routed, not assigned: peer_db identity is keyed on
-// the nick, so an unvalidated change orphans it. Result fires OnNameChanged /
-// OnNameRejected.
-static void lua_net_request_name_change(XrrNetManager*, pcstr name)
-{ xrr_request_name_change(name ? name : ""); }
-
-// Wrapper: is_join_complete() is noexcept, which C++17 bakes into the member-
-// pointer type — old luabind's deduction won't take it.
-static bool lua_net_is_join_complete(XrrNetManager* mgr)
-{ return mgr && mgr->is_join_complete(); }
-
 // True while this peer is still assembling the world it just entered — the
 // actor is already live, so anything reading its inventory reads it empty.
 static bool lua_net_join_settling(XrrNetManager* mgr)
@@ -1057,12 +1043,9 @@ static void lua_gated_release_entity(u16 id)
 // ═══════════════════════════════════════════════════════════════════════
 
 // Single luabind entry point, so script_engine_export.cpp needs no internals.
+// Seven classes are bound here; XrrNetManager is one of them, which is why this
+// is a free function and not the engine's usual T::script_register member.
 void xrr_script_register(lua_State* L)
-{
-    XrrNetManager::script_register(L);
-}
-
-void XrrNetManager::script_register(lua_State* L)
 {
     module(L)
     [
@@ -1072,8 +1055,6 @@ void XrrNetManager::script_register(lua_State* L)
             .def("IsListening",              &lua_IsListening)
             .def("IsConnected",              &lua_IsConnected)
             .def("GetNickName",              &XrrNetManager::get_nickname)
-            .def("RequestNameChange",        &lua_net_request_name_change)
-            .def("IsJoinComplete",           &lua_net_is_join_complete)
             .def("JoinSettling",             &lua_net_join_settling)
             .def("GetMySNETID",              &lua_GetMySNETID)
             .def("Connect",                  &XrrNetManager::connect)
@@ -1097,7 +1078,6 @@ void XrrNetManager::script_register(lua_State* L)
         // ── XrrPlayers() — player proxy / peer data / animation ──────
         class_<XrrPlayersFacade>("XrrPlayersType")
             .def("SpawnPeerProxy",               &lua_players_spawn_proxy)
-            .def("ReleasePeerProxy",             &lua_players_release_proxy)
             .def("IsPlayerDummy",                &lua_players_is_dummy)
             .def("PlayerDummyPeerNetid",         &lua_players_dummy_peer_netid)
             .def("EmitJoinSyncTo",               &lua_players_emit_join_sync)

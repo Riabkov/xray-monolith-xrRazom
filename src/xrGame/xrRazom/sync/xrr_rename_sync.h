@@ -9,8 +9,8 @@
 struct lua_State;
 struct XrrReader;
 
-// Entry point for a rename (the xrr_player_name applier; also bound to Lua as
-// XrrNet():RequestNameChange). Host: validates + applies locally and broadcasts
+// Entry point for a rename — the xrr_player_name console-var applier is the only
+// caller. Host: validates + applies locally and broadcasts
 // NOTIFY (result fires OnNameChanged / OnNameRejected synchronously). Peer: sends
 // REQUEST to the host; the result arrives as NOTIFY / REJECT. No-op off a session
 // — the applier assigns the name directly there.

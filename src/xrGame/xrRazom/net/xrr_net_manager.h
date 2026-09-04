@@ -20,10 +20,11 @@ struct XrrItemSnapshot;  // sync/xrr_item_snapshot.h — queue_npc_inventory pay
 struct XrrNewsPart;      // sync/xrr_news_i18n.h — GAME_NEWS locale-ref parts
 
 // Facade exposed to Lua as XrrNet().
-// Owns all networking subsystems. Lifetime matches the engine session.
-// get_player_manager() returns the address of the m_players member — stable for
-// the process, not just one session. Its CONTENTS are cleared by end_session
-// (m_players.reset()), so anything read through it is stale once that has run.
+// Owns all networking subsystems. instance() creates it lazily and destroy()
+// runs at process shutdown, so the object outlives any one session: pointers
+// into it — get_player_manager() hands out &m_players — stay valid for the
+// process. Their CONTENTS are cleared by end_session (m_players.reset()), so
+// anything read through one is stale once that has run.
 class XrrNetManager
 {
 public:
@@ -52,7 +53,6 @@ public:
     const XrrPeerDb&    peer_db() const            { return m_peer_db; }
     bool                has_peer_data_lua(pcstr nickname) const;
 
-    static void         script_register(lua_State* L);
     static XrrNetManager* get() noexcept           { return s_instance; }
 
     void set_game_loaded(bool loaded);
@@ -179,7 +179,9 @@ public:
     // game and load. Null before the first VM exists.
     lua_State* lua_state() const;
 
-    // Called by XrrAiBroadcast to fan out the state-stream packet unreliably.
+    // Unreliable fan-out to every ready peer: the per-tick position/pose streams
+    // (artifact, corpse, heli, physics, player-sync). NOT the AI state stream —
+    // that one is per-connection, via send_rpc_to_conn_unreliable.
     void send_rpc_all_unreliable(XrrMsgType type, const xr_vector<u8>& payload);
 
     // Player dummy NPC management. These two stay on the class because they
@@ -346,7 +348,8 @@ public:
     // Used by the sleep proximity gate; safe to call from Lua.
     bool    any_peer_proxy_beyond(float radius) const;
 
-    // Generic send helpers — also used by grenade and player-sync send paths.
+    // The routing primitives every domain sender goes through — dozens of
+    // callers each across the whole subsystem, not a short list worth naming.
     void    send_rpc_all(XrrMsgType type, const xr_vector<u8>& payload);
     void    send_rpc_to(u64 netid, XrrMsgType type, const xr_vector<u8>& payload);
     void    send_rpc_to_conn(HSteamNetConnection conn, XrrMsgType type, const xr_vector<u8>& payload);

@@ -287,8 +287,8 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
         const u64 netid = players.netid_by_conn(sender);
         if (netid == 0 || !players.is_ready(netid))
         {
-            // Not registered / still mid-join (Phase A) — the peer-side watcher
-            // gates on IsJoinComplete, so this is a race or a stale install.
+            // Not registered / still mid-join (Phase A) — the peer-side applier
+            // gates on is_join_complete(), so this is a race or a stale install.
             Msg("[xrRazom][rename] REQUEST dropped: sender not ready (netid=%llu)", netid);
             return;
         }
