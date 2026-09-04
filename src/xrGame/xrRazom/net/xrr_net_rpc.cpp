@@ -6,6 +6,7 @@
 #include "../core/xrr_perf_stats.h"  // dispatch counters
 #include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar
 #include "xrr_perf_probe.h"          // xrr_probe_note_inbound() — per-frame inbound tap
+#include "xrr_host_transition.h"     // CLIENT_READY held through the settle window
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_destroyable_sync.h"
 #include "../core/xrr_id_space.h"   // lease grant/refill handlers
@@ -740,9 +741,9 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     if (type == XrrMsgType::CLIENT_READY)
     {
         auto* mgr = XrrNetManager::get();
-        if (mgr && mgr->is_host() && mgr->host_broadcast_settling())
+        if (mgr && mgr->host_broadcast_settling())   // already includes is_host
         {
-            mgr->defer_client_ready(sender, raw);
+            xrr_host_transition().defer_client_ready(sender, raw);
             Msg("[xrRazom] HOST: CLIENT_READY deferred (post-transition settle)");
             return;
         }

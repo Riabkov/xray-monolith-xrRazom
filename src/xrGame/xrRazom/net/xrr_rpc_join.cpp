@@ -1076,10 +1076,10 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
         {
             xr_string rnick = mgr->get_player_manager()->peer_nickname(snetid);
             PeerPlayerData* rpd = mgr->peer_db().find(rnick.c_str());
-            const u8 tries = mgr->client_ready_redirects(snetid);
+            const u8 tries = xrr_host_transition().redirects(snetid);
             if (rpd && rpd->has_character && tries < 3)
             {
-                mgr->note_client_ready_redirect(snetid);
+                xrr_host_transition().note_redirect(snetid);
                 Msg("! [xrRazom] CLIENT_READY from '%s' on level '%s' but host is on '%s' "
                     "— redirect #%u", rnick.c_str(), peer_level, host_level, (u32)tries + 1);
 
@@ -1108,7 +1108,7 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
                 rnick.c_str(), peer_level, host_level, (u32)tries,
                 (int)(rpd && rpd->has_character));
         }
-        mgr->clear_client_ready_redirects(snetid);
+        xrr_host_transition().clear_redirects(snetid);
     }
 
     // Grant the lease BEFORE the join drain so it rides the reliable FIFO

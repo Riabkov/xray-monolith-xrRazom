@@ -12,6 +12,7 @@
 #include "../mirror/xrr_mirror_registry.h"  // forget_weapon_item / is_torch_item
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"          // InvFieldMask, XrrInvRemoveReason
+#include "../net/xrr_host_transition.h"  // save-load re-mint queue: skip stale reservations
 #include "../player/xrr_peer_data.h"
 #include "../player/xrr_peer_db.h"
 #include "../player/xrr_player_manager.h"
@@ -1191,7 +1192,7 @@ void xrr_reserve_gear_ids_at_alife_load()
         // A save load re-mints this peer's whole bundle a few statements later.
         // The recorded ids describe the world we just LEFT, so reserving them is
         // work we undo — and every one the save owns reads as a collision.
-        if (mgr->save_load_notify_pending(rec_kv.first))
+        if (xrr_host_transition().save_load_notify_pending(rec_kv.first))
         {
             Msg("[xrRazom][possess] gear ids: peer %llu is re-minting its bundle for the loaded "
                 "save — %u recorded id(s) left alone", rec_kv.first, (u32)rec.inventory.size());

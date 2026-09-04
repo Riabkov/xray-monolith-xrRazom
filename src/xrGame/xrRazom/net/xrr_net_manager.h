@@ -212,21 +212,12 @@ public:
     // Sends each queued save-load LOAD_LEVEL now that the loaded world owns the
     // generator its gear bundle mints against. See XrrPendingSaveLoadNotify.
     void    flush_pending_save_load_notify();
-    // True while this peer's gear bundle is queued to be re-minted from the
-    // world currently being loaded. Its recorded ids describe the world we just
-    // LEFT and are about to be discarded, so nothing should re-reserve them.
-    bool    save_load_notify_pending(u64 netid) const;
 
     // PeerDb world seam — THE single (re)load point. Clears PeerDb, re-reads
     // the .xrr_peers sidecar (save loads only), re-binds live peer connections.
     // Called from CALifeUpdateManager::load (xrr_on_alife_load) on every world
     // creation, and from on_host_save_load. PeerDb lifetime == world lifetime.
     void    on_alife_load(pcstr game_name, bool loaded_from_save);
-
-    // Disarms the level-transition "keep PeerDb live" latch (xrr_net_level_change.cpp)
-    // without waiting for the next on_alife_load to consume it. Called from
-    // on_host_save_load and end_session — see the flag's comment there.
-    void    disarm_peerdb_keep_live_on_next_load();
 
     // Peer-side: send PEER_LEVEL_REQUEST to host when the peer enters a level
     // changer. Suppresses local transition — host will respond with LOAD_LEVEL.
@@ -247,14 +238,6 @@ public:
     // transition or save load out from under it. Peers still on the faction
     // screen never block (their join resumes on its own). Yields the first such nickname.
     bool    any_peer_in_flight(xr_string& out_nick) const;
-
-    // Host-side: consecutive level-mismatch redirects issued to one peer from
-    // handle_client_ready, reset the moment a CLIENT_READY passes validation.
-    // Bounds the redirect so a peer that cannot reach the host's level surfaces
-    // as a log line instead of an invisible LOAD_LEVEL ping-pong.
-    u8      client_ready_redirects(u64 netid) const;
-    void    note_client_ready_redirect(u64 netid);
-    void    clear_client_ready_redirects(u64 netid);
 
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
@@ -282,9 +265,6 @@ public:
     // and the AI/physics broadcast so the host doesn't snapshot entities
     // mid-placement and race its own engine.
     bool    host_broadcast_settling() const noexcept;
-    // Stash a CLIENT_READY packet received during the settle window; replayed
-    // from update() once host_broadcast_settling() clears.
-    void    defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw);
 
     // Host-side join-phase notice for the Lua OnJoinNotice tip. Queued rather
     // than called directly because the raising paths (HELLO rejects) run where

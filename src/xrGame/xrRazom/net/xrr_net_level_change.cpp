@@ -136,11 +136,6 @@ void XrrHostTransition::reset()
     m_save_load_notify.clear();
 }
 
-void XrrNetManager::disarm_peerdb_keep_live_on_next_load()
-{
-    s_host_transition.consume_peerdb_keep_live();   // dropped, not read: this load must reread
-}
-
 // ── Per-level sync cache clear ───────────────────────────────────────────────
 // Reusable between on_host_level_change (host) and handle_load_level (peer).
 // Does NOT touch mirrors, dummy maps, or broadcast state — callers handle
@@ -564,7 +559,8 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
 
     // A deliberate save load always replaces PeerDb wholesale — a flag left
     // armed by an in-flight level transition must not skip this load's reread.
-    disarm_peerdb_keep_live_on_next_load();
+    // Consumed for the disarm, not for the answer.
+    xrr_host_transition().consume_peerdb_keep_live();
 
     // Before any early return below: a previous save-load that never reached the
     // alife-load seam must not replay its placement into this world.
@@ -809,11 +805,6 @@ void XrrNetManager::on_alife_load(pcstr game_name, bool loaded_from_save)
 // Runs from xrr_on_alife_load, after on_alife_load() re-reads the sidecar
 // into m_peer_db — so the ids minted for the bundle come from the generator
 // of the world that is now actually loaded.
-
-bool XrrNetManager::save_load_notify_pending(u64 netid) const
-{
-    return xrr_host_transition().save_load_notify_pending(netid);
-}
 
 void XrrNetManager::flush_pending_save_load_notify()
 {

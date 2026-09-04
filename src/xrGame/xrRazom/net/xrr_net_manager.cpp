@@ -137,11 +137,6 @@ bool XrrNetManager::host_broadcast_settling() const noexcept
     return m_is_host && xrr_host_transition().settling(Device.dwTimeGlobal);
 }
 
-void XrrNetManager::defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
-{
-    xrr_host_transition().defer_client_ready(conn, raw);
-}
-
 void XrrNetManager::set_game_loaded(bool loaded)
 {
     bool was = m_game_loaded;
@@ -334,7 +329,7 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
         m_ai_broadcast.prune_peer(netid);   // drop this peer's per-entity AI baselines
         XrrSquadSync::on_peer_disconnected(netid);  // forget squad bulk-sent tick (fresh full snapshot on reconnect)
         m_peer_db.mark_disconnected(nick.c_str());
-        clear_client_ready_redirects(netid);
+        xrr_host_transition().clear_redirects(netid);
         xrr::idspace::host_free_lease(netid);   // return the leaver's ID lease
         xrr_drop_gear_reservations(netid);      // gear ids minted for a join that never landed
         xrr_trade_forget_peer(conn);            // trader-stock recipients (connection handles recycle)
@@ -461,21 +456,6 @@ bool XrrNetManager::any_peer_in_flight(xr_string& out_nick) const
         return true;
     }
     return false;
-}
-
-u8 XrrNetManager::client_ready_redirects(u64 netid) const
-{
-    return xrr_host_transition().redirects(netid);
-}
-
-void XrrNetManager::note_client_ready_redirect(u64 netid)
-{
-    xrr_host_transition().note_redirect(netid);
-}
-
-void XrrNetManager::clear_client_ready_redirects(u64 netid)
-{
-    xrr_host_transition().clear_redirects(netid);
 }
 
 // ── Hold shroud ──────────────────────────────────────────────────────────────
