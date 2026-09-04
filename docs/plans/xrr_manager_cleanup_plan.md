@@ -503,9 +503,11 @@ collapsed (§5) — though four of the units §5 named have now been extracted, 
 several of those blocks have merged on their own, exactly as §5 predicted they
 would.
 
-**The open work is testing, not code.** See the gate list at the end of §8:
-three of the eleven gates have never been exercised, and two of them share one
-setup.
+**The open work is testing, not code, and it is down to three refusal paths.**
+Every step has passed its gate except three arms that only appear when something
+is *refused* — see the end of §8. Two of them share one setup, and none has ever
+been reached by ordinary play across three sessions, which is itself the reason
+they need to be provoked deliberately rather than waited for.
 
 ---
 
@@ -624,7 +626,19 @@ reader, info portions both ways, and `GAME_NEWS` still broadcasting at the last
 stats line after a task-reward news mid-session — the passive evidence that P4b's
 scope does not strand.
 
-**Still unexercised, and worth targeting in the next session:**
+**Gate status after three sessions.** Everything below that is struck through
+has passed. What is left is three REFUSAL arms — paths that only run when the
+code says no — which is why three sessions of ordinary play never reached them.
+They have to be provoked:
+
+| Owed | Setup |
+| --- | --- |
+| P2's redirect bound | Force a peer onto a different level than the host, three times running |
+| P5's readiness-barrier refusal | Start a host transition while a peer is still loading in |
+| P4b's throw path | Make a suppressed news path error, then check news still broadcasts |
+
+The first two share one setup. Detail on each:
+
 
 - P2's redirect bound — **still unexercised** after two sessions. No
   level-mismatch `CLIENT_READY` has occurred, so `redirects()` /
@@ -634,13 +648,18 @@ scope does not strand.
 - ~~P4a's achievement echo~~ **— PASSED.** `ACHV_EARN` appears in the peer's
   outbound line, so a mid-game `ACHIEVEMENT_EARNED` crossed the wire and the
   apply scope did not echo it back.
-- **All of P7 — unexercised.** It landed after the second session, so nothing in
-  the join flow has been played since the latches moved. Its gate is that flow
-  end to end, and it must cover all three boot shapes the moved latches exist to
-  tell apart: a fresh join, a same-level reload (the auto-rejoin boot), a
-  save-load rejoin, and a cross-level transition. Watch for a peer stuck behind
-  the load-screen hold (pending_world_sync / join_bulk_received) or a "co-op
-  rejoin boot finished in fake_start" line (the coop latch).
+- ~~All of P7~~ **— PASSED**, all four boot shapes in one 1m45s session: fresh
+  join (`kind=0`), same-level reload through `fake_start` (the auto-rejoin boot),
+  the detached save-load rejoin (`kind=1`, *"gear bundle for a detached rejoin —
+  restore armed, no second boot"* — the `fresh_rejoin_in_flight` branch that
+  decides inline-vs-deferred), and a cross-level transition to jupiter.
+
+  The conclusive evidence is the hold shroud: **three ON/OFF pairs, all balanced,
+  every one reaching `world ready`**. That is the whole moved chain end to end —
+  `set_pending_world_sync` → `mark_join_bulk_received` → `world_sync_ready` →
+  release. Had either latch broken in the move, the peer would have hung behind a
+  permanently locked load screen instead. No *"co-op rejoin boot finished in
+  fake_start"* line, so the coop latch consumed correctly too.
 - P4b's throw path — **still unexercised.** News broadcasts survived the whole
   session (`GAME_NEWS` still going out at the last stats line), which is good
   passive evidence the scope does not strand, but the deliberate "force the
