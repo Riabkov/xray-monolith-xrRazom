@@ -617,24 +617,32 @@ scope does not strand.
 
 **Still unexercised, and worth targeting in the next session:**
 
-- P2's redirect bound — no level-mismatch `CLIENT_READY` occurred, so
-  `redirects()` / `note_redirect()` never ran. Needs a peer forced onto a
-  different level three times running.
-- P4a's achievement echo — no mid-game `ACHIEVEMENT_EARNED`; only the join bulk
-  (`JOIN_ACHV`) was seen.
-- P4b's throw path — the deliberate "force the suppressed path to error, confirm
-  the next legitimate news line still broadcasts" test was not run.
-- **All of P6, and it needs a different kind of gate.** Turn `g_xrr_rpc_stats`
-  on and compare the 5 s `[xrRazom][RPC-out]` line on the PEER against a
-  pre-P6 run: 59 message types should appear that never did before. "Nothing
-  broke" does not test this commit. Two things not to misread — the host's line
-  is unchanged (this is the peer→host lane), and `PLAYER_STATE` will show on the
-  peer and still not on the host, because the host→peer arm of `xrr_player_sync`
-  is a separate uncounted lane P6 does not touch.
-- **All of P5.** P5a and P5b landed after that session, so nothing in the level
-  domain has been played since it moved. Its gate is the widest of the set: a
-  host-directed cross-level transition with a peer, a host save-load with a peer
-  that has sidecar data, one with a peer that does not (SESSION_RESET reason=1),
-  a peer-initiated level-changer request, and the readiness barrier refusing a
-  load while a peer is in flight. The last two also cover P2's unexercised
-  redirect bound, so run them together.
+- P2's redirect bound — **still unexercised** after two sessions. No
+  level-mismatch `CLIENT_READY` has occurred, so `redirects()` /
+  `note_redirect()` have never run; only `clear_redirects()` (which fires on
+  every successful CLIENT_READY) and the defer path have. Needs a peer forced
+  onto a different level three times running — the one deliberate setup left.
+- ~~P4a's achievement echo~~ **— PASSED.** `ACHV_EARN` appears in the peer's
+  outbound line, so a mid-game `ACHIEVEMENT_EARNED` crossed the wire and the
+  apply scope did not echo it back.
+- P4b's throw path — **still unexercised.** News broadcasts survived the whole
+  session (`GAME_NEWS` still going out at the last stats line), which is good
+  passive evidence the scope does not strand, but the deliberate "force the
+  suppressed path to error, confirm the next legitimate news line still
+  broadcasts" test has not been run.
+- ~~All of P6~~ **— PASSED**, and it is the one gate a normal play session
+  cannot give you. With `xrr_rpc_stats 1`, the peer's `[xrRazom][RPC-out]` line
+  went from **2 distinct types** (`CLIENT_READY`, `JOIN_INFOP` — all that the
+  old dispatcher lane carried) to **22**, the rest being types that were
+  previously invisible: `PLAYER_ST`, `ITEM_INTENT`, `NPC_LOCK`/`NPC_UNLCK`,
+  `PEER_COND`/`PEER_STAT`/`PEER_PSTOR`/`PEER_PUSH`, `CONT_OPEN`, `PL_INV`,
+  `RANK_REQ`, `TIME_ADV_REQ`, `PEER_CHAR_SELECT`, `ACHV_EARN`, `PEER_LVL_R`,
+  `PLAYER_EQ`, `ROUTE_OPEN`. 22 not 59 only because a session sends what it
+  sends. The host's line is unchanged, as intended — this is the peer→host lane.
+- ~~All of P5~~ **— PASSED**, every moved path observed in one session: two host
+  level changes, a save-load with the peer's sidecar present (detach LOAD_LEVEL
+  + the deferred bundle re-minted against the loaded world), a save-load with no
+  data for the peer (`SESSION_RESET (no data)` — the arm whose send P5b
+  re-pointed), the deferred save-load notify, and `PEER_LEVEL_REQUEST` accepted
+  into `M_CHANGE_LEVEL`. The readiness barrier never had to refuse, so its
+  refusal arm is untested — same setup as P2's redirect bound above.

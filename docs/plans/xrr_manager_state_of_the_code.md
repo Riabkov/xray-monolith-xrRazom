@@ -100,9 +100,12 @@ the packet, so the whole peer→host lane — 59 message types — now records i
 `route_any_to_any` take that same lane, so the "two primitives disagree" item is
 gone too. What remains uncounted, deliberately or not:
 `XrrLink::send_raw` (the relays — a peer's packet, already framed and counted on
-the way in) and the **host→peer** arm of `player/xrr_player_sync.cpp`, which
-still hand-rolls its frame. That last one is a real remaining hole, not a
-decision: `PLAYER_STATE` shows in a peer's RPC-out line and not the host's.
+the way in) and `xrr_player_sync`'s one-shot `send_full`, which hand-rolls its
+frame straight to `SendMessageToConnection`. The second is a genuine hole but a
+small one, and measured rather than guessed: the host's per-tick PLAYER_STATE
+broadcast goes through `send_rpc_all_unreliable` and always was counted, so only
+the handful of full-sync pushes at proxy spawn/restore are missing — 5 against
+6511 counted in one session.
 
 **F4's cluster now has a boundary.** §4's "the peer world-entry machine" was
 fourteen loose booleans somewhere inside a 396-line `update()`. After the split
