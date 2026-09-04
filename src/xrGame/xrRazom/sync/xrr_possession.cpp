@@ -1600,19 +1600,19 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
     return taken;
 }
 
-void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
+bool xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
                             const PeerInventoryItem& diff)
 {
     // SLOT / PLACE are the avatar's ONLY un-applied fields (see below) and the
     // bulk of the traffic, so a slot-only mutate skips the round trip entirely.
-    if (0 == (field_mask & ~u16(INV_F_SLOT | INV_F_PLACE))) return;
+    if (0 == (field_mask & ~u16(INV_F_SLOT | INV_F_PLACE))) return false;
 
     CInventoryItem* itm = avatar_held_item(avatar_id, item_id);
-    if (!itm) return;
+    if (!itm) return false;
 
     const CALifeSimulator* alife = ai().get_alife();
     CSE_Abstract* se = alife ? alife->objects().object(item_id, true) : nullptr;
-    if (!se) return;
+    if (!se) return false;
 
     // Merge onto current state, then reuse the refresh helper: it writes BOTH
     // representations.
@@ -1622,6 +1622,7 @@ void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
     // SLOT / PLACE are deliberately NOT applied: the equip channel owns the
     // avatar's visible loadout and slots the active item itself.
     xrr_apply_item_refresh(se, itm, snap);
+    return true;
 }
 
 // ── InvFieldMask wire codec + the ITEM_STATE apply ───────────────

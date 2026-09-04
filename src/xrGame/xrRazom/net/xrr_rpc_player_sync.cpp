@@ -887,13 +887,17 @@ void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
         // save) tracks the real one instead of freezing at join state.
         if (item_id != u16(-1))
         {
-            xrr_mutate_avatar_item(avatar_id, item_id, mask, diff);
+            const bool mirrored = xrr_mutate_avatar_item(avatar_id, item_id, mask, diff);
 
             // …the other half: every OTHER machine mirrors this same entity
             // inside its copy of the sender's avatar, so it needs telling too.
             // The sender is excluded — it owns the item and is where the diff
-            // came from.
-            xrr_broadcast_item_state(item_id, mask, static_cast<u32>(sender));
+            // came from. It re-reads the entity, so it can only restate SE_DATA
+            // the mirror took.
+            u16 relay = mask;
+            if (!mirrored) relay &= ~u16(INV_F_SE_DATA);
+            if (relay)
+                xrr_broadcast_item_state(item_id, relay, static_cast<u32>(sender));
         }
 
         // The possession record is what a CROSS-LEVEL transition re-materialises

@@ -43,6 +43,10 @@ struct XrrItemSnapshot
     // serialized by xrr_capture_item_se_blob at from_item time (capture needs a
     // lua_State, which write()/read() don't have). Empty for items with no
     // se_object data. Applied to the freshly-spawned CSE via apply_se_data_to_cse.
+    // Only the item's HOLDER may state it: the m_data half is a complete set, so
+    // a capture taken where those entries do not live deletes all of them. An
+    // intent that snapshots the other machine's item only to name it must use
+    // this as an id+section matcher and never apply it.
     xr_vector<u8>        se_data_blob;
 
     // Local-only, never on the wire: this snapshot describes no captured item —
