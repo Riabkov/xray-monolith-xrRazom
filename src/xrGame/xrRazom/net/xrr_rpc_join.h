@@ -18,6 +18,11 @@ class  XrrNetManager;
 bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                            HSteamNetConnection sender);
 
+// True only inside the info-portion receive handler's local apply. Lets
+// actor_on_info_callback tell a locally-ORIGINATED info from a wire one, and
+// stops the engine hook the apply fires from sending straight back out.
+bool xrr_applying_remote_info_portion();
+
 // PEER_CHARACTER_SELECT — peer -> host, faction/loadout from the new-game menu.
 // items carry only section + count; the host builds the authoritative
 // PeerPlayerData.

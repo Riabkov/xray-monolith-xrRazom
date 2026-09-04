@@ -38,22 +38,20 @@
 
 // ── Join-sync message handlers ────────────────────────────────────────────────
 
-// RAII scope: sets XrrNetManager::m_applying_remote_info_portion=true on enter
-// and clears on exit. While set, the engine-side hook fired during the local
-// apply is suppressed, preventing reflexive sends back to the wire.
+// Reflexive-broadcast guard. While set, the engine-side hook fired during the
+// local apply is suppressed, preventing a send straight back to the wire. The
+// scope is always entered and left inside one main-tick dispatch, so a plain
+// file-static bool suffices — nothing outlives the dispatch to need a reset.
+static bool s_applying_remote_info_portion = false;
+
+bool xrr_applying_remote_info_portion() { return s_applying_remote_info_portion; }
+
 namespace
 {
     struct InfoPortionApplyScope
     {
-        XrrNetManager* mgr;
-        explicit InfoPortionApplyScope(XrrNetManager* m) : mgr(m)
-        {
-            if (mgr) mgr->m_applying_remote_info_portion = true;
-        }
-        ~InfoPortionApplyScope()
-        {
-            if (mgr) mgr->m_applying_remote_info_portion = false;
-        }
+        InfoPortionApplyScope()  { s_applying_remote_info_portion = true; }
+        ~InfoPortionApplyScope() { s_applying_remote_info_portion = false; }
     };
 }
 
@@ -147,13 +145,13 @@ static void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable
 
 // Single info-portion delta. originator = the connection the change came from
 // (Invalid = locally originated); host broadcasts to all peers except
-// originator, peer sends to host. Suppressed while
-// m_applying_remote_info_portion guards the receive handler's local apply.
+// originator, peer sends to host. Suppressed while InfoPortionApplyScope guards
+// the receive handler's local apply.
 // Filtered names live in net/xrr_info_filter.h — shared with the join bulk.
 static void send_info_portion(XrrNetManager* mgr, pcstr name,
                               HSteamNetConnection originator = k_HSteamNetConnection_Invalid)
 {
-    if (mgr->m_applying_remote_info_portion) return;  // reflexive guard
+    if (s_applying_remote_info_portion) return;  // reflexive guard
     if (!name || !*name) return;
     if (xrr::infofilter::is_local(name)) return;  // per-machine state, never sync
     if (!mgr->is_host() && xrr_peer_suppress_condlist_info()) return;  // host re-derives + sets this latch itself
@@ -168,7 +166,7 @@ static void send_info_portion(XrrNetManager* mgr, pcstr name,
 static void send_info_portion_disabled(XrrNetManager* mgr, pcstr name,
                                        HSteamNetConnection originator = k_HSteamNetConnection_Invalid)
 {
-    if (mgr->m_applying_remote_info_portion) return;
+    if (s_applying_remote_info_portion) return;
     if (!name || !*name) return;
     if (xrr::infofilter::is_local(name)) return;  // per-machine state, never sync
     if (!mgr->is_host() && xrr_peer_suppress_condlist_info()) return;  // host re-derives + sets this latch itself
@@ -228,7 +226,7 @@ handle_info_portion_payload(XrrReader& rd, lua_State* L,
 
     u16 applied = 0;
     {
-        InfoPortionApplyScope scope(mgr);
+        InfoPortionApplyScope scope;
         for (u16 i = 0; i < count && rd.good(); ++i)
         {
             XrrStrView name = rd.r_str();

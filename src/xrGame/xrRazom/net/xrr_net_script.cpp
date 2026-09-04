@@ -181,11 +181,11 @@ static pcstr  lua_mcm_overlay_string      (XrrMcmFacade*, pcstr path)
 static void   lua_pda_send_achievement_earned(XrrPdaFacade*, pcstr name)
                                                   { XrrAchievementSync::send_earned(M(), name); }
 static bool   lua_pda_is_applying_remote_achievement(XrrPdaFacade*)
-                                                  { return M()->m_applying_remote_achievement; }
+                                                  { return XrrAchievementSync::applying_remote(); }
 
 // Lets actor_on_info_callback tell a locally-ORIGINATED info from a wire one.
 static bool   lua_pda_is_applying_remote_info(XrrPdaFacade*)
-                                                  { return M()->m_applying_remote_info_portion; }
+                                                  { return xrr_applying_remote_info_portion(); }
 
 // Locally-originated open; no reflexive guard — inbound calls the saved original.
 static void   lua_pda_send_route_opened(XrrPdaFacade*, pcstr map1, pcstr map2)

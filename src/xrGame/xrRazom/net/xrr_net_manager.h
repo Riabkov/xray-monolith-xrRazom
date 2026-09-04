@@ -93,17 +93,6 @@ public:
     // via XrrLink) does not do is count the message into the rpc out-stats.
     void request_entity_despawn(u16 se_id);
 
-    // Reflexive-broadcast guard: the info-portion receive handler sets this
-    // around its local give/disable_info_portion call so the engine hook fired
-    // during the apply doesn't re-send back to the wire. Single-threaded
-    // main-tick dispatch, so a plain bool suffices — see InfoPortionApplyScope.
-    bool                m_applying_remote_info_portion{ false };
-
-    // Reflexive-broadcast guard for ACHIEVEMENT_EARNED, same pattern as
-    // m_applying_remote_info_portion — set by AchievementApplyScope
-    // (xrr_achievement_sync.cpp) around the Lua apply.
-    bool                m_applying_remote_achievement{ false };
-
     // ALIFE_ONLINE_BULK accumulator — join-time bulk send (host) +
     // inbound source netid (peer). See xrr_online_bulk.h.
     OnlineBulkAccumulator&       online_bulk()       { return m_online_bulk; }
