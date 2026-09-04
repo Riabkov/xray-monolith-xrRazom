@@ -21,6 +21,7 @@
 #include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
 #include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
 #include "xrr_rpc_join.h"                 // character select / transition notice / difficulty
+#include "xrr_net_level_change.h"         // LOAD_LEVEL / SHOW_START writers
 #include "xrr_rpc_pda.h"                  // task / quest / stat / ranking / pda senders
 #include "xrr_rpc_world.h"                // interact / door / radio / emission / time / weather senders
 #include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
@@ -596,15 +597,16 @@ static void lua_players_send_load_level(XrrPlayersFacade*, pcstr netid_str, pcst
 
     // XRR_LOAD_TRANSITION stated explicitly: the returning peer's fresh actor
     // has nothing to reconcile away, so ADDITIVE is the correct semantics.
-    M()->send_load_level(id, level, lvid, gvid, x, y, z, faction,
-                         /*with_seed=*/true, pd,
-                         XRR_LOAD_TRANSITION, pd ? pd->health : 1.f);
+    xrr_level_send_load_level(M(), id, level, lvid, gvid, x, y, z, faction,
+                              /*with_seed=*/true, pd,
+                              XRR_LOAD_TRANSITION, pd ? pd->health : 1.f);
 }
 
 static void lua_players_send_show_start(XrrPlayersFacade*, pcstr netid_str, pcstr level,
     u32 lvid, u32 gvid, float x, float y, float z, u8 game_mode_flags, u8 eco_tier)
 {
-    M()->send_show_start(xrr_str_to_u64(netid_str), level, lvid, gvid, x, y, z, game_mode_flags, eco_tier);
+    xrr_level_send_show_start(M(), xrr_str_to_u64(netid_str), level, lvid, gvid, x, y, z,
+                              game_mode_flags, eco_tier);
 }
 
 static void lua_players_send_peer_anim(XrrPlayersFacade*, pcstr motion, float duration, pcstr sound)

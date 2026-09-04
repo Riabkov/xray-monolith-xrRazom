@@ -445,19 +445,6 @@ void XrrNetManager::queue_join_notice(pcstr nick, pcstr stage, pcstr arg)
     m_pending_join_notices.push_back(std::move(n));
 }
 
-bool XrrNetManager::any_peer_in_flight(xr_string& out_nick) const
-{
-    for (const XrrPlayerManager::PeerInfo& p : m_players.peers())
-    {
-        const PeerPlayerData* pd = m_peer_db.find(p.nickname.c_str());
-        if (!pd || !pd->has_character) continue;
-        if (m_players.is_ready(p.netid)) continue;
-        out_nick = p.nickname;
-        return true;
-    }
-    return false;
-}
-
 // ── Hold shroud ──────────────────────────────────────────────────────────────
 // Without it, the peer's extended load-screen hold leaves the player a live
 // agent in a world they can't see (input reaches the actor, hazards hurt it).

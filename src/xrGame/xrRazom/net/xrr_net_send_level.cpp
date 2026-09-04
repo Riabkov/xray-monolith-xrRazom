@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_net_level_change.h"   // the two LOAD_LEVEL writers this TU defines
 #include "../core/xrr_buf.h"
 #include "../core/xrr_id_space.h"  // peer_virgin_frontier_block (Wave 1 lease)
 #include "../sync/xrr_possession.h"   // xrr_mint_peer_gear_ids (Wave 2 Stage 1)
@@ -34,13 +35,13 @@
 // load; handle_client_ready materializes the host-side avatar copies at exactly
 // those ids once the avatar spawns, and drop_gear_reservations frees them if the
 // peer never arrives.
-void XrrNetManager::send_load_level(u64 peer_netid, pcstr level_name,
-                                    u32 lvid, u32 gvid,
-                                    float x, float y, float z, pcstr faction,
-                                    bool with_seed,
-                                    PeerPlayerData* pd,
-                                    u8 kind,
-                                    float health)
+void xrr_level_send_load_level(XrrNetManager* mgr, u64 peer_netid, pcstr level_name,
+                               u32 lvid, u32 gvid,
+                               float x, float y, float z, pcstr faction,
+                               bool with_seed,
+                               PeerPlayerData* pd,
+                               u8 kind,
+                               float health)
 {
     XrrWriter w;
     w.w_str(level_name);
@@ -166,14 +167,14 @@ void XrrNetManager::send_load_level(u64 peer_netid, pcstr level_name,
     // from the world the host is discarding, whose registry is the wrong one
     // to walk (docs/plans/xrr_seed_transition_skip.md).
     if (with_seed)
-        for (const auto& p : m_players.peers())
+        for (const auto& p : mgr->get_player_manager()->peers())
             if (p.netid == peer_netid)
             {
                 xrr_send_world_seed(p.conn, peer_netid);
                 break;
             }
 
-    send_rpc_to(peer_netid, XrrMsgType::LOAD_LEVEL, w.buf);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::LOAD_LEVEL, w.buf);
     static const char* kKind[] = { "transition", "save-load", "save-load detach" };
     Msg("[xrRazom] Sent LOAD_LEVEL to peer %llu: level=%s faction=%s inv=%u lease=%u kind=%s seed=%d",
         peer_netid, level_name, faction ? faction : "", inv_count,
@@ -186,9 +187,9 @@ void XrrNetManager::send_load_level(u64 peer_netid, pcstr level_name,
             pd->quick_slots[2].c_str(), pd->quick_slots[3].c_str());
 }
 
-void XrrNetManager::send_show_start(u64 peer_netid, pcstr level_name,
-                                    u32 lvid, u32 gvid,
-                                    float x, float y, float z, u8 game_mode_flags, u8 eco_tier)
+void xrr_level_send_show_start(XrrNetManager* mgr, u64 peer_netid, pcstr level_name,
+                               u32 lvid, u32 gvid,
+                               float x, float y, float z, u8 game_mode_flags, u8 eco_tier)
 {
     XrrWriter w;
     w.w_str(level_name);
@@ -199,7 +200,7 @@ void XrrNetManager::send_show_start(u64 peer_netid, pcstr level_name,
     w.w_f32(z);
     w.w_u8(game_mode_flags);
     w.w_u8(eco_tier);
-    send_rpc_to(peer_netid, XrrMsgType::SHOW_START, w.buf);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::SHOW_START, w.buf);
     Msg("[xrRazom] Sent SHOW_START to peer %llu: level=%s game_mode_flags=0x%02X eco_tier=%u",
         peer_netid, level_name, game_mode_flags, eco_tier);
 }

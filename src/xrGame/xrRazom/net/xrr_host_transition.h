@@ -47,7 +47,7 @@ struct XrrHostTransition
     void abort() { m_in_flight = false; m_notice_sent = false; }
 
     // LOAD_LEVEL is out and the new level is not yet live. Guards
-    // handle_peer_level_request so only ONE changer request is acted on per
+    // xrr_level_handle_peer_request so only ONE changer request is acted on per
     // transition. A request that instead sat in the inbound queue THROUGH the
     // load is purged separately in set_game_loaded — a stale one re-runs it.
     bool in_flight() const { return m_in_flight; }
@@ -73,9 +73,9 @@ struct XrrHostTransition
     // ── PeerDb keep-live ─────────────────────────────────────────────────────
 
     // One-shot: armed by a transition with peers, consumed by the next
-    // on_alife_load, which then skips the sidecar reload (already written from
-    // this live PeerDb) — lossy for peer reports landing between that write and
-    // the reload.
+    // xrr_level_on_alife_load (the PeerDb seam, not the bridge entry point of
+    // the similar name), which then skips the sidecar reload — already written
+    // from this live PeerDb. Lossy for peer reports landing in between.
     bool consume_peerdb_keep_live() { const bool keep = m_peerdb_keep_live; m_peerdb_keep_live = false; return keep; }
 
     // ── CLIENT_READY held through the settle window ──────────────────────────
@@ -101,7 +101,7 @@ struct XrrHostTransition
 
     // ── Save-load LOAD_LEVEL queue ───────────────────────────────────────────
     // Waiting for the target world's generator to exist. Filled by
-    // on_host_save_load, drained by flush_pending_save_load_notify.
+    // on_host_save_load, drained by xrr_level_flush_save_load_notify.
 
     void queue_save_load_notify(XrrPendingSaveLoadNotify&& n);
     void clear_save_load_notify() { m_save_load_notify.clear(); }

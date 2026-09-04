@@ -10,6 +10,7 @@
 #include "../sync/xrr_possession.h"   // xrr_forget_gear_reservations (Wave 2 Stage 1)
 #include "../ai/xrr_ai_broadcast.h"   // alive-NPC registry — crow-set population
 #include "../player/xrr_peer_proxy.h" // proxy relation snapshot + host wire-id drop
+#include "../net/xrr_net_level_change.h"  // PeerDb world seam + save-load notify flush
 #include "xrr_mirror_lean.h"
 #include "../sync/xrr_entity_release.h"
 #include "Level.h"                          // Level().Objects — resolve_obj / crow-set rebuild
@@ -474,8 +475,8 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
     // bootstrap-frontier capture; save reloads keep it (§3.3.4 ratchet fix).
     xrr::idspace::peer_on_world_created(loaded_from_save);
     // Sidecar = single source of truth: PeerDb always mirrors the world that
-    // was just created. See XrrNetManager::on_alife_load / bridge contract.
-    mgr->on_alife_load(game_name, loaded_from_save);
+    // was just created. See xrr_level_on_alife_load / bridge contract.
+    xrr_level_on_alife_load(mgr, game_name, loaded_from_save);
 
     // …and only NOW can a save-load's LOAD_LEVEL go out: its gear bundle is
     // minted as it is written, from THIS world's generator, so the ids it hands
@@ -483,7 +484,7 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
     // re-read from that save's sidecar above, which is the data the bundle is
     // built from.
     if (mgr->is_host())
-        mgr->flush_pending_save_load_notify();
+        xrr_level_flush_save_load_notify(mgr);
 }
 
 // Peer-side hard invariant for the alife switch-online path (Stage E of the NPC

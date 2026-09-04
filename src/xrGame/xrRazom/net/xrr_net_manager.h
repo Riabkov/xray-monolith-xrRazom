@@ -111,20 +111,6 @@ public:
     MirrorRegistry&       mirrors()       { return m_mirrors; }
     const MirrorRegistry& mirrors() const { return m_mirrors; }
 
-    // kind (XrrLoadKind) says what this LOAD_LEVEL is for: transition, save-load
-    // gear bundle, or its DETACH notice. pd is non-const — re-keyed onto fresh
-    // ids as written; two senders pass pd=nullptr yet still need health kept
-    // separate (else level change heals to full). with_seed: true only on a fresh world build.
-    void send_load_level(u64 peer_netid, pcstr level_name, u32 lvid, u32 gvid,
-                         float x, float y, float z, pcstr faction,
-                         bool with_seed,
-                         PeerPlayerData* pd = nullptr,
-                         u8 kind = XRR_LOAD_TRANSITION,
-                         float health = 1.f);
-    // game_mode_flags: bit 0 = story_mode, bit 1 = warfare
-    // eco_tier: host's Progression-difficulty (economy) tier, 1 = easiest
-    void send_show_start(u64 peer_netid, pcstr level_name, u32 lvid, u32 gvid,
-                         float x, float y, float z, u8 game_mode_flags, u8 eco_tier);
     void send_client_ready(pcstr visual, pcstr faction, float x, float y, float z, u32 lvid, u32 gvid);
 
     // Engine hook from CActor::net_Spawn (local actor only). Always re-arms the
@@ -196,39 +182,9 @@ public:
     // Host-side: called from Level_network_messages.cpp before M_LOAD_GAME /
     // M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar, sends a
     // detach-only LOAD_LEVEL to peers with data in it — the gear bundle rides a
-    // second, deferred one from flush_pending_save_load_notify — and SESSION_RESET
+    // second, deferred one from xrr_level_flush_save_load_notify — and SESSION_RESET
     // (reason=1) to peers without data. Resets state.
     void    on_host_save_load(pcstr save_name);
-
-    // Sends each queued save-load LOAD_LEVEL now that the loaded world owns the
-    // generator its gear bundle mints against. See XrrPendingSaveLoadNotify.
-    void    flush_pending_save_load_notify();
-
-    // PeerDb world seam — THE single (re)load point. Clears PeerDb, re-reads
-    // the .xrr_peers sidecar (save loads only), re-binds live peer connections.
-    // Called from CALifeUpdateManager::load (xrr_on_alife_load) on every world
-    // creation, and from on_host_save_load. PeerDb lifetime == world lifetime.
-    void    on_alife_load(pcstr game_name, bool loaded_from_save);
-
-    // Peer-side: send PEER_LEVEL_REQUEST to host when the peer enters a level
-    // changer. Suppresses local transition — host will respond with LOAD_LEVEL.
-    void    send_peer_level_request(u16 gvid, u32 lvid,
-                                     const Fvector& pos, const Fvector& angles);
-
-    // Host-side: handle incoming PEER_LEVEL_REQUEST by injecting M_CHANGE_LEVEL
-    // into the engine pipeline (triggers on_host_level_change naturally).
-    // Returns true when accepted; `requester` is the sender connection. Only the
-    // "another peer still loading" refusal reports back to it via PEER_SCREEN_MSG;
-    // the in-flight and invalid-gvid refusals are log lines only.
-    bool    handle_peer_level_request(u16 gvid, u32 lvid,
-                                      const Fvector& pos, const Fvector& angles,
-                                      HSteamNetConnection requester);
-
-    // Host-side readiness barrier: true when a connected peer has a character
-    // but hasn't reported CLIENT_READY yet — blocks the host from starting a
-    // transition or save load out from under it. Peers still on the faction
-    // screen never block (their join resumes on its own). Yields the first such nickname.
-    bool    any_peer_in_flight(xr_string& out_nick) const;
 
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }

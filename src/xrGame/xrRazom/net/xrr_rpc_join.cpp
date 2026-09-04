@@ -5,7 +5,8 @@
 #include "xrr_net_manager.h"
 #include "xrr_rpc_join.h"
 #include "xrr_info_filter.h"          // is_local — the info-portion send-side policy
-#include "xrr_host_transition.h"      // TRANSITION_PENDING dedup latch
+#include "xrr_host_transition.h"       // TRANSITION_PENDING dedup latch
+#include "xrr_net_level_change.h"      // LOAD_LEVEL writer + peer level-request handler
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"  // xrr_on_actor_info_portion* definitions
 #include "../player/xrr_peer_data.h"    // PeerInventoryItem (character select)
@@ -883,10 +884,10 @@ static void handle_peer_character_select(lua_State* L, XrrReader& rd)
     // Explicit kind: first-ever character select, so the peer's actor does not
     // exist yet and this synthetic starting bundle is additive by nature.
     // health left at its default — a brand-new character starts at full.
-    mgr->send_load_level(snetid, Level().name().c_str(), lvid, gvid,
-                         pos.x, pos.y, pos.z, pd.faction.c_str(),
-                         /*with_seed=*/true, &pd,
-                         XRR_LOAD_TRANSITION);
+    xrr_level_send_load_level(mgr, snetid, Level().name().c_str(), lvid, gvid,
+                              pos.x, pos.y, pos.z, pd.faction.c_str(),
+                              /*with_seed=*/true, &pd,
+                              XRR_LOAD_TRANSITION);
 
     Msg("[xrRazom] PEER_CHARACTER_SELECT: nick=%s faction=%s money=%u items=%u -> LOAD_LEVEL",
         nick.c_str(), pd.faction.c_str(), money, (u32)pd.inventory.size());
@@ -1095,10 +1096,10 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
                 // peer, so the engine carries its own inventory across and its
                 // world-seed entries survive in its transition autosave — the
                 // same arm on_host_level_change takes for a cross-level peer.
-                mgr->send_load_level(snetid, host_level, hlvid, hgvid,
-                                     hpos.x, hpos.y, hpos.z, rpd->faction.c_str(),
-                                     /*with_seed=*/false, nullptr,
-                                     XRR_LOAD_TRANSITION, rpd->health);
+                xrr_level_send_load_level(mgr, snetid, host_level, hlvid, hgvid,
+                                          hpos.x, hpos.y, hpos.z, rpd->faction.c_str(),
+                                          /*with_seed=*/false, nullptr,
+                                          XRR_LOAD_TRANSITION, rpd->health);
                 return;
             }
             Msg("! [xrRazom] CLIENT_READY from '%s' on level '%s' but host is on '%s' "
@@ -1412,7 +1413,7 @@ bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
             if (!rd.good()) return true;
             if (auto* mgr = XrrNetManager::get())
             {
-                if (mgr->handle_peer_level_request(gvid, lvid, pos, angles, sender))
+                if (xrr_level_handle_peer_request(mgr, gvid, lvid, pos, angles, sender))
                 {
                     // Seam B: fade + input-lock the OTHER players until LOAD_LEVEL
                     // lands — the other peers plus the host itself. Fires for
