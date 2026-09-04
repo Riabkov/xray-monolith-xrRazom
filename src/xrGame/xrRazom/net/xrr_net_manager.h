@@ -179,13 +179,6 @@ public:
                                  const Fvector& target_pos,
                                  const Fvector& target_angles);
 
-    // Host-side: called from Level_network_messages.cpp before M_LOAD_GAME /
-    // M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar, sends a
-    // detach-only LOAD_LEVEL to peers with data in it — the gear bundle rides a
-    // second, deferred one from xrr_level_flush_save_load_notify — and SESSION_RESET
-    // (reason=1) to peers without data. Resets state.
-    void    on_host_save_load(pcstr save_name);
-
     void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
 

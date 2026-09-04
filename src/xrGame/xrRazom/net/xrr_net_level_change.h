@@ -34,6 +34,13 @@ void xrr_level_send_show_start(XrrNetManager* mgr, u64 peer_netid, pcstr level_n
                                u32 lvid, u32 gvid,
                                float x, float y, float z, u8 game_mode_flags, u8 eco_tier);
 
+// Host-side: called from Level_network_messages.cpp before M_LOAD_GAME /
+// M_RELOAD_GAME processing. Loads the target save's .xrr_peers sidecar, sends a
+// detach-only LOAD_LEVEL to peers with data in it — the gear bundle rides a
+// second, deferred one from xrr_level_flush_save_load_notify — and SESSION_RESET
+// (reason=1) to peers without data. Resets state.
+void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name);
+
 // Sends each queued save-load LOAD_LEVEL now that the loaded world owns the
 // generator its gear bundle mints against. See XrrPendingSaveLoadNotify.
 void xrr_level_flush_save_load_notify(XrrNetManager* mgr);

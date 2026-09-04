@@ -534,7 +534,7 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
     // restores that bound by construction (occupancy = all.spawn on both
     // machines) and matches auth_replace's own meaning — the bundle IS the
     // save's complete inventory, so nothing from the discarded world should
-    // survive. Only on_host_save_load sends the save-load kinds, so an
+    // survive. Only xrr_level_on_host_save_load sends the save-load kinds, so an
     // ordinary cross-level transition still takes the cheap ChangeLevel path.
     const bool fresh_rejoin = was_in_game && (same_level || is_save_load);
 

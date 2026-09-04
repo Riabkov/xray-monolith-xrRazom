@@ -550,9 +550,9 @@ bool xrr_block_host_save_load()
 // SESSION_RESET(reason=1) to peers without data. Exception: a peer still on
 // the faction/loadout screen is kept — its later PEER_CHARACTER_SELECT resumes against the loaded world.
 
-void XrrNetManager::on_host_save_load(pcstr save_name)
+void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
 {
-    if (!m_is_host)
+    if (!mgr->is_host())
         return;
 
     if (!save_name || !save_name[0])
@@ -567,18 +567,18 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
     // alife-load seam must not replay its placement into this world.
     xrr_host_transition().clear_save_load_notify();
 
-    if (m_players.peers().empty())
+    if (mgr->get_player_manager()->peers().empty())
     {
         // No peers connected, but the world is switching saves — PeerDb and
         // per-level registries must follow anyway. Without this: load A (with
         // sidecar) -> load B (without, clears PeerDb) -> load A again leaves
         // PeerDb empty, mis-routing the next joiner to the faction screen.
-        reset_level_state();
+        mgr->reset_level_state();
         XrrPdaSync::on_world_reload();   // spot ids die with the world (join-bulk leak otherwise)
         xrr_released_statics_clear();    // tombstones die with it too (stale join replay otherwise)
-        xrr_level_on_alife_load(this, save_name, /*loaded_from_save=*/true);
+        xrr_level_on_alife_load(mgr, save_name, /*loaded_from_save=*/true);
         Msg("[xrRazom] on_host_save_load: no peers — PeerDb refreshed from '%s' (%s)",
-            save_name, m_peer_db.empty() ? "no sidecar/empty" : "entries loaded");
+            save_name, mgr->peer_db().empty() ? "no sidecar/empty" : "entries loaded");
         return;
     }
 
@@ -631,15 +631,15 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
 
     Msg("[xrRazom] on_host_save_load: save='%s' level='%s' gvid=%u lvid=%u  peers=%u  sidecar_entries=%s",
         save_name, level_name, (u32)best_gvid, best_lvid,
-        (u32)m_players.peers().size(), save_db.empty() ? "empty" : "present");
+        (u32)mgr->get_player_manager()->peers().size(), save_db.empty() ? "empty" : "present");
 
     // ── 3. Notify each peer (deferred to the alife-load seam, see below) ─────
 
     int peer_idx = 0;
 
-    for (const auto& peer : m_players.peers())
+    for (const auto& peer : mgr->get_player_manager()->peers())
     {
-        xr_string nick = m_players.peer_nickname(peer.netid);
+        xr_string nick = mgr->get_player_manager()->peer_nickname(peer.netid);
         PeerPlayerData* pd = save_db.find(nick.c_str());
 
         if (pd)
@@ -669,7 +669,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
             // fresh_rejoin (DETACH) so the peer drops the discarded world. The
             // bundle defers to the alife-load seam (XrrPendingRestore): ids minted
             // here collide with ones the save reclaims. Health rides, seeding net_start2.
-            xrr_level_send_load_level(this, peer.netid, level_name, best_lvid, best_gvid,
+            xrr_level_send_load_level(mgr, peer.netid, level_name, best_lvid, best_gvid,
                                       spawn_pos.x, spawn_pos.y, spawn_pos.z,
                                       faction, /*with_seed=*/false,
                                       /*pd=*/nullptr, XRR_LOAD_SAVE_LOAD_DETACH,
@@ -696,7 +696,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
             // only in handle_peer_character_select/handle_client_ready). Keep
             // the connection — nothing to reconcile, and its eventual
             // PEER_CHARACTER_SELECT is built live against the loaded save's world.
-            const PeerPlayerData* cur = m_peer_db.find(nick.c_str());
+            const PeerPlayerData* cur = mgr->peer_db().find(nick.c_str());
             if (cur && !cur->has_character)
             {
                 Msg("[xrRazom] on_host_save_load: keeping pending peer '%s' (netid=%llu) — no character yet",
@@ -707,7 +707,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
             // No sidecar data for this peer — disconnect with reason.
             XrrWriter w;
             w.w_u8(1);  // reason: no peer data in loaded save
-            send_rpc_to(peer.netid, XrrMsgType::SESSION_RESET, w.buf);
+            mgr->send_rpc_to(peer.netid, XrrMsgType::SESSION_RESET, w.buf);
 
             Msg("[xrRazom] on_host_save_load: SESSION_RESET (no data) sent to '%s' (netid=%llu)",
                 nick.c_str(), peer.netid);
@@ -720,7 +720,7 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
 
     // ── 4. Clear level-specific tracking state ───────────────────────────────
 
-    reset_level_state();
+    mgr->reset_level_state();
 
     // Spot-sync bookkeeping is keyed on alife ids of the discarded world;
     // clear_level_sync_state skips it (spots span transitions within one
@@ -736,36 +736,36 @@ void XrrNetManager::on_host_save_load(pcstr save_name)
 
     // ── 5. Allow sync_join_all to re-run on CLIENT_READY after reload ────────
 
-    for (const auto& peer : m_players.peers())
-        m_players.clear_ready(peer.netid);
+    for (const auto& peer : mgr->get_player_manager()->peers())
+        mgr->get_player_manager()->clear_ready(peer.netid);
 
     // ── 6. Reset broadcast state ────────────────────────────────────────────
     // Don't set m_game_loaded = false: same-level QuickLoad never fires
     // actor_on_first_update, so it'd stay false forever, gating dispatch_pending.
     // Cross-level calls set_game_loaded(true) there anyway; doing it here is idempotent.
 
-    m_ai_broadcast.reset();
-    m_phys_broadcast.reset();
-    m_corpse_broadcast.reset();
+    mgr->ai_broadcast().reset();
+    mgr->phys_broadcast().reset();
+    mgr->corpse_broadcast().reset();
     xrr_player_sync_reset();
     // Zeroes the deadline for the no-transition case (a save-load landing inside
     // a still-running settle window); when a transition IS pending,
     // set_game_loaded(true) below re-arms it on the next line.
     xrr_host_transition().clear_settle_deadline();
-    set_game_loaded(true);   // keeps dispatch gate open
+    mgr->set_game_loaded(true);   // keeps dispatch gate open
 
     // ── 7. Reload PeerDb from sidecar, preserving live connection state ──────
     // Canonical world-reload (re-run by the xrr_on_alife_load seam once the
     // engine finishes loading — idempotent: same sidecar, same rebind).
 
-    xrr_level_on_alife_load(this, save_name, /*loaded_from_save=*/true);
+    xrr_level_on_alife_load(mgr, save_name, /*loaded_from_save=*/true);
 
     Msg("[xrRazom] on_host_save_load: state reset complete for save '%s'.", save_name);
 }
 
 // ── PeerDb world seam ───────────────────────────────────────────────────
 // THE single PeerDb (re)load point: xrr_on_alife_load for every world
-// creation, plus on_host_save_load step 7. The .xrr_peers sidecar is the
+// creation, plus xrr_level_on_host_save_load step 7. The .xrr_peers sidecar is the
 // single source of truth, mutated on disk only at save creation (xrr_on_alife_save).
 
 void xrr_level_on_alife_load(XrrNetManager* mgr, pcstr game_name, bool loaded_from_save)

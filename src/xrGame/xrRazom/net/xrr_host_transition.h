@@ -8,10 +8,11 @@
 // mid-placement. Tunable; ~0.75 s covers the alife online/placement burst.
 static constexpr u32 XRR_TRANSITION_SETTLE_MS = 750;
 
-// A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not on_host_save_load:
-// the gear bundle mints its ids as written, from the world being left, not the
-// one being entered. Once tried as an engine ChangeLevel and reverted (colliding
-// ids CTD). Inseparable from the peer's fresh_rejoin path.
+// A save-load's LOAD_LEVEL fires from xrr_on_alife_load, not from
+// xrr_level_on_host_save_load: the gear bundle mints its ids as written, from
+// the world being left, not the one being entered. Once tried as an engine
+// ChangeLevel and reverted (colliding ids CTD). Inseparable from the peer's
+// fresh_rejoin path.
 struct XrrPendingSaveLoadNotify
 {
     u64       netid;
@@ -101,7 +102,7 @@ struct XrrHostTransition
 
     // ── Save-load LOAD_LEVEL queue ───────────────────────────────────────────
     // Waiting for the target world's generator to exist. Filled by
-    // on_host_save_load, drained by xrr_level_flush_save_load_notify.
+    // xrr_level_on_host_save_load, drained by xrr_level_flush_save_load_notify.
 
     void queue_save_load_notify(XrrPendingSaveLoadNotify&& n);
     void clear_save_load_notify() { m_save_load_notify.clear(); }

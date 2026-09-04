@@ -525,7 +525,7 @@ bool xrr_should_hold_load()
 void xrr_on_host_save_load(const char* save_name)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr) mgr->on_host_save_load(save_name);
+    if (mgr) xrr_level_on_host_save_load(mgr, save_name);
 }
 
 void xrr_broadcast_game_saved(const char* save_name)
