@@ -669,13 +669,8 @@ function OnJoinTask(task_id, giver_id, stage, target_id,
     end
 end
 
--- End of Phase A bulk. If first-update already ran, the just-delivered info portions and
--- map spots are missing their landmarks — re-run fill_primary_objects (idempotent).
+-- End of Phase A bulk.
 function OnJoinPreComplete()
-    local late = (db.actor and db.actor.afterFirstUpdate) and true or false
-    if late and pda and pda.fill_primary_objects then
-        pda.fill_primary_objects()
-    end
     -- Deferred: Phase B delivers the mirrors that make shadows redundant after this point.
     CreateTimeEvent("xrr", "xrr_shadow_sweep", 2, function()
         xrr_release_redundant_shadows()

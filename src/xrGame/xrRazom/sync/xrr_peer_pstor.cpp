@@ -5,6 +5,7 @@
 #include "xrr_pstor_essentials.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_world_entry.h"   // SNAPSHOT_END clears the first-update wait
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_db.h"
 #include "../core/xrr_lua_call.h"
@@ -893,6 +894,16 @@ void xrr_peer_pstor_handle(XrrReader& rd, HSteamNetConnection sender, lua_State*
         handle_mdata(mgr, rd, sender);
     else if (sub == XRR_PSTOR_MDATA_RESTORE && !mgr->is_host())
         handle_mdata_restore(rd);
+    else if (sub == XRR_PSTOR_SNAPSHOT_END && !mgr->is_host())
+    {
+        // On the live-host paths this arrives at the menu and is held with the
+        // rest of the group, so the flag clears at the replay — which is the
+        // gate flip, exactly when the wait must end. On the save-load path the
+        // group is paid after the peer's world is live, so it lands here
+        // directly and releases the binder's held first update.
+        xrr_world_entry().clear_actor_state_pending();
+        Msg("[xrRazom] SNAPSHOT_END received — actor snapshot complete");
+    }
 }
 
 void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid)

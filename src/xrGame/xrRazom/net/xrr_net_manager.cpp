@@ -190,6 +190,24 @@ void XrrNetManager::set_game_loaded(bool loaded)
         // bundle) can no longer be mistaken for a fresh boot request.
         xrr_world_entry().clear_boot_latches();
 
+        // The actor-scoped snapshot, replayed at the one seam that precedes every
+        // actor_on_first_update reader: this call IS the binder's first update,
+        // made from xrr_first_update_guard ahead of the third-party chain and
+        // ahead of the vanilla binder's own fill_primary_objects. db.actor has
+        // been live since the binder's net_spawn, and m_game_loaded is already
+        // true above, so the replayed messages dispatch instead of re-holding.
+        // Logged even at zero — an empty hold on a fresh join is a bug to chase
+        // — but only inside a session, so a solo game start stays quiet.
+        if (!m_is_host && is_session_active())
+        {
+            xr_vector<XrrRawMessage> held;
+            xrr_world_entry().take_held_actor_state(held);
+            if (lua_State* LL = ai().script_engine().lua())
+                for (auto& m : held)
+                    m_rpc.dispatch_one(LL, m.sender, m.data, m.recv_ms);
+            Msg("[xrRazom] actor-state hold: replayed %u before first update", (u32)held.size());
+        }
+
         // Host post-transition: the new level just went live. Arms the broadcast
         // settle so the AI/physics broadcast and deferred CLIENT_READY wait for the
         // engine to finish placing entities, and re-opens the changer gate. False
@@ -1145,12 +1163,23 @@ void XrrNetManager::send_up_or_fanout(XrrMsgType type, const xr_vector<u8>& payl
 // and degenerates to send_rpc_all. A peer's only connection is the host, so
 // the originator is irrelevant on that side.
 void XrrNetManager::route_any_to_any(XrrMsgType type, const xr_vector<u8>& payload,
-                                     HSteamNetConnection originator)
+                                     HSteamNetConnection originator, bool include_joining)
 {
-    if (m_is_host)
-        send_rpc_all_except(originator, type, payload);
-    else
+    if (!m_is_host)
+    {
         send_to_host_reliable(type, payload);   // same lane send_up_or_fanout takes
+        return;
+    }
+    if (!include_joining)
+    {
+        send_rpc_all_except(originator, type, payload);
+        return;
+    }
+    // See the header: the is_ready filter is lifted only where a joining peer
+    // holds the delta in order until its actor exists.
+    const auto& conns = ready_conns(originator, /*include_joining=*/true);
+    if (conns.empty()) return;
+    m_rpc.broadcast_reliable(conns, type, payload);
 }
 
 void XrrNetManager::send_to_host_unreliable(XrrMsgType type, const xr_vector<u8>& payload)

@@ -46,11 +46,11 @@ XRR_MSG( MCM_AUTHORITY,           1, "MCM_AUTH"      )  // host → peer: an ove
 // --- Join-time bulk & gates ---
 // Numeric order is cosmetic — the join-sync send sequence sets wire order.
 XRR_MSG( ALIFE_ONLINE_BULK,       0, "AL_ONL_BULK"   )  // snapshot of online stalkers/monsters on host level
-XRR_MSG( JOIN_ACTOR_PSTOR,        1, "JOIN_PSTOR"    )  // actor pstor, host-owned essentials allowlist (xrr_pstor_essentials.h)
+XRR_MSG( JOIN_ACTOR_PSTOR,        1, "JOIN_PSTOR"    )  // actor pstor, host-owned essentials allowlist (xrr_pstor_essentials.h); drains into the peer's actor-state hold
 XRR_MSG( JOIN_TASK_BULK,          1, "JOIN_TASK_B"   )
 XRR_MSG( JOIN_MAP_SPOTS,          0, "JOIN_MAP_SP"   )
 XRR_MSG( JOIN_STASH_SPOTS,        0, "JOIN_STASH"    )  // bulk treasure spots; hints ride as parts, rebuilt in the peer's locale
-XRR_MSG( JOIN_INFO_PORTIONS,      1, "JOIN_INFOP"    )  // bulk give of every set info portion (INFO_PORTION_DISABLE is the pair)
+XRR_MSG( JOIN_INFO_PORTIONS,      1, "JOIN_INFOP"    )  // bulk give of every set info portion (INFO_PORTION_DISABLE is the pair); drains into the peer's actor-state hold
 XRR_MSG( JOIN_INTERACTABLES,      0, "JOIN_INTER"    )  // bulk campfire/door state
 XRR_MSG( JOIN_WORLD_ITEMS,        0, "JOIN_W_ITM"    )  // every free-standing ground item; links or spawns, never releases
 XRR_MSG( JOIN_DESTROYED_OBJECTS,  0, "JOIN_DESTR"    )  // bulk of already-destroyed object IDs
@@ -134,9 +134,10 @@ XRR_MSG( PEER_STATS,              0, "PEER_STAT"     )  // game_statistics blob:
 XRR_MSG( PEER_CONDITION,          0, "PEER_COND"     )  // hunger/thirst/sleep blob: peer-authored, host-persisted
 XRR_MSG( PEER_VAR,                0, "PEER_VAR"      )  // peer key→value store, host-persisted and echoed back at respawn
 
-// jf=1 because RESTORE lands in Phase A, before the first-update gate; off join
-// flow it would queue past its own readers. Dispatching it at the menu is safe:
-// the apply no-ops key by key until db.actor exists.
+// jf=1 because RESTORE and SNAPSHOT_END ride the actor snapshot behind
+// LOAD_LEVEL, which reaches the peer at the menu; off join flow they would queue
+// past their own readers. The menu-time dispatch drains them into the actor-state
+// hold, replayed at the peer's first update.
 XRR_MSG( PEER_PSTOR,              1, "PEER_PSTOR"    )  // the peer's own pstor plus its m_data surrogate; sub-action first
 XRR_MSG( PEER_DISGUISE,           0, "PEER_DISG"     )  // peer → host: apply this community to my proxy (the peer decides)
 XRR_MSG( PEER_DISGUISE_INPUT,     0, "DISG_INPUT"    )  // peer → host: the actor's half of the suspicion formula, ~2 Hz
@@ -247,7 +248,10 @@ XRR_MSG( HELI_SPAWN,              0, "HELI_SPWN"     )  // mint a mirror for a h
 XRR_MSG( HELI_REMOVE,             0, "HELI_RMV"      )  // host → peer: release the mirror helicopter
 
 // --- Cross-cutting deltas (mid-game; bulk counterparts live in the join section) ---
-XRR_MSG( INFO_PORTION_DISABLE,    0, "INFOP_DIS"     )  // any↔any: an info portion was disabled; re-broadcast to the others
+// jf=1 so it drains into the peer's actor-state hold in order with the gives it
+// interleaves with. At 0 it would sit in dispatch_pending (gated on game_live)
+// and land after a give it preceded on the wire.
+XRR_MSG( INFO_PORTION_DISABLE,    1, "INFOP_DIS"     )  // any↔any: an info portion was disabled; re-broadcast to the others
 XRR_MSG( ACHIEVEMENT_EARNED,      0, "ACHV_EARN"     )  // any↔any: one unlock; every machine runs its own reward path
 XRR_MSG( ROUTE_OPENED,            0, "ROUTE_OPEN"    )  // any↔any: a route opened; recipients apply via txr_routes
 XRR_MSG( ENCYCLOPEDIA_UNLOCKED,   0, "ENCY_UNLCK"    )  // any↔any: notes notify on arrival, articles apply silently

@@ -667,6 +667,10 @@ static bool lua_net_join_settling(XrrNetManager* mgr)
 // pointers because the state left XrrNetManager for XrrWorldEntry; the bind
 // names below are unchanged.
 static bool        lua_net_consume_auto_rejoin(XrrNetManager*)   { return xrr_world_entry().consume_pending_auto_rejoin(); }
+// True between a LOAD_LEVEL and its snapshot group's SNAPSHOT_END. The binder's
+// first update waits on it, so the actor-state readers behind it see the host's
+// state and not a new game's (xrr_callbacks.script).
+static bool        lua_net_actor_state_pending(XrrNetManager*)   { return xrr_world_entry().actor_state_pending(); }
 static bool        lua_net_consume_show_connecting(XrrNetManager*) { return xrr_world_entry().consume_show_connecting(); }
 static const char* lua_net_pending_join_faction(XrrNetManager*)  { return xrr_world_entry().pending_faction(); }
 static u8          lua_net_host_eco_tier(XrrNetManager*)         { return xrr_world_entry().host_eco_tier(); }
@@ -1127,6 +1131,7 @@ void xrr_script_register(lua_State* L)
             .def("Update",                   &XrrNetManager::tick)
             .def("EndSession",               &XrrNetManager::end_session)
             .def("ConsumePendingAutoRejoin", &lua_net_consume_auto_rejoin)
+            .def("ActorStatePending",        &lua_net_actor_state_pending)
             .def("ConsumeShowConnecting",    &lua_net_consume_show_connecting)
             .def("SetPendingError",          &XrrNetManager::set_pending_error)
             .def("PendingError",             &XrrNetManager::pending_error)

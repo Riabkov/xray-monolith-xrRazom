@@ -19,6 +19,7 @@
 #include "../core/xrr_engine_bridge.h"   // g_xrr_pstor_dump_dropped cvar (defined below)
 #include "xrr_pstor_serialize.h"
 #include "xrr_pstor_essentials.h"
+#include "xrr_peer_pstor.h"   // the two RESTORE senders in xrr_send_actor_snapshot
 #include "xrr_pda_sync.h"
 #include "xrr_join_chunk.h"   // JoinBulkChunker (XRR_BULK_CHUNK_BYTES flush)
 #include "ai_space.h"
@@ -867,3 +868,22 @@ void encyclopedia(HSteamNetConnection conn, u64 netid, lua_State* L)
 }
 
 }  // namespace XrrJoinSync
+
+// ── The actor-scoped snapshot group ──────────────────────────────────────────
+// Contract and ordering rationale in xrr_join_sync.h. Order matters on the wire:
+// the essentials overlay the peer's carried pstor, and its own bucket overlays a
+// disjoint key set after them, so precedence is stream order.
+
+void xrr_send_actor_snapshot(HSteamNetConnection conn, u64 netid, lua_State* L)
+{
+    XrrJoinSync::info_portions(conn, netid);
+    XrrJoinSync::actor_pstor  (conn, netid, L);
+    xrr_peer_pstor_send_restore(conn, netid);
+    // Stashed peer-side; the load_state fire still waits for world-ready.
+    xrr_peer_mdata_send_restore(conn, netid);
+
+    XrrWriter w;
+    w.w_u8(XRR_PSTOR_SNAPSHOT_END);
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::PEER_PSTOR, w.buf);
+    Msg("[xrRazom] actor snapshot → peer %llu (SNAPSHOT_END)", netid);
+}

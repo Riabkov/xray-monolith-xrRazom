@@ -97,6 +97,28 @@ struct XrrWorldEntry
     void take_deferred_load_level(xr_vector<XrrRawMessage>& out)
          { out.swap(m_deferred_load_level); }
 
+    // ── Actor-state snapshot held until the actor exists ─────────────────────
+    // The host's actor-scoped group (infos, essentials, the peer's own bucket,
+    // SNAPSHOT_END) rides behind LOAD_LEVEL, so it lands while the peer is still
+    // building its world. dispatch_typed holds it here in arrival order and
+    // set_game_loaded(true) replays it at the gate flip — the seam that precedes
+    // every actor_on_first_update reader. Same lifetime as the LOAD_LEVEL backlog
+    // above: cleared in reset(), NOT in reset_for_level(); dropped on a save-load
+    // DETACH, whose gives describe the timeline the host is discarding.
+    void hold_actor_state(HSteamNetConnection conn, const xr_vector<u8>& raw)
+         { m_held_actor_state.push_back(XrrRawMessage{ conn, raw }); }
+    void take_held_actor_state(xr_vector<XrrRawMessage>& out)
+         { out.swap(m_held_actor_state); }
+    void drop_held_actor_state(pcstr reason);
+
+    // The binder's first update waits on this. Armed by every LOAD_LEVEL dispatch
+    // (DETACH included — its snapshot is owed and paid at the bundle's
+    // CLIENT_READY), cleared when SNAPSHOT_END is dispatched, and released with a
+    // warning by JOIN_BULK_COMPLETE if the host never sent a group.
+    void arm_actor_state_pending() noexcept   { m_actor_state_pending = true; }
+    void clear_actor_state_pending() noexcept { m_actor_state_pending = false; }
+    bool actor_state_pending() const noexcept { return m_actor_state_pending; }
+
     // ── The load-screen hold ─────────────────────────────────────────────────
 
     // Arms on a host-directed cross-level transition (handle_load_level) and
@@ -124,7 +146,9 @@ struct XrrWorldEntry
     // ── Resets ───────────────────────────────────────────────────────────────
 
     // reset_level_state. The peer must wait for the NEW level's
-    // JOIN_PRE_COMPLETE, so the gate starts closed.
+    // JOIN_PRE_COMPLETE, so the gate starts closed. Deliberately does NOT touch
+    // m_deferred_load_level or the actor-state hold/flag: it runs as part of the
+    // very boot both of those outlive.
     void reset_for_level() noexcept
          { m_pending_world_sync = false; m_join_bulk_received = false; m_join_complete = false; }
 
@@ -147,8 +171,10 @@ private:
     bool m_join_bulk_received{ false };
     bool m_shroud_on{ false };
     bool m_join_complete{ false };
+    bool m_actor_state_pending{ false };
 
     xr_vector<XrrRawMessage> m_deferred_load_level;
+    xr_vector<XrrRawMessage> m_held_actor_state;
 };
 
 XrrWorldEntry& xrr_world_entry();

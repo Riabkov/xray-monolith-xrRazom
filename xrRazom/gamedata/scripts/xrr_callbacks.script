@@ -229,6 +229,30 @@ local function xrr_first_update_guard(binder, delta)
     end
 end
 
+-- The actor is born with the host's actor state, not with a new game's. The
+-- snapshot rides behind LOAD_LEVEL and is normally in the peer's hold before the
+-- world build even starts; a host save load is the one path that sends it after
+-- the peer's actor spawns, so the whole binder update waits for its SNAPSHOT_END
+-- rather than letting the first-update chain read pre-join state.
+--
+-- bCheckStart is set in actor_binder:net_spawn and cleared by the first update,
+-- so the C++ read happens only in those frames and this is inert afterwards.
+-- Held frames skip the task manager, weather and actor_on_update behind a load
+-- screen that is up regardless; object_binder.update is an empty C++ body, so
+-- nothing engine-side is skipped either.
+local _orig_binder_update = nil
+
+local function xrr_actor_binder_update(self, delta)
+    if self.bCheckStart and XrrIsConnected() and XrrNet():ActorStatePending() then
+        if not self.xrr_state_wait_logged then
+            self.xrr_state_wait_logged = true
+            log("[xrRazom] actor first update held — actor snapshot pending")
+        end
+        return
+    end
+    return _orig_binder_update(self, delta)
+end
+
 function on_game_start()
     local cfg = axr_main and axr_main.config
     if cfg then
@@ -290,6 +314,16 @@ function on_game_start()
         log("[xrRazom] actor_on_first_update chain guard installed (gate-flip backstop active)")
     elseif not bind_stalker_ext or not bind_stalker_ext.actor_on_first_update then
         printe("![xrRazom] actor_on_first_update chain guard FAILED — bind_stalker_ext.actor_on_first_update missing")
+    end
+
+    -- The class's own method, so the class-method-copy rule doesn't apply; the
+    -- _orig guard is the same double-wrap protection as above.
+    if bind_stalker and bind_stalker.actor_binder and not _orig_binder_update then
+        _orig_binder_update            = bind_stalker.actor_binder.update
+        bind_stalker.actor_binder.update = xrr_actor_binder_update
+        log("[xrRazom] actor_binder.update wrapped (first update waits for the actor snapshot)")
+    elseif not (bind_stalker and bind_stalker.actor_binder) then
+        printe("![xrRazom] actor_binder.update wrap FAILED — bind_stalker.actor_binder missing")
     end
 
     -- Core Anomaly callbacks.

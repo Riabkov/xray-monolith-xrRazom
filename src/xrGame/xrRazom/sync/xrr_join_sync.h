@@ -67,3 +67,14 @@ namespace XrrJoinSync
     // future egress can forget it. Safe before the registry exists.
     bool xrr_task_is_local(pcstr task_id);
 }
+
+// Host: the actor-scoped snapshot group — info portions, host-owned pstor
+// essentials, the peer's own bucket, its m_data blob, then the SNAPSHOT_END
+// sentinel. Sent immediately behind LOAD_LEVEL so it reaches the peer while it
+// is still building its world, where the peer holds it and replays it at the
+// gate flip, ahead of every actor_on_first_update reader
+// (docs/plans/xrr_actor_state_before_first_update.md). Requires a live host
+// actor: actor_pstor collects through Lua db.actor and ships nothing without it,
+// so the one caller that has none (the save-load bundle, flushed from the
+// alife-load seam) marks the group owed and handle_client_ready pays it instead.
+void xrr_send_actor_snapshot(HSteamNetConnection conn, u64 netid, lua_State* L);

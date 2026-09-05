@@ -9,6 +9,8 @@
 #include "../sync/xrr_world_seed.h"   // xrr_send_world_seed
 #include "../sync/xrr_item_se_data.h"
 #include "../sync/xrr_destroyable_sync.h"  // xrr_build_static_live_bitset (LOAD_LEVEL block)
+#include "../sync/xrr_join_sync.h"    // xrr_send_actor_snapshot (rides behind LOAD_LEVEL)
+#include "../player/xrr_player_manager.h"  // peers() lookup + the owed-snapshot mark
 #include "Actor.h"
 #include "Inventory.h"
 #include "inventory_item.h"
@@ -16,6 +18,8 @@
 #include "Level.h"
 #include "character_info.h"
 #include "ai_object_location.h"
+#include "ai_space.h"
+#include "script_engine.h"
 #include <steam/isteamnetworkingsockets.h>
 
 // ── Level transition RPCs ─────────────────────────────────────────────────────
@@ -176,10 +180,46 @@ void xrr_level_send_load_level(XrrNetManager* mgr, u64 peer_netid, pcstr level_n
             }
 
     mgr->send_rpc_to(peer_netid, XrrMsgType::LOAD_LEVEL, w.buf);
+
+    // The actor-scoped snapshot rides straight behind LOAD_LEVEL, on the same
+    // reliable stream, so the peer's hold is armed by the LOAD_LEVEL it follows
+    // before the first group message is looked at. Excluded on a DETACH for the
+    // seed's reason — that message is sent from the world the host is discarding.
+    // Excluded again with no live host actor: XrrJoinSync::actor_pstor collects
+    // through Lua db.actor, so the group would go out missing its essentials.
+    // That is the save-load bundle, flushed from the alife-load seam before the
+    // host's own actor exists; it marks the group owed and handle_client_ready
+    // pays it before Phase A instead.
+    const char* snapshot_state = "none";
+    if (kind != XRR_LOAD_SAVE_LOAD_DETACH)
+    {
+        if (Actor())
+        {
+            for (const auto& p : mgr->get_player_manager()->peers())
+                if (p.netid == peer_netid)
+                {
+                    xrr_send_actor_snapshot(p.conn, peer_netid, ai().script_engine().lua());
+                    // Settles any debt from an earlier actor-less send (a bundle
+                    // followed by a wrong-level redirect), so CLIENT_READY does
+                    // not pay for a group that just went out.
+                    mgr->get_player_manager()->take_snapshot_owed(peer_netid);
+                    snapshot_state = "sent";
+                    break;
+                }
+        }
+        else
+        {
+            mgr->get_player_manager()->mark_snapshot_owed(peer_netid);
+            snapshot_state = "owed";
+            Msg("[xrRazom] actor snapshot owed to peer %llu (no host actor at send)", peer_netid);
+        }
+    }
+
     static const char* kKind[] = { "transition", "save-load", "save-load detach" };
-    Msg("[xrRazom] Sent LOAD_LEVEL to peer %llu: level=%s faction=%s inv=%u lease=%u kind=%s seed=%d",
+    Msg("[xrRazom] Sent LOAD_LEVEL to peer %llu: level=%s faction=%s inv=%u lease=%u kind=%s seed=%d snapshot=%s",
         peer_netid, level_name, faction ? faction : "", inv_count,
-        (u32)lease_ids.size(), kind < 3 ? kKind[kind] : "?", with_seed ? 1 : 0);
+        (u32)lease_ids.size(), kind < 3 ? kKind[kind] : "?", with_seed ? 1 : 0,
+        snapshot_state);
     if (pd)
         Msg("[xrRazom] LOAD_LEVEL equip: armor=%s weapon=%s helmet=%s slot=%u qs=[%s][%s][%s][%s]",
             pd->armor_section.c_str(), pd->weapon_section.c_str(), pd->helmet_section.c_str(),

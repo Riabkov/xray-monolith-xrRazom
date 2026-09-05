@@ -233,8 +233,16 @@ public:
     // Any↔any event routing: host re-broadcasts to every peer except the
     // originator (Invalid = locally originated → degenerates to all); peer
     // sends its only connection (the host).
+    //
+    // include_joining lifts the host fan-out's is_ready filter. Only the info
+    // portions use it: their bulk snapshot now goes out at LOAD_LEVEL rather
+    // than at CLIENT_READY, so the filter's window is the peer's whole level
+    // load, and the ordering it protects is instead guaranteed peer-side — the
+    // group is held in arrival order until the actor exists, and a union give
+    // reorders harmlessly against it (send_info_portion has the full argument).
     void    route_any_to_any(XrrMsgType type, const xr_vector<u8>& payload,
-                             HSteamNetConnection originator = k_HSteamNetConnection_Invalid);
+                             HSteamNetConnection originator = k_HSteamNetConnection_Invalid,
+                             bool include_joining = false);
 
     // Sleep coordination — peer→host request (SLEEP_REQUEST), host→all begin
     // (SLEEP_BEGIN). Self-gating.

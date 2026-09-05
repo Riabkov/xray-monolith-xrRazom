@@ -68,11 +68,23 @@ void XrrWorldEntry::reset()
     m_join_bulk_received      = false;
     m_fresh_rejoin_in_flight  = false;
     m_boot_in_flight          = false;
+    // Both halves of the actor-state wait: a later SOLO new game must not stall
+    // its first update on a snapshot no host will ever send.
+    m_actor_state_pending     = false;
     // Deliberately NOT reset: m_coop_boot_latch beyond the queued-rejoin case above
     // (end_session landing mid-boot is exactly what it reports at the first live frame),
     // m_host_auto_attempted (a mid-game disconnect must not re-host) and m_shroud_on
     // (the manager's shroud_release owns it and runs just before this).
     m_deferred_load_level.clear();
+    m_held_actor_state.clear();
+}
+
+void XrrWorldEntry::drop_held_actor_state(pcstr reason)
+{
+    if (m_held_actor_state.empty()) return;
+    Msg("[xrRazom] actor-state hold: dropped %u held messages (%s)",
+        (u32)m_held_actor_state.size(), reason ? reason : "");
+    m_held_actor_state.clear();
 }
 
 // ── Join-sync message handlers ────────────────────────────────────────────────
@@ -186,6 +198,14 @@ static void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable
 // (Invalid = locally originated); host broadcasts to all peers except originator,
 // peer sends to host. Suppressed while InfoPortionApplyScope guards the receive
 // handler's local apply. Filtered names: net/xrr_info_filter.h, shared with the join bulk.
+//
+// include_joining: the pair below are the exception to the is_ready fan-out
+// filter. A joining peer's own snapshot now goes out at LOAD_LEVEL, so the whole
+// level load is a window in which the filter would silently drop every give and
+// disable. The ordering worry the filter exists for does not apply: the peer
+// holds these in arrival order until its actor exists, and the snapshot is a
+// union give — a delta before it is subsumed, one after it is exactly what the
+// peer needs, so `… D1, S, D2 …` replayed in order yields the host's state at D2.
 static void send_info_portion(XrrNetManager* mgr, pcstr name,
                               HSteamNetConnection originator = k_HSteamNetConnection_Invalid)
 {
@@ -198,7 +218,8 @@ static void send_info_portion(XrrNetManager* mgr, pcstr name,
     XrrWriter w;
     w.w_u16(1);
     w.w_str(name);
-    mgr->route_any_to_any(XrrMsgType::JOIN_INFO_PORTIONS, w.buf, originator);
+    mgr->route_any_to_any(XrrMsgType::JOIN_INFO_PORTIONS, w.buf, originator,
+                          /*include_joining=*/true);
 }
 
 static void send_info_portion_disabled(XrrNetManager* mgr, pcstr name,
@@ -213,7 +234,8 @@ static void send_info_portion_disabled(XrrNetManager* mgr, pcstr name,
     XrrWriter w;
     w.w_u16(1);
     w.w_str(name);
-    mgr->route_any_to_any(XrrMsgType::INFO_PORTION_DISABLE, w.buf, originator);
+    mgr->route_any_to_any(XrrMsgType::INFO_PORTION_DISABLE, w.buf, originator,
+                          /*include_joining=*/true);
 }
 
 void xrr_on_actor_info_portion(const char* info_id)
@@ -598,6 +620,13 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
 
     if (auto* mgr = XrrNetManager::get())
     {
+        // A snapshot group follows every LOAD_LEVEL, so the binder's first update
+        // in the world this one builds waits for its SNAPSHOT_END. Armed on every
+        // kind including the DETACH: that one's group is owed and arrives with the
+        // host's answer to the peer's CLIENT_READY, i.e. after its actor already
+        // spawned — the one path where the wait actually has to wait.
+        xrr_world_entry().arm_actor_state_pending();
+
         if (fresh_rejoin)
         {
             // Fresh rejoin (same-level reload, or ANY save load): Lua deferred a
@@ -623,7 +652,16 @@ static void handle_load_level(lua_State* L, XrrReader& rd)
             // DETACH arms it — a lone SAVE_LOAD (no detach preceding it) still
             // has to be able to boot us from the menu.
             if (load_kind == XRR_LOAD_SAVE_LOAD_DETACH)
+            {
                 xrr_world_entry().set_fresh_rejoin_in_flight(true);
+                // Anything held describes the timeline the host is discarding —
+                // a give from a world that no longer exists is not a fact in the
+                // loaded one, and a union snapshot could not undo it. Same
+                // reasoning as xrr_released_statics_clear on a save load. Gives
+                // the host emits AFTER the detach describe the loading timeline
+                // and are correctly held.
+                xrr_world_entry().drop_held_actor_state("save-load detach");
+            }
 
             // Load-screen hold, same as the cross-level transition branch below:
             // without it, a save load walks the peer into the new world ahead of
@@ -1180,6 +1218,23 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
     else
         xrr::idspace::host_grant_lease(snetid, frontier, 2048);
 
+    // Pay an owed actor snapshot — the save-load bundle marked it because the
+    // alife-load seam it was flushed from has no host actor to read pstor from.
+    // We are game-live here (the level check above already read Actor()), and
+    // sending BEFORE sync_join_all puts SNAPSHOT_END ahead of JOIN_PRE_COMPLETE
+    // and JOIN_BULK_COMPLETE on the wire — which is what lets the peer treat a
+    // bulk-complete with the wait still armed as a host-side bug.
+    if (mgr->get_player_manager()->take_snapshot_owed(snetid))
+    {
+        for (const auto& p : mgr->get_player_manager()->peers())
+            if (p.netid == snetid)
+            {
+                Msg("[xrRazom] HOST: paying owed actor snapshot to peer %llu before Phase A", snetid);
+                xrr_send_actor_snapshot(p.conn, snetid, L);
+                break;
+            }
+    }
+
     // Only proceed to Lua (proxy spawn, tips) when this is the first
     // CLIENT_READY for the peer on this level — prevents double-spawn after
     // transitions (Lua player_ready survives ChangeLevel but C++
@@ -1294,8 +1349,20 @@ static void handle_join_bulk_complete(lua_State* /*L*/, XrrReader& /*rd*/)
     Msg("[xrRazom] JOIN_BULK_COMPLETE received  pending_world_sync=%d  has_pending_spawns=%d",
         mgr ? (int)xrr_world_entry().pending_world_sync() : -1,
         mgr ? (int)mgr->mirrors().has_pending_spawns() : -1);
-    if (mgr)
-        xrr_world_entry().mark_join_bulk_received();
+    if (!mgr) return;
+    xrr_world_entry().mark_join_bulk_received();
+
+    // SNAPSHOT_END precedes JOIN_BULK_COMPLETE on the wire for every peer on
+    // every path (the group rides behind LOAD_LEVEL, or is paid before Phase A),
+    // so arriving here with the wait still armed means the host sent no group at
+    // all — e.g. it skipped the save-load bundle on a PeerDb miss and then
+    // answered CLIENT_READY. Release rather than hang: the peer enters
+    // snapshot-less, as it does today on that path.
+    if (xrr_world_entry().actor_state_pending())
+    {
+        xrr_world_entry().clear_actor_state_pending();
+        Msg("![xrRazom] actor-state wait released by JOIN_BULK_COMPLETE — host sent no SNAPSHOT_END");
+    }
 }
 
 // ── Torrid zone (walking anomaly) animation seek ────────────────────────────
