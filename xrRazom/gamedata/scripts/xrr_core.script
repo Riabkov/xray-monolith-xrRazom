@@ -74,6 +74,11 @@ _G.XrrIsHost      = function()
 end
 _G.XrrIsClient    = function() return not XrrIsHost() end
 
+-- Install-time host predicate. XrrIsHosted() reads a socket the engine opens
+-- only once the actor is live, so it is false through on_game_start and true on
+-- every world entry after. Prefer a call-time gate where the shape allows one.
+_G.XrrWillHost    = function() return XrrNet():WillHost() end
+
 -- ============================================================
 -- TYPE HELPERS
 -- ============================================================

@@ -49,6 +49,14 @@ public:
     // it is always false on the host, which never opens an outbound connection.
     bool                is_listening()        const { return m_link.is_listening(); }
     bool                is_connected_to_host() const { return m_link.is_peer_connected(); }
+    // maybe_host_auto_start's own test — the connection term is what keeps a
+    // peer that joined with xrr_host_session on from reading as a host.
+    bool                host_session_intended() const
+    { return xrr_setting(XRR_SET_HOST_SESSION) && !m_is_host && !m_link.is_peer_connected(); }
+    // Install-time predicate: the socket opens off CActor::UpdateCL, so
+    // is_listening() is false through on_game_start. Undefined at the menu.
+    bool                will_host()           const
+    { return is_listening() || host_session_intended(); }
     XrrPeerDb&          peer_db()                  { return m_peer_db; }
     const XrrPeerDb&    peer_db() const            { return m_peer_db; }
     bool                has_peer_data_lua(pcstr nickname) const;

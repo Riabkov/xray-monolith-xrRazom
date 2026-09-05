@@ -62,6 +62,7 @@ static XrrNetManager* lua_XrrNet() { return M(); }
 
 static bool   lua_IsListening(XrrNetManager* m)  { return m->is_listening(); }
 static bool   lua_IsConnected(XrrNetManager* m)   { return m->is_connected_to_host(); }
+static bool   lua_WillHost(XrrNetManager* m)      { return m->will_host(); }
 
 // Locale-portable text blobs for Lua-owned channels: host packs a composed
 // string into hex, marker-prefixed xrr_news_i18n parts while the translation
@@ -1120,6 +1121,7 @@ void xrr_script_register(lua_State* L)
             .def("IsHost",                   &XrrNetManager::is_host)
             .def("IsListening",              &lua_IsListening)
             .def("IsConnected",              &lua_IsConnected)
+            .def("WillHost",                 &lua_WillHost)
             .def("GetNickName",              &XrrNetManager::get_nickname)
             .def("JoinSettling",             &lua_net_join_settling)
             .def("GetMySNETID",              &lua_GetMySNETID)

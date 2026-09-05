@@ -23,6 +23,29 @@ Three distinct failure modes, in decreasing severity:
    registering the same callbacks is normal and safe. Risk is only semantic (a mod firing a
    callback in a non-vanilla context we didn't anticipate).
 
+## Session gating contract (read second)
+
+Every patch decides twice: whether to install, and whether to act. Which predicate is legal
+depends on which of the two you are answering.
+
+| Predicate | True at `on_game_start`? | Use for |
+| --- | --- | --- |
+| `XrrIsConnected()` / `XrrIsClient()` | yes on a peer — it connected at the main menu | install-time *and* call-time peer gates |
+| `XrrIsHosted()` | **no on the world entry you load into** | call time only |
+| `XrrWillHost()` | yes | install-time host gates |
+
+`XrrIsHosted()` reads the listen socket, which `maybe_host_auto_start` opens off
+`CActor::UpdateCL` — measured 25.6 s after `on_game_start` on a GAMMA load, and never before it.
+The failure is intermittent rather than absent: the script VM is rebuilt on every world entry
+while the socket outlives a level change, so an install-time `if not XrrIsHosted() then return end`
+skips entry 1 and installs on entries 2, 3, 4… Behaviour then depends on whether the player has
+changed level since loading.
+
+**Prefer gating at call time**, inside the wrapper — the house convention (`xrr_patch_zcp.script`,
+~30 sites in `xrr_patch_common.script`); it leaves the mod's callback registration and dispatch
+order alone and is immune to the above. `XrrWillHost()` (`XrrNet():WillHost()`, intent + state,
+sharing its test with `maybe_host_auto_start`) is for installs that cannot be gated per call.
+
 ## Tier 0 — engine and session-level (breaks the session, not a feature)
 
 - **Modded exes.** xrRazom IS a xray-monolith fork; GAMMA ships its *own* modded exes with
