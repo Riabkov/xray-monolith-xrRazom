@@ -35,3 +35,12 @@ void pstor_read_value(XrrReader& rd, lua_State* L);
 // db.actor / save_var are missing — safe pre-actor. Shared by the
 // JOIN_ACTOR_PSTOR apply and the PEER_PSTOR bucket restore.
 bool pstor_apply_actor_var(lua_State* L, const char* key, size_t klen, XrrReader& rd);
+
+// ── Reader: wire → shape ──────────────────────────────────────────────────────
+
+// Copies one pstor value from rd into out byte for byte, MINUS the magnitude of
+// every number used as a value. Two streams whose numbers merely drifted copy
+// alike, so a hash of the result answers "did anything but a magnitude move?".
+// A number used as a table KEY is identity, not magnitude, and is copied whole.
+// Returns false on a malformed stream, leaving out junk.
+bool pstor_copy_value_shape(XrrReader& rd, xr_vector<u8>& out);

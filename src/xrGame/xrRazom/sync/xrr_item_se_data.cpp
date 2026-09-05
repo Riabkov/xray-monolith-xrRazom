@@ -407,6 +407,35 @@ xr_vector<u8> xrr_capture_item_se_blob(u16 item_id)
     return {};
 }
 
+u32 xrr_se_blob_shape_crc(const xr_vector<u8>& blob)
+{
+    if (blob.empty()) return 0;
+
+    XrrReader     rd(blob.data(), blob.size());
+    xr_vector<u8> shape;
+    shape.reserve(blob.size());
+
+    // The blob's own framing, from xrr_write_item_se_data: a count, then a raw
+    // key string and a pstor value per entry. The key is copied whole for the
+    // same reason a numeric table key is — it is identity, not magnitude.
+    const u16 count = rd.r_u16();
+    bool ok = rd.good();
+    for (u16 i = 0; i < count && ok; ++i)
+    {
+        const XrrStrView key = rd.r_str();
+        if (!rd.good()) { ok = false; break; }
+        shape.push_back(u8(key.len));
+        shape.push_back(u8(key.len >> 8));
+        const auto* b = reinterpret_cast<const u8*>(key.ptr);
+        shape.insert(shape.end(), b, b + key.len);
+        ok = pstor_copy_value_shape(rd, shape);
+    }
+
+    if (!ok || rd.remaining() != 0)
+        return crc32(blob.data(), u32(blob.size()));
+    return crc32(shape.data(), u32(shape.size()));
+}
+
 void xrr_write_se_blob_field(XrrWriter& w, const xr_vector<u8>& blob)
 {
     if (blob.empty())
