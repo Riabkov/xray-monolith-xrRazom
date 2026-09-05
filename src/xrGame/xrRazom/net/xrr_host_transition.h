@@ -85,6 +85,7 @@ struct XrrHostTransition
 
     // Hands the backlog to update() for replay; false when there is none.
     bool take_deferred_client_ready(xr_vector<XrrRawMessage>& out);
+    bool has_deferred_client_ready() const { return !m_deferred_client_ready.empty(); }
 
     // A peer dropped: its deferred CLIENT_READY must not replay, or the departed
     // netid goes back into m_ready_peers and its real rejoin bulk is skipped.

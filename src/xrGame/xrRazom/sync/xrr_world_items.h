@@ -8,8 +8,8 @@ class CSE_Abstract;
 // ITEM_SPAWN / ITEM_STATE payload capture from a server entity. Prefers the
 // live object when one exists (richer — remaining_uses, canonical GL magazines)
 // and falls back to the CSE, which still carries upgrades, GL state and the
-// se_object blob.
-XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se);
+// se_object blob. with_se_data as XrrItemSnapshot::from_item.
+XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data = true);
 
 // Host-side: called from xrServer::Process_event_reject after ID_Parent is set
 // to 0xffff. Broadcasts ITEM_SPAWN (one frame deferred) when the entity ends up
@@ -48,6 +48,13 @@ void xrr_on_world_item_online(u16 item_id);
 // transcription of the field list. exclude_conn != 0 skips that one peer (the
 // owner of the change, which already has it).
 void xrr_broadcast_item_state(u16 item_id, u16 field_mask, u32 exclude_conn = 0);
+
+// Host → all but the sender: a peer's own MUTATE, forwarded as received. Never
+// re-read from the entity — the host's capture of an avatar-held item is a
+// complete m_data set, and when the mirror did not take the peer's diff it
+// would name none of the peer's entries, wiping them on every other machine.
+void xrr_forward_item_state(u16 item_id, u16 field_mask, const XrrItemSnapshot& src,
+                            u32 exclude_conn);
 
 // Drop the condition-mutate rate cap xrr_on_item_condition_set applies on both
 // sides (host ITEM_STATE, peer ITEM_INTENT). Called from end_session: item ids

@@ -233,10 +233,7 @@ bool xrr_avatar_holds_item(u16 avatar_id, u16 item_id, pcstr section = nullptr);
 // Host, ITEM_INTENT MUTATE: apply the peer's field diff to the avatar-held
 // entity as well as PeerDb, so the host's copy — what a corpse search shows and
 // what a host save serializes — tracks the peer's real item.
-//
-// False when the diff did not reach the mirror — a caller that relays this
-// entity afterwards must drop SE_DATA from the relay (see XrrItemSnapshot).
-bool xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
+void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
                             const PeerInventoryItem& diff);
 
 // ── InvFieldMask wire codec ──────────────────────────────────────────────────

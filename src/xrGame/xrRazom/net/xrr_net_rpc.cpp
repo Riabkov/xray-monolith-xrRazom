@@ -23,6 +23,7 @@
 #include "../sync/xrr_send_to_peer.h"
 #include "../sync/xrr_possession.h"   // gift = avatar → avatar transfer
 #include "../sync/xrr_item_snapshot.h"
+#include "../sync/xrr_item_se_data.h"   // xrr_item_mdata_ready: the CLIENT_READY hold
 #include "../sync/xrr_achievement_sync.h"
 #include "../sync/xrr_route_sync.h"
 #include "../sync/xrr_encyclopedia_sync.h"
@@ -735,17 +736,24 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    // Host post-transition settle: defer CLIENT_READY (and therefore
-    // sync_join_all + EmitJoinSyncTo, which iterate Level().Objects) until the
-    // host's freshly loaded level finishes placing entities, so the join
-    // snapshot isn't built mid-placement. Replayed once the settle window elapses.
+    // Host: defer CLIENT_READY (and therefore sync_join_all + EmitJoinSyncTo,
+    // which iterate Level().Objects) while the freshly loaded level is still
+    // placing entities, so the join snapshot isn't built mid-placement — and
+    // while the per-item m_data prime is pending, so the served blobs carry
+    // their riders (a same-level QuickLoad raises the dispatch gate before the
+    // first actor update primes the new table). Replayed from update().
     if (type == XrrMsgType::CLIENT_READY)
     {
         auto* mgr = XrrNetManager::get();
+        const char* held = nullptr;
         if (mgr && mgr->host_broadcast_settling())   // already includes is_host
+            held = "post-transition settle";
+        else if (mgr && mgr->is_host() && !xrr_item_mdata_ready())
+            held = "m_data prime pending";
+        if (held)
         {
             xrr_host_transition().defer_client_ready(sender, raw);
-            Msg("[xrRazom] HOST: CLIENT_READY deferred (post-transition settle)");
+            Msg("[xrRazom] HOST: CLIENT_READY deferred (%s)", held);
             return;
         }
     }

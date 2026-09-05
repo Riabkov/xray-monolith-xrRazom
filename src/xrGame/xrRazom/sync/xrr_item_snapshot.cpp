@@ -79,7 +79,7 @@ bool XrrItemSnapshot::read(XrrReader& r)
     return true;
 }
 
-XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm)
+XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm, bool with_se_data)
 {
     XrrItemSnapshot s;
     if (!itm) return s;
@@ -127,7 +127,8 @@ XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm)
 
     // Capture the per-item Lua se_object blob (parts/PDA-info/disguise/…) now —
     // serialization needs a lua_State, which write() doesn't have.
-    s.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(go.ID()));
+    if (with_se_data)
+        s.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(go.ID()));
 
     return s;
 }

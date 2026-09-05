@@ -245,7 +245,7 @@ bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
         // Live-NPC source: a trade buy and a companion loot are the same op —
         // the host resolves the id in the NPC's inventory and transfers it into
         // our avatar. The mirror wears the host's id, so from_id IS that id.
-        xrr_send_trader_buy(from_id, XrrItemSnapshot::from_item(itm));
+        xrr_send_trader_buy(from_id, XrrItemSnapshot::matcher_of(itm));
     }
     else
     {
@@ -1422,7 +1422,7 @@ void xrr_send_container_detach_addon(u16 cont_local_id, u16 wpn_local_id, u8 typ
     w.w_u8(kind);
     w.w_u32(cont_local_id);
     w.w_u8(typ);
-    XrrItemSnapshot::from_item(itm).write(w);
+    XrrItemSnapshot::matcher_of(itm).write(w);
     mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 
     // No optimistic local removal: the host answers per item —
@@ -1520,7 +1520,7 @@ void xrr_send_container_unload(u16 cont_local_id, u16 wpn_local_id)
     w.w_u8(XRR_INTENT_UNLOAD);
     w.w_u8(kind);
     w.w_u32(cont_local_id);
-    XrrItemSnapshot::from_item(itm).write(w);   // pre-unload snapshot for matching
+    XrrItemSnapshot::matcher_of(itm).write(w);   // pre-unload snapshot for matching
     mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 
     // No optimistic local unload: the host runs the authoritative one, and the

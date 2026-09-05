@@ -88,8 +88,11 @@ static u16 write_item_mdata_pair(XrrWriter& w, lua_State* L, u16 item_id)
         return 0;
     }
 
+    // The set is one level above the values Lua encoded to depth 8, and the
+    // writer spends a level per table: 8 here would serialise every value from
+    // 7 and turn a value nested 8 deep into a nil the receiver applies as truth.
     pstor_write_lua_str(w, MDATA_KEY, MDATA_KEYLEN);
-    pstor_write_value(w, L, -1, 8);                      // 8: Lua pre-encoded to 8
+    pstor_write_value(w, L, -1, 8 + 1);
     lua_settop(L, base);
     return 1;
 }
@@ -294,6 +297,38 @@ bool xrr_se_data_ready()
     return ok;
 }
 
+// The prime is a save_state fire across every mod's handler; one that throws
+// leaves the module un-primed for good, and that host's own quicksave is
+// broken the same way. Holding every join on it would be a silent hang, so the
+// hold has a ceiling: past it the join is served without riders — the
+// pre-hold behaviour — and says so. Well above an honest load: a GAMMA
+// save-load leaves the host un-primed for ~9 s of loading screen alone.
+static u32 s_mdata_hold_since = 0;
+static constexpr u32 MDATA_HOLD_MAX_MS = 30000;
+
+bool xrr_item_mdata_ready()
+{
+    lua_State* L = xrr_game_lua();
+    if (!L) return false;
+
+    const int base = lua_gettop(L);
+    lua_getglobal(L, "xrr_item_mdata_ready");
+    if (!lua_isfunction(L, -1)) { lua_settop(L, base); return true; }
+    // A throwing predicate is logged by the pcall and counts as ready, for the
+    // same reason as the ceiling.
+    const bool ready = !xrr_lua_pcall(L, 0, 1, "xrr_item_mdata_ready")
+                    || lua_toboolean(L, -1) != 0;
+    lua_settop(L, base);
+
+    if (ready) { s_mdata_hold_since = 0; return true; }
+    const u32 now = Device.dwTimeGlobal;
+    if (!s_mdata_hold_since) s_mdata_hold_since = now;
+    if (now - s_mdata_hold_since < MDATA_HOLD_MAX_MS) return false;
+    Msg("![xrRazom][ItemMData] prime still pending after %u ms — serving the join "
+        "without riders", now - s_mdata_hold_since);
+    return true;
+}
+
 // True when se_object[id] already carries a per-part condition table. A missing
 // se_object entry counts as "no table" — the mint below is exactly what fills it.
 static bool se_object_has_parts(lua_State* L, u16 id)
@@ -331,11 +366,11 @@ void xrr_mint_parts_on_look(u16 item_id)
     CInventoryItem* itm = smart_cast<CInventoryItem*>(obj);
     if (!itm) return;
 
-    // A peer avatar's inventory is that peer's to roll. The host re-reads those
-    // items on every mutate it applies (xrr_mutate_avatar_item captures the item
-    // before merging), and minting there would be exactly the second source of
-    // truth this design removes. The peer's mirror of the rule is the
-    // evaluate_parts ownership gate in xrr_patch_client.
+    // A peer avatar's inventory is that peer's to roll. The peer's own blob
+    // lands on those items at every ADD and SE_DATA mutate, and minting here
+    // would be exactly the second source of truth this design removes. The
+    // peer's mirror of the rule is the evaluate_parts ownership gate in
+    // xrr_patch_client.
     CObject* parent = obj->H_Parent();
     if (parent && xrr_is_player_dummy(parent->ID())) return;
 

@@ -23,6 +23,7 @@
 #include "../sync/xrr_possession.h"   // gear reservations + death settlement
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_world_items.h"
+#include "../sync/xrr_item_se_data.h"    // xrr_item_mdata_ready: the CLIENT_READY hold
 #include "../sync/xrr_world_objects.h"
 #include "../sync/xrr_world_seed.h"
 #include "../sync/xrr_destroyable_sync.h"
@@ -690,18 +691,18 @@ void XrrNetManager::check_coop_boot_landing(lua_State* L)
     }
 }
 
-// Host post-transition settle: replay CLIENT_READY packets that were held
-// while the freshly-loaded level placed its entities (see dispatch_typed).
+// Host: replay CLIENT_READY packets held while the freshly-loaded level placed
+// its entities or the m_data prime was pending (see dispatch_typed).
 // dwTimeGlobal only advances per-frame, so this drains on a later frame
 // once the window has elapsed — never the same frame they were deferred.
 void XrrNetManager::replay_deferred_client_ready(lua_State* L)
 {
-    xr_vector<XrrRawMessage> ready_backlog;
-    if (host_broadcast_settling()
-        || !xrr_host_transition().take_deferred_client_ready(ready_backlog))
-        return;
+    if (!xrr_host_transition().has_deferred_client_ready()) return;
+    if (host_broadcast_settling() || !xrr_item_mdata_ready()) return;
 
-    Msg("[xrRazom] HOST: replaying %u deferred CLIENT_READY (settle elapsed)",
+    xr_vector<XrrRawMessage> ready_backlog;
+    xrr_host_transition().take_deferred_client_ready(ready_backlog);
+    Msg("[xrRazom] HOST: replaying %u deferred CLIENT_READY (host ready)",
         (u32)ready_backlog.size());
     for (auto& msg : ready_backlog)
     {

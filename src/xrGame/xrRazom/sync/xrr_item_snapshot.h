@@ -44,9 +44,9 @@ struct XrrItemSnapshot
     // lua_State, which write()/read() don't have). Empty for items with no
     // se_object data. Applied to the freshly-spawned CSE via apply_se_data_to_cse.
     // Only the item's HOLDER may state it: the m_data half is a complete set, so
-    // a capture taken where those entries do not live deletes all of them. An
-    // intent that snapshots the other machine's item only to name it must use
-    // this as an id+section matcher and never apply it.
+    // a capture taken where those entries do not live deletes all of them. A
+    // snapshot of the other machine's item is taken with matcher_of, which
+    // leaves this empty.
     xr_vector<u8>        se_data_blob;
 
     // Local-only, never on the wire: this snapshot describes no captured item —
@@ -69,8 +69,14 @@ struct XrrItemSnapshot
 
     // Captures from a live item. Returns a default snapshot (empty section)
     // when itm == nullptr — callers writing fixed-length lists can include
-    // placeholders without special-casing.
-    static XrrItemSnapshot from_item(CInventoryItem* itm);
+    // placeholders without special-casing. The blob is a Lua pcall per call, so
+    // a caller that will not send or apply it says so.
+    static XrrItemSnapshot from_item(CInventoryItem* itm, bool with_se_data = true);
+
+    // An intent naming the OTHER machine's item, matched by id + section at the
+    // receiver: no blob by construction, so it can never state a set for an
+    // item this machine does not hold.
+    static XrrItemSnapshot matcher_of(CInventoryItem* itm) { return from_item(itm, false); }
 
     // Restores onto a live item. Applies in order: condition, ammo, uses,
     // addon_state (+InitAddons), upgrades. Upgrades are installed via the

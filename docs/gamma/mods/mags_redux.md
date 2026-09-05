@@ -196,8 +196,9 @@ Two deliberate behaviour changes:
 > setter-alias wraps, a 700 ms debounce, an `se_save_var` hydrate wrap and a session-start
 > seed, all of it mirroring `mags_storage[id]` onto `se_object[id].mags_redux`. That whole
 > half is deleted. `mags_storage` is now a **declared key on the per-item `m_data` carrier**
-> — one `xrr_item_mdata.declare("mags_storage", { apply = … })` in the patch's `install()`,
-> with `pouches` and `speed_loaders` declared alongside it when Mags Reloaded is present.
+> — one `xrr_item_mdata.declare("mags_storage", { apply = … })` in the patch's `install()`.
+> Mags Reloaded's `pouches` and `speed_loaders` are declared from `xrr_item_mdata`'s own
+> presence-gated built-ins, not from here: one patch per mod.
 > The generic module does the change detection, the ownership gate and the id-lifetime
 > bookkeeping this section hand-built per mod. Design: `docs/plans/xrr_item_mdata.md`.
 > The reasoning below is kept because it is what motivated the generalisation.

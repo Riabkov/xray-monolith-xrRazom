@@ -38,6 +38,14 @@ xr_vector<u8> xrr_capture_item_se_blob(u16 item_id);
 // load then replaces — so that path queues blobs and polls this. Cheap per tick.
 bool xrr_se_data_ready();
 
+// Host: whether a capture would carry the declared m_data set — true once the
+// Lua module has primed the current m_data table, or when nothing is declared.
+// A join served before that states no set, and the peer's post-join baseline
+// seeds silently, so its riders would stay missing until the host next touched
+// each item. CLIENT_READY is held on it — for at most 30 s, after which it
+// reads true with a log line. True with no module loaded.
+bool xrr_item_mdata_ready();
+
 // True while xrr_read_item_se_data is re-storing REMOTE state. The se_save_var
 // wrap's dirty-mark asks and drops: what a peer/host just sent must not be
 // voiced back at it.

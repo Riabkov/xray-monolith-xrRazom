@@ -673,20 +673,19 @@ void xrr_notify_trade_transfer(u16 from_id, u16 to_id, u16 item_id)
     // events trigger skips the DROP intent.
     s_trade_suppressed_items[item_id] = Device.dwTimeGlobal;
 
-    XrrItemSnapshot snap = XrrItemSnapshot::from_item(itm);
-
     // The NPC's id is the host's id on every machine.
     const u32 npc_host_id = npc_id;
 
     // The host's own trade needs no broadcast of its own — the vanilla
     // TransferItem path arms no world suppression, so the ownership seam
     // states it as ITEM_MOVE (buy: item → host actor; sell: item → trader).
+    // A buy names the trader's item; a sell hands over our own, blob and all.
     if (!mgr->is_host())
     {
         if (item_removed_from_npc)
-            xrr_send_trader_buy(npc_host_id, snap);
+            xrr_send_trader_buy(npc_host_id, XrrItemSnapshot::matcher_of(itm));
         else
-            xrr_send_trader_sell(npc_host_id, snap);
+            xrr_send_trader_sell(npc_host_id, XrrItemSnapshot::from_item(itm));
     }
 }
 

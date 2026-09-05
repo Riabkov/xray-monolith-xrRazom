@@ -39,7 +39,8 @@ local POLL_MS   = 1000
 
 local primed_for       -- the m_data table save_state was fired against
 local pending  = {}    -- id -> encoded set, arrived before the prime
-local baseline         -- id -> { key -> sig }; nil = rebuild silently next pass
+local baseline = {}    -- id -> { key -> sig }: what the other side holds
+local rebuild  = true  -- next pass re-seeds the inventory without voicing
 local next_poll = 0
 local warned   = {}    -- undeclared inbound keys already named
 local _applied = false
@@ -93,11 +94,12 @@ local function store(m, d, id, value)
 			printe("![xrRazom][ItemMData] apply hook for %s failed: %s", d.key, tostring(err))
 		end
 	end
-	if baseline then
-		local b = baseline[id]
-		if not b then b = {}; baseline[id] = b end
-		b[d.key] = sig(value, MAX_DEPTH)
-	end
+	-- Seeded whether or not the item is in this inventory: the poll voices an
+	-- item it has no baseline for, and a set stored here is by definition what
+	-- the other side holds — voicing it back could only overwrite a newer one.
+	local b = baseline[id]
+	if not b then b = {}; baseline[id] = b end
+	b[d.key] = sig(value, MAX_DEPTH)
 end
 
 local function primed()
@@ -117,7 +119,7 @@ end
 local function prime(m)
 	SendScriptCallback("save_state", m)
 	primed_for = m
-	baseline = nil
+	rebuild = true
 
 	local n = 0
 	for id, set in pairs(pending) do
@@ -163,14 +165,25 @@ function xrr_item_mdata_apply(id, set)
 	end
 end
 
+-- Read by C++ before the host serves a join. A capture before the prime states
+-- nothing, and the peer seeds its baseline silently after the join, so the
+-- riders would be missing there until the host next touched each item.
+function xrr_item_mdata_ready()
+	return #manifest == 0 or primed()
+end
+
 -- Bounded to what this machine may voice — the ownership rule itself. C++
 -- classifies, gates and coalesces (xrr_mark_se_object_dirty → the drain).
 local function poll(m)
-	local rebuild = (baseline == nil)
-	if rebuild then baseline = {} end
+	local silent = rebuild
+	rebuild = false
 	db.actor:iterate_inventory(function(_, item)
 		local id = item:id()
 		local b = baseline[id]
+		-- No baseline means no set was ever stored for it: this machine's own
+		-- creation, whose entries only it can voice — or, in the first second
+		-- of a sender's session, an item served pair-less before its prime.
+		-- First sight is a voice.
 		if not b then b = {}; baseline[id] = b end
 		local changed = false
 		for _, d in ipairs(manifest) do
@@ -181,7 +194,7 @@ local function poll(m)
 				changed = true
 			end
 		end
-		if changed and not rebuild then
+		if changed and not silent then
 			XrrWorld():MarkSeObjectDirty(id)
 		end
 	end, db.actor)
@@ -199,7 +212,7 @@ function actor_on_update()
 	-- A listening host with nobody connected has nobody to voice to; the join
 	-- walk serves current blobs, so the first pass after a join rebuilds silently.
 	if XrrIsHost() and XrrPlayers():GetPeerCount() == 0 then
-		baseline = nil
+		rebuild = true
 		return
 	end
 	poll(m)
@@ -210,14 +223,16 @@ end
 function server_entity_on_unregister(se_obj)
 	local id = se_obj and se_obj.id
 	if type(id) ~= "number" then return end
-	if baseline then baseline[id] = nil end
+	baseline[id] = nil
 	pending[id] = nil
 end
 
 local function reset()
 	primed_for = nil
 	pending = {}
-	baseline = nil
+	baseline = {}
+	rebuild = true
+	next_poll = 0   -- a rejoin inside a live VM must not wait out the throttle un-primed
 	warned = {}
 end
 
@@ -227,6 +242,10 @@ local function declare_builtins()
 	if item_exo_device then declare("exo_devices") end                -- Powered Exos: power + PSU
 	if z_mark_switch   then declare("mark_switch_current_marks") end  -- Mark Switch / 3DSS: reticle
 	if meat_spoiling   then declare("expiration_table") end           -- Meat Spoiling: spoil clock
+	-- GAMMA Mags Reloaded: the pouch / loader item is released at install and
+	-- exists only as the entry. Direct table writes, nothing to hook.
+	if mag_pouches     then declare("pouches") end
+	if speed_loaders   then declare("speed_loaders") end
 end
 
 function on_game_start()
@@ -241,3 +260,4 @@ end
 
 _G.xrr_item_mdata_capture = xrr_item_mdata_capture
 _G.xrr_item_mdata_apply   = xrr_item_mdata_apply
+_G.xrr_item_mdata_ready   = xrr_item_mdata_ready

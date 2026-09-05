@@ -635,12 +635,12 @@ static bool parent_is_box_cse(u16 parent_id)
 // Payload capture for ITEM_SPAWN and the join bulk. Prefers the live object
 // (richer: remaining_uses, canonical GL magazines); the SE fallback is what the
 // online hook needs, firing before the object registers in Level().Objects.
-XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se)
+XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data)
 {
     CObject* obj = g_pGameLevel ? Level().Objects.net_Find(se->ID) : nullptr;
     CInventoryItem* itm = (obj && !obj->getDestroy()) ? smart_cast<CInventoryItem*>(obj) : nullptr;
     if (itm)
-        return XrrItemSnapshot::from_item(itm);
+        return XrrItemSnapshot::from_item(itm, with_se_data);
 
     XrrItemSnapshot s;
     s.item_id = static_cast<u16>(se->ID);
@@ -663,7 +663,8 @@ XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se)
     {
         s.ammo_count = am->a_elapsed;
     }
-    s.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(se->ID));
+    if (with_se_data)
+        s.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(se->ID));
     return s;
 }
 
@@ -815,41 +816,66 @@ static void broadcast_item_move(u16 item_id, u16 new_parent)
 
 // ── ITEM_STATE ──────────────────────────────────────────────────────────────
 // The host→all half of the InvFieldMask pair. An emit site names only the fields
-// it touched; the values come from the entity, never from the caller.
+// it touched; the values come from the entity — or, for a forwarded peer
+// MUTATE, from the diff as received — never transcribed by the caller.
 
-void xrr_broadcast_item_state(u16 item_id, u16 field_mask, u32 exclude_conn)
+// The guards both writers share. Returns the entity, or nullptr for nothing to
+// send. Strips SLOT / PLACE from the mask in place.
+static CSE_Abstract* item_state_target(u16 item_id, u16& field_mask)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
-    if (!g_pGameLevel) return;
+    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return nullptr;
+    if (!g_pGameLevel) return nullptr;
 
     // SLOT / PLACE belong to the equip channel — strip them here so no emit
     // site has to remember (the reader strips them too).
     field_mask &= ~u16(INV_F_SLOT | INV_F_PLACE);
-    if (!field_mask) return;
+    if (!field_mask) return nullptr;
 
     // A state fact whose CREATION fact is still queued would reach a peer that
     // has no such entity and be refused. The spawn carries these fields anyway.
     for (const auto& c : s_pending_creations)
-        if (c.item_id == item_id) return;
+        if (c.item_id == item_id) return nullptr;
 
     CSE_Abstract* se = xrr_server_entity(item_id);
-    if (!se || !smart_cast<CSE_ALifeItem*>(se)) return;
+    if (!se || !smart_cast<CSE_ALifeItem*>(se)) return nullptr;
 
     // No peer was told this prop exists (broadcast_item_spawn_to refuses it), so
     // a state fact about it names an entity nobody has.
-    if (xrr_section_is_anim_prop(se->s_name.c_str())) return;
+    if (xrr_section_is_anim_prop(se->s_name.c_str())) return nullptr;
+    return se;
+}
 
+static void send_item_state(u16 item_id, u16 field_mask, const XrrItemSnapshot& src,
+                            u32 exclude_conn)
+{
     XrrWriter w;
     w.w_u16(item_id);
     w.w_u16(field_mask);
-    xrr_write_inv_fields(w, field_mask, xrr_item_snapshot_of_se(se));
+    xrr_write_inv_fields(w, field_mask, src);
 
+    XrrNetManager* mgr = XrrNetManager::get();   // non-null: item_state_target checked
     if (exclude_conn)
         mgr->send_rpc_all_except(static_cast<HSteamNetConnection>(exclude_conn),
                                  XrrMsgType::ITEM_STATE, w.buf);
     else
         mgr->send_rpc_all(XrrMsgType::ITEM_STATE, w.buf);
+}
+
+void xrr_broadcast_item_state(u16 item_id, u16 field_mask, u32 exclude_conn)
+{
+    CSE_Abstract* se = item_state_target(item_id, field_mask);
+    if (!se) return;
+    send_item_state(item_id, field_mask,
+                    xrr_item_snapshot_of_se(se, (field_mask & INV_F_SE_DATA) != 0),
+                    exclude_conn);
+}
+
+void xrr_forward_item_state(u16 item_id, u16 field_mask, const XrrItemSnapshot& src,
+                            u32 exclude_conn)
+{
+    if (!item_state_target(item_id, field_mask)) return;
+    send_item_state(item_id, field_mask, src, exclude_conn);
 }
 
 static void broadcast_item_remove(u16 item_id, u8 reason)

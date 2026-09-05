@@ -17,8 +17,8 @@
   2. A magazine's rounds live in magazine_binder's id-keyed table, saved into
      m_data. m_data is machine-local, and a peer's save load is a fresh new game
      — so magazines arrive empty after every reload and after every transfer
-     between machines. Magazine contents, pouches and speed loaders are declared
-     xrr_item_mdata keys — the per-item carrier does the rest.
+     between machines. Magazine contents are a declared xrr_item_mdata key — the
+     per-item carrier does the rest.
 
   Design, evidence and verification plan: docs/gamma/mods/mags_redux.md
 ]]
@@ -222,10 +222,6 @@ local function install()
 	xrr_item_mdata.declare("mags_storage", {
 		apply = function(id, v) magazine_binder.set_data(id, v) end,
 	})
-	-- GAMMA Mags Reloaded: the pouch / loader item is released at install and
-	-- exists only as the entry. Direct table writes, nothing to hook.
-	if mag_pouches   then xrr_item_mdata.declare("pouches") end
-	if speed_loaders then xrr_item_mdata.declare("speed_loaders") end
 end
 
 function on_game_start()
