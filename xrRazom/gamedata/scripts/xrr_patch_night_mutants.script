@@ -1,0 +1,78 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Module: 248 - Night Mutants (xcvb) — night squad spawner.
+
+  The mod keeps a 75 m no-spawn radius around db.actor, so on a hosted session
+  mutants drop on top of a peer. Rather than restate its radius or its XZ metric,
+  ask the mod its own question once per player: db.actor pointed at each avatar
+  in turn. Its constant and its distance rule stay the only ones.
+
+  A peer runs the same sweep against shared ALife squads. Its creates are refused
+  (and the mod guards them) and its releases are refused, so nothing breaks — but
+  both cost a pass over every smart every 30 s for a result the host replicates.
+
+  Diagnosis by Nito (GAMMA AI multiplayer compatibility pack).
+  No-ops when the mod is absent (this file deploys to vanilla installs too).
+]]
+
+-- Narrow the mod's answer, never replace it: it decides for the host actor
+-- first, and a "yes, spawn here" is then re-asked per peer.
+local function install_host_radius()
+    local orig = night_mutants.se_obj_outside_spawn_radius
+    if type(orig) ~= "function" then
+        printe("![xrRazom][night_mutants] se_obj_outside_spawn_radius missing — "
+            .. "mutants may spawn on a peer")
+        return
+    end
+
+    -- spawn_mutants reaches it as a bare global, so the module-table wrap covers
+    -- the mod's own call.
+    night_mutants.se_obj_outside_spawn_radius = function(se_obj)
+        if not orig(se_obj) then return false end          -- host actor too close
+        if not (se_obj and XrrPlayers():GetPeerCount() > 0) then return true end
+
+        local players = XrrPlayers()
+        for i = 1, players:GetPeerCount() do
+            local id = players:GetPeerLocalIdAt(i)
+            local avatar = id and id > 0 and id ~= 65535 and level.object_by_id(id)
+            if avatar and avatar:alive() then
+                -- The mod measures from db.actor; point it at this peer and let
+                -- it apply its own radius. Its same-level fast path still reads
+                -- alife():actor(), which the swap does not touch — peers live in
+                -- the host's bubble, so that stays the right level to compare.
+                local ok, outside = pcall(XrrPlayerIdentityCall, avatar, orig, se_obj)
+                if not ok then
+                    log("[xrRazom][night_mutants] radius check crashed: " .. tostring(outside))
+                elseif not outside then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+end
+
+function on_game_start()
+    if not night_mutants then return end  -- mod absent (plain Anomaly / different loadout)
+
+    -- Peer: try_to_spawn is registered by value so it cannot be intercepted
+    -- through the module table, but the two mutators it calls are reached as
+    -- bare globals. Suppressing those leaves only its throttled time check.
+    local orig_spawn, orig_delete = night_mutants.spawn_mutants, night_mutants.delete_mutants
+    if type(orig_spawn) == "function" then
+        night_mutants.spawn_mutants = function(...)
+            if XrrIsConnected() then return end
+            return orig_spawn(...)
+        end
+    end
+    if type(orig_delete) == "function" then
+        night_mutants.delete_mutants = function(...)
+            if XrrIsConnected() then return end
+            return orig_delete(...)
+        end
+    end
+
+    install_host_radius()
+end
