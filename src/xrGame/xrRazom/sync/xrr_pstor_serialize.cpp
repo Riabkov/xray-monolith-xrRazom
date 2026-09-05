@@ -208,9 +208,15 @@ static void shape_put_u16(xr_vector<u8>& out, u16 v)
     out.push_back(u8(v >> 8));
 }
 
+// Above every depth pstor_write_value can emit (6 for an se_object value, 9 for
+// the m_data rider): a bound, not a tight one. Three input bytes of table header
+// per level is what an unbounded walk costs on a blob this side did not write.
+static constexpr int PSTOR_SHAPE_MAX_DEPTH = 16;
+
 // is_key mirrors pstor_write_value's own table loop: it writes a full value for
-// the key too, restricted to string/number by its filter.
-static bool copy_value_shape(XrrReader& rd, xr_vector<u8>& out, bool is_key)
+// the key too, restricted to string/number by its filter. depth_left is spent
+// the same way that writer spends it — a level per table, keys at the parent's.
+static bool copy_value_shape(XrrReader& rd, xr_vector<u8>& out, bool is_key, int depth_left)
 {
     const u8 tag = rd.r_u8();
     if (!rd.good()) return false;
@@ -242,11 +248,13 @@ static bool copy_value_shape(XrrReader& rd, xr_vector<u8>& out, bool is_key)
     }
     case PSTOR_TABLE:
     {
+        if (depth_left <= 0) return false;
         const u16 count = rd.r_u16();
         if (!rd.good()) return false;
         shape_put_u16(out, count);
         for (u16 i = 0; i < count; ++i)
-            if (!copy_value_shape(rd, out, true) || !copy_value_shape(rd, out, false))
+            if (!copy_value_shape(rd, out, true, depth_left)
+                || !copy_value_shape(rd, out, false, depth_left - 1))
                 return false;
         return true;
     }
@@ -257,5 +265,5 @@ static bool copy_value_shape(XrrReader& rd, xr_vector<u8>& out, bool is_key)
 
 bool pstor_copy_value_shape(XrrReader& rd, xr_vector<u8>& out)
 {
-    return copy_value_shape(rd, out, false);
+    return copy_value_shape(rd, out, false, PSTOR_SHAPE_MAX_DEPTH);
 }

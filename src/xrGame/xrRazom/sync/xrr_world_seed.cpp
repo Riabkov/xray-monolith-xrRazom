@@ -153,11 +153,12 @@ static constexpr u32 XRR_SE_FLUSH_MS = 500;
 // every update and persist it through se_save_var — Hideout Furniture's lamp
 // burns fuel into "condition", its harvester stamps a "last_time_sec" clock —
 // and an exact-crc gate calls every one of those a change, so three lit lamps
-// cost 6 messages/s forever. Both machines run the same binder off the same
-// synced clock, so the receiver re-derives such a scalar anyway; what it cannot
-// derive is a change of SHAPE (a key, a string, a bool), and that still crosses
-// on the next flush. Drift rides the heartbeat, which only has to be short
-// enough that the value is never far wrong and never silently lost.
+// cost 6 messages/s forever. A time-derived scalar the receiver re-derives off
+// the same synced clock; a change of SHAPE (a key, a string, a bool) it cannot,
+// and that still crosses on the next flush. Traded away: a numbers-only write
+// that is NOT drift — an id, a reset to a sentinel — reads the same, so inside a
+// continuously writing id's stream it waits for the heartbeat too. Measured from
+// the last SEND, so a rarely-writing id is already past it and crosses at once.
 static constexpr u32 XRR_SE_ANALOG_MS = 10000;
 
 void xrr_world_seed_forget(u16 id)

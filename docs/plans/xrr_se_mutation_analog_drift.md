@@ -70,7 +70,7 @@ hashed whole.
 | --- | --- | --- |
 | byte-identical | nothing moved | skip (unchanged) |
 | shape differs | a key, string, bool, table size, or numeric key moved — state the receiver cannot re-derive | send on this flush, as before |
-| only magnitudes differ | analog drift | hold to a 10 s heartbeat, **re-arm the id** |
+| only magnitudes differ | analog drift — or a discrete numeric write, which reads the same | hold to a 10 s heartbeat, **re-arm the id** |
 
 The re-arm is what keeps the hold from becoming a silent drop: the dirty set is cleared per
 flush, so an id merely let go would wait on the mod's *next* write, and a binder whose last
@@ -89,11 +89,26 @@ code, but a lamp writing every tick is *always* in hold-down, so a toggle would 
 throttle period. The 500 ms window exists precisely so a toggle the player can see is
 prompt. Gating on shape keeps that and throttles only what the peer re-derives anyway.
 
-**Accepted cost.** A mod whose only meaningful state is a bare number inherits up to 10 s
-of latency. Nothing is ever dropped — the heartbeat guarantees convergence — and the
-harvester's own edges are safe because `clear_active` writes `artifact_section` (a string)
-alongside its numbers. Held ids are still captured every 500 ms; capture is a small Lua
-table walk, and the wire and the peer's clear-and-rebuild are what this removes.
+**Accepted cost.** A discrete numeric write — an entity id, a reset to a sentinel — reads
+on the wire exactly like drift, so it inherits up to 10 s of latency. Nothing is ever
+dropped; the heartbeat is the convergence bound.
+
+The hold is measured from the id's last **send**, so the cost falls only where a binder
+writes every update: `bind_trading_computer`'s `{ last_trader_id = <id> }` is player-driven
+on a wrapper with no per-update write, so it is already past the heartbeat and prompt. The
+harvester does pay. `clear_active` and `set_active` are safe as claimed, writing
+`artifact_section` (a string) alongside their numbers, but the "artifact becomes inert" edge
+writes only `artifact_condition` and `progress_sec`, inside the `last_time_sec` stream that
+keeps the id's send fresh — one heartbeat late.
+
+**No cheap discriminator exists.** "Hash integral numbers whole" separates identity from
+drift only until you read the exemplar: `get_time_elapsed()` is
+`game.get_game_time():diffSec(...)`, whole seconds, so the harvester's own clock stamp is
+integral and the heuristic restores the regression this fixes. Telling the two apart needs
+the last-sent blob per id and a positional walk — a different gate, not a tightening.
+
+Held ids are still captured every 500 ms; capture is a small Lua table walk, and the wire
+and the peer's clear-and-rebuild are what this removes.
 
 ## 5. Verification
 
