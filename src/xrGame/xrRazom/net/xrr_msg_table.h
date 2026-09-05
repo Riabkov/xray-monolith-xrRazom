@@ -159,7 +159,7 @@ XRR_MSG( ALIFE_NPC_STATE_BULK,    0, "AI_STATE_B"    )  // per-tick delta state 
 XRR_MSG( ALIFE_NPC_SCRIPT_ANIM,   0, "AI_ANIM"       )  // NPC play_cycle / add_animation (flags 0xFF/0xFE/0xFD are sentinels)
 XRR_MSG( ALIFE_NPC_WEAPON_CHANGE, 0, "AI_WEAP_CH"    )  // NPC active weapon section changed
 XRR_MSG( GRENADE_THROW,           0, "GRENADE"       )  // NPC grenade throw event
-XRR_MSG( NPC_DIED,                0, "NPC_DIED"      )  // NPC died — the peer ragdolls its mirror via Die()
+XRR_MSG( NPC_DIED,                0, "NPC_DIED"      )  // NPC died (+ killer id) — the peer ragdolls its mirror via Die()
 XRR_MSG( PEER_NPC_KILLED,         0, "PEER_NPC_K"    )  // peer → host: peer killed an NPC (host_id), host triggers death
 XRR_MSG( PEER_NPC_HIT,            0, "PEER_NPC_H"    )  // peer → host: the peer's actor hit a mirrored NPC
 XRR_MSG( NPC_HIT_PEER,            0, "NPC_HIT_P"     )  // host → peer: a mirrored NPC hit the peer's player proxy

@@ -84,7 +84,9 @@ enum XrrItemRemoveReason : u8
     XRR_ITEM_REMOVE_CONSUME = 3,
 };
 
-// ITEM_MOVE destination sentinel: "the destination is YOU". A gift
+// Per-recipient "it's YOU" sentinel, shared by ITEM_MOVE's destination and
+// NPC_DIED's killer: both name an avatar that exactly one recipient cannot
+// address, and both are rewritten per-recipient by the host. A gift
 // recipient cannot resolve its own avatar's host id — avatars are host-side
 // entities with no local mirror of oneself — so the host rewrites the
 // destination per-recipient, the way vanilla MP flags a spawn
@@ -100,8 +102,9 @@ static constexpr u16 XRR_ITEM_DEST_SELF = 0xFFFE;
 // a host naming its own actor and a peer reading its own actor produce the
 // same number. It bit twice (the gift-to-host swallow, the device_pda
 // id collisions). The host substitutes this sentinel wherever it names its own
-// actor as a parent or destination; peers resolve it through the dummy
+// actor as a parent, destination or killer; peers resolve it through the dummy
 // registry they already have (the host player registers there at host id 0).
+// The registry answering 0 means "not yet" — refuse it, never decode it back.
 // A raw 0 arriving on the wire is now a bug, and readers say so.
 static constexpr u16 XRR_PARENT_HOST_ACTOR = 0xFFFD;
 

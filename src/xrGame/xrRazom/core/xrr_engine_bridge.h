@@ -524,7 +524,10 @@ void xrr_on_weapon_magazine_unloaded(CGameObject* wpn);
 // On the host, broadcasts NPC_DIED so peers play death animation + ragdoll
 // on the mirror via CEntityAlive::Die. Filters out the actor (handled by its
 // own flow). No-op on non-host or outside an active session.
-void xrr_on_entity_die(CGameObject* victim);
+// killer rides the message so the peer's Die() carries the same attribution the
+// host had: everything downstream of the death callback reads it, from
+// db.storage.death_by_id to corpse-claim bookkeeping. May be null.
+void xrr_on_entity_die(CGameObject* victim, CGameObject* killer);
 
 // Called from CAI_Crow::Die for dying crows (CEntity, not CEntityAlive).
 // On host: broadcasts NPC_DIED so peers ragdoll the mirror crow.

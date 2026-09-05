@@ -347,7 +347,7 @@ void CEntityAlive::Die(CObject* who)
 	// NOT a release: the corpse keeps existing and keeps its id, which is what
 	// corpse loot and the peer's dead-mirror table both rely on. (On the peer
 	// this arm instead reports a locally-died mirror back to the host.)
-	xrr_on_entity_die(this);
+	xrr_on_entity_die(this, smart_cast<CGameObject*>(who));
 
 	if (!getDestroy() && (GameID() == eGameIDSingle))
 	{

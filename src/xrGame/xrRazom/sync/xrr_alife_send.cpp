@@ -108,11 +108,47 @@ static void send_entity_offline(XrrNetManager* mgr, u32 host_id)
         mgr->send_rpc_to_conn(p.conn, XrrMsgType::ENTITY_OFFLINE, w.buf);
 }
 
-static void send_npc_died(XrrNetManager* mgr, u32 host_id)
+// The killer as the PEER must address it. Mirrors and avatars wear a shared id,
+// but the host's own actor does not: id 0 is RELATIVE, naming each machine's own
+// actor, so it travels as XRR_PARENT_HOST_ACTOR like every other host-actor
+// reference on the wire. u16(-1) means the engine had no killer.
+static u16 wire_killer_id(CGameObject* killer)
 {
-    XrrWriter w;
-    w.w_u32(host_id);
-    mgr->send_rpc_all(XrrMsgType::NPC_DIED, w.buf);
+    if (!killer) return u16(-1);
+    const u16 kid = static_cast<u16>(killer->ID());
+    // Keyed on the id, not on CurrentEntity(): possession paths can point that
+    // elsewhere, and every other host-actor encoding in the layer keys on 0.
+    return (kid == 0) ? XRR_PARENT_HOST_ACTOR : kid;
+}
+
+// A peer has no mirror of its OWN avatar, so the killing peer cannot resolve the
+// id everyone else uses — it gets XRR_ITEM_DEST_SELF and maps it to its own
+// actor. Same per-recipient rewrite ITEM_MOVE does for a gift destination.
+static void send_npc_died(XrrNetManager* mgr, u32 host_id, u16 killer_id, u64 self_netid)
+{
+    auto build = [&](u16 kid)
+    {
+        XrrWriter w;
+        w.w_u32(host_id);
+        w.w_u16(kid);
+        return w.buf;
+    };
+
+    if (!self_netid)
+    {
+        mgr->send_rpc_all(XrrMsgType::NPC_DIED, build(killer_id));
+        return;
+    }
+
+    const xr_vector<u8> self_buf  = build(XRR_ITEM_DEST_SELF);
+    const xr_vector<u8> other_buf = build(killer_id);
+    auto* pm = mgr->get_player_manager();
+    for (const auto& p : pm->peers())
+    {
+        if (!pm->is_ready(p.netid)) continue;   // matches send_rpc_all's ready gate
+        mgr->send_rpc_to_conn(p.conn, XrrMsgType::NPC_DIED,
+                              p.netid == self_netid ? self_buf : other_buf);
+    }
 }
 
 static void send_peer_npc_killed(XrrNetManager* mgr, u16 npc_id)
@@ -884,7 +920,7 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
 // xrr_net_server.script. Fires for every CEntityAlive::Die — actor death is
 // excluded so vanilla single-player flow is untouched.
 
-void xrr_on_entity_die(CGameObject* victim)
+void xrr_on_entity_die(CGameObject* victim, CGameObject* killer)
 {
     if (!victim) return;
     // Wounded co-op cleanup for the LOCAL actor's real death (self-gating:
@@ -913,7 +949,11 @@ void xrr_on_entity_die(CGameObject* victim)
         // avoid double-Die() on peers when the proxy is killed via PLAYER_DIED.
         if (mgr->dummies().is_dummy_local(victim->ID())) return;
 
-        send_npc_died(mgr, victim->ID());
+        // An avatar killer is the one case the recipient cannot address itself.
+        const u16 kid = killer ? static_cast<u16>(killer->ID()) : u16(-1);
+        const u64 self_netid = (killer && mgr->dummies().is_dummy_local(kid))
+                               ? mgr->dummies().peer_netid(kid) : 0;
+        send_npc_died(mgr, victim->ID(), wire_killer_id(killer), self_netid);
 
         // Start streaming the corpse's ragdoll so peers see the same fall and
         // resting pose, and reactions (push/shot/grenade) echo back. Tolerant of
@@ -949,7 +989,9 @@ void xrr_on_crow_die(CGameObject* crow)
 
     if (mgr->is_host())
     {
-        send_npc_died(mgr, crow->ID());
+        // No killer plumbed: CAI_Crow::Die's caller is not on this seam, and
+        // nothing reads a crow's death attribution.
+        send_npc_died(mgr, crow->ID(), u16(-1), 0);
     }
     else
     {

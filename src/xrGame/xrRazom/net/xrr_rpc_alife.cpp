@@ -10,6 +10,7 @@
 #include "../sync/xrr_world_objects.h"
 #include "../sync/xrr_artifact_sync.h"
 #include "../sync/xrr_entity_release.h"
+#include "../player/xrr_peer_proxy.h"   // XRR_PARENT_HOST_ACTOR → host avatar resolution
 #include "../sync/xrr_npc_lock.h"     // xrr_npc_flags_apply (spawn-entry initial value)
 #include "../core/xrr_perf_stats.h"
 #include "Level.h"
@@ -226,7 +227,8 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
     }
     case XrrMsgType::NPC_DIED:
     {
-        const u32 host_id = rd.r_u32();   // the id the mirror wears
+        const u32 host_id   = rd.r_u32();   // the id the mirror wears
+        const u16 killer_id = rd.r_u16();   // u16(-1) when the host had none
         auto* mgr = XrrNetManager::get();
         if (!mgr || !g_pGameLevel || host_id > 0xFFFFu) return true;
 
@@ -256,22 +258,57 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
                     if (!ao->m_bOnline)
                         obj = nullptr;
 
+        // The host's killer, when the peer can resolve it. Everything downstream
+        // of the death callback reads this attribution — db.storage.death_by_id,
+        // corpse-claim bookkeeping, corpse-revenge danger — and a peer that
+        // guesses gets it uniformly wrong. Falls back to the victim itself:
+        // CEntityAlive::Die emits GE_ASSIGN_KILLER, which dereferences
+        // who->ID(), so this must never be null. A self-kill is the benign
+        // reading, but it is a guess, not the host's answer.
+        //
+        // A raw 0 is refused for the same reason PEER_NPC_KILLED refuses it
+        // below: 0 names THIS machine's actor, so a malformed or truncated
+        // payload (XrrReader returns 0 past the end) would otherwise credit this
+        // peer with the kill and move its own faction standing.
+        CObject* killer = nullptr;
+        if (rd.good() && killer_id != u16(-1) && killer_id != 0)
+        {
+            if (killer_id == XRR_ITEM_DEST_SELF)
+                killer = Level().CurrentEntity();               // we did it
+            else if (killer_id == XRR_PARENT_HOST_ACTOR)
+            {
+                // 0 means "not resolvable yet" — a peer is marked ready before
+                // it has drained the bulk that registers the host's avatar.
+                // Decoding it would name this peer's OWN actor, so leave the
+                // killer unknown instead (same refusal as the ITEM_MOVE parent
+                // decode).
+                const u16 host_avatar =
+                    static_cast<u16>(xrr_proxy_host_avatar_host_id(mgr));
+                if (host_avatar)
+                    killer = Level().Objects.net_Find(host_avatar);
+            }
+            else
+                killer = Level().Objects.net_Find(killer_id);
+        }
+        // The victim above gets an m_bOnline discriminator; the killer gets at
+        // least the destroy check, so a resolved-but-dying object never reaches
+        // CAI_Stalker::Die's notify_on_wounded_or_killed or the Lua callback.
+        if (killer && killer->getDestroy())
+            killer = nullptr;
+
         CEntityAlive* ea = smart_cast<CEntityAlive*>(obj);
         if (ea && ea->g_Alive())
         {
-            // Self-killer: CEntityAlive::Die emits GE_ASSIGN_KILLER which
-            // dereferences who->ID(); passing the entity itself avoids a null
-            // deref and registers a benign self-kill on the peer side. The
-            // important effects are the death callback, character_physics
-            // ::in_Die() ragdoll trigger, and the stalker/monster Die overrides.
-            ea->Die(ea);
+            // The other effects that matter here are character_physics::in_Die()'s
+            // ragdoll trigger and the stalker/monster Die overrides.
+            ea->Die(killer ? killer : ea);
         }
         else if (CEntity* ent = smart_cast<CEntity*>(obj))
         {
             // Crow path: CAI_Crow inherits CEntity, not CEntityAlive.
             // CEntity::Die + CAI_Crow::Die handle ragdoll via CreateSkeleton.
             if (ent->g_Alive())
-                ent->Die(ent);
+                ent->Die(killer ? killer : ent);
         }
         else if (!obj)
         {
