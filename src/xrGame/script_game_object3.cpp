@@ -1414,7 +1414,12 @@ void CScriptGameObject::buy_supplies(CScriptIniFile* ini_file, LPCSTR section)
 		return;
 	}
 
-	if (xrr_is_mirror_npc(object().ID()))
+	// xrRazom: trader restock is host-authoritative. Peer-wide rather than
+	// mirror-only — static CAI_Trader traders are never mirror-registered, so a
+	// mirror test left the peer free to wipe its host-adopted stock
+	// (sell_useless_items) and mint a local replacement the host is never told
+	// about.
+	if (xrr_is_peer_session())
 		return;
 
 	// xrRazom: scheduled BEFORE the call, not after. buy_supplies spawns the new

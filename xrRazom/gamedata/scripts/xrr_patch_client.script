@@ -542,20 +542,6 @@ function apply()
     xr_logic.create_items                = NOP
     xr_logic.spawn_items                 = NOP
 
-    -- Trader restock is host-authoritative: allow the trade profile setup the
-    -- pricing UI needs, block buy_supplies.
-    local _orig_trade_update = trade_manager.update
-    trade_manager.update = function(npc, force_refresh)
-        if not npc then return end
-        local id = npc:id()
-        local tm_entry = trade_manager.get_trade_profile(id)
-        if tm_entry and not tm_entry.resupply_time then
-            local Y, M, D, h, m, s, ms = game.get_game_time():get(0,0,0,0,0,0,0)
-            tm_entry.resupply_time = { Y=Y, M=M, D=D, h=h, m=m, s=s, ms=ms }
-        end
-        _orig_trade_update(npc, false)
-    end
-
     -- Mirrors run no logic, so their local trade_init is always the
     -- trade_generic fallback; the host-sent profile wins over it.
     local _orig_trade_init = trade_manager.trade_init
