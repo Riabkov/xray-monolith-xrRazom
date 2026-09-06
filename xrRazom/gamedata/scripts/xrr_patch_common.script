@@ -195,6 +195,14 @@ local function call_with_player_identity(avatar, fn, ...)
 end
 _G.XrrPlayerIdentityCall = call_with_player_identity
 
+-- "Is this id one of the players?" — the co-op reading of a script's
+-- `id == 0` test. Vocabulary for per-mod patches and for the load-time
+-- rewrites in xrr_lua_rewrite; no session needed (0 is always the local actor).
+function XrrIsPlayerId(id)
+    return id == 0 or (id ~= nil and XrrPlayers():IsPlayerDummy(id))
+end
+_G.XrrIsPlayerId = XrrIsPlayerId
+
 -- Mod code in npc_/monster_on_before_hit identifies "the player" as
 -- shit.draftsman:id() == AC_ID, so run a peer's hit under that peer's identity.
 -- The return must pass through verbatim: luabind DISCARDS the hit on false.
@@ -264,12 +272,24 @@ local function patch_combat_ignore_proxy_bypass()
         return orig_is_enemy(obj, enemy, no_memory)
     end
 
-    -- 3. evaluator_danger:evaluate
+    -- 3. evaluator_danger:evaluate — a danger sourced by a peer is judged
+    -- under that peer's identity. Keyed on the danger's source, not the
+    -- evaluating NPC: the body picks the actor inertion table and runs
+    -- is_danger / danger_in_radius against db.actor. Any other danger keeps
+    -- the class swap: is_danger resolves a corpse's killer by id and IsStalker
+    -- must still admit an avatar there.
     if xr_danger and xr_danger.evaluator_danger then
         local cls = xr_danger.evaluator_danger
         local orig_eval = cls.evaluate
         function cls:evaluate()
-            local ok, result = call_with_proxy_isstalker(orig_eval, self)
+            local danger = self.object and self.object:best_danger()
+            local src = danger and (danger:dependent_object() or danger:object())
+            local ok, result
+            if src and XrrPlayers():IsPlayerDummy(src:id()) then
+                ok, result = pcall(call_with_player_identity, src, orig_eval, self)
+            else
+                ok, result = call_with_proxy_isstalker(orig_eval, self)
+            end
             if not ok then
                 log("[xrRazom][combat] evaluator_danger crashed: " .. tostring(result))
                 return false
