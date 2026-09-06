@@ -1,0 +1,26 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Module: Useful Idiots (450- Useful Idiots - bellyillish).
+
+  Its is_danger replacement (illish/patches/xr_danger.lua) identifies the
+  player by a literal `dangerObject:id() == 0`, which no identity swap can
+  rebind, so NPCs at neutral relation discard a peer's gunfire. The line is
+  rewritten at load time to XrrIsPlayerId; everything else in the body runs
+  as the mod wrote it, under the danger-surface identity swap in
+  xrr_patch_common.
+
+  Upstream fix requested: `dangerObject:id() == 0` → `== AC_ID`. When it
+  lands these strings stop matching, xrr_lua_rewrite logs INSTALL FAILED and
+  runs the file untouched, and this file is deleted.
+  docs/plans/xrr_literal_zero_player_test.md §4.3.
+]]
+
+-- Module scope on purpose: the registration must precede the require in
+-- z_idiots_patches.script (pass 1 is alphabetical). Inert where the illish
+-- tree is absent — the searcher only fires on a require of this module.
+xrr_lua_rewrite.register("illish.patches.xr_danger",
+    "dangerObject:id() == 0", "XrrIsPlayerId(dangerObject:id())")
+xrr_lua_rewrite.register("illish.patches.xr_danger",
+    "dangerObject:id() ~= 0", "not XrrIsPlayerId(dangerObject:id())")
