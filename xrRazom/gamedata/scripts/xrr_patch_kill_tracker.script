@@ -4,16 +4,23 @@
 
   Module: Ishmaeel's Kill Tracker (Milspec PDA, GAMMA) — avatar kill attribution.
 
-  new_kill logs every peer kill with killer "The Zone": its killer branch and
-  safename() both filter on vanilla IsStalker, which never recognizes the avatar
-  clsid. Run them under the scoped avatar-aware swap (XrrAvatarAwareCall) when
-  the killer is a peer avatar.
+  safename() names a body and its killer through vanilla IsStalker, which never
+  recognizes the avatar clsid, so a peer read as "The Zone". Run it under the
+  scoped avatar-aware swap (XrrAvatarAwareCall) for a peer avatar. It resolves
+  through the module table at call time, so the wrap alone is enough.
 
-  new_kill is registered by function value on npc_on_death_callback and
-  monster_on_death_callback in the mod's on_game_start (which runs before ours),
-  so the module-table patch alone would not change the dispatched callback —
-  re-register the wrapper in its place. safename resolves through the module
-  table at call time, so its wrap needs no re-registration.
+  new_kill is deliberately NOT swapped. Its IsStalker killer branch is the one
+  place that names the killer off the killer's SERVER object — `kname =
+  kse_obj:character_name()`, which the avatar's CSE does not answer — so
+  swapping IsStalker around new_kill was itself what drove it into that branch
+  and lost the kill to an error. Unswapped, an avatar killer falls through both
+  branches and keeps the kname safename already produced: the peer's nickname.
+  The two fields the branch would have set, ktyp and k_comm, are write-only in
+  this mod (and k_comm stays "The Zone" for every stalker killer regardless).
+
+  The record is local presentation — map spots and body tooltips, never
+  game_statistics — so a host tracking a peer's kill does not double-count
+  against the peer's own, peer-authored counters.
 ]]
 
 function on_game_start()
@@ -21,36 +28,17 @@ function on_game_start()
     if not ikt then return end -- mod absent (plain Anomaly / different loadout)
 
     local orig_safename = ikt.safename
-    if type(orig_safename) == "function" then
-        ikt.safename = function(obj)
-            if obj and XrrPlayers():IsPlayerDummy(obj:id()) then
-                local ok, result = XrrAvatarAwareCall(orig_safename, obj)
-                if ok then return result end
-                return nil
-            end
-            return orig_safename(obj)
-        end
-    end
-
-    local orig_new_kill = ikt.new_kill
-    if type(orig_new_kill) ~= "function" then
-        log("[xrRazom][killtracker] INSTALL FAILED: ish_kill_tracker.new_kill missing")
+    if type(orig_safename) ~= "function" then
+        log("[xrRazom][killtracker] INSTALL FAILED: ish_kill_tracker.safename missing")
         return
     end
-    local function wrapped_new_kill(victim, killer)
-        if victim and killer and XrrPlayers():IsPlayerDummy(killer:id()) then
-            local ok, err = XrrAvatarAwareCall(orig_new_kill, victim, killer)
-            if not ok then
-                log("[xrRazom][killtracker] new_kill crashed for avatar killer: " .. tostring(err))
-            end
-            return
+    ikt.safename = function(obj)
+        if obj and XrrPlayers():IsPlayerDummy(obj:id()) then
+            local ok, result = XrrAvatarAwareCall(orig_safename, obj)
+            if ok then return result end
+            return nil
         end
-        return orig_new_kill(victim, killer)
+        return orig_safename(obj)
     end
-    ikt.new_kill = wrapped_new_kill
-    UnregisterScriptCallback("npc_on_death_callback", orig_new_kill)
-    UnregisterScriptCallback("monster_on_death_callback", orig_new_kill)
-    RegisterScriptCallback("npc_on_death_callback", wrapped_new_kill)
-    RegisterScriptCallback("monster_on_death_callback", wrapped_new_kill)
     log("[xrRazom][killtracker] avatar kill attribution installed")
 end
