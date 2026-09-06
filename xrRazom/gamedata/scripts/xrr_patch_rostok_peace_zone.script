@@ -1,0 +1,96 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Module: 160 - Military not attacked by Duty at Rostok (GhenTuong).
+
+  The mod keeps one actor-crime bit. xrr_patch_common's before-hit identity swap
+  makes a peer's hit pass its `shit.draftsman:id() == AC_ID` test, so a peer's
+  crime sets that single bit — and the eval then exempts everyone whose id is not
+  AC_ID. The host actor takes the punishment and the offender keeps its
+  protection. Track the crime per peer instead.
+
+  Host-side only: Duty is host-simulated, so the host is the machine whose world
+  has to react, and the crime is stored with the host's save. The eval cannot
+  delegate for a peer — its `ene:id() == AC_ID` is a literal-id test that no
+  identity swap reaches — so that one branch is ours; every other guard is the
+  source's, reached by delegating.
+
+  Both entry points are registered by value, so intercepting them means taking
+  their registry slot. That is gated on XrrWillHost() to keep single-player
+  dispatch order untouched.
+
+  Diagnosis by Nito (GAMMA AI multiplayer compatibility pack).
+  No-ops when the mod is absent (this file deploys to vanilla installs too).
+]]
+
+-- netid string keyed: stable across a rejoin, unlike the avatar's object id.
+local peer_crime = {}
+local logged = {}
+
+local function peer_key(obj)
+    local players = XrrPlayers()
+    if not (obj and players:IsPlayerDummy(obj:id())) then return nil end
+    local netid = players:PlayerDummyPeerNetid(obj:id())
+    if netid and netid ~= "" and netid ~= "0" then return netid end
+    return nil
+end
+
+local function save_peer_crime(m_data) m_data.xrr_rostok_peer_crime = peer_crime end
+local function load_peer_crime(m_data) peer_crime = m_data.xrr_rostok_peer_crime or {} end
+local function clear_peer_crime() peer_crime = {}; logged = {} end
+
+function on_game_start()
+    local mod = gameplay_peace_zone
+    if not mod then return end  -- mod absent (plain Anomaly / different loadout)
+    if not XrrWillHost() then return end
+
+    local orig_hit, orig_eval = mod.npc_on_before_hit, mod.on_enemy_eval
+    if not (type(orig_hit) == "function" and type(orig_eval) == "function"
+        and type(mod.npcs_friendly_to_community) == "function"
+        and type(mod.level_is_bar) == "function") then
+        printe("![xrRazom][rostok] gameplay_peace_zone changed shape — peace-zone crimes stay shared")
+        return
+    end
+
+    -- Duty-friendly and not an arena fighter: the source's own pairing test.
+    local function is_bar_friend_pair(npc, player)
+        if character_community(npc) == "arena_enemy" then return false end
+        return mod.npcs_friendly_to_community(npc, player, "dolg") and true or false
+    end
+
+    local function wrapped_hit(npc, s_hit, bone_id, flags)
+        if not mod.level_is_bar() then return end
+        local attacker = s_hit and s_hit.draftsman
+        local key = peer_key(attacker)
+        if not key then return orig_hit(npc, s_hit, bone_id, flags) end
+        if is_bar_friend_pair(npc, attacker) then
+            peer_crime[key] = true
+            if not logged[key] then
+                logged[key] = true
+                log("[xrRazom][rostok] peer angered the Duty peace zone")
+            end
+        end
+    end
+
+    local function wrapped_eval(npc, enemy, flags)
+        if not mod.level_is_bar() then return end
+        local key = peer_key(enemy)
+        if not key then return orig_eval(npc, enemy, flags) end
+        if not IsStalker(npc) or character_community(npc) == "arena_enemy" then return end
+        if peer_crime[key] then return end   -- this offender keeps its normal relation
+        if is_bar_friend_pair(npc, enemy) then
+            flags.override = true
+            flags.result = false
+        end
+    end
+
+    mod.npc_on_before_hit, mod.on_enemy_eval = wrapped_hit, wrapped_eval
+    UnregisterScriptCallback("npc_on_before_hit", orig_hit)
+    UnregisterScriptCallback("on_enemy_eval", orig_eval)
+    RegisterScriptCallback("npc_on_before_hit", wrapped_hit)
+    RegisterScriptCallback("on_enemy_eval", wrapped_eval)
+    RegisterScriptCallback("save_state", save_peer_crime)
+    RegisterScriptCallback("load_state", load_peer_crime)
+    RegisterScriptCallback("on_level_changing", clear_peer_crime)  -- source clears its bit here too
+end
