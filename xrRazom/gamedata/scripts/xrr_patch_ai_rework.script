@@ -8,12 +8,13 @@
   also `npc:see(db.actor)`). xrr_patch_common already writes an avatar's id into
   that enemy_id, so the selector only needs the matching identity.
 
-  Scope: the selectors only. The pack's other two claims were investigated and
-  are NOT addressed here — the hearing one is unreachable (xr_danger gates that
-  branch on a WPN_hit sound type nothing in this engine emits), and NPC danger
-  from a peer dies on a literal `dangerObject:id() == 0` in Useful Idiots'
-  replacement of is_danger (illish/patches/xr_danger.lua:122), which no identity
-  swap can reach.
+  Scope: the selectors only, and only where they are live — Useful Idiots stubs
+  scheme_cover out, leaving camper as the only one wrapped on GAMMA. The pack's
+  other two claims were investigated and are NOT addressed here — the hearing
+  one is unreachable (xr_danger gates that branch on a WPN_hit sound type
+  nothing in this engine emits), and NPC danger from a peer dies on a literal
+  `dangerObject:id() == 0` in Useful Idiots' replacement of is_danger
+  (illish/patches/xr_danger.lua:122), which no identity swap can reach.
 
   Diagnosis by Nito (GAMMA AI multiplayer compatibility pack).
   No-ops when the mod is absent (this file deploys to vanilla installs too).
@@ -24,6 +25,14 @@ local function wrap_selector(name)
     if type(orig) ~= "function" then
         printe("![xrRazom][ai_rework] schemes_ai_gamma.%s missing — peer avatars stay "
             .. "invisible to it", name)
+        return
+    end
+
+    -- Useful Idiots overwrites scheme_cover with a zero-argument `return false`
+    -- stub; wrapping that would buy an identity swap per condlist evaluation to
+    -- reach a constant. The real selectors take (enemy, npc, actor).
+    if debug.getinfo(orig, "u").nparams == 0 then
+        log("[xrRazom][ai_rework] " .. name .. " is a stub (disabled by another mod) — not wrapping")
         return
     end
 

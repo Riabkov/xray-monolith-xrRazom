@@ -197,7 +197,7 @@ _G.XrrPlayerIdentityCall = call_with_player_identity
 
 -- "Is this id one of the players?" — the co-op reading of a script's
 -- `id == 0` test. Vocabulary for per-mod patches and for the load-time
--- rewrites in xrr_lua_rewrite; no session needed (0 is always the local actor).
+-- rewrites in configs/xrr_rewrites; no session needed (0 is always the local actor).
 function XrrIsPlayerId(id)
     return id == 0 or (id ~= nil and XrrPlayers():IsPlayerDummy(id))
 end
@@ -283,7 +283,10 @@ local function patch_combat_ignore_proxy_bypass()
         local orig_eval = cls.evaluate
         function cls:evaluate()
             local danger = self.object and self.object:best_danger()
-            local src = danger and (danger:dependent_object() or danger:object())
+            -- The grenade danger inverts the pair: dependent_object() is the
+            -- grenade itself, object() the thrower.
+            local src = danger and (danger:type() == danger_object.grenade
+                and danger:object() or danger:dependent_object() or danger:object())
             local ok, result
             if src and XrrPlayers():IsPlayerDummy(src:id()) then
                 ok, result = pcall(call_with_player_identity, src, orig_eval, self)
