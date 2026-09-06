@@ -392,11 +392,15 @@ function xrr_is_treasure_box(box_id)
         and treasure_manager.caches[box_id] == true) or false
 end
 
--- Host: refresh stock before serving a peer's CONTAINER_OPEN kind=Npc — vanilla only
--- restocks traders near the HOST actor. trade_manager.update self-gates on resupply_time.
+-- Host: evaluate the restock timer before serving a peer's CONTAINER_OPEN kind=Npc, so
+-- the peer's open generates stock host-side exactly as opening the window does in SP.
+-- trade_manager.update self-gates on resupply_time — this forces the check, never the
+-- restock. IsTrader as well as IsStalker: the all.spawn traders are CAI_Trader, a clsid
+-- IsStalker does not carry, so the check skipped them. Their binder polls the same timer
+-- every 1.75 s, but a peer that opens inside that window would trade against stale stock.
 function xrr_prepare_trader_stock(npc_id)
     local npc = level.object_by_id(npc_id)
-    if npc and IsStalker(npc) and npc:alive() then
+    if npc and (IsStalker(npc) or IsTrader(npc)) and npc:alive() then
         trade_manager.update(npc, false)
     end
 end
