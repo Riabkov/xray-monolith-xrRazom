@@ -461,8 +461,9 @@ swap (before-hit today, danger after step 1), and (c) behavioural.
    - call the original and let it decide everything except the literal, if
      the literal is the *last* gate and guards a line or two — replicate
      those lines only;
-   - if the site is in a `require`-loaded `.lua` package, register an
-     exact-string rewrite with `xrr_lua_rewrite` (§3e) instead of any replica;
+   - if the site is a literal inside a `require`-loaded `.lua` package or a
+     `.script`, register an exact-string rewrite in `configs/xrr_rewrites`
+     (§3e) instead of any replica;
    - otherwise stop and write the site into §2 as deferred — a replica of a
      20-gate prefix (Useful Idiots `is_danger`) or a 60-line body (silent
      kills) is the substitution the audit hunts. This rule is what deferred

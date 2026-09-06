@@ -35,6 +35,9 @@ std::string lowered(const char* s)
     return r;
 }
 
+// CInifile stores a valueless `key =` as a null shared_str, so c_str() is null there.
+std::string str_or_empty(const char* s) { return s ? s : ""; }
+
 void load_rewrites()
 {
     g_loaded = true;
@@ -59,25 +62,26 @@ void load_rewrites()
                 const char* key = item.first.c_str();
                 int idx = 0;
                 if (sscanf(key, "from_%d", &idx) == 1)
-                    pairs[idx].from = ini.r_string_wb(sect.Name, key).c_str();
+                    pairs[idx].from = str_or_empty(ini.r_string_wb(sect.Name, key).c_str());
                 else if (sscanf(key, "to_%d", &idx) == 1)
-                    pairs[idx].to = ini.r_string_wb(sect.Name, key).c_str();
+                    pairs[idx].to = str_or_empty(ini.r_string_wb(sect.Name, key).c_str());
             }
-            std::string ns = lowered(sect.Name.c_str());
+            std::vector<Rewrite> sites;
             for (auto& p : pairs)
             {
-                if (p.second.from.empty() || p.second.to.find('\n') != std::string::npos)
+                if (p.second.from.empty() || p.second.to.empty() || p.second.to.find('\n') != std::string::npos)
                 {
                     Msg("[xrRazom][rewrite] INSTALL FAILED: %s pair %d is empty or multi-line; section dropped",
                         sect.Name.c_str(), p.first);
-                    g_rewrites.erase(ns);
+                    sites.clear();
                     break;
                 }
-                g_rewrites[ns].push_back(p.second);
+                sites.push_back(p.second);
             }
-            if (g_rewrites.count(ns))
-                Msg("[xrRazom][rewrite] %s: %u site(s) registered from %s", sect.Name.c_str(),
-                    (unsigned)g_rewrites[ns].size(), name);
+            if (sites.empty()) continue;
+            std::vector<Rewrite>& all = g_rewrites[lowered(sect.Name.c_str())];
+            all.insert(all.end(), sites.begin(), sites.end());
+            Msg("[xrRazom][rewrite] %s: %u site(s) registered from %s", sect.Name.c_str(), (unsigned)sites.size(), name);
         }
     }
     FS.file_list_close(files);
