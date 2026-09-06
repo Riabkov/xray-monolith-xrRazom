@@ -450,6 +450,18 @@ function nearest_player_dist_sqr(pos)
     return best
 end
 
+-- "Is any player within `range` metres of this?" — the co-op reading of a mod's
+-- `x:position():distance_to(db.actor:position()) < range`. Takes a game object
+-- or a bare position. Vocabulary for per-mod patches and for the load-time
+-- rewrites in configs/xrr_rewrites; solo it is exactly the actor test it
+-- replaces. Inclusive, so `not XrrAnyPlayerWithin(x, r)` is the mod's `> r`.
+function XrrAnyPlayerWithin(target, range)
+    if not (target and range) then return false end
+    local pos = target.position and target:position() or target
+    return nearest_player_dist_sqr(pos) <= range * range
+end
+_G.XrrAnyPlayerWithin = XrrAnyPlayerWithin
+
 -- Alive player game objects: host actor first, then peer avatars.
 function alive_players()
     local out = {}

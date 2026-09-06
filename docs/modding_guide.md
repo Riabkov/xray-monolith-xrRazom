@@ -169,30 +169,23 @@ looked at `db.actor`:
 -- Before (solo thinking):
 if db.actor:position():distance_to(campfire:position()) < 3 then ...
 
--- After (co-op aware): also accept any nearby player avatar
-local function any_player_near(pos, dist)
-    if db.actor and db.actor:position():distance_to(pos) < dist then
-        return true
-    end
-    local players = XrrPlayers()
-    for i = 1, players:GetPeerCount() do
-        local id = players:GetPeerLocalIdAt(i)
-        local obj = id and id > 0 and id ~= 65535 and level.object_by_id(id)
-        if obj and obj:alive() and obj:position():distance_to(pos) < dist then
-            return true
-        end
-    end
-    return false
-end
+-- After (co-op aware): any player, host actor or peer avatar
+if XrrAnyPlayerWithin(campfire, 3) then ...
 ```
 
-That loop — `GetPeerCount()` / `GetPeerLocalIdAt(i)` — is the standard way to
+`XrrAnyPlayerWithin(target, range)` is a global. `target` is a game object or
+a bare position; the range is inclusive, so `not XrrAnyPlayerWithin(x, r)` is
+the `> r` half. Solo it is exactly the `db.actor` test it replaces.
+
+If you need the players themselves rather than a yes/no, the loop it wraps —
+`XrrPlayers():GetPeerCount()` / `GetPeerLocalIdAt(i)` — is the standard way to
 visit every connected player's avatar. A shipped example is
 `patch_actor_in_zone_team` in `xrr_patch_common.script`, which makes the
 vanilla "actor is inside zone X" quest conditions fire when *any* player
 stands in the zone, not just the host.
 
-Two ready-made shortcuts for common distance questions:
+Two more ready-made shortcuts for distance questions the predicate above does
+not answer:
 
 ```lua
 XrrPlayers():AnyPeerBeyond(radius)          -- is anyone far from me? (gate
@@ -335,6 +328,12 @@ to_2   = "not XrrIsPlayerId(dangerObject:id())"
 - **`XrrIsPlayerId(id)`** is the global you will usually want on the right:
   true for the local actor (id 0) and, on the host, for any player's avatar.
   Solo, it is exactly `id == 0`, so single-player behaviour is unchanged.
+- **`XrrAnyPlayerWithin(target, range)`** (§2) is the other one, for the
+  literal's twin — a hard-coded `distance_to(db.actor:position()) < N` that no
+  swap reaches either. A shipped example is
+  `configs/xrr_rewrites/xrr_trader_autoinject.ltx`, which turns GAMMA's
+  "restock only while the actor is within 20 m of Sidorovich" into a test that
+  counts a peer at the counter.
 
 That is the whole tool. On the next launch the log shows what happened:
 
@@ -877,6 +876,7 @@ example of these techniques. Some good ones to read, by topic:
 | Credit peer kills in a tracker mod | `xrr_patch_kill_tracker.script` (short and complete) |
 | Make stealth/detection mods see avatars | `xrr_patch_stealth.script` |
 | Reach a literal `id() == 0` that no wrap can (config only) | `configs/xrr_rewrites/xrr_useful_idiots.ltx` |
+| Same, for a hard-coded distance-to-`db.actor` test | `configs/xrr_rewrites/xrr_trader_autoinject.ltx` |
 | Gate a mod's world-sweeping lifecycle off on peers | `xrr_patch_drx_da.script` (`PEER_NOP`) |
 | Full use-intent suite: toggles, refuel, pickup, place, linked stashes | `xrr_patch_hideout_furniture.script` |
 | Small linked-stash patch (minimal version of the above) | `xrr_patch_hf_expansion.script` |
