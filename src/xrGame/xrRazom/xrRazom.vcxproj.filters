@@ -43,6 +43,9 @@
     <ClInclude Include="core\xrr_lua_call.h">
       <Filter>core</Filter>
     </ClInclude>
+    <ClCompile Include="core\xrr_script_rewrite.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
     <ClCompile Include="core\xrr_settings.cpp">
       <Filter>core</Filter>
     </ClCompile>

@@ -21,6 +21,7 @@ do everything described here.
    - 4.2 [When vanilla asks "is this a stalker?"](#42-when-vanilla-asks-is-this-a-stalker)
    - 4.3 [Player state you can query](#43-player-state-you-can-query)
    - 4.4 [Peer side: keep your hands off the world](#44-peer-side-keep-your-hands-off-the-world)
+   - 4.5 [When the mod compares against a literal `0`: `xrr_rewrites`](#45-when-the-mod-compares-against-a-literal-0-xrr_rewrites)
 5. [Saving mod data](#5-saving-mod-data)
    - 5.1 [Why peers lose your mod's data](#51-why-peers-lose-your-mods-data)
    - 5.2 [Mod data in `m_data`: add it to the manifest](#52-mod-data-in-m_data-add-it-to-the-manifest)
@@ -295,6 +296,90 @@ XrrAlife():RequestEntityDespawn(id)     -- host releases it; the removal
 And on the **host**, if you need to remove an entity from Lua, prefer the
 global `xrr_release_entity(id)` over raw `alife():release()` — it picks the
 safe removal path for online objects.
+
+### 4.5 When the mod compares against a literal `0`: `xrr_rewrites`
+
+Everything in 4.1 and 4.2 works by *wrapping*: your patch replaces a module
+field and, for a player's action, runs the original with `IsStalker`,
+`db.actor` or `AC_ID` temporarily pointed at that player. That reaches any
+code that reads those **names**. It cannot reach a script that spells "the
+player" as a bare number:
+
+```lua
+if shit.draftsman:id() == 0 then      -- the actor's id is always 0 …
+if killer_id ~= 0 then return end     -- … so a peer avatar fails every one
+```
+
+A swap rebinds a name; a literal has no name to rebind. Wrapping such a
+function and re-running "the part after the check" for avatars means copying
+the mod's body into your patch, which drifts the day the mod updates. Don't.
+
+Instead, ship a **rewrite**: one small config file, no Lua, that tells the
+engine to swap an exact piece of text for another as the script is loaded.
+Put it in your mod at `gamedata\configs\xrr_rewrites\<anything>.ltx`:
+
+```ini
+; Useful Idiots — is_danger tests the player by literal id; make it any player.
+[illish.patches.xr_danger]
+from_1 = "dangerObject:id() == 0"
+to_1   = "XrrIsPlayerId(dangerObject:id())"
+from_2 = "dangerObject:id() ~= 0"
+to_2   = "not XrrIsPlayerId(dangerObject:id())"
+```
+
+- **Section name** = the script's name without `.script` (`gameplay_silent_kills`),
+  or, for a Lua package the mod pulls in with `require`, the dotted module
+  name (`illish.patches.xr_danger`). Case does not matter.
+- **`from_N` / `to_N`** pair up by number. Always quote them — the quotes are
+  what let `==`, spaces and `;` survive the ini parser.
+- **`XrrIsPlayerId(id)`** is the global you will usually want on the right:
+  true for the local actor (id 0) and, on the host, for any player's avatar.
+  Solo, it is exactly `id == 0`, so single-player behaviour is unchanged.
+
+That is the whole tool. On the next launch the log shows what happened:
+
+```
+[xrRazom][rewrite] illish.patches.xr_danger: 2 site(s) registered from my_mod.ltx
+[xrRazom][rewrite] illish.patches.xr_danger: 2 site(s) rewritten
+```
+
+The first line is once per launch, the second once per game start. If you
+see `INSTALL FAILED … file runs untouched` instead, read it — it names the
+string, and the file loaded exactly as the mod shipped it. That is deliberate:
+a rewrite never half-applies.
+
+**The rules the engine enforces:**
+
+1. **Each `from` must occur exactly once** in the file. Zero matches or two
+   matches refuses the whole section. Pick a long enough string that it can
+   only mean the one place you intend — `id() == 0` alone will usually match
+   more than once; `shit.draftsman:id() == 0` will not.
+2. **One line in, one line out.** Values live on one ini line, so a rewrite
+   can never shift line numbers; stack traces still point where they should.
+3. **Config is read once per launch**, like the unlocalizer's. Editing the
+   ltx needs a restart, not a reload.
+4. It reaches `*.script` files and `require`-loaded `.lua` packages — not
+   files a mod loads through its own `loadfile` / `dofile`.
+
+**The rules you enforce on yourself:**
+
+- **A token or a clause, never a body.** If the right-hand side is more than
+  a line, you are re-implementing the mod, and the wrap-and-swap tools in
+  4.1/4.2 (or a talk with the mod's author) are the right route.
+- **Leave a trail.** The file on disk no longer says what runs, and a grep
+  through the mod will never show your change. Name the site and the reason
+  in the ltx comment, exactly as the example does.
+- **Prefer a wrap when a wrap can reach it.** A rewrite is for the literal
+  that nothing else can touch. Most identity problems are `db.actor` /
+  `AC_ID` / `IsStalker` spellings, and those are 4.1 and 4.2.
+- **Ask upstream too.** The honest fix is one token in the mod itself
+  (`== 0` → `== AC_ID`). File it with the author; when it lands, your rewrite
+  fails loudly on the changed line and you delete the ltx.
+
+The rewrite converts the literal into the *name* form. It does not by itself
+decide *which* player: that is still the wrapper running the code under a
+player's identity (the danger evaluator and the before-hit dispatch already
+do; a new surface needs its own wrap first). Think of the two as a pair.
 
 ---
 
@@ -791,6 +876,7 @@ example of these techniques. Some good ones to read, by topic:
 | Make zone/proximity conditions team-aware | `xrr_patch_common.script` (`patch_actor_in_zone_team`) |
 | Credit peer kills in a tracker mod | `xrr_patch_kill_tracker.script` (short and complete) |
 | Make stealth/detection mods see avatars | `xrr_patch_stealth.script` |
+| Reach a literal `id() == 0` that no wrap can (config only) | `configs/xrr_rewrites/xrr_useful_idiots.ltx` |
 | Gate a mod's world-sweeping lifecycle off on peers | `xrr_patch_drx_da.script` (`PEER_NOP`) |
 | Full use-intent suite: toggles, refuel, pickup, place, linked stashes | `xrr_patch_hideout_furniture.script` |
 | Small linked-stash patch (minimal version of the above) | `xrr_patch_hf_expansion.script` |

@@ -13,13 +13,15 @@ for `.script` files**, and one small one worth building for `require`-loaded
 `.lua` packages. The review cut the live population of 7 down to what is
 fixable without a whole-body replica: the danger surface itself (one more
 scoped identity swap, at `evaluator_danger:evaluate`, §4.1) and one `.lua`
-site — Useful Idiots' `is_danger` — reached by a Lua-side `package.loaders`
-rewrite (§3e, no engine change). The silent-kill, killing-friends and corpse
+site — Useful Idiots' `is_danger` — reached by a config-driven load-time
+rewrite (§3e; first shipped Lua-side, then rebuilt in the engine so one
+mechanism covers `require`d packages and `*.script` alike). The
+silent-kill, killing-friends and corpse
 literals are deferred with their consequences recorded (§4.5): the first
 fronts a 60-line body, the second is dead behind two further unswapped
 surfaces, the third lives in a `local` the evaluator never reaches. A
-five-line "is this id a player" helper is added. The engine-side `do_file`
-rewrite stays the documented escalation for `.script` sites (§4.6).
+five-line "is this id a player" helper is added. Taking up a deferred
+`.script` site is now a config row plus its own test gate (§4.6).
 
 ---
 
@@ -273,11 +275,11 @@ Evaluated honestly:
   (`parent_id == 0`, `bone_id == 0`, sentinels), so it is a per-site list in
   a second patching mechanism people must know about.
 
-Verdict: sound, but not worth an engine feature for the `.script` sites that
-would use it today (silent kills, the corpse action — both deferred). Note
-the existing Unlocalizer cannot do this rewrite: `script_storage.cpp:887-991`
-rewrites `local` declarations only, so this is a new rewrite kind in C++, not
-a config row. Kept as the escalation in §4.6.
+Verdict: sound; the existing Unlocalizer cannot do it (`script_storage.cpp:887-991`
+rewrites `local` declarations only), so it is a new rewrite kind. Built as
+the `do_file` half of §3e — not for a `.script` site of its own yet (silent
+kills and the corpse action stay deferred) but because the same table serves
+both loaders, and one mechanism beats two.
 
 ### 3d. Per-mod patches under a documented recipe — **right shape, but the recipe's own bound rejects two of the three candidates**
 
@@ -295,26 +297,39 @@ silent-kill handler, where the literal is the first gate on a ~60-line body.
 The recipe survives for sites where the literal really is the last gate; the
 `.lua` site goes to §3e, the `.script` sites are deferred.
 
-### 3e. Lua-side `package.loaders` rewrite for `require`-loaded packages — **adopted for the `.lua` class**
+### 3e. Config-driven load-time rewrite, both loaders — **adopted**
 
-The engine opens the package library (`luaopen_package`,
-`script_storage.cpp:417`), so `package.loaders` is an ordinary Lua table, and
-`io.open` is available (several GAMMA scripts already use it). An `xrr_*`
-module can prepend a loader at **module scope** — pass 1 compiles files
-alphabetically, so it is in place before `z_idiots_patches.script`'s
-`require`s run, and the per-game-start VM rebuild re-runs module scope so it
-is reinstalled every time. For a registered module name the loader reads the
-file, applies one **exact-string** rewrite per registered site
-(`dangerObject:id() == 0` → `XrrIsPlayerId(dangerObject:id())`), logs one
-`[xrRazom][lua-rewrite] <module>: <n> site(s) rewritten` line, and returns
-`loadstring` of the result. If any registered string is absent it logs
-`INSTALL FAILED` and returns nil, so the stock loader runs the file untouched —
-loud on a mod update instead of a silently drifting replica. Semantically
-neutral in single-player (`XrrIsPlayerId(0)` is true, `IsPlayerDummy` false).
-The one cost is §3c's: the file on disk is not what runs, bounded to the
-registered sites and the log line. It is general for the class (any
-`require`-loaded package), which is why it is a mechanism in xrRazom proper
-and not part of a mod patch; the *site list* stays per mod.
+`src/xrGame/xrRazom/core/xrr_script_rewrite.cpp`, driven by
+`$game_config$\xrr_rewrites\*.ltx`: one section per script namespace or
+`require` module name, quoted `from_N` / `to_N` pairs (`CInifile` keeps a
+quoted value verbatim and treats `;` as a comment only outside quotes, so
+`== 0` survives). Two entry points share the table:
+
+- `CScriptStorage::do_file` calls `xrr_rewrite_script_source` on the buffer
+  the unlocalizer produced, before `load_buffer` — the `*.script` half.
+- `CScriptStorage::reinit` installs a C searcher at `package.loaders[2]`
+  right after the libraries open, so it precedes every `require` of the VM —
+  the `.lua` half. It walks `package.path` like the stock loader, reads the
+  file, rewrites, and `luaL_loadbuffer`s under the file's own chunk name.
+
+Each string must occur **exactly once**; a miss or a duplicate logs
+`[xrRazom][rewrite] INSTALL FAILED … file runs untouched` and the original
+loads (the stock loader for `.lua`, the untouched buffer for `.script`) —
+loud on a mod update instead of a silently drifting replica. A replacement
+may not add lines, so line numbers hold. With no `xrr_rewrites` folder
+nothing registers, the searcher is not installed, and both paths are
+byte-for-byte what they were. Semantically neutral in single-player
+(`XrrIsPlayerId(0)` is true, `IsPlayerDummy` false). The one cost is §3c's:
+the file on disk is not what runs, bounded to the registered sites and the
+log line.
+
+History: first shipped as a Lua-side `package.loaders` searcher
+(`xrr_lua_rewrite.script`, 77dee930d — `luaopen_package` and `luaopen_io`
+are both open, so it needed no engine change and proved the approach on the
+peer-gunfire gate), then rebuilt in C++ so the same table also reaches
+`do_file`-loaded `.script` files and the install no longer depends on pass-1
+file order. The site list is per mod (one ltx per mod); the mechanism is
+xrRazom proper.
 
 ## 4. Recommendation
 
@@ -344,23 +359,19 @@ literal that would need a whole-body replica.
    XrrPlayers():IsPlayerDummy(id)`. Five lines, exported like the other
    helpers. It is the vocabulary §2c needs and the rewrite in step 3 targets;
    it is not a mechanism.
-3. **Lua-side package rewrite (§3e)** as its own module in xrRazom proper —
-   `xrr_lua_rewrite.script`: the loader plus a `register(module, from, to)`
-   entry point — in its own commit; it is a gap fix for a class, not a mod
-   patch. `xrr_patch_useful_idiots.script` then registers the one site at
-   module scope, as two exact strings on `illish.patches.xr_danger`:
+3. **Load-time rewrite (§3e)** in xrRazom proper, its own commit — a gap fix
+   for a class, not a mod patch. The Useful Idiots site is one config file,
+   `xrRazom/gamedata/configs/xrr_rewrites/xrr_useful_idiots.ltx`, section
+   `[illish.patches.xr_danger]`, two exact strings on the one line:
    `dangerObject:id() == 0` → `XrrIsPlayerId(dangerObject:id())` and its
    complement `dangerObject:id() ~= 0` → `not XrrIsPlayerId(dangerObject:id())`.
-   Reference the loader by module name (`xrr_lua_rewrite.register`) so the
-   `auto_load` `__index` pulls it in on demand regardless of file order.
-   `register` refuses, with an `INSTALL FAILED` line, a module that is already
-   in `package.loaded`. The patch is gated on the illish tree being present
-   and is inert elsewhere. `xrr_patch_useful_idiots` also owns the three §2d
-   sites when the `is_enemy` realign lands, by the same route.
+   Inert where the illish tree is absent — the searcher only fires on a
+   `require` of that module. The three §2d sites go into the same file when
+   the `is_enemy` realign lands.
 4. **Upstream one-token fix** for Useful Idiots: `dangerObject:id() == 0` →
    `dangerObject:id() == AC_ID` (identical in single-player). When it lands
-   the registered strings stop matching, the loader logs `INSTALL FAILED` and
-   falls through, and the site list entry is deleted.
+   the registered strings stop matching, the engine logs `INSTALL FAILED` and
+   runs the file untouched, and the ltx is deleted.
 5. **Deferred, with consequence recorded:**
    - **Silent kills** (`gameplay_silent_kills.script:204/:214`, base, no
      upstream; `stealth_kill_detection.script:98`, 374): a peer's stealth kill
@@ -381,16 +392,16 @@ literal that would need a whole-body replica.
      and peer participation is already routed per task in
      `xrr_patch_task_guards`; the right fix there is per task using
      `XrrIsPlayerId`, when a task is reported broken, not a sweep.
-6. **Escalation trigger for §3c** — the engine `do_file` rewrite, `.script`
-   files only, since `.lua` packages are covered by §3e. Re-open it when a
-   deferred `.script` site is reported as a real co-op loss by a tester, or
-   when the census of live behavioural literal sites in `do_file`-loaded
-   files exceeds ten. Today it is six, in four files, all deferred.
+6. **Taking up a deferred `.script` site** is now an `xrr_rewrites` row plus
+   its own test gate — the mechanism exists (§3e), the gate is what is owed.
+   Do it when a tester reports the loss (silent kills first), not as a
+   sweep; each site still needs a scoped identity swap around it (silent
+   kills has one, the corpse action does not).
 
-**Cost.** Roughly 100 lines of Lua: `xrr_patch_common` (step 1 rework ~30,
-helper ~5), `xrr_lua_rewrite` (~40), `xrr_patch_useful_idiots` (~15). No C++,
-no wire change, no proto bump. One GAMMA test session (host + one peer) for
-the gates in §6.
+**Cost.** `xrr_patch_common` (step 1 rework ~30 lines, helper ~5),
+`xrr_script_rewrite.cpp` (~170) with a five-line hook in
+`script_storage.cpp` (`do_file` + `reinit`), one ltx. No wire change, no
+proto bump. One GAMMA test session (host + one peer) for the gates in §6.
 
 **Risks, specific.**
 
@@ -407,19 +418,18 @@ the gates in §6.
 - Step 1 runs per NPC per evaluation tick. The existing item 3 already pays
   a `pcall` there; the delta is one `best_danger()` luabind call, and the
   swap itself only when the danger's object is a dummy.
-- Step 3 must be installed before `z_idiots_patches.script` is compiled.
-  Pass 1 is alphabetical (`.claude/memory/reference-xrrazom-patch-wiring.md`)
-  and both `xrr_lua_rewrite` and `xrr_patch_useful_idiots` sort before `z_`;
-  the patch's module-scope `register` call is what pulls the loader in. If
-  some earlier module ever `require`s an illish patch first, `register` sees
-  it in `package.loaded` and logs `INSTALL FAILED` — visible, not silent.
+- Step 3's searcher is installed in `reinit`, before any script compiles, so
+  no file-order dependency remains; the table is read once per process, like
+  the unlocalizer's, so an ltx edit needs a restart, not a reload.
 - Step 3's rewrite is exact-string, two strings on one line; a mod update
   that touches the line makes it fail loudly and fall through to the stock
   loader — the 2026-09-05 behaviour, not a crash.
+- The rewritten chunk is compiled by `luaL_loadbuffer` in the global
+  environment, as the stock Lua file loader does; the `.script` half goes
+  through the engine's own `load_buffer` and keeps its namespace sandbox.
 - Patch order among our own patches: step 1 replaces item 3 in place and no
   other patch wraps `evaluator_danger:evaluate`, so nothing new goes into
-  `xrr_callbacks`' ordered `apply()` list; `xrr_patch_useful_idiots` is a
-  file of its own with module-scope registration only.
+  `xrr_callbacks`' ordered `apply()` list.
 - If the silent-kill sites are ever taken up (§4.6), the earlier notes still
   hold: `gameplay_silent_kills.script:72` registers by value, so a wrapper
   must unregister and re-register
@@ -483,10 +493,11 @@ reported broken for peers.
 2. **Safe zone.** Peer fires the same shot inside a safe zone (Rostok bar).
    Expect no reaction, as for the host — this is the gate a prefix replica
    would have skipped (`xr_danger.lua:66`).
-3. **Loader.** Host log at game start carries one
-   `[xrRazom][lua-rewrite] illish.patches.xr_danger: 2 site(s) rewritten`
-   line, and `debug.getinfo(xr_danger.is_danger, "S").short_src` still names
-   the illish file (`.claude/memory/gotcha-illish-replaces-base-functions.md`).
+3. **Loader.** Host log carries `[xrRazom][rewrite] illish.patches.xr_danger:
+   2 site(s) registered from xrr_useful_idiots.ltx` once per process and
+   `… 2 site(s) rewritten` once per game start, and
+   `debug.getinfo(xr_danger.is_danger, "S").short_src` still names the
+   illish file (`.claude/memory/gotcha-illish-replaces-base-functions.md`).
 
 Each gate is also run once with the peer absent to confirm solo behaviour is
 untouched (the wrapper takes the non-dummy branch; the rewritten line

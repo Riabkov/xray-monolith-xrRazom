@@ -10,6 +10,7 @@
 #include "script_storage.h"
 #include "script_thread.h"
 #include "../xrCore/mezz_stringbuffer.h"
+#include "xrRazom/core/xrr_engine_bridge.h"  // xrRazom
 #include <stdarg.h>
 #include <unordered_map>
 #include <set>
@@ -446,6 +447,7 @@ void CScriptStorage::reinit()
 	bool isDebugEnabled = lua_debug;
 	luaopen_lua_extensions(lua(), isDebugEnabled);
 	disable_os_funcs(lua());
+	xrr_install_lua_rewrite_searcher(lua());  // xrRazom
 
 	if (isDebugEnabled)
 	{
@@ -991,6 +993,15 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 		unlocalizerResult = join_list(tokens);
 		scriptContents = unlocalizerResult.c_str();
 		scriptLength = strlen(scriptContents);
+	}
+
+	// xrRazom: exact-string rewrites from $game_config$\xrr_rewrites, on top of
+	// whatever the unlocalizer produced. False leaves the buffer as it was.
+	std::string xrrRewritten;
+	if (xrr_rewrite_script_source(caNameSpaceName, scriptContents, scriptLength, xrrRewritten)) {
+		scriptContents = xrrRewritten.c_str();
+		scriptLength = xrrRewritten.size();
+		unlocalPerformed = true;
 	}
 
 	strconcat(sizeof(l_caLuaFileName), l_caLuaFileName, "@", caScriptName);

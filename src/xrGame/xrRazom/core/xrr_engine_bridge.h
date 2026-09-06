@@ -1337,3 +1337,13 @@ void xrr_on_engine_time_factor_changed(float prev);
 // disabled while a session is active; restoring to 1.0 always passes.
 bool xrr_device_time_factor_blocked(float requested);
 
+// Load-time source rewrites from $game_config$\xrr_rewrites\*.ltx (mod literals
+// such as `id() == 0` → XrrIsPlayerId). Both are no-ops without that folder.
+// CScriptStorage::do_file: true with the rewritten *.script source in `out`.
+#include <string>
+struct lua_State;
+bool xrr_rewrite_script_source(const char* ns_name, const char* src, size_t len, std::string& out);
+// CScriptStorage::reinit, after the package library opens: installs the
+// package.loaders searcher that rewrites `require`d packages the same way.
+void xrr_install_lua_rewrite_searcher(lua_State* L);
+
