@@ -713,6 +713,12 @@ function apply()
     function sim_squad_scripted.sim_squad_scripted:remove_squad() end
     function sim_squad_scripted.sim_squad_scripted:sim_available() end
 
+    -- Squad growth is host simulation, and the client alife gate above nils the
+    -- create it needs — vanilla then indexes that nil in the method body, before
+    -- any caller can test the id it returns. Returning nil is the contract every
+    -- caller already handles ("local se = id and alife_object(id)").
+    function sim_squad_scripted.sim_squad_scripted:add_squad_member() end
+
     -- Spy tasks: disabled on client.
     xr_conditions.validate_spy_task       = RETURN_FALSE
     task_status_functor.spy_task_status_functor = NOP
