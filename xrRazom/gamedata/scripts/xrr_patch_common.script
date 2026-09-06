@@ -841,48 +841,6 @@ local function patch_game_relations_avatar_killer()
     RegisterScriptCallback("npc_on_death_callback", wrapped)
 end
 
--- Stalker kills by an avatar: counters travel to the owning peer, the
--- classification stays vanilla's — ⚠ restating those thresholds here would be a
--- second source that can disagree. Re-registered by value like game_relations.
-local function patch_game_statistics_avatar_killer()
-    local orig = game_statistics and game_statistics.npc_on_death_callback
-    if type(orig) ~= "function" then
-        log("[xrRazom][death] INSTALL FAILED: game_statistics.npc_on_death_callback missing")
-        return
-    end
-    local function wrapped(victim, killer)
-        orig(victim, killer)
-        if not (victim and killer) then return end
-        -- Host-only: on a client this would log an RPC drop per kill.
-        if not XrrIsHost() then return end
-        if not XrrPlayers():IsPlayerDummy(killer:id()) then return end
-
-        local netid = XrrPlayers():PlayerDummyPeerNetid(killer:id())
-        if not netid or netid == "0" then return end
-
-        local p = { character_community(killer), character_community(victim) }
-        local stat
-        if xr_conditions.is_factions_friends(nil, nil, p) then
-            stat = "killed_stalkers_f"
-        elseif xr_conditions.is_factions_enemies(nil, nil, p) then
-            stat = "killed_stalkers_e"
-        else
-            stat = "killed_stalkers_n"
-        end
-
-        -- 0/0 rank/rept: the peer applies each stat's own actor-table values,
-        -- and engine rank/rep rides PEER_PROGRESS_DELTA — sending it here too
-        -- would double-credit.
-        local pda = XrrPda()
-        if not pda then return end
-        pda:SendStatIncrement(netid, "killed_stalkers", 1, 0, 0)
-        pda:SendStatIncrement(netid, stat, 1, 0, 0)
-    end
-    game_statistics.npc_on_death_callback = wrapped
-    UnregisterScriptCallback("npc_on_death_callback", orig)
-    RegisterScriptCallback("npc_on_death_callback", wrapped)
-end
-
 -- Dynamic news drops peer kills at its IsStalker gates. Both methods take `who`
 -- second, and the manager registers `self`, so methods resolve at dispatch time
 -- — a class patch covers every instance and the GAMMA override.
@@ -926,7 +884,6 @@ function apply()
     patch_before_hit_identity_swap()
     patch_motivator_death_dispatch()
     patch_game_relations_avatar_killer()
-    patch_game_statistics_avatar_killer()
     patch_dynamic_news_avatar()
     patch_anomaly_before_activate_proxy_bypass()
     patch_heli_kill_attribution()

@@ -57,14 +57,20 @@ host → peer  (restore)  rpc_peer_progress_restore from spawn_peer_proxy
   cascade on its local mirror — that stopped being true the same day this model
   landed: the mirror hit relay moved to the top of `CAI_Stalker::Hit` /
   `CBaseMonster::Hit` with an early return (stale-invulnerable-mirror fix), so
-  no local hit processing, no local cascade, and the mirror's later self-`Die`
-  credits nobody. The cascades are also unforwardable per-event: ATTACK rep is
+  no local hit processing, no local cascade; the mirror's later `Die` does carry
+  the host's killer (`NPC_DIED`), and `CEntityAlive::Die` skips the KILL cascade
+  for a mirror, so a replayed death grants no engine rank/rep locally. (The PDA
+  kill *counters* are peer-authored like every other statistic: the vanilla
+  death callbacks see the real killer and count on the peer, as in solo.)
+  The cascades are also unforwardable per-event: ATTACK rep is
   granted **per hit**, and the KILL branch (`rank_kill_points` + kill rep) runs
   on the victim's **next update tick** (`KillEntity` is deferred), outside any
   hit-scoped window. So the host forwards the **drift**: `PEER_PROGRESS_DELTA`
   (0xB7) ships `proxy_now − baseline` every ~500 ms (`forward_progress_delta`,
-  `xrr_peer_report.cpp`); the peer applies it via vanilla
-  `increment_rank/reputation` and echoes the new total back through
+  `xrr_peer_report.cpp`); the peer applies it with the engine setters
+  (`ChangeRank/ChangeReputation`, as the cascade does in solo — never through
+  `game_statistics.increment_rank`, which GAMMA quarters for Lua-sourced gains)
+  and echoes the new total back through
   `PEER_PROGRESS`, whose host write forwards any still-pending drift *first*
   (race-free) and then resets the baseline. The baseline invalidates each proxy
   incarnation (`spawn_peer_proxy`) so restores never read as earned progress.

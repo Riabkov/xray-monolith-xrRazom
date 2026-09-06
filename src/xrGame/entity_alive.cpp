@@ -336,7 +336,10 @@ void CEntityAlive::OnEvent(NET_Packet& P, u16 type)
 
 void CEntityAlive::Die(CObject* who)
 {
-	if (IsGameTypeSingle())
+	// xrRazom: a mirror's death replays the host's, killer included, and the host
+	// already ran this cascade and forwards the peer's rank/rep drift. Corpse-
+	// inclusive: NPC_DIED moves the mirror to the corpse set before Die().
+	if (IsGameTypeSingle() && !xrr_is_mirror_or_corpse(ID()))
 		RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
 	inherited::Die(who);
 

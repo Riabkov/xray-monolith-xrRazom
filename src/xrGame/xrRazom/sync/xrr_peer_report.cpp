@@ -255,6 +255,7 @@ static void forward_progress_delta(XrrNetManager* mgr, u64 netid,
     const s32 dr = cur_rank - pd->fwd_rank_base;
     const s32 dp = cur_rep  - pd->fwd_rep_base;
     if (dr == 0 && dp == 0) return;
+    Msg("[xrRazom][progress] fwd peer=%llu rank%+d rep%+d", netid, dr, dp);
     pd->fwd_rank_base = cur_rank;
     pd->fwd_rep_base  = cur_rep;
 
@@ -308,6 +309,8 @@ void xrr_absorb_proxy_progress_drift(u16 proxy_id, PeerPlayerData& pd)
     // PEER_PROGRESS_DELTA aimed at it has no one left to apply it. PeerDb is
     // where the rejoin re-seed (xrr_send_peer_progress_restore) reads from, and this
     // is the last moment the drift is still readable off the live proxy.
+    Msg("[xrRazom][progress] absorb id=%u rank%+d rep%+d", proxy_id,
+        iown->Rank() - pd.fwd_rank_base, iown->Reputation() - pd.fwd_rep_base);
     pd.rank       += iown->Rank()       - pd.fwd_rank_base;
     pd.reputation += iown->Reputation() - pd.fwd_rep_base;
     pd.fwd_base_valid = false;
@@ -320,14 +323,18 @@ void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L)
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || mgr->is_host()) return;   // host → peer only
-    if (!L) return;
 
-    // Vanilla application (game_statistics.increment_rank/reputation) so tier
-    // clamping and the "rank improved" PDA news behave exactly as for a local
-    // gain; the peer's next PEER_PROGRESS report echoes the new total back.
-    lua_pushnumber(L, static_cast<lua_Number>(rank_delta));
-    lua_pushnumber(L, static_cast<lua_Number>(rep_delta));
-    xrr_lua_call_safe(L, "OnProgressDelta", 2);
+    // This is engine cascade credit, applied the way the engine applies it in
+    // solo: the C++ setters, not game_statistics.increment_rank — a script mod
+    // that scales its own Lua gains (GAMMA quarters increment_rank) must not
+    // scale these. Lua notices the new tier on its next own increment, as it
+    // does for a solo kill. The next PEER_PROGRESS report echoes the total back.
+    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
+    if (!iown) return;
+    if (rank_delta) iown->ChangeRank(rank_delta);
+    if (rep_delta)  iown->ChangeReputation(rep_delta);
+    Msg("[xrRazom][progress] delta rank%+d rep%+d -> actor rank=%d rep=%d",
+        rank_delta, rep_delta, iown->Rank(), iown->Reputation());
 }
 
 void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
@@ -396,6 +403,7 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
     CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
     if (!iown) return;
 
+    Msg("[xrRazom][progress] restore rank=%d rep=%d", rank, rep);
     iown->SetRank(rank);
     iown->SetReputation(rep);
     xrr_sync_actor_se_progress(rank, rep);  // keep PDA leaderboard current

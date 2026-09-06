@@ -1213,15 +1213,6 @@ function OnStatIncrement(key, count, rank_delta, rep_delta)
     end
 end
 
--- Rank/rep the engine cascaded on this peer's host-side proxy (kills, attack rep, fight
--- help), which the peer can't run locally. The next PEER_PROGRESS report echoes the new
--- total back to the host.
-function OnProgressDelta(rank_delta, rep_delta)
-    if not game_statistics then return end
-    if rank_delta ~= 0 then game_statistics.increment_rank(rank_delta) end
-    if rep_delta  ~= 0 then game_statistics.increment_reputation(rep_delta) end
-end
-
 -- ── Peer PDA statistics persistence (peer-authored, host-persisted) ──────────
 -- The peer self-credits stats locally but has no save file, so game_statistics resets on
 -- every level transition / rejoin; C++ persists this blob in PeerDb and restores it.
@@ -1497,7 +1488,6 @@ function OnRadioChannelState(channel, kind, name)
 end
 
 _G.OnStatIncrement      = OnStatIncrement
-_G.OnProgressDelta      = OnProgressDelta
 _G.OnRankingResponse    = OnRankingResponse
 _G.OnPdaInfo            = OnPdaInfo
 _G.OnRfBind             = OnRfBind

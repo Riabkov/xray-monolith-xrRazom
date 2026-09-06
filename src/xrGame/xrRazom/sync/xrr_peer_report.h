@@ -34,8 +34,8 @@ void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank
 void xrr_peer_progress_poll(XrrNetManager* mgr);
 
 // PEER_PROGRESS_DELTA (peer-side): apply host-forwarded cascade rank/rep earned
-// by this peer's proxy (kills, per-hit attack rep, fight help) via vanilla
-// game_statistics.increment_rank/reputation (Lua OnProgressDelta).
+// by this peer's proxy (kills, per-hit attack rep, fight help) with the engine
+// setters, exactly as the cascade itself applies them in solo.
 void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L);
 
 // Host ~500 ms tick: forward each proxy's rank/rep drift since its baseline to
