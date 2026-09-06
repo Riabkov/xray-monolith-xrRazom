@@ -39,12 +39,6 @@ void xrr_apply_npc_snapshot(u16 local_id, u32 host_id,
                             u32 money, const char* cfg, size_t cfg_len,
                             bool stock);
 
-// Surplus-release mechanic for a LIVE NPC's inventory, used by the unified
-// reconcile's Npc release arm: synchronously detach (slot teardown + container
-// filters + parent clear) BEFORE queueing the async GE_DESTROY — a freed-but-
-// still-listed item is a UAF for the AI best-weapon evaluator.
-void xrr_npc_detach_destroy_items(CInventoryOwner* owner, const xr_vector<u16>& ids);
-
 // Remember peer as a recipient of this trader's stock (restock resync
 // targeting) — called by xrr_send_container_snapshot for ruck-scope Npc sends.
 void xrr_trade_note_stock_recipient(u16 npc_id, HSteamNetConnection peer);

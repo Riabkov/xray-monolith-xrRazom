@@ -1123,10 +1123,12 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
     // Surplus in-scope peer items — release. Never release a pending id: its
     // client spawn is still in flight (async-destroy-reselection CTD class); it
     // self-heals on the next reconcile once it has materialized.
-    // Npc: only RUCK ids are releasable, and a live NPC's AI evaluates its
-    // inventory — surplus items must be synchronously detached before the async
-    // GE_DESTROY (best-weapon-evaluator UAF); the bulk detach lives in trade_sync.
-    xr_vector<u16> npc_to_destroy;
+    // Npc: only RUCK ids are releasable, and the release is the same one Box and
+    // Corpse use — no hand-rolled detach. Process_event_destroy clears the CSE
+    // ID_Parent inline (so the next census cannot re-select the item) and packs
+    // GE_OWNERSHIP_REJECT ahead of GE_DESTROY, so the engine's own DropItem —
+    // slots, m_all, and OnItemDrop's best-item cache clear — always runs before
+    // the object is freed.
     for (u16 id : peer_ids)
     {
         if (matched_peer.count(id)) continue;
@@ -1151,15 +1153,9 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
         else if (released == XRR_DIAG_MAX_LINES)
             Msg("[xrRazom][diag]   (+more surplus releases, capped at %u)", XRR_DIAG_MAX_LINES);
 
-        if (kind == XrrSnapKind::Npc)
-            npc_to_destroy.push_back(id);
-        else
-            container_release_item(id);
+        container_release_item(id);
         ++released;
     }
-    if (!npc_to_destroy.empty())
-        if (CInventoryOwner* owner = smart_cast<CInventoryOwner*>(cont_obj))
-            xrr_npc_detach_destroy_items(owner, npc_to_destroy);
 
     // --- Owner tails ---
     if (kind == XrrSnapKind::Corpse)

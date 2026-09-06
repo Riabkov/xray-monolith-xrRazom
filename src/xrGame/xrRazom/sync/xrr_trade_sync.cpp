@@ -159,58 +159,6 @@ void xrr_tick_trade_open()
     s_trade_open_pending = false;
 }
 
-// Defensive slot teardown before destruction — shared by the single-item and
-// bulk destroy paths. A freed-but-still-slotted weapon is a UAF for the AI
-// best-weapon evaluator (ffGetTheBestWeapon -> ItemFromSlot ->
-// GetSuitableAmmoTotal on freed memory); the manual container filters only
-// scrub m_all/m_ruck/m_belt, never m_slots. DropItem is the engine's own slot
-// teardown (nulls m_slots[CurrSlot()] + removes from m_all + m_pInventory).
-static void drop_slot_before_destroy(CInventoryOwner* owner, CObject* obj)
-{
-    CInventoryItem* inv = smart_cast<CInventoryItem*>(obj);
-    if (inv && inv->m_pInventory == &owner->inventory()
-            && inv->CurrPlace() == eItemPlaceSlot   // DropItem switch needs this (NODEFAULT)
-            && owner->inventory().InSlot(inv))
-        owner->inventory().DropItem(&inv->object(), true, true);   // CGameObject*, not raw CObject*
-}
-
-// ── Single-item detach + destroy ────────────────────────────────────────────
-// Removes one item from the owner's inventory containers + parent BEFORE
-// queueing its (async) destruction. Without the synchronous detach the item
-// lingers in m_all until the engine processes GE_DESTROY a frame later, so a
-// second same-section delta/buy re-selects the same physical object and tears
-// it down twice → orphan-path crash. Mirrors xrr_npc_detach_destroy_items
-// (the unified reconcile's Npc release arm) for the single-item case.
-static void detach_and_destroy_item(CInventoryOwner* owner, PIItem item)
-{
-    if (!item) return;
-    CObject* obj  = &item->object();
-    const u16 id  = obj->ID();
-
-    // Never strip the active slot out from under the engine — clear it first.
-    if (PIItem active = owner->inventory().ActiveItem())
-        if (active->object().ID() == id)
-            owner->inventory().SetActiveSlot(NO_ACTIVE_SLOT);
-
-    drop_slot_before_destroy(owner, obj);
-
-    auto filter = [id](TIItemContainer& c) {
-        c.erase(std::remove_if(c.begin(), c.end(), [id](PIItem it) {
-            return it && it->object().ID() == id;
-        }), c.end());
-    };
-    filter(owner->inventory().m_all);
-    filter(owner->inventory().m_ruck);
-    filter(owner->inventory().m_belt);
-
-    if (CInventoryItem* inv = smart_cast<CInventoryItem*>(obj))
-        inv->m_pInventory = NULL;
-    if (obj->H_Parent())
-        obj->H_SetParent(NULL, true);
-
-    xrr_force_destroy_object(id);
-}
-
 // True when `item_id`'s SERVER entity is still parented to `owner_id`.
 //
 // A bought item is transferred out of the trader, not destroyed, so getDestroy()
@@ -266,50 +214,6 @@ static u16 npc_item_by_id(u16 npc_id, u16 item_id, const char* section,
     CObject* obj = Level().Objects.net_Find(item_id);
     if (!obj || obj->getDestroy()) return fail(XrrItemResolve::Dead);
     return item_id;
-}
-
-// ── Npc surplus-release mechanic (the unified reconcile's release arm) ──────
-// xrr_reconcile_set decides WHAT is surplus; this destroys it under two live-NPC
-// ordering constraints: detach from m_all/m_ruck/m_belt + slot + parent
-// synchronously BEFORE the async GE_DESTROY, since a freed-but-still-listed item
-// is a UAF for the AI best-weapon evaluator; and filter containers in one pass
-// rather than per-item DropItem, to avoid an O(n²) CalcTotalWeight cascade.
-void xrr_npc_detach_destroy_items(CInventoryOwner* owner, const xr_vector<u16>& to_destroy)
-{
-    if (!owner || to_destroy.empty()) return;
-
-    // Defensive slot teardown: the kill set is ruck-scoped so nothing here
-    // should be slotted — but if an item somehow is, it MUST leave its slot
-    // before destruction (see drop_slot_before_destroy).
-    for (size_t i = 0; i < to_destroy.size(); ++i)
-    {
-        CObject* obj = Level().Objects.net_Find(to_destroy[i]);
-        if (obj) drop_slot_before_destroy(owner, obj);
-    }
-
-    // Build a set for O(1) lookup, then filter each container in one pass.
-    xr_set<u16> kill_set;
-    for (size_t ki = 0; ki < to_destroy.size(); ++ki)
-        kill_set.insert(to_destroy[ki]);
-    auto filter = [&kill_set](TIItemContainer& c) {
-        c.erase(std::remove_if(c.begin(), c.end(), [&kill_set](PIItem it) {
-            return it && kill_set.count(it->object().ID());
-        }), c.end());
-    };
-    filter(owner->inventory().m_all);
-    filter(owner->inventory().m_ruck);
-    filter(owner->inventory().m_belt);
-
-    for (size_t i = 0; i < to_destroy.size(); ++i)
-    {
-        CObject* obj = Level().Objects.net_Find(to_destroy[i]);
-        if (!obj) continue;
-        CInventoryItem* inv = smart_cast<CInventoryItem*>(obj);
-        if (inv)  inv->m_pInventory = NULL;
-        if (obj->H_Parent()) obj->H_SetParent(NULL, true);
-    }
-    for (size_t i = 0; i < to_destroy.size(); ++i)
-        xrr_force_destroy_object(to_destroy[i]);
 }
 
 // ── Peer: Npc-kind snapshot application ─────────────────────────────────────
