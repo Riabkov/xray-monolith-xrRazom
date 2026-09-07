@@ -395,12 +395,14 @@ end
 -- Host: evaluate the restock timer before serving a peer's CONTAINER_OPEN kind=Npc, so
 -- the peer's open generates stock host-side exactly as opening the window does in SP.
 -- trade_manager.update self-gates on resupply_time — this forces the check, never the
--- restock. IsTrader as well as IsStalker: the all.spawn traders are CAI_Trader, a clsid
--- IsStalker does not carry, so the check skipped them. Their binder polls the same timer
--- every 1.75 s, but a peer that opens inside that window would trade against stale stock.
+-- restock — and on the NPC having a trade profile at all, so no class test here: the
+-- all.spawn CAI_Trader traders are script_trader, a clsid IsStalker does not carry, and
+-- the next trader class would need a third clause. Their binder polls the same timer on
+-- the NPC schedule (up to 1.75 s), and a peer that opens inside that window would trade
+-- against stale stock.
 function xrr_prepare_trader_stock(npc_id)
     local npc = level.object_by_id(npc_id)
-    if npc and (IsStalker(npc) or IsTrader(npc)) and npc:alive() then
+    if npc and npc:alive() then
         trade_manager.update(npc, false)
     end
 end
