@@ -248,6 +248,11 @@ void xrr_write_inv_fields(XrrWriter& w, u16 field_mask, const XrrItemSnapshot& s
 void xrr_merge_inv_fields(u16 field_mask, const PeerInventoryItem& diff,
                           XrrItemSnapshot& snap);
 
+// The InvFieldMask of every wire field that differs between two snapshots of
+// the same item. SLOT / PLACE are not snapshot fields; SE_DATA is compared only
+// when both sides captured it.
+u16 xrr_inv_fields_diff(const XrrItemSnapshot& before, const XrrItemSnapshot& after);
+
 // State refresh: write `snap` to BOTH representations — the CSE (what a save
 // serializes and what a later net_Spawn reads) and the live object.
 void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,

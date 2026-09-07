@@ -1701,6 +1701,23 @@ void xrr_write_inv_fields(XrrWriter& w, u16 field_mask, const XrrItemSnapshot& s
     if (field_mask & INV_F_SE_DATA)        xrr_write_se_blob_field(w, src.se_data_blob);
 }
 
+u16 xrr_inv_fields_diff(const XrrItemSnapshot& before, const XrrItemSnapshot& after)
+{
+    u16 mask = 0;
+    if (before.condition      != after.condition)      mask |= INV_F_CONDITION;
+    if (before.ammo_count     != after.ammo_count)     mask |= INV_F_COUNT;
+    if (before.ammo_elapsed   != after.ammo_elapsed)   mask |= INV_F_AMMO_ELAPSED;
+    if (before.addon_state    != after.addon_state)    mask |= INV_F_ADDON_STATE;
+    if (before.remaining_uses != after.remaining_uses) mask |= INV_F_REMAINING_USES;
+    if (before.upgrades       != after.upgrades)       mask |= INV_F_UPGRADES;
+    if (before.ammo_type      != after.ammo_type)      mask |= INV_F_AMMO_TYPE;
+    if (before.gl_grenades    != after.gl_grenades)    mask |= INV_F_GL_GRENADES;
+    if (!before.se_data_blob.empty() && !after.se_data_blob.empty()
+        && before.se_data_blob != after.se_data_blob)
+        mask |= INV_F_SE_DATA;
+    return mask;
+}
+
 bool xrr_apply_item_state(u16 item_id, u16 field_mask, const PeerInventoryItem& diff)
 {
     // SLOT / PLACE never cross this way — same rule as xrr_mutate_avatar_item.

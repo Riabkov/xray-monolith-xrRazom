@@ -693,6 +693,11 @@ xrr_use_intent.register("xrr:stash_pickup", host_stash_pickup)
 -- A peer's ground pickup is an engine-side reparent: no vanilla take callback fires, and
 -- neither contract fits (npc_on_item_take handlers read the taker as a stalker,
 -- actor_on_item_take means the local player). Ids, not objects — the taker's class lies.
+-- Fires BEFORE the transfer, on the live free-standing item: a handler may bake it
+-- (set_condition / set_remaining_uses / ammo_set_count — synchronously, never via
+-- ItemProcessor) and the change reaches the taker ahead of its take. It must not
+-- release or reparent the item. Host bookkeeping only — the taker's own
+-- actor_on_item_take already runs everything actor-local.
 AddScriptCallback("xrr_on_peer_item_take")
 
 function xrr_host_on_peer_item_take(avatar_id, item_id)

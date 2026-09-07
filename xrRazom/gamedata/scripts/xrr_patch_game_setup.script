@@ -1,0 +1,61 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Module: game_setup (base game; GAMMA's ZCP copies keep the shape) — world loot
+  a PEER picks up. game_setup seeds scattered loot at section defaults and parks
+  the real roll (condition / uses / ammo count) in the host's actor m_data, applying
+  it and releasing the loot spot only from actor_on_item_take — which a peer's
+  pickup never fires on the host. Without this the peer pockets an undegraded item
+  and the spot is never reseeded.
+
+  Host half only: the peer's try_spawn_world_item is stubbed in xrr_patch_client.
+  The tables are file-locals reached through unlocalizer_xrr_game_setup.ltx.
+]]
+
+-- Runs BEFORE the possession transfer, on the live free-standing item, so the
+-- bake rides the transfer to the taker. Applied synchronously on purpose:
+-- alife_process_item parks the value in ItemProcessor and applies it a tick
+-- later, when the item is already the peer's.
+local function on_peer_item_take(avatar_id, item_id)
+    local gs   = game_setup
+    local name = gs.world_itm_on and gs.world_itm_on[item_id]
+    if not name then return end
+    local obj = level.object_by_id(item_id)
+    if not obj then return end            -- the transfer refuses; leave the spot alone
+    local section = obj:section()
+
+    gs.try_spawn_world_item()
+    gs.world_itm_on[item_id] = nil
+    gs.world_itm_off[name]   = true
+
+    local num = gs.world_itm_num[name]
+    if num then
+        if IsItem("ammo", section) then
+            obj:ammo_set_count(num)
+        elseif gs.limited_uses[section] then
+            obj:set_remaining_uses(num)
+        elseif utils_item.is_degradable(nil, section) then
+            obj:set_condition(num)
+        end
+        gs.world_itm_num[name] = nil
+    end
+
+    local info = gs.world_itm_info[name]
+    if info then gs.remove_marker(item_id, info.typ) end
+    -- Not replayed: itms_manager.send_itm_msg and item_weapon.ammo_aggregation are
+    -- the taker's — its own actor_on_item_take runs both.
+    printf("[xrRazom][world-loot] peer avatar %s took %s(%s): spot %s released%s",
+           tostring(avatar_id), section, tostring(item_id), tostring(name),
+           num and (", baked " .. tostring(num)) or "")
+end
+
+function on_game_start()
+    local gs = game_setup
+    if not (gs and gs.world_itm_on and gs.world_itm_off and gs.world_itm_num
+            and gs.world_itm_info and gs.limited_uses) then
+        log("[xrRazom][world-loot] game_setup tables not unlocalized — patch skipped")
+        return
+    end
+    RegisterScriptCallback("xrr_on_peer_item_take", on_peer_item_take)
+end

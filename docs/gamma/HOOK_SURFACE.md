@@ -151,6 +151,17 @@ same functions, so drift here breaks quest sync for modded quests specifically:
 `on_before_save_input`, `on_before_load_input`, `on_console_execute`, `on_localization_change`,
 `GUI_on_show`, `save_state`/`load_state`.
 
+xrRazom also *emits* callbacks of its own (`AddScriptCallback` in `xrr_net_server.script`),
+for events vanilla has no contract for. The one mod patches most often need:
+
+- `xrr_on_peer_item_take(avatar_id, item_id)` — host only, a peer's ground pickup, fired
+  **before** the possession transfer on the live free-standing item. For host bookkeeping a
+  mod keys on the item (loot-spot tables, trackers, quest latches); a handler may bake the
+  item synchronously (`set_condition` / `set_remaining_uses` / `ammo_set_count`) and the
+  change reaches the taker ahead of its take. Never replay `actor_on_item_take` from it:
+  the taker's own machine already ran everything actor-local. Design and the handler
+  survey: `docs/plans/xrr_peer_item_take_seam.md`.
+
 ## Tier 6 — C++ sync-domain assumptions (what "custom mechanics" can violate)
 
 Each `src/xrGame/xrRazom/sync/xrr_<domain>_sync.*` replicates one vanilla subsystem: container,
