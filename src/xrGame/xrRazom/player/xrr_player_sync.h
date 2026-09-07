@@ -8,8 +8,8 @@ class XrrNetManager;
 
 // PLAYER_STATE send-rate cap: cvar "xrr_player_sync_ms". Purely sender-local —
 // host and peer may run different values and nothing on the wire changes. Paired
-// with the avatar's ~100 ms interpolation window; shorter periods have caused
-// locomotion-clip flicker via SpeedVector discontinuities, so re-measure first.
+// with the avatar's ~100 ms interpolation window; shorter periods flicker the
+// locomotion clips through SpeedVector discontinuities, so measure before moving it.
 
 // Local actor's last-broadcast snapshot. Defined in xrr_player_sync.cpp,
 // reached from other TUs through xrr_player_sync_state(), and cleared by
@@ -66,19 +66,13 @@ struct XrrPlayerSyncState
     // is ready when peer's full state lands. Eliminates peer→host TP at start.
     bool      sent_initial_full_to_host { false };
 
-    // false init: first tick sets it true without firing PLAYER_DIED spuriously.
+    // false init: PLAYER_DIED fires only once a tick has announced this life.
     bool      last_alive { false };
 
-    // Inventory snapshot send state (peer side).
-    // Demoted to recovery / rekey only since the delta-arch landed: set true
-    // by post-restore (XrrPendingRestore) and by the REQUEST_INVENTORY
-    // handler. No periodic heartbeat — ITEM_INTENT carries live changes.
+    // Inventory snapshot send state (peer side). Recovery / rekey only: armed by
+    // a restore (XrrPendingRestore) and by the REQUEST_INVENTORY handler. No
+    // periodic heartbeat — ITEM_INTENT carries live changes.
     bool inv_force_send{ true };  // initial join: fires the first snapshot
-
-    // (Weapon state-machine baseline retired: reload/GL-toggle/bore moved off the
-    // PLAYER_STATE AI_WEAPON_STATE delta and the PLAYER_EQUIPPED gl_mode absolute
-    // onto the reliable WPN_STATE_EDGE. The active weapon's current state is now
-    // sampled live in send_full for the join seed; no per-tick baseline needed.)
 
     // Fire mode index for the active magazined weapon. Sent in PLAYER_EQUIPPED so
     // the proxy weapon gets SetFireMode() to match the peer's current mode.
@@ -137,8 +131,7 @@ void xrr_player_sync_on_local_death(XrrNetManager* mgr);
 
 // Per-tick poll: detect any equipment change on the local actor (outfit swap,
 // weapon section/slot change, same-weapon addon attach/detach) and send
-// PLAYER_EQUIPPED. Replaces the former Lua actor_on_item_take/drop/to_slot/update
-// hooks in xrr_player_sync.script.
+// PLAYER_EQUIPPED.
 void xrr_player_sync_poll_equipped(XrrNetManager* mgr);
 
 // Force-send full PLAYER_STATE snapshot to a specific peer (join-time).

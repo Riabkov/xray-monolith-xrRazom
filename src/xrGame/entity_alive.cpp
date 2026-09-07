@@ -321,12 +321,6 @@ void CEntityAlive::Hit(SHit* pHDS)
 			RELATION_REGISTRY().Action(EA, this, RELATION_REGISTRY::ATTACK);
 		}
 	}
-
-	// xrRazom: the peer→host mirror-NPC hit relay (xrr_send_peer_npc_hit) used to sit
-	// here, but CEntityAlive::Hit is only reached when CCustomMonster::Hit's
-	// invulnerable() gate passes — so a stale-invulnerable mirror swallowed the relay.
-	// It now fires BEFORE the gate in CAI_Stalker::Hit / CBaseMonster::Hit (mirror
-	// branch), matching the player-dummy PvP relays in CXrrPeerAvatar::Hit.
 }
 
 void CEntityAlive::OnEvent(NET_Packet& P, u16 type)

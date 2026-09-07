@@ -47,7 +47,7 @@ int g_xrr_player_sync_ms = 60;
 // ~24 B over a pose packet.
 static const u32  HEARTBEAT_TICKS = 8;
 static const float YAW_THRESH     = 0.035f; // ~2 deg in radians
-static const float HEALTH_THRESH  = 0.01f;  // normalized 0..1 health (1.0f made the delta unreachable)
+static const float HEALTH_THRESH  = 0.01f;  // normalized 0..1 health — 1.0f would never be reached
 static const float RADIATION_THRESH = 0.05f;
 
 // The outbound baseline. Its storage lasts the process, so the session
@@ -208,7 +208,6 @@ u8 derive_player_flags(CActor* actor)
 {
     u8 flags = 0;
 
-    // Crouch state - use public MovingState() accessor
     if (actor->MovingState() & mcCrouch)
         flags |= FLAG_CROUCH;
 
@@ -245,7 +244,7 @@ u8 derive_player_flags(CActor* actor)
     }
     else if (smart_cast<CMissile*>(active))
     {
-        // Grenade/bolt in hand — ready pose. Wind-up/swing no longer rides this
+        // Grenade/bolt in hand — ready pose. Wind-up and swing do not ride this
         // sampled stream: CMissile::SwitchState relays eThrowStart/eThrow edges on
         // the reliable WPN_STATE_EDGE (XRR_WSE_SUB_MISSILE sentinel), replayed by
         // the avatar's own native missile machine in real time.
@@ -259,18 +258,18 @@ u8 derive_player_flags(CActor* actor)
     // else: nothing in hand → Free mental state (default, bits stay 00)
 
     // Weapon slung on the back: holstered (or a PDA/detector in hand) while the
-    // last-held weapon is strappable. On the receiver, FLAG_STRAPPED drives the
-    // avatar's apply_strap_transition (holster gesture, then sling) and the body
-    // driver shows the relaxed torso. Replaces the actor's never-set strapped_mode().
+    // last-held weapon is strappable — the actor's own strapped_mode() is never
+    // set. On the receiver, FLAG_STRAPPED drives the avatar's
+    // apply_strap_transition (holster gesture, then sling) and a relaxed torso.
     if (resolve_avatar_weapon(actor).strapped)
         flags |= FLAG_STRAPPED;
 
     return flags;
 }
 
-// Player bullet fire no longer rides PLAYER_STATE as a sampled shot_delta — it
-// moved to the reliable per-shell ACTOR_SHOTS channel (CWeaponMagazined::OnShot →
-// xrr_on_weapon_shot → flush_actor_shots), matching the NPC NPC_SHOTS path.
+// Player bullet fire is not sampled here: it rides the reliable per-shell
+// ACTOR_SHOTS channel (CWeaponMagazined::OnShot → xrr_on_weapon_shot →
+// flush_actor_shots), matching the NPC NPC_SHOTS path.
 
 // ── Helper: wire copy of the actor's movement word ───────────────────────────
 // MovingState() plus xrRazom's high-bit extensions. Both PLAYER_STATE writers
@@ -300,18 +299,18 @@ static u16 compute_player_delta_mask(const XrrPlayerSyncState& st, bool is_heart
     const Fvector& vel, float torso_roll, float health, float radiation,
     u8 flags, u8 slot, u8 vtier, u32 mstate)
 {
-    // AI_WEAPON_STATE retired from the steady-state stream (heartbeat included) —
-    // live reload edges ride the reliable WPN_STATE_EDGE now; the current reload
-    // state is re-seeded on late join by xrr_player_sync_send_full's absolute.
+    // AI_WEAPON_STATE stays out of the steady-state stream (heartbeat included):
+    // live reload edges ride the reliable WPN_STATE_EDGE, and a late joiner is
+    // re-seeded by xrr_player_sync_send_full's absolute.
     if (is_heartbeat || !st.baseline_valid)
         return XRR_PLAYER_FULL_STATE_MASK;
 
     u16 mask = 0;
 
     // Pose ships every tick, moving or not: the receiver's interpolation arms off
-    // PLAYER_PHYS, coherent only paired with AI_POS — delta-gating position left a
-    // standing avatar un-interpolated (camera-tracked in raw 60ms steps). Gap:
-    // make_Interpolation never lerps o_model, so a standing turn's legs still step.
+    // PLAYER_PHYS and is coherent only paired with AI_POS, so delta-gating position
+    // leaves a standing avatar un-interpolated. Known gap: make_Interpolation never
+    // lerps o_model, so a standing turn's legs still step.
     mask |= AI_POS | AI_YAW | AI_AIM | PLAYER_PHYS;
 
     if (std::fabsf(health - st.health) > HEALTH_THRESH)
@@ -441,9 +440,9 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
 }
 
 // ── Shared PLAYER_STATE wire serializer ───────────────────────────────────────
-// Single writer for the tick sender AND join-time send_full so the two can never
-// drift again (send_full used to hand-reimplement this and diverged on velocity
-// source). Symmetric with the reader in xrr_rpc_player_sync.cpp (handle_player_state).
+// The single writer for both the tick sender and join-time send_full, so the two
+// cannot drift. Symmetric with the reader in xrr_rpc_player_sync.cpp
+// (handle_player_state).
 struct XrrPlayerStateWire
 {
     Fvector pos{ 0, 0, 0 };
@@ -512,9 +511,9 @@ static void write_player_state(XrrWriter& w, u64 snetid, u16 mask, const XrrPlay
 
 // ── Main tick: read actor state and send PLAYER_STATE ──────────────────────────
 
-// Once per life: last_alive is set by the tick that announced the actor alive
-// and cleared here, so a Die() before any tick (join-into-death's kill seam
-// orders itself behind that flag) or a repeated Die() sends nothing.
+// Once per life: last_alive is set by the first tick that saw the actor alive,
+// so a Die() before any tick (join-into-death's kill seam) or a repeated Die()
+// sends nothing.
 void xrr_player_sync_on_local_death(XrrNetManager* mgr)
 {
     auto& st = s_player_sync;
@@ -557,18 +556,15 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     st.send_accum_ms %= send_period_ms;
 
     // Get local actor. Actor(), NOT CurrentViewEntity(): a script SetViewEntity
-    // (cutscene camera) nulls the cast and used to fire a spurious reliable
-    // PLAYER_DIED (no revive counterpart) while also freezing the state stream.
-    // Dead means Die() ran (AlreadyDie), never a health sample: a script can
-    // write health below zero for one frame — GAMMA applies every hit as an
-    // absolute set_health_ex from the before-hit callback — before the wounded
-    // seam restores it at the next condition update, and this tick runs in
-    // between. The avatar clamps streamed health above zero, so the frames
-    // before Die() carry nothing that kills.
+    // (cutscene camera) nulls the cast, which reads here as a dead actor and
+    // freezes the state stream.
+    // Dead means Die() ran (AlreadyDie), never a health sample: scripts hold
+    // health at or below zero for whole frames before the wounded seam restores
+    // it at the next condition update, and this tick can land in between.
     CActor* actor = Actor();
     if (!actor || actor->AlreadyDie())
     {
-        // The stream freezes here; PLAYER_DIED itself rides the Die() event
+        // PLAYER_DIED rides the Die() event instead
         // (xrr_player_sync_on_local_death).
         st.afk_ms = 0;
         st.push_targets.clear();
@@ -603,7 +599,6 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
 
     float body_yaw = derive_body_yaw(actor);
 
-    // Get torso orientation from active camera
     CCameraBase* cam = actor->cam_Active();
     float torso_yaw = cam ? cam->yaw : body_yaw;
     float torso_pitch = cam ? cam->pitch : 0.f;
@@ -630,12 +625,6 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     // crouch, sprint, and airborne bits the 2-bit vtier collapses away.
     u32 mstate = derive_player_mstate(actor);
 
-    // Weapon state-machine (reload/GL-toggle/bore) no longer rides this per-tick
-    // stream — it moved to the reliable, ordered WPN_STATE_EDGE (fired from
-    // CWeapon::SwitchState). The current reload state is still carried as a
-    // one-shot join-seed absolute by xrr_player_sync_send_full for late join.
-
-    // Compute delta mask
     st.tick_count++;
     bool is_heartbeat = (st.tick_count % HEARTBEAT_TICKS == 0);
     u16 mask = compute_player_delta_mask(st, is_heartbeat, vel, torso_roll, health,
@@ -643,11 +632,10 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
 
     // Loss armor for the unreliable stream: every packet re-states AI_FLAGS
     // (flags/slot/vtier/mstate, 7 B) so a dropped movement edge heals on the next
-    // packet instead of waiting out the heartbeat. Receive side is edge-guarded
-    // (idempotent). Unconditional: delta mask now ships pose every tick, never empty.
+    // packet instead of waiting out the heartbeat. The receive side is
+    // edge-guarded, so re-stating is idempotent.
     mask |= AI_FLAGS;
 
-    // Serialize via the shared writer (see write_player_state above).
     XrrPlayerStateWire ws;
     ws.pos             = pos;
     ws.vel             = vel;
@@ -661,8 +649,8 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     ws.slot            = slot;
     ws.vtier           = vtier;
     ws.mstate          = mstate;
-    // ws.weapon_state / weapon_substate stay 0 here (steady-state never sets
-    // AI_WEAPON_STATE now, so write_player_state skips them) — only send_full's
+    // ws.weapon_state / weapon_substate stay 0: steady state never sets
+    // AI_WEAPON_STATE, so write_player_state skips them — only send_full's
     // join-seed absolute populates them.
     ws.phys_quat.x = ws.phys_quat.y = ws.phys_quat.z = 0.f; ws.phys_quat.w = 1.f;
     if (mask & PLAYER_PHYS)
@@ -716,14 +704,11 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
     XrrPlayerStateWire ws;
     ws.pos = actor->Position();
     // Same source as the tick sender (GetMovementSpeed = commanded acceleration,
-    // see the Path C comment there). send_full used to read GetCharacterVelocity
-    // here — a semantic divergence on the same wire field, fixed by sharing the
-    // sampler with the tick's convention.
+    // see the Path C comment there) — the wire field carries one meaning only.
     ws.vel = actor->GetMovementSpeed();
 
     ws.body_yaw = derive_body_yaw(actor);
 
-    // Get torso orientation from active camera
     CCameraBase* cam = actor->cam_Active();
     ws.torso_yaw   = cam ? cam->yaw : ws.body_yaw;
     ws.torso_pitch = cam ? cam->pitch : 0.f;
@@ -738,10 +723,9 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
     ws.vtier  = s_player_sync.vtier;
     ws.mstate = derive_player_mstate(actor);
 
-    // Weapon-state join-seed: steady-state no longer carries AI_WEAPON_STATE
-    // (moved to reliable WPN_STATE_EDGE), so a peer joining mid-reload needs the
-    // current GetState()+GetReloadState() as a one-shot, applied via
-    // apply_weapon_state — a non-reload state is a harmless no-op on the fresh avatar.
+    // Weapon-state join-seed: steady state carries no AI_WEAPON_STATE, so a peer
+    // joining mid-reload needs the current GetState()+GetReloadState() as a
+    // one-shot. A non-reload state is a harmless no-op on the fresh avatar.
     ws.weapon_state = ws.weapon_substate = 0;
     if (CWeapon* aw = smart_cast<CWeapon*>(actor->inventory().ActiveItem()))
     {
@@ -863,8 +847,8 @@ void xrr_player_sync_send_equipped(XrrNetManager* mgr,
 {
     if (!mgr || !mgr->is_session_active()) return;
     if (!g_pGameLevel) return;
-    // No resolvable actor (cutscene SetViewEntity) → skip the send entirely.
-    // Sending blanks here is what used to wipe the host's PeerDb gear.
+    // No resolvable actor (cutscene SetViewEntity) → skip the send entirely:
+    // blanks on this channel wipe the host's PeerDb gear.
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     if (!actor) return;
 
@@ -915,17 +899,16 @@ void xrr_player_sync_send_equipped(XrrNetManager* mgr,
     w.w_str(torch_sec.c_str());
     w.w_u32(actor->get_money());
     w.w_str(helmet_sec.c_str());
-    // Trailing field: the equipped item's own id. Readers that predate
-    // it fall back to section binding, so the field is additive.
+    // The equipped item's own id: the receiver activates BY ID (u16(-1) = none),
+    // which a section alone cannot express when two are alike.
     w.w_u16(weapon_item_id);
 
     mgr->send_up_or_fanout(XrrMsgType::PLAYER_EQUIPPED, w.buf);
 }
 
 // ── Per-tick equipment poll ───────────────────────────────────────────────────
-// Single C++ poller for everything PLAYER_EQUIPPED carries: visual, outfit
-// section, weapon section, active slot, and addon-state bitfield. Replaces the
-// former Lua actor_on_item_take/drop/to_slot/update hooks.
+// The single poller for everything PLAYER_EQUIPPED carries: visual, outfit
+// section, weapon section, active slot, and addon-state bitfield.
 
 void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
 {
@@ -952,7 +935,6 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
 
     auto& st = s_player_sync;
 
-    // Read current state.
     pcstr visual_pc = actor->cNameVisual().c_str();
     xr_string visual = visual_pc ? visual_pc : "";
 
@@ -1044,10 +1026,9 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     bool torch_changed      = (st.last_torch_on         != torch_on)
                            || (st.last_torch_sec        != torch_sec);
 
-    // gl_mode is deliberately NOT a send trigger: a pure GL toggle now rides the
-    // reliable WPN_STATE_EDGE (eSwitch), not a PLAYER_EQUIPPED resend — retired to
-    // avoid two channels for one event. It's still WRITTEN into every equip
-    // snapshot (join-seed + reconcile absolute); it just no longer triggers a send.
+    // gl_mode is deliberately NOT a send trigger — one event, one channel: a pure
+    // GL toggle rides the reliable WPN_STATE_EDGE (eSwitch). It is still written
+    // into every equip snapshot (join-seed + reconcile absolute).
     if (!st.equipped_force_send
         && !visual_changed && !outfit_changed && !helmet_changed && !weapon_changed
         && !slot_changed && !addon_changed && !detector_changed
@@ -1055,10 +1036,9 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
         return;
     st.equipped_force_send = false;
 
-    // send_equipped reads visual/armor live from the actor, so a light-only
-    // change (torch/addon/fire-mode/GL) carries the SAME worn gear as any
-    // other change — the old only_light_change ""/"" fast path wiped the
-    // host's PeerDb outfit on every torch toggle.
+    // send_equipped reads visual/armor live from the actor, so a light-only change
+    // (torch/addon/fire-mode/GL) carries the SAME worn gear as any other change.
+    // A blank-gear shortcut here wipes the host's PeerDb outfit.
     xrr_player_sync_send_equipped(mgr, weapon_sec.c_str(), slot,
                                   witem ? static_cast<u16>(witem->object().ID()) : u16(-1));
 
@@ -1075,9 +1055,9 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
 }
 
 // ── Inventory snapshot (peer → host) ────────────────────────────────────────
-// Recovery/rekey channel only, post delta-arch: fires once post-restore
-// (XrrPendingRestore flips inv_force_send) and on host's REQUEST_INVENTORY when
-// MUTATE for an unknown pid is detected. No heartbeat — ITEM_INTENT carries changes live.
+// Recovery / rekey channel only: fires once after a restore (XrrPendingRestore
+// flips inv_force_send) and on the host's REQUEST_INVENTORY when a MUTATE names
+// an unknown pid. No heartbeat — ITEM_INTENT carries changes live.
 
 static void send_inventory_snapshot(XrrNetManager* mgr)
 {

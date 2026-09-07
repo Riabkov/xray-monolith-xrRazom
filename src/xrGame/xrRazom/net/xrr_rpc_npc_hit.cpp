@@ -20,10 +20,9 @@
 #include "../../xrphysics/PhysicsShell.h"   // CPhysicsShell::applyHit — corpse-shot ragdoll shove
 
 // ── PEER_NPC_HIT host-side handler ───────────────────────────────────────────
-// Called from xrr_dispatch_alife_msg when the host receives a PEER_NPC_HIT from
-// a peer. Resolves the peer's proxy as the attacker, builds SHit, and calls
-// target->Hit() on the host's authoritative NPC so damage, wound state, and the
-// faction goodwill cascade (RELATION_REGISTRY::ATTACK) run on the host.
+// The peer's shot lands on the host's authoritative NPC with the peer's proxy as
+// the attacker, so damage, wound state and the faction goodwill cascade
+// (RELATION_REGISTRY::ATTACK) all run on the host.
 //
 // Wire layout (peer → host, reliable):
 //   u64  sender_netid   — peer's own Steam netid (resolves to proxy host_id)
@@ -56,10 +55,9 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     CEntityAlive* target = smart_cast<CEntityAlive*>(target_raw);
     if (!target) return;
 
-    // Corpse branch: the peer shot a dead body. The host owns the ragdoll, so we
-    // shove it here and let CORPSE_POSE stream the reaction back. Pure physics —
-    // no damage / goodwill / kill-credit (it's already dead). Keeps the live-NPC
-    // path below byte-for-byte unchanged.
+    // The peer shot a dead body. The host owns the ragdoll, so the shove happens
+    // here and CORPSE_POSE streams the reaction back — physics only, no damage,
+    // goodwill or kill credit.
     if (!target->g_Alive())
     {
         if (CPhysicsShell* shell = target->PPhysicsShell())
@@ -72,23 +70,19 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
         return;
     }
 
-    // Resolve attacker game object.
     CObject* attacker = Level().Objects.net_Find(static_cast<u16>(attacker_host_id));
     if (!attacker) return;
 
     SHit hit = wire.to_shit(attacker);
 
     // ── Per-attacker invulnerability ─────────────────────────────────────────────
-    // Vanilla invulnerability (`[logic] invulnerable = {!actor_true_enemy} true, false`)
-    // is per-LOCAL-actor: an important NPC is killable only by someone it considers a
-    // true enemy. The host's single m_invulnerable flag only encodes the HOST actor's
-    // relation. For a relayed PEER hit we judge against the PEER instead: if the target
-    // is invulnerable to the host but the proxy is the target's enemy (the peer provoked
-    // it — e.g. attacked its faction), open the engine gate for this one authoritative
-    // hit so the peer can provoke-and-kill independently of the host.
-    // target->is_relation_enemy(proxy) == `npc:relation(proxy) >= enemy`, the relation
-    // clause of actor_true_enemy (xr_conditions.script). Normal (non-protected) NPCs have
-    // invulnerable()==false and take the unconditional path.
+    // Vanilla `[logic] invulnerable = {!actor_true_enemy} true, false` is
+    // per-LOCAL-actor, and the host's single m_invulnerable flag encodes only the
+    // HOST actor's relation. A relayed hit is judged against the PEER instead, so
+    // a protected NPC the peer has provoked stays killable by that peer
+    // independently of the host. is_relation_enemy is the relation clause of
+    // actor_true_enemy (xr_conditions.script); ordinary NPCs are never invulnerable
+    // and skip all of it.
     CCustomMonster* mon_target  = smart_cast<CCustomMonster*>(target);
     CEntityAlive*   attacker_ea = smart_cast<CEntityAlive*>(attacker);
     const bool host_invuln    = mon_target && mon_target->invulnerable();
@@ -112,33 +106,14 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     if (bypass_gate && mon_target && target->g_Alive())
         mon_target->set_invulnerable_direct(true);
 
-    // Goodwill cascade fires inside CEntityAlive::Hit → RELATION_REGISTRY::Action(proxy, target, ATTACK).
-    // The cascade guard in relation_registry_actions.cpp now recognises proxy players.
-    //
-    // Rank/rep credit does NOT ride this handler. The ATTACK cascade grants rep
-    // per hit, and a lethal hit only flips g_Alive() here — KillEntity → Die →
-    // the KILL cascade (rank_kill_points) runs on the victim's NEXT update tick,
-    // outside any window this handler could measure. All of it lands on the
-    // PROXY over time, and the peer cannot self-credit any of it (its mirror hit
-    // path relays-and-returns, and CEntityAlive::Die skips the KILL cascade for
-    // a mirror) — so the periodic PEER_PROGRESS_DELTA tick forwards the proxy's
-    // rank/rep drift instead (forward_progress_delta, xrr_peer_report.cpp).
-    // The PDA kill COUNTERS are the peer's own: NPC_DIED carries the killer, so
-    // the vanilla death callbacks count a peer's kill on the peer, like solo.
+    // Rank and rep credit is not measurable here: the ATTACK cascade inside Hit
+    // and the later KILL cascade both land on the PROXY, the KILL one only on the
+    // victim's next update tick. The peer gets that drift through the periodic
+    // PEER_PROGRESS_DELTA tick (forward_progress_delta, xrr_peer_report.cpp).
 
-    // Sync resulting relation state to the owning peer (coalesced — this
-    // handler runs once per bullet under sustained fire).
+    // Coalesced — this handler runs once per bullet under sustained fire.
     xrr_request_relation_sync(static_cast<u16>(attacker_host_id));
 }
-
-// ── NPC_HIT_PEER peer-side handler ───────────────────────────────────────────
-// Called on the peer when the host relays a hit on the peer's player-dummy proxy.
-// Applies the hit to the local actor so the peer takes actual damage from NPCs.
-//
-// Wire layout (host → peer, reliable):
-//   u16  attacker_id        — host id of the attacking NPC (0 = none / non-NPC)
-//   XrrHitWire              — the hit itself, power as the original SHit carried
-//                             it (before invulnerability zeroing)
 
 // ── PEER_ACTOR_HIT handler (PvP) ──────────────────────────────────────────────
 // The shooter is always a peer, so the message always arrives at the host first.
@@ -172,8 +147,8 @@ void xrr_handle_peer_actor_hit(XrrReader& rd)
     // it only governs the sessions that machine hosts.
     if (mgr->is_host() && !xrr_friendly_fire()) return;
 
-    // Not aimed at us — forward to the victim peer. Without this the host's own
-    // actor ate every peer-on-peer bullet in a 3+-player session.
+    // Not aimed at us — forward to the victim peer, or the host's own actor takes
+    // every peer-on-peer bullet.
     if (mgr->is_host() && target_netid != mgr->get_my_snetid())
     {
         XrrWriter w;
@@ -256,6 +231,15 @@ static void xrr_apply_monster_hit_fx(CActor* actor, float power, const Fvector& 
     actor->lock_accel_for(u32(time_to_lock * 1000.f));
 }
 
+// ── NPC_HIT_PEER peer-side handler ───────────────────────────────────────────
+// The host relayed a hit on the peer's player-dummy proxy; applying it to the
+// local actor is what makes NPCs actually hurt a remote player.
+//
+// Wire layout (host → peer, reliable):
+//   u16  attacker_id        — host id of the attacking NPC (0 = none / non-NPC)
+//   XrrHitWire              — the hit itself, power as the original SHit carried
+//                             it (before invulnerability zeroing)
+
 void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
 {
     const u16   attacker_id      = rd.r_u16();   // 0 = no / non-NPC attacker
@@ -287,9 +271,9 @@ void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
 }
 
 // ── PEER_NPC_HIT send (peer side) ─────────────────────────────────────────────
-// Called from CAI_Stalker::Hit / CBaseMonster::Hit (mirror branch) BEFORE the
-// invulnerability gate. Guards ensure we only fire when running as a peer (non-host)
-// that just hit a mirror NPC with the local actor as the attacker.
+// From CAI_Stalker::Hit / CBaseMonster::Hit (mirror branch), ahead of the
+// inherited invulnerability gate: a mirror's own flag must not decide a hit the
+// host arbitrates against the peer.
 
 void xrr_send_peer_npc_hit(u16 target_client_id, const SHit& hit)
 {
@@ -317,11 +301,8 @@ void xrr_send_peer_npc_hit(u16 target_client_id, const SHit& hit)
 }
 
 // ── PEER_ACTOR_HIT send (peer side, PvP) ──────────────────────────────────────
-// Called from CXrrPeerAvatar::Hit alongside xrr_send_peer_npc_hit. Mirror function
-// for player-dummy targets: when the peer's local actor lands a hit on another
-// player's avatar on the peer's machine, relays the hit up to the host, which
-// gates it on the session FF rule and then applies it to its own actor or
-// forwards it to the victim peer. Reported unconditionally — the host decides.
+// From CXrrPeerAvatar::Hit, the player-dummy counterpart of the above. Reported
+// unconditionally: the friendly-fire rule is the host's to apply.
 
 void xrr_send_peer_actor_hit(u16 target_client_id, const SHit& hit)
 {
@@ -337,10 +318,9 @@ void xrr_send_peer_actor_hit(u16 target_client_id, const SHit& hit)
     CObject* local_actor = Level().CurrentEntity();
     if (!local_actor || hit.who != local_actor) return;
 
-    // Which player owns this avatar. The host routes on this: without it every
-    // peer-on-peer hit landed on the host's actor. netid_to_client is the only
-    // peer-side owner map (XrrPlayerManager::peers() is host-only) and holds at
-    // most MaxPlayers entries, so the scan is trivial.
+    // Which player owns this avatar — the host routes the hit on it. Reverse scan
+    // because netid_to_client is the only peer-side owner map (XrrPlayerManager::
+    // peers() is host-only); it holds at most MaxPlayers entries.
     u64 target_netid = 0;
     for (const auto& kv : mgr->dummies().netid_to_client())
         if (kv.second == target_client_id) { target_netid = kv.first; break; }
@@ -355,8 +335,8 @@ void xrr_send_peer_actor_hit(u16 target_client_id, const SHit& hit)
 }
 
 // ── NPC_HIT_PEER send (host side) ─────────────────────────────────────────────
-// Called from CCustomMonster::Hit before the invulnerability gate. Guards ensure
-// we only fire on the host when an NPC hit lands on a player-dummy proxy.
+// From CXrrPeerAvatar::Hit, which swallows the hit without an inherited call:
+// damage on a proxy is meaningless, the player it stands for takes it instead.
 
 void xrr_relay_npc_hit_to_peer(u16 target_local_id, const SHit& hit)
 {
@@ -385,12 +365,9 @@ void xrr_relay_npc_hit_to_peer(u16 target_local_id, const SHit& hit)
     const u32 proxy_host_id    = static_cast<u32>(target_local_id);
     const u32 attacker_host_id = hit.who ? static_cast<u32>(hit.who->ID()) : 0u;
 
-    // [rel-dbg] an NPC shooting a proxy is the symptom under investigation — log
-    // the attitude the attacker holds toward it (throttled per pair inside).
     if (attacker_host_id != 0)
         xrr_debug_log_npc_attitude(static_cast<u16>(attacker_host_id), target_local_id);
 
-    // No-op if the proxy is not a registered dummy.
     const u64 peer_netid = mgr->dummies().peer_netid(proxy_host_id);
     if (peer_netid == 0) return;
 

@@ -6,7 +6,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_hit_wire.h"   // XrrHitWire — the one SHit wire shape
+#include "../core/xrr_hit_wire.h"  // XrrHitWire
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
 #include "GameObject.h"

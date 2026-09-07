@@ -4,14 +4,12 @@
 
   GAMMA Psy rework (arszi_psy) after a rescue.
 
-  arszi_psy calls set_health_ex(0) once per in-game second while its own
-  psy health is at or below 0.001, and has no death reset at all — in single
-  player a psy death always ends in a reload. Psy health has no lower clamp
-  (the damage balancer and the northern psy fields subtract raw), regenerates
-  at 0.0005 per in-game second, and persists through m_data, so a rescued
-  player is re-downed on the next second and the lock survives a reload.
-  The engine's own psy health is not involved: arszi never reads it and this
-  engine no longer kills on it.
+  arszi_psy calls set_health_ex(0) once per in-game second while its own psy
+  health is at or below 0.001, and has no reset for it anywhere — in single
+  player that state only ever ends the run. So without a floor here a rescued
+  player is re-downed the next second, and m_data persistence carries the lock
+  through a reload as well. That psy health is the mod's own bookkeeping, with
+  no lower clamp; the engine's psy health is a different value arszi never reads.
 
   There is no consumable to mirror, so the revive lifts psy to the same
   fraction the HP revive floor uses: up, still under heavy psy effects, and

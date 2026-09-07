@@ -21,7 +21,7 @@
 #include <steam/isteamnetworkingsockets.h>
 #include <unordered_set>
 
-// ── Tunables (docs/plans/xrr_wounded_rescue.md §3; MCM sliders are Stage-4) ──
+// ── Tunables (docs/plans/xrr_wounded_rescue.md §3) ───────────────────────────
 
 namespace
 {
@@ -206,9 +206,9 @@ void enter_wounded(CActor* actor, u8 cause)
     Msg("[xrRazom][wounded] ENTER cause=%u hp=%.3f", cause, actor->conditions().GetHealth());
 }
 
-// medkit_sect: the rescuer's consumed medkit on a RESCUED exit, "" otherwise —
-// Lua re-fires the revive with it so mod patches can apply what the medkit
-// owes their own health model (the engine influence is applied here already).
+// medkit_sect: the rescuer's consumed medkit on a RESCUED exit, "" otherwise.
+// Its engine influence is applied by the caller; the section rides on to Lua so
+// mod patches can pay what it owes their own health model.
 void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "")
 {
     if (!s_wounded) return;

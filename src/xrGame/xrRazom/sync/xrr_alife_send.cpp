@@ -215,8 +215,7 @@ void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr sec
     w.w_u16(static_cast<u16>(host_id));
     w.w_str(section);
     w.w_u8(slot);
-    // NPC_EDGE_BATCH (audit item 11): coalesced with MONSTER_CONTROL_EDGE /
-    // STALKER_PLANNER_EDGE instead of its own per-change reliable send.
+    // Coalesced into the NPC edge batch, not a reliable send per weapon change.
     mgr->ai_broadcast().queue_edge(XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, w.buf);
 }
 
@@ -292,8 +291,7 @@ void xrr_on_npc_prop_attach(u16 owner_id, pcstr section, bool attached)
 }
 
 // ── Engine bridge: object came online ─────────────────────────────────────────
-// Replaces RegisterScriptCallback("game_object_on_net_spawn", on_entity_net_spawn)
-// from xrr_net_server.script. Three filtering paths:
+// Three filtering paths:
 //   1. queued proxy weapon → equip via ensure_mirror_weapon, do not broadcast
 //   2. peer-proxy stalker  → already known to the peer, do not broadcast
 //   3. real NPC / monster  → broadcast ALIFE_ENTITY_ONLINE so peers mirror
@@ -343,14 +341,11 @@ void xrr_on_object_net_spawn(CGameObject* obj)
 
     if (!mgr->is_host()) return;
 
-    // Player-dummy proxy came online on host — handled BEFORE the CActor bail
-    // and the CCustomMonster routing below: the dummy is CActor-derived
-    // (CXrrPeerAvatar), which the actor check would
-    // silently drop (peers would never spawn the avatar's mirror) and the
-    // non-monster branch would misroute into the world-item channels.
-    // Broadcast ALIFE_ENTITY_ONLINE with PLANNER_PLAYER_DUMMY + owner_netid so
-    // each peer spawns a mirror keyed to the correct peer. The receiving peer
-    // skips entries whose owner_netid matches its own snetid (self-mirror guard).
+    // Player-dummy proxy — BEFORE the CActor bail and the monster routing below,
+    // because the dummy is CActor-derived (CXrrPeerAvatar): the actor check would
+    // drop it and the non-monster branch would misroute it into the world-item
+    // channels. planner_state 254 + owner_netid key the mirror to its peer; the
+    // owning peer skips its own entry.
     {
         const u16 dummy_id = obj->ID();
         const bool is_dummy =
@@ -425,8 +420,7 @@ void xrr_on_object_net_spawn(CGameObject* obj)
     // Host: world treasure stashes (inventory boxes) generate their loot lazily
     // on open, which races a peer's first CONTAINER_OPEN. Queue the box when it
     // comes online so loot is pre-generated (drained next tick — never spawn
-    // children inside net_Spawn) before anyone asks. Additive: the box still flows
-    // through the world-item / world-object channels below unchanged.
+    // children inside net_Spawn) before anyone asks.
     if (smart_cast<CInventoryBox*>(obj))
         xrr_mark_box_pending_loot(obj->ID());
 
@@ -440,13 +434,10 @@ void xrr_on_object_net_spawn(CGameObject* obj)
 
     const u16 host_id = obj->ID();
 
-    // Register host-local NPCs (stalkers + monsters) into the AI broadcast
-    // scan registry.  Replaces the per-tick Level().Objects walk in
-    // XrrAiBroadcast::on_host_tick — pruning is paired in xrr_on_entity_die's
-    // prune_entity call.
+    // Into the AI broadcast scan registry; paired with the prune_entity calls on
+    // the death, offline and release edges.
     mgr->ai_broadcast().add_alive_npc(static_cast<u32>(host_id));
 
-    // Regular NPC — collect data and broadcast.
     const Fvector& pos = mon->Position();
     u32 lvid = mon->ai_location().level_vertex_id();
     u16 gvid = mon->ai_location().game_vertex_id();
@@ -544,14 +535,6 @@ void xrr_on_alife_npc_offline(u16 id)
     // Offline the mirror on every peer (host-authoritative offline — see header note).
     send_entity_offline(mgr, static_cast<u32>(id));
 }
-
-// ── Engine bridge: a-life entity truly released (host) ───────────────────────
-// From CALifeSimulatorBase::release — the REAL teardown, distinct from offline
-// above, which keeps the entity. Creatures only, so item / physics /
-// world-object releases keep their own channels. ENTITY_RELEASED has each peer
-// drop the mirror's record and GE_DESTROY it, and doubles as the invalidation
-// edge for everything queued against the id, riding the ordered stream ahead of
-// any re-mint. `se` rather than the id, so the creature test works offline.
 
 // ── STATIC_RELEASED: session-scoped list + broadcast ─────────────────────────
 // Generic statics — non-creature spawn-registry objects (boxes, campfires,
@@ -697,11 +680,10 @@ void xrr_apply_static_live_set(const u8* bits, u32 bit_count, const char* site)
         CSE_Abstract* g = alife->objects().object(id, true);
         if (!g) continue;
 
-        // XRR_DIAG (box-2011 CTD): an ONLINE ghost's GE_DESTROY frees the id
-        // synchronously server-side but destroys the client object only when
-        // the broadcast drains a frame later — the queued destroy can land on
-        // whatever adopted the id in the meantime (watch for container items
-        // vanishing between the join sweep and the first box open).
+        // XRR_DIAG: an ONLINE ghost's GE_DESTROY frees the id synchronously
+        // server-side but destroys the client object only when the broadcast
+        // drains a frame later, so the queued destroy can land on whatever
+        // adopted the id in the meantime.
         const bool live = (g_pGameLevel && Level().Objects.net_Find(id) != nullptr);
         if (live)
         {
@@ -712,7 +694,6 @@ void xrr_apply_static_live_set(const u8* bits, u32 bit_count, const char* site)
         }
         else if (released - online_released < 8)
         {
-            // Log a few offline ones too, for composition alongside the online ones above.
             Msg("[xrRazom][idspace]   ghost offline: id=%u spawn_id=%d %s parent=%u",
                 u32(id), int(g->m_tSpawnID), g->s_name.c_str(), u32(g->ID_Parent));
         }
@@ -822,8 +803,8 @@ void xrr_peer_apply_static_live_set()
     const u32 bit_count = s_static_live_stash_bits;
     s_static_live_stash_bits = 0;
 
-    // ~985 releases each fire the Lua server_object_on_unregister chain inside
-    // the load screen — keep the cost visible.
+    // Hundreds of releases, each firing the Lua server_object_on_unregister chain
+    // inside the load screen — keep the cost visible.
     CTimer t;
     t.Start();
     xrr_apply_static_live_set(bits.data(), bit_count, "world-create");
@@ -880,6 +861,12 @@ void xrr_handle_static_released(XrrReader& rd)
         Msg("[xrRazom][idspace] STATIC_RELEASED: %u/%u applied", applied, count);
 }
 
+// ── Engine bridge: a-life entity truly released (host) ───────────────────────
+// From CALifeSimulatorBase::release — the REAL teardown, distinct from the
+// offline edge, which keeps the entity. ENTITY_RELEASED has each peer drop the
+// mirror's record and GE_DESTROY it, and doubles as the invalidation edge for
+// everything queued against the id, riding the ordered stream ahead of any
+// re-mint. Takes `se` rather than the id so the creature test works offline.
 void xrr_on_alife_entity_release(class CSE_Abstract* se)
 {
     if (!se) return;
@@ -917,9 +904,8 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
 }
 
 // ── Engine bridge: entity died ────────────────────────────────────────────────
-// Replaces RegisterScriptCallback("npc_on_death_callback", on_npc_death) from
-// xrr_net_server.script. Fires for every CEntityAlive::Die — actor death is
-// excluded so vanilla single-player flow is untouched.
+// Fires for every CEntityAlive::Die; actors take the player-death path only,
+// leaving the NPC broadcast below to NPCs.
 
 void xrr_on_entity_die(CGameObject* victim, CGameObject* killer)
 {
@@ -971,11 +957,9 @@ void xrr_on_entity_die(CGameObject* victim, CGameObject* killer)
         return;
     }
 
-    // Peer side: if a mirror NPC died locally (anomaly, friendly fire, etc.),
-    // notify the host so it kills the authoritative copy. Replaces the Lua
-    // on_mirrored_npc_death callback — all calls here are C++ (no Lua trip).
-    // Echo prevention: when NPC_DIED arrives from host, its handler calls
-    // move_to_dead() before Die(), so is_mirror() returns false here.
+    // Peer side: a mirror NPC that died locally (anomaly, friendly fire, ...) —
+    // tell the host to kill the authoritative copy. No echo: a host-driven death
+    // calls move_to_dead() before Die(), so is_mirror() is already false here.
     if (!mgr->mirrors().is_mirror(victim->ID())) return;
     if (mgr->dummies().is_dummy_local(victim->ID())) return;   // avatar death is PLAYER_DIED
     send_peer_npc_killed(mgr, victim->ID());

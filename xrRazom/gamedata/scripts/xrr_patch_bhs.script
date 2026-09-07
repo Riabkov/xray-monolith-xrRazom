@@ -4,18 +4,16 @@
 
   Body Health System (zzz_player_injuries) after a rescue.
 
-  BHS writes actor health = -1 from actor_on_update for as long as the head or
-  torso part sits at 0, and restores the parts only in actor_on_before_death.
-  A rescue replaces death with the downed state, so that reset never runs and
-  the revived player is re-downed on the next tick; part HP is actor pstor, so
-  the lock survives a reload as well. The rescue medkit's engine influence is
-  applied by C++, but BHS heals parts from actor_on_item_use, which the rescued
-  machine never sees — so the medkit's part profile is applied here, on top of
-  a permanent floor for the two lethal parts.
+  BHS writes actor health = -1 from actor_on_update while the head or torso
+  part sits at 0, and restores those parts only in actor_on_before_death. A
+  rescue is not a death, so without a floor here the revived player is re-downed
+  on the next tick — and part HP is actor pstor, so that lock survives a reload.
 
-  The floor is permanent and the medkit heal is timed on purpose: BHS decays a
-  medkit's part HP back to the base over its timeregen, and a base of 0 would
-  re-arm the lethal write minutes after the rescue with no hit to explain it.
+  The rescue medkit is applied here too: BHS heals parts from actor_on_item_use,
+  which never fires on the rescued machine (C++ applies the engine influence).
+  The floor is permanent while the medkit heal is timed on purpose — BHS decays
+  a medkit's part HP back to the base over its timeregen, and a base of 0 would
+  re-arm the lethal write minutes later with no hit to explain it.
 ]]
 
 local PARTS = { "head", "torso", "leftarm", "rightarm", "leftleg", "rightleg" }

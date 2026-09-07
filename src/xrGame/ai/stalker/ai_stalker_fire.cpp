@@ -267,19 +267,13 @@ void CAI_Stalker::g_WeaponBones(int& L, int& R1, int& R2)
 void CAI_Stalker::Hit(SHit* pHDS)
 {
 	// xrRazom: mirror NPC — relay the peer's hit to the host BEFORE any local
-	// processing or the inherited CCustomMonster::Hit invulnerability gate, then bail.
-	// The host owns authoritative damage (incl. bone-armor scaling) and the faction
-	// cascade. The relay used to live in CEntityAlive::Hit, *behind* CCustomMonster::Hit's
-	// invulnerable() short-circuit, so a mirror whose flag was stale-invulnerable
-	// (host-authoritative AI_INVULN edge not yet/ever delivered) silently swallowed the
-	// peer's shots — the "blood particles but no damage" symptom. Monsters already do
-	// this in CBaseMonster::Hit; this makes stalkers symmetric.
-	// xrRazom: mirror corpses (dead mirror NPCs) also relay — the peer shot a dead
-	// body, so the host shoves its authoritative ragdoll and CORPSE_POSE streams the
-	// reaction back. xrr_is_mirror_npc is false for a corpse, hence the extra test.
-	// (No xrr_is_player_dummy exclusion needed: CAI_Stalker::Hit is never reached
-	// by a player dummy — the only remaining dummy class, CXrrPeerAvatar, is
-	// CActorMP-derived and has its own Hit override on a disjoint hierarchy.)
+	// processing and before the inherited CCustomMonster::Hit invulnerability gate,
+	// then bail. The host owns authoritative damage (incl. bone-armor scaling) and
+	// the faction cascade, and a mirror's own invulnerable() flag can be stale (its
+	// AI_INVULN edge may never have arrived), so it must not swallow the relay.
+	// Mirror corpses relay too — the peer shot a dead body, so the host shoves its
+	// authoritative ragdoll and CORPSE_POSE streams the reaction back;
+	// xrr_is_mirror_npc is false for a corpse, hence the extra test.
 	if (xrr_is_mirror_npc(ID()) || xrr_is_mirror_corpse(ID()))
 	{
 		xrr_send_peer_npc_hit(ID(), *pHDS);

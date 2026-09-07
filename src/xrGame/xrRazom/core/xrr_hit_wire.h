@@ -3,12 +3,9 @@
 // packet form carries beyond routing. Who hit whom is routing and stays with
 // the message. p_in_bone_space is wound placement, not damage, and stays zero.
 //
-// weaponID is not decoration: scripts on the receiving machine resolve it —
-// GAMMA's damage balancer reads the ammo off it and returns before its own
-// pipeline (and Body Health System) when the lookup fails, so a bullet used
-// to take main health only while a knife did not. The avatar / mirror NPC
-// holds its weapon as a real object under the same shared id on the other
-// side, so level.object_by_id resolves it there.
+// weaponID rides along because receiving-side scripts resolve it and give up
+// on the hit when the lookup fails (GAMMA's damage balancer reads the ammo off
+// it). Ids are shared, so the attacker's weapon object resolves there too.
 #include "xrr_buf.h"
 #include "alife_space.h"   // ALife::EHitType — Hit.h assumes it is already visible
 #include "Hit.h"
