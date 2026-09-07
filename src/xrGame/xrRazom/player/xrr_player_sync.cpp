@@ -512,6 +512,19 @@ static void write_player_state(XrrWriter& w, u64 snetid, u16 mask, const XrrPlay
 
 // ── Main tick: read actor state and send PLAYER_STATE ──────────────────────────
 
+// Once per life: last_alive is set by the tick that announced the actor alive
+// and cleared here, so a Die() before any tick (join-into-death's kill seam
+// orders itself behind that flag) or a repeated Die() sends nothing.
+void xrr_player_sync_on_local_death(XrrNetManager* mgr)
+{
+    auto& st = s_player_sync;
+    if (!mgr || !mgr->is_session_active() || !st.last_alive) return;
+    st.last_alive = false;
+    XrrWriter w;
+    w.w_u64(mgr->get_my_snetid());
+    mgr->send_up_or_fanout(XrrMsgType::PLAYER_DIED, w.buf);
+}
+
 void xrr_player_sync_tick(XrrNetManager* mgr)
 {
     if (!mgr) return;
@@ -546,20 +559,17 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     // Get local actor. Actor(), NOT CurrentViewEntity(): a script SetViewEntity
     // (cutscene camera) nulls the cast and used to fire a spurious reliable
     // PLAYER_DIED (no revive counterpart) while also freezing the state stream.
+    // Dead means Die() ran (AlreadyDie), never a health sample: a script can
+    // write health below zero for one frame — GAMMA applies every hit as an
+    // absolute set_health_ex from the before-hit callback — before the wounded
+    // seam restores it at the next condition update, and this tick runs in
+    // between. The avatar clamps streamed health above zero, so the frames
+    // before Die() carry nothing that kills.
     CActor* actor = Actor();
-    bool is_alive = actor && actor->g_Alive();
-
-    if (!is_alive)
+    if (!actor || actor->AlreadyDie())
     {
-        // Detect alive→dead transition: send PLAYER_DIED once so remote clients
-        // call Die() on the proxy and play the ragdoll animation.
-        if (st.last_alive)
-        {
-            st.last_alive = false;
-            XrrWriter w;
-            w.w_u64(mgr->get_my_snetid());
-            mgr->send_up_or_fanout(XrrMsgType::PLAYER_DIED, w.buf);
-        }
+        // The stream freezes here; PLAYER_DIED itself rides the Die() event
+        // (xrr_player_sync_on_local_death).
         st.afk_ms = 0;
         st.push_targets.clear();
         return;

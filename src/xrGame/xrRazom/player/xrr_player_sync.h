@@ -132,6 +132,9 @@ bool xrr_resolve_avatar_weapon_view(CActor* actor, xr_string& weapon_sec, u8& sl
 // Per-tick send: read local actor state, send PLAYER_STATE delta if changed.
 void xrr_player_sync_tick(XrrNetManager* mgr);
 
+// The local actor's Die() event (entity-die bridge): the one PLAYER_DIED send.
+void xrr_player_sync_on_local_death(XrrNetManager* mgr);
+
 // Per-tick poll: detect any equipment change on the local actor (outfit swap,
 // weapon section/slot change, same-weapon addon attach/detach) and send
 // PLAYER_EQUIPPED. Replaces the former Lua actor_on_item_take/drop/to_slot/update

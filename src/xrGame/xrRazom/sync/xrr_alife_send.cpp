@@ -15,6 +15,7 @@
 #include "xrr_entity_release.h"    // xrr_release_entity (STATIC_RELEASED peer apply)
 #include "xrr_relation_sync.h"     // xrr_send_npc_goodwill_on_online (crosshair parity)
 #include "xrr_wounded.h"           // wounded cleanup on local-actor death
+#include "../player/xrr_player_sync.h"  // xrr_player_sync_on_local_death (PLAYER_DIED)
 #include "xrr_npc_lock.h"          // xrr_npc_flags_get/_forget (NPC_FLAGS)
 #include "xrr_zone_state_sync.h"   // ZONE_STATE cache: spawn apply + release purge
 #include "Level.h"
@@ -926,7 +927,13 @@ void xrr_on_entity_die(CGameObject* victim, CGameObject* killer)
     // Wounded co-op cleanup for the LOCAL actor's real death (self-gating:
     // no-op unless the victim is the wounded local player).
     xrr_wounded_notify_death(victim);
-    if (smart_cast<CActor*>(victim)) return;
+    if (smart_cast<CActor*>(victim))
+    {
+        // Avatars are CActor too; only the local player's death goes out.
+        if (victim == static_cast<CGameObject*>(g_actor))
+            xrr_player_sync_on_local_death(XrrNetManager::get());
+        return;
+    }
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active()) return;
