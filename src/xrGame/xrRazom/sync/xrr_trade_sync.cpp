@@ -12,7 +12,6 @@
 #include "../../xrEngine/xr_object_list.h"
 #include "Inventory_item.h"
 #include "InventoryOwner.h"
-#include "Inventory.h"
 #include "GameObject.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
@@ -27,7 +26,6 @@
 #include "xrr_mirror_map.h"          // adopt-by-id + fallback record
 #include "xrr_entity_release.h"      // xrr_server_entity (non-alife bolt resolve)
 #include "xrServer_Objects_ALife.h"  // CSE_Abstract::ID_Parent
-#include <algorithm>
 #include <unordered_map>
 
 // ── Open-pending flag ───────────────────────────────────────────────────────

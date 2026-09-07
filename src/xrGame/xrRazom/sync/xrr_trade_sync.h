@@ -5,7 +5,6 @@
 
 struct XrrReader;
 struct XrrItemSnapshot;
-class  CInventoryOwner;
 
 // ── Outbound sends (peer → host) ────────────────────────────────────────────
 

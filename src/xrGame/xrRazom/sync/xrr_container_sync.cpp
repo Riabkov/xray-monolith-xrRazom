@@ -1124,11 +1124,12 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
     // client spawn is still in flight (async-destroy-reselection CTD class); it
     // self-heals on the next reconcile once it has materialized.
     // Npc: only RUCK ids are releasable, and the release is the same one Box and
-    // Corpse use — no hand-rolled detach. Process_event_destroy clears the CSE
-    // ID_Parent inline (so the next census cannot re-select the item) and packs
-    // GE_OWNERSHIP_REJECT ahead of GE_DESTROY, so the engine's own DropItem —
-    // slots, m_all, and OnItemDrop's best-item cache clear — always runs before
-    // the object is freed.
+    // Corpse use — no hand-rolled detach. With the CSE parentage intact,
+    // Process_event_destroy rejects the item from its holder ahead of the
+    // destroy (see xrr_release_entity and xrServer_process_event_destroy.cpp),
+    // so the next census cannot re-select it and the engine's own DropItem runs
+    // before the object is freed. A failed reject packs GE_DESTROY alone and the
+    // client refuses it on H_Parent (GameObject.cpp), leaking the item.
     for (u16 id : peer_ids)
     {
         if (matched_peer.count(id)) continue;

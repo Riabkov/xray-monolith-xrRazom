@@ -197,6 +197,9 @@ void CAI_Trader::OnEvent(NET_Packet& P, u16 type)
 		{
 			P.r_u16(id);
 			Obj = Level().Objects.net_Find(id);
+			// xrRazom: a reject for an object already gone is a no-op, as in
+			// CAI_Stalker::OnEvent; vanilla derefs it.
+			if (!Obj) break;
 			bool just_before_destroy = !P.r_eof() && P.r_u8();
 			bool dont_create_shell = (type == GE_TRADE_SELL) || just_before_destroy;
 
