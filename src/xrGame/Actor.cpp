@@ -684,6 +684,13 @@ void CActor::Hit(SHit* pHDS)
 			{
 				CScriptHit tLuaHit(&HDS);
 
+				// xrRazom: wounded co-op — a hit reached the local player. Must
+				// be ahead of the callback: a mod that applies the damage itself
+				// as an absolute set_health_ex leaves no staged delta to scale,
+				// and several of them veto the engine hit right below, so this
+				// is the last point every hit is still visible.
+				xrr_wounded_note_hit(this);
+
 				::luabind::functor<bool> funct;
 				if (ai().script_engine().functor("_G.CActor__BeforeHitCallback", funct))
 				{

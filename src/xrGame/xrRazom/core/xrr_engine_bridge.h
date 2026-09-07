@@ -1229,6 +1229,13 @@ void xrr_wounded_on_condition_update(CActor* actor, float prev_health, float new
 // m_fHealthHitPart) while the local player is wounded. No-op otherwise.
 void xrr_wounded_scale_staged_hit(CActor* actor, float delta_before, float& delta_staged);
 
+// A hit reached the local player. Sits in CActor::Hit at the before-hit script
+// callback — the last point EVERY hit is still visible, since a mod may veto
+// the engine hit there and never reach ConditionHit above. It exists so
+// xrr_wounded_on_external_health can tell a script's damage write apart from a
+// script's lethal latch: both are absolute writes, only one has a hit behind it.
+void xrr_wounded_note_hit(CActor* actor);
+
 // Bleeding rate for CEntityCondition::UpdateHealth — the wounded player's bleed
 // ticks at the same reduced scale as hits AND is capped so the downed HP budget
 // always covers the rescue window. `bleeding_speed` is this tick's health cost,

@@ -54,6 +54,11 @@ bool s_weapons_blocked = false;
 // defending — nothing recorded yet, or already past dead.
 float s_pipeline_hp = -1.f;
 
+// A hit landed since the last condition tick, so the next external health drop
+// is damage rather than a lethal latch. Set by xrr_wounded_note_hit and spent
+// by the tick whether or not a drop followed — one tick of credit, no carry.
+bool s_hit_credit = false;
+
 // Every currently wounded player by session netid. Self is owned by
 // enter/exit_wounded; everyone else by xrr_wounded_observe off the PLAYER_STATE
 // stream. Drives the party-HUD marker and rescue targeting — NOT the crawl,
@@ -404,6 +409,7 @@ void xrr_wounded_on_local_actor_spawn()
     s_hud = {};
     s_weapons_blocked = false;   // fresh inventory, nothing of ours blocked in it
     s_pipeline_hp = -1.f;        // the loaded HP is nobody's drop
+    s_hit_credit  = false;       // and nothing hit the actor being replaced
     // Remote flags describe avatars of the world being replaced. No re-seed
     // needed: every other player's PLAYER_STATE refills this within a tick or
     // two of the stream resuming.
@@ -598,9 +604,17 @@ void xrr_wounded_rescue_key_up()
 
 // ── Engine-bridge seams (declared in xrr_engine_bridge.h) ────────────────────
 
+void xrr_wounded_note_hit(CActor* actor)
+{
+    if (actor == g_actor) s_hit_credit = true;
+}
+
 void xrr_wounded_on_external_health(CActor* actor)
 {
     if (!actor || actor != g_actor) return;   // the LOCAL player only, never avatars
+
+    const bool from_hit = s_hit_credit;
+    s_hit_credit = false;
 
     CActorCondition& cond = actor->conditions();
     const float hp         = cond.GetHealth();
@@ -613,11 +627,20 @@ void xrr_wounded_on_external_health(CActor* actor)
     if (s_wounded)
     {
         // The downed HP budget IS the rescue window — the reason the bleed is
-        // rate-capped and not merely scaled. An external write carries no dt to
-        // cap it against and would spend the whole budget in one tick, so the
-        // bleed clock keeps sole ownership of it.
-        cond.SetHealth(sanctioned);
-        s_pipeline_hp = sanctioned;
+        // rate-capped and not merely scaled. A lethal latch (a mod re-asserting
+        // health = -1 or 0 every tick while its own state says dead) carries no
+        // dt to cap against and would spend the whole budget in one tick, so it
+        // is refused outright and the bleed clock keeps ownership.
+        //
+        // A drop with a hit behind it is damage, and refusing that made a downed
+        // player unkillable under any mod that applies hits as an absolute write
+        // instead of a staged delta. Charge it at the rate the staged path uses,
+        // so shooting a downed player still finishes them.
+        const float landed = from_hit
+            ? _max(sanctioned - (sanctioned - hp) * XRR_WND_DMG_SCALE, 0.f)
+            : sanctioned;
+        cond.SetHealth(landed);
+        s_pipeline_hp = landed;
         return;
     }
 
