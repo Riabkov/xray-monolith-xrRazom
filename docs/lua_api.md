@@ -388,6 +388,8 @@ avatar need the *peer's* synced posture, not the host actor's.
 | `RescueKeyDown()` | — | `bool` | Rescue key currently held (poll from a key callback). |
 | `RescueKeyUp()` | — | — | Notify release. |
 
+The rescued machine fires the `xrr_on_actor_revived` script callback — args `(reason, medkit_section)`, reason 0 = rescued by a teammate (section = the medkit the rescuer spent; its engine influence is already applied), 1 = self-recovery (section `""`) — once the local player is back up inside the session. A mod that keeps its own lethal health state and resets it only on vanilla death gets its reset there (`xrr_patch_bhs`, `xrr_patch_arszi_psy`); a session-gate exit fires nothing, since vanilla rules apply again.
+
 ### Disguise
 
 The suspicion evaluator itself is C++ and host-authoritative. Lua's job is to

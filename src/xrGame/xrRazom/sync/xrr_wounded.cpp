@@ -108,6 +108,12 @@ void lua_notify_s(const char* fn, pcstr a)
     if (ai().script_engine().functor(fn, f)) f(a);
 }
 
+void lua_notify_is(const char* fn, int a, pcstr b)
+{
+    ::luabind::functor<void> f;
+    if (ai().script_engine().functor(fn, f)) f(a, b);
+}
+
 void lua_notify_ss(const char* fn, pcstr a, pcstr b, int c)
 {
     ::luabind::functor<void> f;
@@ -200,7 +206,10 @@ void enter_wounded(CActor* actor, u8 cause)
     Msg("[xrRazom][wounded] ENTER cause=%u hp=%.3f", cause, actor->conditions().GetHealth());
 }
 
-void exit_wounded(CActor* actor, u8 reason, u64 rescuer)
+// medkit_sect: the rescuer's consumed medkit on a RESCUED exit, "" otherwise —
+// Lua re-fires the revive with it so mod patches can apply what the medkit
+// owes their own health model (the engine influence is applied here already).
+void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "")
 {
     if (!s_wounded) return;
     s_wounded = false;
@@ -223,7 +232,7 @@ void exit_wounded(CActor* actor, u8 reason, u64 rescuer)
         s_wounded_netids.erase(me);
         send_edge(XRR_WND_EXIT, me, reason, rescuer);
     }
-    lua_notify_i("xrr_wounded.on_wounded_exit", reason);
+    lua_notify_is("xrr_wounded.on_wounded_exit", reason, medkit_sect ? medkit_sect : "");
     Msg("[xrRazom][wounded] EXIT reason=%u", reason);
 }
 
@@ -271,7 +280,7 @@ void owner_handle_rescue_request(XrrNetManager* mgr, u64 rescuer, pcstr medkit_s
     // down would eat the revive HP back before they are on their feet.
     cond.ClearWounds();
     apply_medkit_profile(medkit_sect);
-    exit_wounded(g_actor, XRR_WREASON_RESCUED, rescuer);
+    exit_wounded(g_actor, XRR_WREASON_RESCUED, rescuer, medkit_sect);
 }
 
 // Rescuer-side: the medkit is consumed only on a granted result (no double

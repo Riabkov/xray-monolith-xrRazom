@@ -57,6 +57,13 @@ local function on_before_key_release(dik, bind, dis, flags)
     end
 end
 
+-- The local player is back on their feet inside the session — args
+-- (reason, medkit_section): reason 0 = rescued by a teammate (section = the
+-- medkit the rescuer spent; its engine influence is already applied), 1 =
+-- self-recovery (section ""). Mods that keep their own lethal health state and
+-- reset it only on vanilla death register here: a rescue never dies.
+AddScriptCallback("xrr_on_actor_revived")
+
 -- ── DLL callbacks (no Lua caller: the engine calls these by name) ────────────
 
 -- Local player went down: close anything the input blocks would strand open.
@@ -68,7 +75,12 @@ function on_wounded_enter(cause)
     end
 end
 
-function on_wounded_exit(reason)
+-- reason: 0 rescued, 1 self-recovered, 2 died, 3 session gate (out of session,
+-- vanilla rules again — no revive).
+function on_wounded_exit(reason, medkit_section)
+    if reason == 0 or reason == 1 then
+        SendScriptCallback("xrr_on_actor_revived", reason, medkit_section or "")
+    end
 end
 
 function on_peer_wounded(nick)

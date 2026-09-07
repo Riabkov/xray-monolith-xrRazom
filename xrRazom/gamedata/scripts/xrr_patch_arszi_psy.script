@@ -1,0 +1,34 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  GAMMA Psy rework (arszi_psy) after a rescue.
+
+  arszi_psy calls set_health_ex(0) once per in-game second while its own
+  psy health is at or below 0.001, and has no death reset at all — in single
+  player a psy death always ends in a reload. Psy health has no lower clamp
+  (the damage balancer and the northern psy fields subtract raw), regenerates
+  at 0.0005 per in-game second, and persists through m_data, so a rescued
+  player is re-downed on the next second and the lock survives a reload.
+  The engine's own psy health is not involved: arszi never reads it and this
+  engine no longer kills on it.
+
+  There is no consumable to mirror, so the revive lifts psy to the same
+  fraction the HP revive floor uses: up, still under heavy psy effects, and
+  one more controller tube away from going down again.
+]]
+
+local PSY_REVIVE_FLOOR = 0.3
+
+local function on_revived()
+    local psy = arszi_psy.get_psy_health()
+    if psy and psy < PSY_REVIVE_FLOOR then
+        arszi_psy.set_psy_health(PSY_REVIVE_FLOOR)
+        printf("[xrRazom][arszi_psy] revived: psy %s -> %s", tostring(psy), tostring(PSY_REVIVE_FLOOR))
+    end
+end
+
+function on_game_start()
+    if not (arszi_psy and arszi_psy.get_psy_health and arszi_psy.set_psy_health) then return end
+    RegisterScriptCallback("xrr_on_actor_revived", on_revived)
+end

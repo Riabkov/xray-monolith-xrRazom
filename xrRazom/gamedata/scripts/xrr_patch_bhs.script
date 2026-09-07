@@ -1,0 +1,62 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Body Health System (zzz_player_injuries) after a rescue.
+
+  BHS writes actor health = -1 from actor_on_update for as long as the head or
+  torso part sits at 0, and restores the parts only in actor_on_before_death.
+  A rescue replaces death with the downed state, so that reset never runs and
+  the revived player is re-downed on the next tick; part HP is actor pstor, so
+  the lock survives a reload as well. The rescue medkit's engine influence is
+  applied by C++, but BHS heals parts from actor_on_item_use, which the rescued
+  machine never sees — so the medkit's part profile is applied here, on top of
+  a permanent floor for the two lethal parts.
+
+  The floor is permanent and the medkit heal is timed on purpose: BHS decays a
+  medkit's part HP back to the base over its timeregen, and a base of 0 would
+  re-arm the lethal write minutes after the rescue with no hit to explain it.
+]]
+
+local PARTS = { "head", "torso", "leftarm", "rightarm", "leftleg", "rightleg" }
+
+-- The healing branch of zzz_player_injuries.MedicineUsed (local there).
+-- Rescue medkits are neither `harming` nor in `healhelp`.
+local function apply_medkit(bhs, section)
+    local kit = section and bhs.medkits[section]
+    if not kit then return end
+    for _, k in ipairs(PARTS) do
+        local bonus = kit[k]
+        if bonus then
+            local room = bhs.maxhp[k] - bhs.health[k]
+            local amount = bonus < room and bonus or room
+            bhs.health[k] = bhs.health[k] + amount
+            bhs.timedhp[k] = bhs.timedhp[k] + amount
+        end
+    end
+    bhs.medkits.lastregen = time_global()
+    bhs.medkits.timedhealth = kit.timeregen
+end
+
+local function on_revived(reason, section)
+    local bhs = zzz_player_injuries
+    if not (bhs and bhs.health and bhs.medkits) then return end
+
+    -- Same floor BHS's own sleep heal applies to a head or torso at 0.
+    if bhs.health.head <= 0 then bhs.health.head = 1 end
+    if bhs.health.torso <= 0 then bhs.health.torso = 1 end
+    apply_medkit(bhs, section)
+
+    -- SaveHealthStatus is local; these keys are what LoadHealthStatus reads.
+    for _, k in ipairs(PARTS) do
+        utils_obj.save_var(db.actor, "health." .. k, bhs.health[k])
+        utils_obj.save_var(db.actor, "timedhp." .. k, bhs.timedhp[k])
+    end
+    printf("[xrRazom][bhs] revived (reason %s, %s): head=%s torso=%s",
+        tostring(reason), tostring(section), tostring(bhs.health.head), tostring(bhs.health.torso))
+end
+
+function on_game_start()
+    if not (zzz_player_injuries and zzz_player_injuries.health) then return end
+    RegisterScriptCallback("xrr_on_actor_revived", on_revived)
+end
