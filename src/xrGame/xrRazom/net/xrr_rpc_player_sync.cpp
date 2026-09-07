@@ -467,10 +467,12 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
 
     if (mgr->is_host())
     {
-        // Death is the one health edge PLAYER_STATE cannot carry: the sender
-        // stops the state stream on death (xrr_player_sync_tick's !is_alive
-        // arm), so the last AI_HEALTH seen predates the killing blow. Zeroing
-        // it here stops the peer from resurrecting at pre-death health on join.
+        // The sampled AI_HEALTH is not a death record. The sender's stream
+        // stops at its AlreadyDie() latch, so the last value seen predates the
+        // killing blow — and a script holding health under zero for a frame
+        // parks that value here with no death behind it at all. The reliable
+        // edge is the only thing that means dead, so it owns the zeroing;
+        // without it the peer rejoins at its pre-death health.
         const xr_string nick = mgr->get_player_manager()->peer_nickname(sender_netid);
         if (PeerPlayerData* pd = mgr->peer_db().find(nick.c_str()))
             pd->health = 0.f;

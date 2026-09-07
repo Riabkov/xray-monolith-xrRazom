@@ -36,6 +36,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     const u64 sender_netid   = rd.r_u64();
     const u16 target_id      = rd.r_u16();   // host id of the NPC the peer shot
     const XrrHitWire wire    = XrrHitWire::read(rd);
+    if (!rd.good()) return;   // a short read hands back a zero direction
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
@@ -136,6 +137,7 @@ void xrr_handle_peer_actor_hit(XrrReader& rd)
     const u64 sender_netid = rd.r_u64();
     const u64 target_netid = rd.r_u64();
     const XrrHitWire wire  = XrrHitWire::read(rd);
+    if (!rd.good()) return;
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
@@ -244,6 +246,7 @@ void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
 {
     const u16   attacker_id      = rd.r_u16();   // 0 = no / non-NPC attacker
     const XrrHitWire wire        = XrrHitWire::read(rd);
+    if (!rd.good()) return;
 
     if (!g_pGameLevel) return;
 

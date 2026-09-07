@@ -564,8 +564,14 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     CActor* actor = Actor();
     if (!actor || actor->AlreadyDie())
     {
-        // PLAYER_DIED rides the Die() event instead
-        // (xrr_player_sync_on_local_death).
+        // Freeze and edge on the same event. KillEntity latches the death time
+        // a frame or more before the queued GE_DIE reaches Die(), and skips
+        // that event entirely on an actor already being destroyed — either way
+        // the stream would stop with the avatar still standing elsewhere.
+        // last_alive makes this and the Die() call idempotent, and a mod that
+        // vetoes in actor_on_before_death never reaches here: KillEntity
+        // returns ahead of the latch for the actor unless the kill bypasses it.
+        if (actor) xrr_player_sync_on_local_death(mgr);
         st.afk_ms = 0;
         st.push_targets.clear();
         return;

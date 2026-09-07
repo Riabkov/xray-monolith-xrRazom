@@ -11,16 +11,20 @@
   through a reload as well. That psy health is the mod's own bookkeeping, with
   no lower clamp; the engine's psy health is a different value arszi never reads.
 
-  There is no consumable to mirror, so the revive lifts psy to the same
-  fraction the HP revive floor uses: up, still under heavy psy effects, and
-  one more controller tube away from going down again.
+  Clearing that lock is all this does. Psy that is merely low did not down the
+  player and nothing here pays for restoring it, so only psy already inside
+  arszi's lethal band is lifted — to the same fraction the HP revive floor
+  uses: up, still under heavy psy effects, and one more controller tube away
+  from going down again.
 ]]
 
+-- arszi's own threshold for the lethal write (actor_on_update).
+local PSY_LETHAL       = 0.001
 local PSY_REVIVE_FLOOR = 0.3
 
 local function on_revived()
     local psy = arszi_psy.get_psy_health()
-    if psy and psy < PSY_REVIVE_FLOOR then
+    if psy and psy <= PSY_LETHAL then
         arszi_psy.set_psy_health(PSY_REVIVE_FLOOR)
         printf("[xrRazom][arszi_psy] revived: psy %s -> %s", tostring(psy), tostring(PSY_REVIVE_FLOOR))
     end

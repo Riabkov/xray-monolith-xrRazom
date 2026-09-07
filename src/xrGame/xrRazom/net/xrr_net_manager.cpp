@@ -910,8 +910,9 @@ void XrrNetManager::tick_peer_world_entry(lua_State* L, bool game_live)
 
     // Join-into-death kill seam: the actor spawns ALIVE despite 0 stored health
     // (a dead world-create hangs the load screen); killing it here, not at spawn,
-    // lets shedule_Update run the ordinary Die() path. Must run BEFORE the
-    // PLAYER_STATE tick (last_alive) or PLAYER_DIED never edges — standing avatar.
+    // lets shedule_Update run the ordinary Die() path, which is what carries
+    // PLAYER_DIED. last_alive gates it on a state tick having announced this
+    // life first — the peers need a standing avatar for the edge to kill.
     if (xrr_world_entry().join_died() && !m_is_host && game_live
         && !xrr_world_entry().pending_world_sync()
         && xrr_player_sync_state().last_alive)

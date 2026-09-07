@@ -96,28 +96,14 @@ u64 my_netid()
     return (mgr && mgr->is_session_active()) ? mgr->get_my_snetid() : 0;
 }
 
-void lua_notify_i(const char* fn, int a)
+// One entry point per Lua function, whatever it takes: a per-arity helper set
+// lets two call sites of the same function drift apart on argument count.
+// Widen u8 codes to int at the call site — luabind pushes what it is handed.
+template <class... A>
+void lua_notify(const char* fn, A... a)
 {
     ::luabind::functor<void> f;
-    if (ai().script_engine().functor(fn, f)) f(a);
-}
-
-void lua_notify_s(const char* fn, pcstr a)
-{
-    ::luabind::functor<void> f;
-    if (ai().script_engine().functor(fn, f)) f(a);
-}
-
-void lua_notify_is(const char* fn, int a, pcstr b)
-{
-    ::luabind::functor<void> f;
-    if (ai().script_engine().functor(fn, f)) f(a, b);
-}
-
-void lua_notify_ss(const char* fn, pcstr a, pcstr b, int c)
-{
-    ::luabind::functor<void> f;
-    if (ai().script_engine().functor(fn, f)) f(a, b, c);
+    if (ai().script_engine().functor(fn, f)) f(a...);
 }
 
 // A player's display name: own nickname for self, else the avatar's
@@ -202,7 +188,7 @@ void enter_wounded(CActor* actor, u8 cause)
         s_wounded_netids.insert(me);
         send_edge(XRR_WND_ENTER, me, cause, 0);
     }
-    lua_notify_i("xrr_wounded.on_wounded_enter", cause);
+    lua_notify("xrr_wounded.on_wounded_enter", int(cause));
     Msg("[xrRazom][wounded] ENTER cause=%u hp=%.3f", cause, actor->conditions().GetHealth());
 }
 
@@ -232,7 +218,7 @@ void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "")
         s_wounded_netids.erase(me);
         send_edge(XRR_WND_EXIT, me, reason, rescuer);
     }
-    lua_notify_is("xrr_wounded.on_wounded_exit", reason, medkit_sect ? medkit_sect : "");
+    lua_notify("xrr_wounded.on_wounded_exit", int(reason), medkit_sect ? medkit_sect : "");
     Msg("[xrRazom][wounded] EXIT reason=%u", reason);
 }
 
@@ -261,7 +247,12 @@ void apply_medkit_profile(pcstr sect)
 // grant exits wounded, !s_wounded denies every later request by itself.
 void owner_handle_rescue_request(XrrNetManager* mgr, u64 rescuer, pcstr medkit_sect)
 {
-    const u8 granted = (s_wounded && g_actor && g_actor->g_Alive()) ? 1 : 0;
+    // AlreadyDie(), never g_Alive(): a mod that applies hits as an absolute
+    // health write leaves a downed player under zero from the hit until the
+    // next condition update restores it (xrr_wounded_on_external_health), and
+    // the RPC pump runs from UpdateCL — a different frame phase, so a request
+    // that lands in that window would be denied while the player is up.
+    const u8 granted = (s_wounded && g_actor && !g_actor->AlreadyDie()) ? 1 : 0;
 
     XrrWriter w;
     w.w_u8(XRR_WND_RESCUE_RESULT);
@@ -290,7 +281,7 @@ void rescuer_handle_result(u8 granted, pcstr medkit_sect)
     s_request_pending = false;
     Msg("[xrRazom][wounded] RESCUE_RESULT %s (%s)", granted ? "granted" : "denied", medkit_sect);
     if (!granted) return;
-    lua_notify_s("xrr_wounded.on_rescue_granted", medkit_sect);
+    lua_notify("xrr_wounded.on_rescue_granted", medkit_sect);
 }
 
 // ENTER/EXIT carry NEWS ONLY — the wounded set is driven by the PLAYER_STATE
@@ -303,7 +294,7 @@ void news_remote_enter(XrrNetManager* mgr, u64 snetid, u8 cause)
 {
     (void)cause;
     if (snetid == mgr->get_my_snetid()) return;   // echo guard
-    lua_notify_s("xrr_wounded.on_peer_wounded", nick_of(mgr, snetid).c_str());
+    lua_notify("xrr_wounded.on_peer_wounded", nick_of(mgr, snetid).c_str());
     Msg("[xrRazom][wounded] peer %llu is DOWN", snetid);
 }
 
@@ -311,8 +302,8 @@ void news_remote_exit(XrrNetManager* mgr, u64 snetid, u8 reason, u64 rescuer)
 {
     if (snetid == mgr->get_my_snetid()) return;   // echo guard
     const xr_string rescuer_nick = rescuer ? nick_of(mgr, rescuer) : xr_string();
-    lua_notify_ss("xrr_wounded.on_peer_recovered",
-                  nick_of(mgr, snetid).c_str(), rescuer_nick.c_str(), reason);
+    lua_notify("xrr_wounded.on_peer_recovered",
+               nick_of(mgr, snetid).c_str(), rescuer_nick.c_str(), int(reason));
     Msg("[xrRazom][wounded] peer %llu is UP (reason=%u)", snetid, reason);
 }
 
@@ -427,7 +418,7 @@ void xrr_wounded_on_local_actor_spawn()
     // No news edge: this is not a recovery, and everyone else reloaded with us.
     // If the loaded HP is still down there the entry check re-enters on the
     // first tick and announces normally.
-    lua_notify_i("xrr_wounded.on_wounded_exit", XRR_WREASON_GATE);
+    lua_notify("xrr_wounded.on_wounded_exit", int(XRR_WREASON_GATE), "");
     Msg("[xrRazom][wounded] local actor recreated — state re-derived from the loaded HP");
 }
 

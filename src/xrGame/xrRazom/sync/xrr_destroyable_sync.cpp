@@ -105,6 +105,7 @@ void xrr_handle_peer_destroyable_hit(XrrReader& rd)
     const u64 sender_netid = rd.r_u64();
     const u16 target_id    = rd.r_u16();
     const XrrHitWire wire  = XrrHitWire::read(rd);
+    if (!rd.good()) return;
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
