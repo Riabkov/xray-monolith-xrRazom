@@ -5,7 +5,8 @@
 ; wrapper, so on the host a peer at the counter can never trigger one and the
 ; trader serves its bare loadout until the host walks up. Rewritten to the
 ; nearest-player test in xrr_patch_common: same radius, same two NPCs, the
-; distance just counts peers as players.
+; distance counts peers as players — and no dead player, host or peer, which
+; the original did not check.
 ; A miss logs INSTALL FAILED and the file runs untouched.
 
 [trader_autoinject]
