@@ -31,6 +31,9 @@
     <ClInclude Include="core\xrr_engine_bridge.h">
       <Filter>core</Filter>
     </ClInclude>
+    <ClInclude Include="core\xrr_hit_wire.h">
+      <Filter>core</Filter>
+    </ClInclude>
     <ClInclude Include="core\xrr_gns_version.h">
       <Filter>core</Filter>
     </ClInclude>

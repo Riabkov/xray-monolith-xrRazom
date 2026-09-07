@@ -3,14 +3,13 @@
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_hit_wire.h"         // XrrHitWire — the one SHit wire shape
 #include "../core/xrr_engine_bridge.h"   // xrr_friendly_fire — the host-side PvP gate
 #include "../sync/xrr_relation_sync.h"
-#include "../player/xrr_peer_avatar.h"   // CXrrPeerAvatar — relayed-hit weapon id
 #include "Level.h"
 #include "entity_alive.h"
 #include "Hit.h"
 #include "Actor.h"
-#include "Inventory.h"                      // avatar ActiveItem() — relayed-hit weapon id
 #include "ActorEffector.h"
 #include "CameraEffector.h"
 #include "UIGameCustom.h"
@@ -29,11 +28,7 @@
 // Wire layout (peer → host, reliable):
 //   u64  sender_netid   — peer's own Steam netid (resolves to proxy host_id)
 //   u16  target_id      — the NPC's id (shared id space: same on both machines)
-//   f32  power          — hit damage (post eHitTypeWound_2 fix, pre bone-scale)
-//   f32  dir.x/y/z      — world-space hit direction
-//   u16  bone_id        — hit bone (BI_NONE = 0xFFFF if unknown)
-//   u8   hit_type       — ALife::EHitType ordinal
-//   f32  impulse        — physics impulse for ragdoll
+//   XrrHitWire          — the hit itself (core/xrr_hit_wire.h)
 
 void xrr_handle_peer_npc_hit(XrrReader& rd)
 {
@@ -41,12 +36,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
 
     const u64 sender_netid   = rd.r_u64();
     const u16 target_id      = rd.r_u16();   // host id of the NPC the peer shot
-    const float power        = rd.r_f32();
-    Fvector dir;
-    dir.x = rd.r_f32(); dir.y = rd.r_f32(); dir.z = rd.r_f32();
-    const u16 bone_id        = rd.r_u16();
-    const u8  hit_type_raw   = rd.r_u8();
-    const float impulse      = rd.r_f32();
+    const XrrHitWire wire    = XrrHitWire::read(rd);
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
@@ -75,9 +65,9 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
         if (CPhysicsShell* shell = target->PPhysicsShell())
             if (shell->isActive())
             {
-                const u16 elem = (bone_id == u16(-1)) ? 0 : bone_id;
+                const u16 elem = (wire.bone == u16(-1)) ? 0 : wire.bone;
                 Fvector zero; zero.set(0.f, 0.f, 0.f);
-                shell->applyHit(zero, dir, impulse, elem, ALife::eHitTypeStrike);
+                shell->applyHit(zero, wire.dir, wire.impulse, elem, ALife::eHitTypeStrike);
             }
         return;
     }
@@ -86,22 +76,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     CObject* attacker = Level().Objects.net_Find(static_cast<u16>(attacker_host_id));
     if (!attacker) return;
 
-    // Build SHit. p_in_bone_space is not synced — zero is safe: it is used for
-    // wound-placement rendering on the hit entity, not for damage calculation.
-    Fvector bone_pos; bone_pos.set(0.f, 0.f, 0.f);
-    SHit hit(power, dir, attacker, bone_id, bone_pos,
-             impulse, static_cast<ALife::EHitType>(hit_type_raw),
-             /*armor_piercing=*/0.f, /*aim_bullet=*/false);
-
-    // The ctor zeroes weaponID, and id 0 is the HOST's actor, not nil — a script
-    // reading shit.weapon_id would take it for a weapon. 0xFFFF reads as nil.
-    // Strapped keeps the slung weapon as ActiveItem, so it must not count here:
-    // a bare-handed melee hit would otherwise carry the rifle's id.
-    hit.weaponID = 0xFFFF;
-    if (CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(attacker))
-        if (!avatar->xrr_weapon_strapped())
-            if (PIItem active = avatar->inventory().ActiveItem())
-                hit.weaponID = active->object_id();
+    SHit hit = wire.to_shit(attacker);
 
     // ── Per-attacker invulnerability ─────────────────────────────────────────────
     // Vanilla invulnerability (`[logic] invulnerable = {!actor_true_enemy} true, false`)
@@ -162,11 +137,8 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
 //
 // Wire layout (host → peer, reliable):
 //   u16  attacker_id        — host id of the attacking NPC (0 = none / non-NPC)
-//   f32  power              — raw hit power (from original SHit, before invulnerability zeroing)
-//   f32  dir.x/y/z          — world-space hit direction
-//   u16  bone_id            — hit bone (BI_NONE = 0xFFFF if unknown)
-//   u8   hit_type           — ALife::EHitType ordinal
-//   f32  impulse            — physics impulse
+//   XrrHitWire              — the hit itself, power as the original SHit carried
+//                             it (before invulnerability zeroing)
 
 // ── PEER_ACTOR_HIT handler (PvP) ──────────────────────────────────────────────
 // The shooter is always a peer, so the message always arrives at the host first.
@@ -180,11 +152,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
 // Wire layout (peer → host, then optionally host → victim peer, reliable):
 //   u64  sender_netid   — shooter's Steam netid (informational; the relay is trusted)
 //   u64  target_netid   — victim player's Steam netid (host snetid when the host is hit)
-//   f32  power
-//   f32  dir.x/y/z
-//   u16  bone_id
-//   u8   hit_type
-//   f32  impulse
+//   XrrHitWire          — the hit itself
 
 void xrr_handle_peer_actor_hit(XrrReader& rd)
 {
@@ -192,12 +160,7 @@ void xrr_handle_peer_actor_hit(XrrReader& rd)
 
     const u64 sender_netid = rd.r_u64();
     const u64 target_netid = rd.r_u64();
-    const float power      = rd.r_f32();
-    Fvector dir;
-    dir.x = rd.r_f32(); dir.y = rd.r_f32(); dir.z = rd.r_f32();
-    const u16 bone_id      = rd.r_u16();
-    const u8  hit_type_raw = rd.r_u8();
-    const float impulse    = rd.r_f32();
+    const XrrHitWire wire  = XrrHitWire::read(rd);
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
@@ -216,11 +179,7 @@ void xrr_handle_peer_actor_hit(XrrReader& rd)
         XrrWriter w;
         w.w_u64(sender_netid);
         w.w_u64(target_netid);
-        w.w_f32(power);
-        w.w_f32(dir.x); w.w_f32(dir.y); w.w_f32(dir.z);
-        w.w_u16(bone_id);
-        w.w_u8(hit_type_raw);
-        w.w_f32(impulse);
+        wire.write(w);
         mgr->send_rpc_to(target_netid, XrrMsgType::PEER_ACTOR_HIT, w.buf);
         return;
     }
@@ -231,10 +190,7 @@ void xrr_handle_peer_actor_hit(XrrReader& rd)
 
     // Self-attack semantics: pass the local actor as attacker. Skips faction
     // goodwill cascade (Hit short-circuits goodwill when whoID == ID()).
-    Fvector bone_pos; bone_pos.set(0.f, 0.f, 0.f);
-    SHit hit(power, dir, ea, bone_id, bone_pos,
-             impulse, static_cast<ALife::EHitType>(hit_type_raw),
-             /*armor_piercing=*/0.f, /*aim_bullet=*/false);
+    SHit hit = wire.to_shit(ea);
     ea->Hit(&hit);
 }
 
@@ -303,12 +259,7 @@ static void xrr_apply_monster_hit_fx(CActor* actor, float power, const Fvector& 
 void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
 {
     const u16   attacker_id      = rd.r_u16();   // 0 = no / non-NPC attacker
-    const float power            = rd.r_f32();
-    Fvector dir;
-    dir.x = rd.r_f32(); dir.y = rd.r_f32(); dir.z = rd.r_f32();
-    const u16   bone_id          = rd.r_u16();
-    const u8    hit_type_raw     = rd.r_u8();
-    const float impulse          = rd.r_f32();
+    const XrrHitWire wire        = XrrHitWire::read(rd);
 
     if (!g_pGameLevel) return;
 
@@ -323,17 +274,15 @@ void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
         attacker = mgr->mirrors().resolve_obj(attacker_id);
     if (!attacker) attacker = ea;  // self fallback: damage applies, no cascade
 
-    Fvector bone_pos; bone_pos.set(0.f, 0.f, 0.f);
-    SHit hit(power, dir, attacker, bone_id, bone_pos,
-             impulse, static_cast<ALife::EHitType>(hit_type_raw), 0.f, false);
+    SHit hit = wire.to_shit(attacker);
     ea->Hit(&hit);
 
     // Monster melee uses eHitTypeWound; skip the FX for bullet/explosion/radiation hits.
-    const ALife::EHitType ht = static_cast<ALife::EHitType>(hit_type_raw);
+    const ALife::EHitType ht = static_cast<ALife::EHitType>(wire.hit_type);
     if (ht == ALife::eHitTypeWound || ht == ALife::eHitTypeStrike)
     {
         CActor* a = smart_cast<CActor*>(ea);
-        if (a) xrr_apply_monster_hit_fx(a, power, dir);
+        if (a) xrr_apply_monster_hit_fx(a, wire.power, wire.dir);
     }
 }
 
@@ -362,11 +311,7 @@ void xrr_send_peer_npc_hit(u16 target_client_id, const SHit& hit)
     XrrWriter w;
     w.w_u64(mgr->get_my_snetid());          // sender netid → host resolves peer proxy
     w.w_u16(target_client_id);              // shared id space: the host's id for this NPC
-    w.w_f32(hit.power);
-    w.w_f32(hit.dir.x); w.w_f32(hit.dir.y); w.w_f32(hit.dir.z);
-    w.w_u16(hit.boneID);
-    w.w_u8(static_cast<u8>(hit.hit_type));
-    w.w_f32(hit.impulse);
+    XrrHitWire::from(hit).write(w);
 
     mgr->send_to_host_reliable(XrrMsgType::PEER_NPC_HIT, w.buf);
 }
@@ -404,11 +349,7 @@ void xrr_send_peer_actor_hit(u16 target_client_id, const SHit& hit)
     XrrWriter w;
     w.w_u64(mgr->get_my_snetid());          // sender netid → host identifies which peer hit it
     w.w_u64(target_netid);                  // victim netid → host routes to the right actor
-    w.w_f32(hit.power);
-    w.w_f32(hit.dir.x); w.w_f32(hit.dir.y); w.w_f32(hit.dir.z);
-    w.w_u16(hit.boneID);
-    w.w_u8(static_cast<u8>(hit.hit_type));
-    w.w_f32(hit.impulse);
+    XrrHitWire::from(hit).write(w);
 
     mgr->send_to_host_reliable(XrrMsgType::PEER_ACTOR_HIT, w.buf);
 }
@@ -455,10 +396,6 @@ void xrr_relay_npc_hit_to_peer(u16 target_local_id, const SHit& hit)
 
     XrrWriter w;
     w.w_u16(static_cast<u16>(attacker_host_id));   // 0 = no / non-NPC attacker
-    w.w_f32(hit.power);
-    w.w_f32(hit.dir.x); w.w_f32(hit.dir.y); w.w_f32(hit.dir.z);
-    w.w_u16(hit.boneID);
-    w.w_u8(static_cast<u8>(hit.hit_type));
-    w.w_f32(hit.impulse);
+    XrrHitWire::from(hit).write(w);
     mgr->send_rpc_to(peer_netid, XrrMsgType::NPC_HIT_PEER, w.buf);
 }

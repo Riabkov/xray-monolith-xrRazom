@@ -286,6 +286,7 @@
     <ClInclude Include="core\xrr_buf.h" />
     <ClInclude Include="core\xrr_engine_bridge.h" />
     <ClInclude Include="core\xrr_gns_version.h" />
+    <ClInclude Include="core\xrr_hit_wire.h" />
     <ClCompile Include="core\xrr_id_space.cpp" />
     <ClInclude Include="core\xrr_id_space.h" />
     <ClInclude Include="core\xrr_lua_call.h" />

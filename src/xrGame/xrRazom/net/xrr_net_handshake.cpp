@@ -16,7 +16,7 @@
 // handshake cleanly instead of mis-parsing. Only the message SET needs no
 // bump: adding, removing or moving a message is covered by HELLO's
 // message-table fingerprint on its own.
-static constexpr u8 XRR_PROTOCOL_VERSION = 93;   // 93: NPC_DIED carries the killer id
+static constexpr u8 XRR_PROTOCOL_VERSION = 94;   // 94: every SHit relay shares XrrHitWire (adds weaponID / armor_piercing / aim_bullet)
 
 // Mod release version (semver-ish display string). Independent of
 // XRR_PROTOCOL_VERSION above — this is the human-facing "xrRazom v1.3" tag

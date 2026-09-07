@@ -6,6 +6,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_hit_wire.h"   // XrrHitWire — the one SHit wire shape
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
 #include "GameObject.h"
@@ -214,11 +215,7 @@ void xrr_send_peer_heli_hit(u16 id, const SHit& hit)
     XrrWriter w;
     w.w_u64(mgr->get_my_snetid());
     w.w_u16(id);                                  // host-canonical by adoption
-    w.w_f32(hit.power);
-    w.w_f32(hit.dir.x); w.w_f32(hit.dir.y); w.w_f32(hit.dir.z);
-    w.w_u16(hit.boneID);
-    w.w_u8(static_cast<u8>(hit.hit_type));
-    w.w_f32(hit.impulse);
+    XrrHitWire::from(hit).write(w);
 
     mgr->send_to_host_reliable(XrrMsgType::PEER_HELI_HIT, w.buf);
 }
@@ -359,12 +356,7 @@ void xrr_handle_peer_heli_hit(XrrReader& rd)
 
     const u64 sender_netid = rd.r_u64();
     const u16 target_id    = rd.r_u16();
-    const float power      = rd.r_f32();
-    Fvector dir;
-    dir.x = rd.r_f32(); dir.y = rd.r_f32(); dir.z = rd.r_f32();
-    const u16 bone_id      = rd.r_u16();
-    const u8  hit_type_raw = rd.r_u8();
-    const float impulse    = rd.r_f32();
+    const XrrHitWire wire  = XrrHitWire::read(rd);
     if (!rd.good()) return;
 
     XrrNetManager* mgr = XrrNetManager::get();
@@ -389,10 +381,7 @@ void xrr_handle_peer_heli_hit(XrrReader& rd)
         return;
     }
 
-    Fvector bone_pos; bone_pos.set(0.f, 0.f, 0.f);
-    SHit hit(power, dir, attacker, bone_id, bone_pos,
-             impulse, static_cast<ALife::EHitType>(hit_type_raw),
-             0.f, false);
+    SHit hit = wire.to_shit(attacker);
     target->Hit(&hit);
 }
 
