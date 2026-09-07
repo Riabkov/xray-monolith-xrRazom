@@ -550,6 +550,19 @@ function apply()
         return _orig_trade_init(npc, forced or cfg)
     end
 
+    -- A peer has no restock schedule: the resupply timer, buy_supplies and every
+    -- mod wrapper's restock tail (GAMMA's trader_autoinject injects from a time
+    -- event after vanilla returns) are host work. Replaced outright rather than
+    -- wrapped, so the wrappers mods installed at file load drop out of the chain
+    -- here. The trade UI only needs the profile half vanilla runs first; the
+    -- engine-side buy_supplies refusal stays as the backstop.
+    trade_manager.update = function(npc)
+        local id     = npc and npc:id()
+        local cfg    = id and trade_manager.get_trade_profile(id, "cfg_ltx")
+        local config = cfg and trade_manager.get_trade_cfg(cfg)
+        if config then trade_manager.setup_buy_sell_conditions(npc, id, config) end
+    end
+
     -- Vanilla's trader test reads a `trade` line in db.storage[id].section_logic,
     -- which a mirror never has; the host ships the verdict as the NPC_FLAGS
     -- trader bit. Patched on the utility so every consumer sees it.

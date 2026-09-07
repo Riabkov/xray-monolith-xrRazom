@@ -899,8 +899,8 @@ function xrr_apply_trader_profile(npc_id, cfg)
     if not npc then return end
     XrrTraderProfiles[npc_id] = cfg
     trade_manager.trade_init(npc, cfg)
-    -- For setup_buy_sell_conditions, which runs ahead of the restock gate. The
-    -- buy_supplies tail is refused engine-side on a peer.
+    -- The peer's update is the profile half only (xrr_patch_client): buy/sell
+    -- conditions for the trade UI, no restock schedule.
     trade_manager.update(npc, false)
     printf("[xrRazom][Client] trader profile applied: id=%s cfg=%s", npc_id, cfg)
 end
