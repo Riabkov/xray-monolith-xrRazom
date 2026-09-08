@@ -224,17 +224,58 @@ Ammo and multi-use items ride the same seam: `ammo_set_count` and `set_remaining
 in the pre-transfer snapshot diff as `INV_F_COUNT` / `INV_F_REMAINING_USES`, so the three
 branches need no per-field bridge work.
 
-### 4.4 Rejected alternatives
+### 4.4 Eager bake at spawn (added 2026-09-08)
+
+The deferral in `game_setup` is an engine-API limit, not intent: Lua has no setter for an
+offline server entity's condition or ammo count (only `set_ammo_elapsed` on weapon CSEs is
+exported), and ItemProcessor drops an entry whose object is offline. Scattered loot spawns
+mostly outside the online bubble, so the mod waits for the one moment the item is surely
+online. Both fields do exist on the CSE and are read at `net_Spawn`
+(`src/xrGame/inventory_item.cpp:368`, `src/xrGame/WeaponAmmo.cpp:148`), so the host can
+make the entity the one truth from the start:
+
+- `XrrAlife():SetItemCondition(id, cond)` / `SetAmmoCount(id, count)` (`xrr_net_script.cpp`,
+  `host_bake_item`): snapshot the CSE, change the field, `xrr_apply_item_refresh` onto both
+  representations; a live item also states `ITEM_STATE`, a still-queued creation carries the
+  value in its spawn (the queue holds ids, snapshots at drain). Refused on a peer with an
+  active session.
+- `xrr_patch_game_setup` host arm, installed when `XrrWillHost()` and not a client: wrap
+  `try_spawn_world_item` to bake every pending entry after each spawn, and sweep once on
+  `actor_on_first_update` for entries an older save restored through `load_state`. Baked
+  entries leave `world_itm_num`, so the mod's own take hits its "normal" branch and Dot
+  Marks falls back to the entity's condition. Solo play is left untouched.
+- **The authority chain for a degradable item's condition on the host** (found over three
+  GAMMA runs on 2026-09-08 — the first eager bake logged success and every item still read
+  1.0). Lowest to highest: the CSE field `m_fCondition`, read at `net_Spawn`
+  (`inventory_item.cpp:368`); the client blob `CSE_Abstract::client_data` (filled from
+  `M_SAVE_PACKET`), which `CInventoryItem::load` re-applies right after
+  (`inventory_item.cpp:790`); and the **vanilla binder tables**: base `bind_item.script`
+  keeps `item_condition[id]` / `item_uses[id]` in actor m_data, refreshes them every tick
+  from the live object, and on the binder's *first update after every spawn* writes the
+  saved value back with `set_condition` / `set_remaining_uses` (`bind_item.script:152-173`
+  in the base archive). `item_device.script` does the same for devices through
+  `dev_condition`. A stack dump from inside the condition bridge named them. So a bake
+  writes all three: `SetItemCondition` / `SetAmmoCount` cover the entity half; the Lua
+  writes `bind_item.item_condition` / `item_uses` and `item_device.dev_condition`, reached
+  through the same unlocalizer file. Uses have no CSE field, but the table is their
+  persistence, so they bake eagerly too. Ammo count has no table and no blob field.
+- **That binder restore is also a peer-visible write nobody voiced.** It fires on every
+  degradable ground item that comes online, two seconds after peers received the spawn from
+  the CSE, and `xrr_on_item_condition_set` / `xrr_on_remaining_uses_changed` were gated to
+  host-actor-owned items. `xrr_own_item_to_voice` now also admits a live free-standing item
+  on the host (`xrr_host_free_standing_item`), so the restore — and any other host script
+  write on a ground item — goes out as `ITEM_STATE`. That closes the "related but out of
+  scope" hole from the issue; it turned out to be in scope.
+
+### 4.5 Rejected alternatives
 
 - **Replay `actor_on_item_take` on the host** (issue's first suggestion) — §3.
 - **Widen `xrr_own_item_to_voice` to free-standing items on the host.** It would carry
   condition and uses through the existing seams, but not ammo count (no bridge), and it
   changes what every host-side script write to a ground item does session-wide. The pickup
   path should state its own facts; the free-standing voice hole stays a separate follow-up.
-- **Apply the roll at spawn instead** (patch `try_spawn_world_item` to bake `world_itm_num`
-  into the CSE). Makes the entity real on both machines and fixes the peer's pre-pickup
-  tooltip, but rewrites the mod's model rather than syncing it, and does nothing for the
-  loot-spot release, which still needs the seam. Optional later, on top of this.
+- **Apply the roll at spawn only** (without the seam). Fixes the value but not the loot-spot
+  release, which still needs the seam. Adopted *on top of* the seam in §4.4.
 - **Ship `world_itm_*` to peers** so the peer's own handler does the work. Per-mod wire for
   one mod's tables; the class is host bookkeeping, and the host is where it should run.
 - **Keep polling `parent_id` per mod** (rf_packages, Baba Yaga). Works, but every mod pays
@@ -254,8 +295,8 @@ Each is one adapter on the seam or one more emitter of it, not a new mechanism:
   (anomaly-zone artefact ways via `game_statistics`, drx_da's two tables, `item_parts` /
   `parts_match_item`, `meat_spoiling`, `item_milpda`'s PDA progress).
 - **`actor_on_item_drop` for peers** (`release_item_manager` never marks a peer's litter).
-- **Peer's pre-pickup tooltip** still reads 100 % (Dot Marks reads a host-only table).
-  Cosmetic; the spawn-time bake in §4.4 is the fix if wanted.
+- **Peer's pre-pickup tooltip** read 100 % before §4.4 (Dot Marks reads a host-only table);
+  with the eager bake the entity carries the value and the fallback read is right.
 - **Free-standing voice hole** and the **`defer_online` loose end** from the issue: unchanged.
 
 ## 6. Verification gates (host + one peer, GAMMA, Escape)

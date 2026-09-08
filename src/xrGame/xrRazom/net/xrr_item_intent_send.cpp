@@ -370,6 +370,20 @@ static CInventoryItem* xrr_actor_owned_item(u16 item_id)
     return itm;
 }
 
+// Host-only: a live item nobody holds. The host is the only machine that ever
+// states a ground item, and vanilla writes them routinely — bind_item's and
+// item_device's first-update restore puts the save's condition / uses back on
+// every degradable item that comes online, two seconds after peers received its
+// spawn from the CSE. Without this, that write stays host-local.
+static CInventoryItem* xrr_host_free_standing_item(u16 item_id)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr || !mgr->is_host()) return nullptr;
+    CObject* obj = Level().Objects.net_Find(item_id);
+    CInventoryItem* itm = obj ? smart_cast<CInventoryItem*>(obj) : nullptr;
+    return (itm && !itm->object().H_Parent()) ? itm : nullptr;
+}
+
 // The gate above answers "is this mine"; this one answers "is this mine to SAY".
 // They differ for one host-issued verb apply: the peer is replaying an instruction
 // authored by the host, so reporting it back is noise that lands ahead of the ADD
@@ -378,6 +392,7 @@ static CInventoryItem* xrr_own_item_to_voice(u16 item_id)
 {
     if (xrr_verb_applying()) return nullptr;
     CInventoryItem* itm = xrr_actor_owned_item(item_id);
+    if (!itm) itm = xrr_host_free_standing_item(item_id);
     // A use-animation prop is never a fact worth voicing: it lives for the length
     // of one animation and the script that spawned it consumes it. Voicing its
     // mutations would name an item the other side deliberately does not track.

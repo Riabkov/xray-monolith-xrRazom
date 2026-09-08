@@ -767,6 +767,49 @@ static void lua_alife_pin_shadow(XrrAlifeFacade*, u16 se_id)
     se->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 }
 
+// ── Host: write a world item's roll onto its server entity ──────────────────
+// The engine gives Lua no setter for an OFFLINE item's condition or ammo count,
+// which is why game_setup parks its roll until the actor's pickup. These write
+// the CSE field net_Spawn reads (and the live object, when there is one). An
+// item already announced to peers states the change as ITEM_STATE; one whose
+// creation is still queued carries it in the spawn. Refused on a peer: its
+// world items are the host's to state.
+//
+// Not the whole truth for condition: a saved item also carries the client blob
+// (CInventoryItem::load re-applies it after net_Spawn) and, above both, the
+// vanilla binder tables bind_item restores on its first update. The Lua caller
+// writes those; this is the entity half.
+static bool host_bake_item(u16 item_id, u16 field, float condition, u16 ammo_count)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (mgr && mgr->is_session_active() && !mgr->is_host()) return false;
+    if (!g_pGameLevel) return false;
+
+    CSE_Abstract* se = xrr_server_entity(item_id);
+    if (!se || !smart_cast<CSE_ALifeItem*>(se)) return false;
+    CObject* obj = Level().Objects.net_Find(item_id);
+    CInventoryItem* itm = (obj && !obj->getDestroy()) ? smart_cast<CInventoryItem*>(obj) : nullptr;
+
+    XrrItemSnapshot snap = xrr_item_snapshot_of_se(se, /*with_se_data=*/false);
+    if (field == INV_F_CONDITION) snap.condition  = condition;
+    else                          snap.ammo_count = ammo_count;
+    xrr_apply_item_refresh(se, itm, snap);
+    if (itm)
+        xrr_broadcast_item_state(item_id, field);
+    return true;
+}
+
+static bool lua_alife_set_item_condition(XrrAlifeFacade*, u16 item_id, float condition)
+{
+    clamp(condition, 0.f, 1.f);
+    return host_bake_item(item_id, INV_F_CONDITION, condition, 0);
+}
+
+static bool lua_alife_set_ammo_count(XrrAlifeFacade*, u16 item_id, u16 count)
+{
+    return host_bake_item(item_id, INV_F_COUNT, 0.f, count);
+}
+
 // title / descr are the host's resolved task_info[id] strings; a Lua nil arrives
 // as NULL, which xrr_pda_send_task_update coalesces to "".
 static void lua_alife_send_get_task(XrrAlifeFacade*, pcstr task, u32 giver_id, u16 stage,
@@ -1220,6 +1263,8 @@ void xrr_script_register(lua_State* L)
             .def("SquadAnchor",           &lua_alife_squad_anchor)
             .def("HostIdIsSquad",         &lua_alife_host_id_is_squad)
             .def("PinShadow",             &lua_alife_pin_shadow)
+            .def("SetItemCondition",      &lua_alife_set_item_condition)
+            .def("SetAmmoCount",          &lua_alife_set_ammo_count)
             .def("SendGetTask",              &lua_alife_send_get_task)
             .def("SendTaskEnemySpot",        &lua_alife_send_task_enemy_spot)
             .def("SendForcedTaskState",      &lua_alife_send_forced_task_state)

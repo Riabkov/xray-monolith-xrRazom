@@ -2,21 +2,52 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: game_setup (base game; GAMMA's ZCP copies keep the shape) — world loot
-  a PEER picks up. game_setup seeds scattered loot at section defaults and parks
-  the real roll (condition / uses / ammo count) in the host's actor m_data, applying
-  it and releasing the loot spot only from actor_on_item_take — which a peer's
-  pickup never fires on the host. Without this the peer pockets an undegraded item
-  and the spot is never reseeded.
+  Module: game_setup (base game; GAMMA's ZCP copies keep the shape) — scattered
+  world loot. game_setup seeds it at section defaults and parks the real roll
+  (condition / uses / ammo count) in the host's actor m_data, applying it and
+  releasing the loot spot only from actor_on_item_take.
 
   Host half only: the peer's try_spawn_world_item is stubbed in xrr_patch_client.
+  Two jobs here:
+    - a peer's pickup never fires the host's actor_on_item_take, so the seam
+      releases the spot and reseeds (and bakes anything still pending);
+    - the roll is baked as soon as the item exists, so every machine's tooltip,
+      inventory and save agree without waiting for a pickup.
+
   The tables are file-locals reached through unlocalizer_xrr_game_setup.ltx.
 ]]
 
--- Runs BEFORE the possession transfer, on the live free-standing item, so the
--- bake rides the transfer to the taker. Applied synchronously on purpose:
--- alife_process_item parks the value in ItemProcessor and applies it a tick
--- later, when the item is already the peer's.
+-- Where a roll has to be written for it to hold. The entity (CSE + live
+-- object) is what an offline spawn and peers read; above it sit the vanilla
+-- binder tables: bind_item restores item_condition / item_uses and
+-- item_device restores device_condition on the binder's first update after
+-- EVERY spawn, over both the entity and the save's client blob. Ammo count
+-- has no table. Those restores are voiced to peers as ITEM_STATE, so a live
+-- write here lands everywhere.
+local function bake(id, section, num)
+    local gs  = game_setup
+    local obj = level.object_by_id(id)
+    if IsItem("ammo", section) then
+        return XrrAlife():SetAmmoCount(id, num)
+    elseif gs.limited_uses[section] then
+        bind_item.item_uses[id] = num
+        if obj then obj:set_remaining_uses(num) end
+        return true
+    elseif utils_item.is_degradable(nil, section) then
+        bind_item.item_condition[id] = num
+        if item_device and item_device.dev_condition then
+            item_device.dev_condition[id] = num
+        end
+        return XrrAlife():SetItemCondition(id, num)
+    end
+    return false
+end
+
+-- ============================================================
+-- PEER PICKUP SEAM (host)
+-- ============================================================
+-- Runs BEFORE the possession transfer, on the live free-standing item, so a
+-- still-pending roll rides the transfer to the taker.
 local function on_peer_item_take(avatar_id, item_id)
     local gs   = game_setup
     local name = gs.world_itm_on and gs.world_itm_on[item_id]
@@ -31,13 +62,7 @@ local function on_peer_item_take(avatar_id, item_id)
 
     local num = gs.world_itm_num[name]
     if num then
-        if IsItem("ammo", section) then
-            obj:ammo_set_count(num)
-        elseif gs.limited_uses[section] then
-            obj:set_remaining_uses(num)
-        elseif utils_item.is_degradable(nil, section) then
-            obj:set_condition(num)
-        end
+        bake(item_id, section, num)
         gs.world_itm_num[name] = nil
     end
 
@@ -50,12 +75,51 @@ local function on_peer_item_take(avatar_id, item_id)
            num and (", baked " .. tostring(num)) or "")
 end
 
+-- ============================================================
+-- HOST: eager bake
+-- ============================================================
+-- After each spawn, and once at first update for entries an older save
+-- restored through load_state. Baked entries leave world_itm_num, so the
+-- mod's own take hits its "normal" branch and Dot Marks falls back to the
+-- entity's value.
+local function bake_pending()
+    local gs = game_setup
+    local id_of = {}
+    for id, name in pairs(gs.world_itm_on) do id_of[name] = id end
+    for name, num in pairs(gs.world_itm_num) do
+        local id = id_of[name]
+        local se = id and alife_object(id)
+        if se then
+            local section = se:section_name()
+            if bake(id, section, num) then
+                gs.world_itm_num[name] = nil
+                printf("[xrRazom][world-loot] baked %s(%s) at spot %s: %s",
+                       section, tostring(id), tostring(name), tostring(num))
+            end
+        end
+    end
+end
+
+local function apply_host()
+    local orig = game_setup.try_spawn_world_item
+    game_setup.try_spawn_world_item = function(...)
+        local r = orig(...)
+        bake_pending()
+        return r
+    end
+    RegisterScriptCallback("actor_on_first_update", bake_pending)
+end
+
 function on_game_start()
     local gs = game_setup
     if not (gs and gs.world_itm_on and gs.world_itm_off and gs.world_itm_num
-            and gs.world_itm_info and gs.limited_uses) then
-        log("[xrRazom][world-loot] game_setup tables not unlocalized — patch skipped")
+            and gs.world_itm_info and gs.limited_uses
+            and bind_item and bind_item.item_condition and bind_item.item_uses) then
+        log("[xrRazom][world-loot] game_setup / bind_item tables not unlocalized — patch skipped")
         return
     end
     RegisterScriptCallback("xrr_on_peer_item_take", on_peer_item_take)
+    -- Solo play keeps the mod's deferred roll; a peer's world items are the host's.
+    if XrrIsClient() or not XrrWillHost() then return end
+    apply_host()
 end
