@@ -530,9 +530,33 @@ local function on_pulse_anomaly(level_name, x, y, z)
 end
 
 -- ============================================================
+-- HOST: a peer took an artefact out of a zone
+-- ============================================================
+-- The zone forgets an artefact only through game_statistics.actor_on_item_take,
+-- which a peer's pickup never fires on the host. Left listed in
+-- artefact_ways_by_id, the path stays occupied and turn_off releases the id —
+-- out of the peer's inventory. This is that handler's world half; the rank and
+-- statistics half is the taker's, and its own callback runs it.
+local function on_peer_artefact_take(avatar_id, item_id)
+    local obj = level.object_by_id(item_id)
+    if not (obj and IsArtefact(obj)) then return end
+    local artefact = obj:get_artefact()
+    if artefact then artefact:FollowByPath("NULL", 0, vector():set(500, 500, 500)) end
+    local zone = bind_anomaly_zone.parent_zones_by_artefact_id[item_id]
+    if zone then
+        zone:on_artefact_take(obj)
+    else
+        bind_anomaly_zone.artefact_ways_by_id[item_id] = nil
+    end
+    printf("[xrRazom][AnomalySync] peer avatar %s took artefact %s(%s): zone %s",
+           tostring(avatar_id), obj:section(), tostring(item_id), zone and "released" or "none")
+end
+
+-- ============================================================
 -- LIFECYCLE
 -- ============================================================
 function apply()
+    RegisterScriptCallback("xrr_on_peer_item_take", on_peer_artefact_take)
     _G.xrr_collect_anomaly_zone_states = collect_anomaly_zone_states
     _G.OnAnomalyZoneLayer = on_anomaly_zone_layer
 

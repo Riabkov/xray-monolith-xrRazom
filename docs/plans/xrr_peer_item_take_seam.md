@@ -285,15 +285,32 @@ make the entity the one truth from the start:
 
 Each is one adapter on the seam or one more emitter of it, not a new mechanism:
 
-- **Emit from the container/corpse take path** (`xrr_apply_container_take`,
-  `src/xrGame/xrRazom/sync/xrr_container_sync.cpp:1237`) and from trade. World loot is
-  ground-only, so not needed for #64; the same Lua entry serves, possibly with a `source`
-  id once a consumer wants it.
-- **Move `xrr_patch_rf_packages` and the NTA Baba Yaga latch onto the seam**, dropping their
-  polls.
-- **Adapters for the other bookkeeping handlers** found in §3, each its own `xrr_patch_*`
-  (anomaly-zone artefact ways via `game_statistics`, drx_da's two tables, `item_parts` /
-  `parts_match_item`, `meat_spoiling`, `item_milpda`'s PDA progress).
+- ~~Emit from the container/corpse take path~~ — done 2026-09-09 after the RF-target test:
+  the peer took the fate quest's broken PDA out of a corpse, which the retired `parent_id`
+  sweep had covered and the ground-only seam did not, so the receiver kept pinging on both
+  machines. `xrr_peer_take_item` (`xrr_possession.cpp`) is now the one take-for-a-peer
+  routine — seam, snapshot diff → `ITEM_STATE`, transfer with refresh — called from the
+  ground pickup handler and from `xrr_apply_container_take`. Trade is still not a take
+  here; add it if a consumer needs it.
+- ~~Move `xrr_patch_rf_packages` and `xrr_patch_radio` onto the seam~~ — done 2026-09-08,
+  untested: both 2 s `parent_id` sweeps are gone; the radio patch keeps its diff tick only to
+  broadcast removals and drop gone entities, and takes the host's own pickup on
+  `actor_on_item_take`. The NTA Baba Yaga check stays: it is a read inside a task functor
+  that already runs periodically, not a timer, and the seam would add persisted state
+  without removing its far-from-spot fallback.
+- ~~Adapters for the anomaly-zone artefact ways and Dynamic Anomalies' two tables~~ — done
+  2026-09-08, untested, in `xrr_patch_anomalies` and `xrr_patch_drx_da`. Both were
+  destructive: the vanilla zone's `turn_off` and DAO's `clean_artefacts_on_level` release
+  every id still in their tables, i.e. an artefact a peer pocketed. Verification: a peer
+  takes an artefact from a zone / a DAO anomaly; the host logs the AnomalySync take line;
+  the artefact survives the next emission and the next DAO cleanup in the peer's inventory.
+- **Re-checked and needing no adapter**: `item_parts` / `parts_match_item` (the peer's write
+  rides the holder-owned se blob), `meat_spoiling` (`expiration_table` is a declared
+  per-item m_data rider), `item_milpda` (the taker's own knowledge).
+- **`itms_manager`'s story case** (`main_story_1_quest_case`, "Investigate the Agroprom
+  underground"): the info portion syncs from the peer, but squad creation is stubbed on
+  peers, so the bloodsucker ambush never spawns when a peer takes it. One item; a seam
+  adapter on the host would spawn it.
 - **`actor_on_item_drop` for peers** (`release_item_manager` never marks a peer's litter).
 - **Peer's pre-pickup tooltip** read 100 % before §4.4 (Dot Marks reads a host-only table);
   with the eager bake the entity carries the value and the fallback read is right.

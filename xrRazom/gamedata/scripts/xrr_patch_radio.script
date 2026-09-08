@@ -117,31 +117,26 @@ end
 
 local _prev_targets = {}
 
--- Only a PLAYER parent counts as pocketed — any-parent would also kill the fate
--- task's target, which tasks_fate registers while the pda sits in a corpse.
-local function player_holder_ids()
-    local out = {}
-    if db.actor then out[db.actor:id()] = true end
-    local players = XrrPlayers()
-    if not players then return out end
-    for i = 1, players:GetPeerCount() do
-        local cid = players:GetPeerLocalIdAt(i)
-        if cid and cid > 0 and cid ~= 65535 then out[cid] = true end
-    end
-    return out
+-- A target a PLAYER pocketed is done: a pickup re-parents the alife item instead
+-- of unregistering it, and vanilla validate_RF_targets only drops ones whose
+-- se_object is gone. Only a player's take counts — any-parent would also kill
+-- the fate task's target, which tasks_fate registers while the pda sits in a
+-- corpse. The host's own take arrives on actor_on_item_take, a peer's on
+-- xrr_on_peer_item_take; the diff tick below broadcasts the removal.
+local function host_clear_pocketed_target(item_id)
+    if not (item_radio and item_radio.RF_targets[item_id]) then return end
+    if not (XrrIsHosted and XrrIsHosted()) then return end
+    item_radio.clear_target(item_id)
 end
 
--- Sweeps targets a player pocketed: a pickup re-parents the alife item instead
--- of unregistering it, and vanilla validate_RF_targets only drops ones whose
--- se_object is gone.
+-- Broadcasts the targets that left RF_targets since the last tick, whoever
+-- removed them (a pickup above, a task, vanilla's gone-entity validation).
 local function host_diff_removals()
     if not item_radio then return end
 
-    local holders = player_holder_ids()
     local gone = {}
     for host_id in pairs(item_radio.RF_targets) do
-        local se = alife_object(host_id)
-        if (not se) or holders[se.parent_id] then gone[#gone + 1] = host_id end
+        if not alife_object(host_id) then gone[#gone + 1] = host_id end
     end
     for _, host_id in ipairs(gone) do
         item_radio.clear_target(host_id)
@@ -266,6 +261,13 @@ function on_game_start()
             broadcast(pack_rf(false, { [lvl] = { [id] = item_radio.RF_stashes[lvl][id] } }, nil))
         end
     end
+
+    RegisterScriptCallback("actor_on_item_take", function(obj)
+        host_clear_pocketed_target(obj:id())
+    end)
+    RegisterScriptCallback("xrr_on_peer_item_take", function(avatar_id, item_id)
+        host_clear_pocketed_target(item_id)
+    end)
 
     RegisterScriptCallback("actor_on_update", function()
         local tg = time_global()

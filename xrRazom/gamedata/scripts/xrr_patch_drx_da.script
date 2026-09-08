@@ -130,6 +130,21 @@ local function gate_peer_lifecycle()
     end
 end
 
+-- ── Host: a peer took a DAO artefact ─────────────────────────────────────────
+-- The mod forgets a spawned artefact only in its own actor_on_item_take, which a
+-- peer's pickup never fires on the host. Left in its table, the next
+-- clean_artefacts_on_level (surge update, level change) releases the id — out
+-- of the peer's inventory. Both handlers are pure table cleanup (the mod routes
+-- NPC takes through the same functions), so they are called as they are.
+local function on_peer_item_take(avatar_id, item_id)
+    local obj = level.object_by_id(item_id)
+    if not (obj and IsArtefact(obj)) then return end
+    drx_da_main.actor_on_item_take(obj)
+    if drx_da_main_artefacts_movement and drx_da_main_artefacts_movement.actor_on_item_take then
+        drx_da_main_artefacts_movement.actor_on_item_take(obj)
+    end
+end
+
 -- ── Wiring ───────────────────────────────────────────────────────────────────
 
 function on_game_start()
@@ -137,6 +152,7 @@ function on_game_start()
     if not (drx_da_main and drx_da_main.anomalies_hit_functions) then return end
     _applied = true
 
+    RegisterScriptCallback("xrr_on_peer_item_take", on_peer_item_take)
     xrr_use_intent.register("drx_da:flash_time", on_flash_time_intent)
 
     _orig_flash = drx_da_main.anomalies_hit_functions.zone_mine_flash

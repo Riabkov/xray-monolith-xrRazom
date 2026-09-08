@@ -660,41 +660,7 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     // and failing it is a REFUSAL (picker's feel-deny expires), never a destroy.
     if (avatar_h != 0 && (best->m_bOnline || live))
     {
-        const u16 item_id = static_cast<u16>(best->ID);
-
-        // A reparent fires no engine take callback, so host bookkeeping keyed
-        // on the item (world-loot spawn tables, aged-item GC, spawned-artefact
-        // tables) would keep the id forever. Lua fans this out via xrRazom's
-        // own xrr_on_peer_item_take, not a vanilla take contract — this taker
-        // is neither NPC nor player. It runs BEFORE the transfer, while the
-        // item is still free-standing and host-authoritative, so a handler may
-        // bake it (condition / uses / ammo count); whatever it changed goes out
-        // as ITEM_STATE ahead of the ITEM_MOVE the transfer states, and into
-        // the CSE + PeerDb row through the transfer's refresh.
-        // Without a live object the transfer refuses below, so the seam stays
-        // silent too.
-        CInventoryItem* itm = live ? smart_cast<CInventoryItem*>(live) : nullptr;
-        XrrItemSnapshot after;
-        u16 baked = 0;
-        if (itm)
-        {
-            const XrrItemSnapshot before = XrrItemSnapshot::from_item(itm, /*with_se_data=*/false);
-            lua_pushnumber(L, avatar_h);
-            lua_pushnumber(L, item_id);
-            if (!xrr_lua_call_safe(L, "xrr_host_on_peer_item_take", 2))
-                Msg("![xrRazom][possess] pickup: xrr_host_on_peer_item_take missing — "
-                    "%s(%u) taken with no take callback", best->s_name.c_str(), item_id);
-            if (!live->getDestroy())
-            {
-                after = XrrItemSnapshot::from_item(itm, /*with_se_data=*/false);
-                baked = xrr_inv_fields_diff(before, after);
-                if (baked)
-                    xrr_broadcast_item_state(item_id, baked);
-            }
-        }
-
-        if (xrr_transfer_item(item_id, static_cast<u16>(avatar_h), nullptr,
-                              baked ? &after : nullptr))
+        if (xrr_peer_take_item(static_cast<u16>(best->ID), static_cast<u16>(avatar_h)))
             return;
     }
 

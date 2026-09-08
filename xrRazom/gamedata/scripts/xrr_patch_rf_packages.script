@@ -11,7 +11,6 @@
 ]]
 
 local PACKAGE_PREFIX = "quest_tb_package_"
-local NO_PARENT      = 65535
 local POLL_MS        = 2000
 
 local _poll_tg = 0
@@ -148,51 +147,30 @@ end
 -- ============================================================
 -- HOST
 -- ============================================================
--- A peer's pickup never fires the host's actor_on_item_take, so the host closes
--- its package on the entity being gone or parented to a player instead.
-local function package_taken(tb)
-    local se = alife_object(tb.tb_target_item)
-    if not se then return true end
+-- A peer's pickup never fires the host's actor_on_item_take; the mod's own
+-- handler closes the package for the host's own take, xrr_on_peer_item_take
+-- for a peer's. Host-only in effect: nothing emits the seam on a peer.
+local function host_on_peer_item_take(avatar_id, item_id)
+    local tb = TB()
+    if not (tb.tb_package_active and item_id == tb.tb_target_item) then return end
 
-    local parent = se.parent_id
-    if parent == NO_PARENT then return false end        -- still lying in the world
-    if parent == db.actor:id() then return true end
-
-    local players = XrrPlayers()
-    if not players then return false end
-    for i = 1, players:GetPeerCount() do
-        if players:GetPeerLocalIdAt(i) == parent then return true end
-    end
-    return false
+    printf("[xrRazom][rf-pkg] host package id=%s collected by peer avatar %s — closing",
+           tostring(item_id), tostring(avatar_id))
+    item_radio.clear_target(item_id)
+    RemoveTimeEvent(item_id, "remind_about_radio_package")
+    tb.tb_package_active   = false
+    tb.tb_badguy_spawned   = false
+    tb.tb_target_item      = 0
+    tb.tb_reminder         = "empty"
+    tb.tb_package_in_level = "empty"
+    tb.tb_scan_time        = 4000
+    item_radio.tb_in_range     = false
+    item_radio.tb_sound_object = false
+    item_radio.tb_flash_time   = 0
 end
 
--- Registered unconditionally: a solo host can be joined later, so the has-peers
--- test belongs in the tick.
 local function apply_host()
-    RegisterScriptCallback("actor_on_update", function()
-        local tg = time_global()
-        if tg < _poll_tg then return end
-        _poll_tg = tg + POLL_MS
-        if not XrrIsHosted() then return end
-
-        local tb = TB()
-        if not (tb.tb_package_active and tb.tb_target_item ~= 0) then return end
-        if not package_taken(tb) then return end
-
-        printf("[xrRazom][rf-pkg] host package id=%s collected by a player — closing",
-               tostring(tb.tb_target_item))
-        item_radio.clear_target(tb.tb_target_item)
-        RemoveTimeEvent(tb.tb_target_item, "remind_about_radio_package")
-        tb.tb_package_active   = false
-        tb.tb_badguy_spawned   = false
-        tb.tb_target_item      = 0
-        tb.tb_reminder         = "empty"
-        tb.tb_package_in_level = "empty"
-        tb.tb_scan_time        = 4000
-        item_radio.tb_in_range     = false
-        item_radio.tb_sound_object = false
-        item_radio.tb_flash_time   = 0
-    end)
+    RegisterScriptCallback("xrr_on_peer_item_take", host_on_peer_item_take)
 end
 
 function on_game_start()

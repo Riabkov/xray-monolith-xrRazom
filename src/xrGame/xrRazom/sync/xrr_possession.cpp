@@ -30,6 +30,8 @@
 #include "game_cl_base.h"                // Game().SendPickUpEvent
 #include "xrMessages.h"                  // GE_TRADE_SELL/BUY, GE_OWNERSHIP_REJECT, GE_CHANGE_POS
 #include "ai_space.h"
+#include "script_engine.h"               // xrr_peer_take_item: the seam's lua_State
+#include "../core/xrr_lua_call.h"        // xrr_lua_call_safe
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "xrServer.h"
@@ -224,6 +226,41 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
         se->s_name.c_str(), item_id, cur_parent_id, new_parent,
         refresh ? " (refreshed)" : "", to_avatar ? 0 : 1);
     return true;
+}
+
+// ── A peer's take ────────────────────────────────────────────────────────────
+
+bool xrr_peer_take_item(u16 item_id, u16 avatar_id, u32 fact_exclude_conn)
+{
+    // A reparent fires no engine take callback, so host bookkeeping keyed on
+    // the item (world-loot spawn tables, aged-item GC, spawned-artefact tables,
+    // RF targets) would keep the id forever. Lua fans this out via xrRazom's own
+    // xrr_on_peer_item_take, not a vanilla take contract — this taker is
+    // neither NPC nor player. Without a live object the transfer refuses, so
+    // the seam stays silent too.
+    CObject* live = Level().Objects.net_Find(item_id);
+    CInventoryItem* itm = live ? smart_cast<CInventoryItem*>(live) : nullptr;
+    XrrItemSnapshot after;
+    u16 baked = 0;
+    if (itm)
+    {
+        const XrrItemSnapshot before = XrrItemSnapshot::from_item(itm, /*with_se_data=*/false);
+        lua_State* L = ai().script_engine().lua();
+        lua_pushnumber(L, avatar_id);
+        lua_pushnumber(L, item_id);
+        if (!xrr_lua_call_safe(L, "xrr_host_on_peer_item_take", 2))
+            Msg("![xrRazom][possess] take: xrr_host_on_peer_item_take missing — "
+                "%s(%u) taken with no take callback", live->cNameSect().c_str(), item_id);
+        if (!live->getDestroy())
+        {
+            after = XrrItemSnapshot::from_item(itm, /*with_se_data=*/false);
+            baked = xrr_inv_fields_diff(before, after);
+            if (baked)
+                xrr_broadcast_item_state(item_id, baked);
+        }
+    }
+    return xrr_transfer_item(item_id, avatar_id, nullptr, baked ? &after : nullptr,
+                             u32(-1), u16(-1), fact_exclude_conn);
 }
 
 // ── The peer-side move verb ──────────────────────────────────────────────────

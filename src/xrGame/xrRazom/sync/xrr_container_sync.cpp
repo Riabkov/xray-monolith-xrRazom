@@ -1262,8 +1262,9 @@ void xrr_apply_container_take(u8 kind, u16 local_cont_id,
         {
             // The ownership seam states ITEM_MOVE to everyone, which under
             // routing is the taker's only confirmation. The sender predicted
-            // NOTHING, so a failure here must REFUSE, never destroy.
-            if (can_move && xrr_transfer_item(id, taker_avatar_id, nullptr, nullptr))
+            // NOTHING, so a failure here must REFUSE, never destroy. A take out
+            // of a box or corpse is a take: the peer-take seam fires here too.
+            if (can_move && xrr_peer_take_item(id, taker_avatar_id))
             {
                 ++moved;
                 continue;
