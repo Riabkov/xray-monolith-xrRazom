@@ -3,16 +3,13 @@
   Разом нас багато. (Together we are many.)
 
   Module: Client Patch — disables all simulation systems that the host controls.
-  Applied once by xrr_callbacks.on_game_start when XrrIsClient().
 ]]
 
 local NOP         = function() end
 local RETURN_TRUE  = function() return true end
 local RETURN_FALSE = function() return false end
 
--- Drop a script callback another module registered before this patch runs:
--- axr_main's registry keys on the function OBJECT, so overwriting the module
--- field suppresses nothing.
+-- axr_main's registry keys on the function OBJECT; overwriting the field does nothing.
 local function unregister_cb(name, tbl, field)
     local fn = tbl and tbl[field]
     if type(fn) ~= "function" then return false end
@@ -20,41 +17,31 @@ local function unregister_cb(name, tbl, field)
     return true
 end
 
--- Sentinel id handed to item_tent when a peer sleeping-bag deploy is forwarded
--- to the host; u16(-1) is the engine's invalid-object id, so it never collides.
+-- Stub id for a forwarded sleeping-bag deploy: u16(-1), the engine's invalid id.
 local XRR_SLEEPBAG_STUB_ID = 65535
 
--- Captured inside apply(), not at file scope: mods REPLACE these functions at
--- their own file scope, so a file-scope capture here would wrap whichever
--- version happened to load first.
+-- Captured in apply(), after every mod's file-scope replacement of them.
 local _old_item_parts_evaluate
 local _old_item_parts_func_disassembly
 local _old_utils_item_detach_addon
 
--- Mirror of item_parts' file-local d_flag (the Alt-hold disassembly safety),
--- unreachable from here.
+-- Mirror of item_parts' file-local d_flag (the Alt-hold disassembly safety).
 local xrr_dis_key_flag = false
 
--- Mutant-corpse loot state, shared between the apply() wraps and
--- on_mutant_loot_state below.
 local _mutant_orig_start = nil
 local _mutant_remote_id  = nil   -- local corpse id while a host-mediated loot UI is up
-local _mutant_close_tbl  = nil   -- staged for xrr_get_mutant_close_table
-local _mutant_ea_wait    = nil   -- corpse id whose STATE must wait for the FDDA
-                                 -- enhanced_animations skinning-anim re-entry
-local _mutant_ea_local   = nil   -- corpse id whose EA re-entry is a vanilla-local
-                                 -- session (crow / unmapped corpse)
-local _mutant_ea_roll    = nil   -- corpse id granted verdict 4 while EA-waiting: the
-                                 -- re-entry must let FillList roll, not prime a cache
+local _mutant_close_tbl  = nil
+local _mutant_ea_wait    = nil   -- corpse id whose STATE waits for EA's anim-end re-entry
+local _mutant_ea_local   = nil   -- corpse id whose EA re-entry is vanilla-local (crow)
+local _mutant_ea_roll    = nil   -- corpse id whose EA re-entry rolls (verdict 4)
 
 function apply()
     _old_item_parts_evaluate         = item_parts.evaluate_parts
     _old_item_parts_func_disassembly = item_parts.func_disassembly
     _old_utils_item_detach_addon     = utils_item.detach_addon
 
-    -- Vanilla's deferred queue keys on a raw id it never re-validates, so a
-    -- recycled id destroys somebody else's entity; its `objects_to_release` is
-    -- file-local, hence the full replacement of both entry points.
+    -- Vanilla's queue keys on a raw id, so a recycled id releases someone else's
+    -- entity; its table is file-local, hence both entry points are replaced.
     if safe_release_manager and not safe_release_manager._xrr_fingerprinted then
         local pending = {}   -- id -> section fingerprint at queue time
 
@@ -96,7 +83,6 @@ function apply()
                         sim:set_switch_offline(id, true)
                         se_obj:switch_offline()
                     else
-                        -- binder gone → safe to release
                         local obj = db.storage[id] and db.storage[id].object
                         if not obj then
                             alife_record(se_obj, false)
@@ -114,9 +100,7 @@ function apply()
         printf("[xrRazom][srm] deferred-release queue is now id+section fingerprinted")
     end
 
-    -- ── release_item_manager: peer-session-gate the aged-item release timer ──
-    -- It would release host-owned ground items off this machine's own marking
-    -- table; kept armed so vanilla behaviour resumes when the session ends.
+    -- Would release host-owned ground items; stays armed so vanilla resumes after the session.
     if release_item_manager and release_item_manager.clear
         and not release_item_manager._xrr_peer_gated then
         local orig_clear = release_item_manager.clear
@@ -131,9 +115,8 @@ function apply()
         printf("[xrRazom] release_item_manager.clear() is now peer-session-gated")
     end
 
-    -- Bar arena is host-authoritative: park the driver restrictors' scheme tick.
-    -- Doors/utility zones and bar_arena_triger stay live — they react to
-    -- host-synced infos and self-run the peer's exit.
+    -- Bar arena is host-authoritative. Doors, utility zones, bar_arena_triger and
+    -- bar_arena_comment_* stay live: they react to host infos and run the exit.
     local ARENA_DRIVER_RESTR = {
         bar_arena_sr               = true,  -- OLD-arena master state machine
         bar_arena_sr_start         = true,  -- entry/buffer stage (timeout driver)
@@ -144,23 +127,19 @@ function apply()
         bar_arena_totalizator      = true,  -- MLR totalizator machine (untested)
         bar_arena_totalizator_remove = true,
     }
-    -- bar_arena_comment_* stay live: comment_fight_1 drives the gladiator exit.
     local function is_arena_driver_restr(name)
         if not name then return false end
         return ARENA_DRIVER_RESTR[name] == true
     end
 
-    -- The announcer machines are sequential @1→@8 ladders a fresh join restarts
-    -- at the LTX default; comment_1's chain also fires bar_arena_teleport_2, the
-    -- exit. The rung is derived from the permanent bar_arena_fight_N_done infos.
+    -- Announcer @1→@8 ladders, which a fresh join restarts at the LTX default.
     local ARENA_COMMENT_MACHINES = {
         bar_arena_comment_1      = true,  -- announcer + exit driver
         bar_arena_comment_1_0000 = true,  -- second announcer voice
     }
 
-    -- An ACTIVE fight_N info names the current rung outright (it outlives
-    -- fight_N_done in the kill→exit window); otherwise the first rung without a
-    -- _done. Second return: the fight is in flight past its intro.
+    -- An active fight_N wins (it outlives fight_N_done until the exit); else the
+    -- first rung without _done. Second return: the fight is past its intro.
     local function arena_ladder_rung()
         for i = 1, 8 do
             if has_alife_info("bar_arena_fight_" .. i) then
@@ -173,7 +152,7 @@ function apply()
                 return i, false
             end
         end
-        return nil, false   -- ladder complete → machines rest at @nil
+        return nil, false
     end
 
     local function arena_realign_comment_machines()
@@ -183,8 +162,8 @@ function apply()
             target = "sr_idle@nil"
             valid  = { [target] = true }
         elseif in_fight then
-            -- Rejoin mid-match: position past the intro. @soundN stays valid so
-            -- a normally-playing intro isn't cut when fight_begin lands mid-sound.
+            -- @soundN stays valid so an intro still playing isn't cut when
+            -- fight_begin lands mid-sound.
             target = "sr_idle@sound" .. rung .. "_end"
             valid  = {
                 [target] = true,
@@ -211,9 +190,8 @@ function apply()
         end
     end
 
-    -- Exit safety net: even a correctly-aligned exit hangs on two local sound
-    -- playbacks. Disarm is the _arena_exit_ran flag — the exit point can sit
-    -- inside the pit radius, so distance alone can't tell exited from fighting.
+    -- Even an aligned exit hangs on two local sound playbacks. Disarmed by a flag,
+    -- not distance: the exit point can lie inside the pit radius.
     local ARENA_PIT_RADIUS    = 30
     local ARENA_EXIT_GRACE_MS = 12000
     local _arena_exit_ran     = false
@@ -233,9 +211,9 @@ function apply()
         RemoveTimeEvent("xrr_arena", "exit_watch")
         CreateTimeEvent("xrr_arena", "exit_watch", 1, function()
             if not db.actor or level.name() ~= lvl then return true end
-            if _arena_exit_ran then return true end   -- normal exit happened
+            if _arena_exit_ran then return true end
             if db.actor:position():distance_to(anchor) > ARENA_PIT_RADIUS then
-                return true   -- left the pit some other way
+                return true
             end
             if has_alife_info("bar_arena_fight_" .. fight_n .. "_done")
                 and not has_alife_info("bar_arena_fight_" .. fight_n) then
@@ -261,9 +239,8 @@ function apply()
         end
     end
 
-    -- Rejoin mid-match: the triger restarts at @idle and would replay the whole
-    -- entry chain (cutscene, gear deposit, re-teleport); position it past that,
-    -- undoing the @wait_N disable_ui its first update may have run.
+    -- A mid-match rejoin restarts the triger at @idle, replaying the entry chain;
+    -- skip past it, undoing the disable_ui its first update may have run.
     local function arena_realign_triger(obj, st)
         local rung, in_fight = arena_ladder_rung()
         if not (rung and in_fight) then return end
@@ -281,8 +258,6 @@ function apply()
         arena_arm_exit_watchdog()
     end
 
-    -- Re-check alignment at fight start; fight_begin flips the derivation to the
-    -- in-fight branch above.
     RegisterScriptCallback("actor_on_info_callback", function(actor, info)
         if type(info) == "string"
             and (string.match(info, "^bar_arena_fight_%d$")
@@ -330,8 +305,7 @@ function apply()
 
     -- Block all alife spawning on the client side.
     _G.alife_create = function(sec, pos, lid, gid, id, state)
-        -- item_tent's sleepbag branch dereferences se_obj.id inline (CTD under
-        -- this block), so it is forwarded to the host with a stub id.
+        -- item_tent's sleepbag branch derefs se_obj.id inline: forward it, stub id.
         if not id and sec == "ph_sleepbag" and db.actor and XrrWorld then
             local p = pos or db.actor:position()
             XrrWorld():SendPeerStashDeploy(sec, p.x, p.y, p.z,
@@ -344,9 +318,6 @@ function apply()
         end
     end
 
-    -- A peer owns its own actor, so alife_create_item for that owner routes
-    -- through xrr_spawn_actor_item instead of dying on the block above. t rides
-    -- the post-processor, so t.ammo lands as one box, not vanilla's split.
     local function owner_is_local_actor(owner)
         if not (owner and db.actor) then return false end
         if type(owner) == "table" then return owner[4] == AC_ID end
@@ -354,14 +325,15 @@ function apply()
         return owner.id == AC_ID
     end
 
-    -- Vanilla's ItemProcessor accepts a "section__uses" spelling; the
-    -- client-spawn takes a bare section.
+    -- ItemProcessor accepts "section__uses"; the client-spawn wants a bare section.
     local function extract_uses(section)
         local sec, uses = string.match(section, "^(.*)__(%d)$")
         if sec and ini_sys:section_exist(sec) then return sec, tonumber(uses) end
         return section
     end
 
+    -- The peer's own items spawn via xrr_spawn_actor_item instead of dying on the
+    -- block above; t.ammo lands as one box, not vanilla's split.
     local _orig_create_item = _G.alife_create_item
     _G.alife_create_item = function(section, owner, t)
         if not (section and owner_is_local_actor(owner)) then
@@ -378,26 +350,22 @@ function apply()
         return alife_object(id)
     end
 
-    -- Drop the sleep-marker add for the stub id only — vanilla sleep zones share
-    -- the same spot type and must still draw normally.
+    -- Stub id only: vanilla sleep zones share the spot type.
     local _xrr_orig_map_add_ser = level.map_add_object_spot_ser
     level.map_add_object_spot_ser = function(spot_id, spot, text)
         if spot_id == XRR_SLEEPBAG_STUB_ID then return end
         return _xrr_orig_map_add_ser(spot_id, spot, text)
     end
 
-    -- Engine-side alife-spawn gate: every Lua-facing alife():create / register is
-    -- blocked at the binding; peer spawns go through xrr_create_direct or the
-    -- peer-chain window (SetPeerChainWindow).
+    -- Blocks every Lua-facing alife():create / register at the binding.
     XrrNet():SetClientCreateGate(true)
     xrr_register_cleanup(function() XrrNet():SetClientCreateGate(false) end)
 
-    -- Bar gladiator loadout: vanilla bar_arena_teleport spawns the gear via
-    -- alife_create, a no-op here — capture the sections and re-spawn each.
+    -- bar_arena_teleport's loadout alife_create is a no-op here: capture and re-spawn.
     if xr_effects and type(xr_effects.bar_arena_teleport) == "function" then
         local _orig_arena_tp = xr_effects.bar_arena_teleport
         local _orig_ac       = _G.alife_create
-        local _capturing     = nil   -- a table only while bar_arena_teleport runs
+        local _capturing     = nil
 
         _G.alife_create = function(sec, pos, lid, gid, id, state)
             if _capturing and sec then
@@ -408,7 +376,7 @@ function apply()
 
         xr_effects.bar_arena_teleport = function(actor, npc, p)
             _capturing = {}
-            _orig_arena_tp(actor, npc, p)   -- gear → box (works); loadout spawn fails (no-op)
+            _orig_arena_tp(actor, npc, p)
             local loadout = _capturing
             _capturing = nil
             local n = 0
@@ -421,9 +389,8 @@ function apply()
         end
     end
 
-    -- Vanilla mints and re-rolls the per-part table on whichever machine looks at
-    -- the item first, so the peer evaluates only its own inventory; host-owned
-    -- tables arrive minted and track host re-rolls via ITEM_STATE(SE_DATA).
+    -- Vanilla mints the per-part table on whichever machine looks first; the peer
+    -- mints only its own inventory's, host-owned ones arrive minted.
     item_parts.evaluate_parts = function(obj)
         local parent = obj and obj:parent()
         if parent and parent:id() == AC_ID then
@@ -431,9 +398,8 @@ function apply()
         end
     end
 
-    -- Host-authoritative: a detach inside a box/corpse needs alife spawns the
-    -- client gate blocks — the addon parents to the CONTAINER, and section-swap
-    -- weapons clone through alife():register. Actor-inventory detach stays local.
+    -- A detach inside a box/corpse is forwarded: the addon spawns into the
+    -- CONTAINER and section-swap weapons clone via alife():register, both gated.
     utils_item.detach_addon = function(wpn, addon, typ, ignore)
         local parent = wpn and wpn:parent()
         if parent and parent:id() ~= AC_ID then
@@ -446,15 +412,13 @@ function apply()
         return _old_utils_item_detach_addon(wpn, addon, typ, ignore)
     end
 
-    -- Host-authoritative: the parts spawn needs alife the client gate blocks.
-    -- Vanilla gives parts to the item's PARENT, so they land in the container.
-    -- The local tool wear is optimistic: a refused forward costs one tool-use.
+    -- Forwarded like detach: parts spawn into the item's PARENT container. Tool
+    -- wear is local and optimistic; a refused forward costs one use.
     item_parts.func_disassembly = function(obj, obj_d)
         local parent = obj and obj:parent()
         if parent and parent:id() ~= AC_ID then
             obj_d = obj_d or item_parts.get_suitable_dtool(obj)
             if not item_parts.is_suitable_dtool(obj, obj_d) then
-                -- vanilla's own missing-tool messaging
                 if IsWeapon(obj) then
                     actor_menu.set_item_news('fail', 'weapon', "st_dis_text_3", " ")
                 else
@@ -478,7 +442,6 @@ function apply()
         return _old_item_parts_func_disassembly(obj, obj_d)
     end
 
-    -- Alt-flag tracking for the arm above (same key as item_parts' own pair).
     RegisterScriptCallback("on_key_press", function(key)
         if key == DIK_keys["DIK_LMENU"] then xrr_dis_key_flag = true end
     end)
@@ -486,8 +449,7 @@ function apply()
         if key == DIK_keys["DIK_LMENU"] then xrr_dis_key_flag = false end
     end)
 
-    -- Death / loot: host spawns corpse contents. create_release_item stays live
-    -- for the mod wrapper chain; the leaves below make the vanilla body inert.
+    -- create_release_item stays live for mod wrappers; these leaves gut its body.
     death_manager.create_item            = NOP
     death_manager.try_spawn_ammo         = NOP
     death_manager.spawn_cosmetics        = NOP
@@ -506,23 +468,19 @@ function apply()
     treasure_manager.try_spawn_treasure  = NOP
     -- Stash loot rolls an independent math.random per machine.
     treasure_manager.create_random_stash = NOP
-    -- Mirror NPC weapons come from host sync (ensure_weapon).
     xrs_rnd_npc_loadout.create_item_on_npc = NOP
-    -- A peer's inventory is host-restored, so the new-game gear roll is skipped.
     itms_manager.new_game_equippment = function()
         if not has_alife_info("start_equippment_handled") then
             give_info("start_equippment_handled")
         end
         printf("[xrRazom] new_game_equippment suppressed for peer (inventory is host-restored)")
-        -- must return true or the delay_new_game_autosave time event re-fires
-        -- every tick for the session
+        -- true, or delay_new_game_autosave's time event re-fires every tick
         return true
     end
-    -- Host-side eDeath spawns box loot, and the peer's own DESTROYABLE_DESTROY
-    -- handler fires eDeath too.
+    -- The peer's DESTROYABLE_DESTROY handler fires eDeath too; box loot is the host's.
     function xr_box.ph_item_box:spawn_items() end
-    -- Vanilla bug: reset_all_relations uses factions_table_all whose column order
-    -- mismatches game_relations.ltx. The C++ table is already correct; don't overwrite it.
+    -- Vanilla bug: factions_table_all's column order mismatches game_relations.ltx;
+    -- the C++ table is already correct.
     game_relations.reset_all_relations   = function() end
     guaranteed_loot.check                = NOP
     guaranteed_loot.npc_on_use           = NOP
@@ -530,20 +488,15 @@ function apply()
     xr_logic.create_items                = NOP
     xr_logic.spawn_items                 = NOP
 
-    -- Mirrors run no logic, so their local trade_init is always the
-    -- trade_generic fallback; the host-sent profile wins over it.
+    -- A mirror runs no logic, so its local trade_init is the trade_generic fallback.
     local _orig_trade_init = trade_manager.trade_init
     trade_manager.trade_init = function(npc, cfg)
         local forced = npc and XrrTraderProfiles and XrrTraderProfiles[npc:id()]
         return _orig_trade_init(npc, forced or cfg)
     end
 
-    -- A peer has no restock schedule: the resupply timer, buy_supplies and every
-    -- mod wrapper's restock tail (GAMMA's trader_autoinject injects from a time
-    -- event after vanilla returns) are host work. Replaced outright rather than
-    -- wrapped, so the wrappers mods installed at file load drop out of the chain
-    -- here. The trade UI only needs the profile half vanilla runs first; the
-    -- engine-side buy_supplies refusal stays as the backstop.
+    -- A peer has no restock schedule. Replaced, not wrapped, so mod restock tails
+    -- (GAMMA's trader_autoinject) drop out of the chain.
     trade_manager.update = function(npc)
         local id     = npc and npc:id()
         local cfg    = id and trade_manager.get_trade_profile(id, "cfg_ltx")
@@ -551,9 +504,8 @@ function apply()
         if config then trade_manager.setup_buy_sell_conditions(npc, id, config) end
     end
 
-    -- Vanilla's trader test reads a `trade` line in db.storage[id].section_logic,
-    -- which a mirror never has; the host ships the verdict as the NPC_FLAGS
-    -- trader bit. Patched on the utility so every consumer sees it.
+    -- A mirror never has the `trade` logic line vanilla reads; the host ships the
+    -- verdict as the NPC_FLAGS trader bit.
     local _orig_is_trader = utils_obj.is_trader
     utils_obj.is_trader = function(...)
         local npc = ...
@@ -561,7 +513,6 @@ function apply()
         return _orig_is_trader(...)
     end
 
-    -- Debug launcher: use client-aware despawn.
     ui_debug_launcher.release_obj = function()
         local obj = level.get_target_obj()
         if not obj then return end
@@ -570,9 +521,7 @@ function apply()
         printf("-[xrRazom] %s despawned via client", name)
     end
 
-    -- Task fail is host-authoritative: honour only the forced status set by
-    -- OnForcedTaskState or the local set_task_failed/set_task_cancelled wraps,
-    -- never a locally-derived condlist fail.
+    -- Task fail is host-authoritative: only a forced status fails, never a local condlist.
     function task_manager.CRandomTask:task_fail(p1)
         if db.actor == nil or device().precache_frame > 1 then return false end
         local tsk = self.task_info[p1]
@@ -588,29 +537,24 @@ function apply()
     UnregisterScriptCallback("actor_on_first_update", tasks_defense.actor_on_first_update)
     tasks_defense.actor_on_first_update = NOP
 
-    -- World item / door spawning: host responsibility.
     game_setup.try_spawn_world_item = NOP
     ph_door.try_to_open_door        = NOP
     ph_door.try_to_close_door       = NOP
 
 
-    -- Task functors that reference host-only data.
     task_functor.smart_control_task_target_functor = NOP
     tasks_clear_map.mutants_in_map                 = NOP
 
-    -- NPC state machines: host drives all NPC behaviour.
     state_mgr_direction.turn          = NOP
     state_mgr_direction.look_at_object = NOP
 
-    -- Weather / effects: host-only.
     xr_effects.set_weather     = NOP
     xr_effects.setup_companion_task = NOP
     xr_effects.spawn_corpse    = NOP
     utils_obj.create_squad     = NOP
 
-    -- Inventory-gated scripted kills (X16's "no good_psy_helmet → kill_actor")
-    -- re-evaluate every tick, and a rejoin puts the actor in the level before the
-    -- host's gear lands. Deferred, not bypassed: an unequipped player still dies.
+    -- Gear-gated scripted kills (X16's psy helmet) re-evaluate every tick, and a
+    -- rejoin lands before the host's gear does. Deferred, not bypassed.
     local _kill_actor = xr_effects.kill_actor
     xr_effects.kill_actor = function(actor, npc, p)
         if XrrNet():JoinSettling() then
@@ -620,7 +564,6 @@ function apply()
         _kill_actor(actor, npc, p)
     end
 
-    -- Anomaly fields: host manages dynamic anomalies.
     bind_anomaly_field.load_state         = NOP
     bind_anomaly_field.dyn_anomalies_refresh = NOP
     bind_anomaly_field.dyn_anomalies_suffle  = NOP
@@ -628,13 +571,10 @@ function apply()
     bind_anomaly_field.dyn_anomalies_spawn   = NOP
     bind_anomaly_zone.force_spawn_artefacts  = NOP
 
-    -- PDA / NPC net-spawn: managed by host.
     pda.npc_on_net_spawn = NOP
 
-    -- Dialogs: block host-only side-effects, forward companion ops via RPC.
     dialogs.drx_sl_give_sl_task = NOP
 
-    -- Bounty squad spawning: host only.
     sim_squad_bounty.try_spawn    = NOP
     sim_squad_bounty.spawn_timer  = RETURN_TRUE
     sim_squad_bounty.state_timer  = RETURN_TRUE
@@ -642,31 +582,25 @@ function apply()
     tasks_chimera_scan.spawn_on_squad_member = NOP
 
 
-    -- Stop respawns on client.
     alife_storage_manager.get_state().stop_respawns = true
 
-    -- Sim board: client does not create/assign squads.
     function sim_board.simulation_board:create_squad()             return nil end
     function sim_board.simulation_board:create_squad_at_named_location() return nil end
     function sim_board.simulation_board:assign_squad_to_smart()   return nil end
 
-    -- New-game world generation belongs to the host. Suppressing the whole method
-    -- also drops its SendScriptCallback, so no mod's fill_start_position hook runs
-    -- — those spawn through the gated creators and most deref the nil back.
+    -- The whole method goes, SendScriptCallback included: mod hooks there spawn
+    -- through the gated creators and deref the nil back.
     function sim_board.simulation_board:fill_start_position()      return nil end
 
-    -- The faction war is the host's simulation, and warfare registers its
-    -- callbacks unconditionally in its own on_game_start, so they must go by
-    -- function object. save_state / load_state stay: peer-local persistence.
+    -- warfare's save_state / load_state stay: peer-local persistence.
     unregister_cb("smart_terrain_on_update",     smart_terrain_warfare, "smart_terrain_on_update")
     unregister_cb("squad_on_update",             sim_squad_warfare,     "squad_on_update")
     unregister_cb("squad_on_npc_death",          sim_squad_warfare,     "squad_on_npc_death")
     unregister_cb("actor_on_update",             warfare,               "actor_on_update")
     unregister_cb("server_entity_on_unregister", warfare,               "squad_on_unregister")
 
-    -- The host owns the smart-terrain simulation. The actor-local bookkeeping
-    -- stays: vanilla and mods read dist_to_actor / nearest_to_actor_smart
-    -- (dist-to-smart condlists, companion escort, campfire-save gates).
+    -- Only the actor-local dist_to_actor / nearest_to_actor_smart bookkeeping
+    -- stays: condlists and mods read it.
     function smart_terrain.se_smart_terrain:try_respawn() end
     function smart_terrain.se_smart_terrain:update()
         local se_actor = alife():actor()
@@ -690,23 +624,18 @@ function apply()
         self.disabled = true
     end
 
-    -- Mob walker: host controls mob pathing.
     function mob_walker.mob_walker:update() end
     function mob_walker.mob_walker:waypoint_callback() end
 
-    -- Sim squads: host manages all squad logic.
     function sim_squad_scripted.sim_squad_scripted:update() end
     function sim_squad_scripted.sim_squad_scripted:check_online_status() end
     function sim_squad_scripted.sim_squad_scripted:remove_squad() end
     function sim_squad_scripted.sim_squad_scripted:sim_available() end
 
-    -- Squad growth is host simulation, and the client alife gate above nils the
-    -- create it needs — vanilla then indexes that nil in the method body, before
-    -- any caller can test the id it returns. Returning nil is the contract every
-    -- caller already handles ("local se = id and alife_object(id)").
+    -- Vanilla indexes the nil the client alife gate returns before any caller can
+    -- test it; returning nil is the contract every caller already handles.
     function sim_squad_scripted.sim_squad_scripted:add_squad_member() end
 
-    -- Spy tasks: disabled on client.
     xr_conditions.validate_spy_task       = RETURN_FALSE
     task_status_functor.spy_task_status_functor = NOP
     utils_obj.switch_online               = NOP
@@ -715,10 +644,9 @@ function apply()
         return tsk.current_target or tsk.task_giver_id
     end
 
-    -- Artefact spawning: host only.
     function bind_anomaly_zone.anomaly_zone_binder:spawn_artefact_randomly() end
 
-    -- News: suppress ALL dynamic news on peer (host broadcasts via GAME_NEWS RPC).
+    -- Dynamic news reaches the peer as the host's GAME_NEWS.
     function dynamic_news_manager.DynamicNewsManager:TickNews() return true end
     function dynamic_news_manager.DynamicNewsManager:TickQuick() return true end
     function dynamic_news_manager.DynamicNewsManager:TickSpecial() return true end
@@ -730,14 +658,11 @@ function apply()
     function dynamic_news_manager.DynamicNewsManager:npc_on_get_all_from_corpse() end
     function dynamic_news_manager.DynamicNewsManager:WelcomeToNetwork() end
 
-    -- Corpse release: host despawns corpses.
     function release_body_manager.Crelease_body:clear() end
 
-    -- Wounded / patrol evaluators: host drives NPC combat decisions.
     function xr_wounded.evaluator_wound:evaluate()       return false end
 
-    -- Wounded scheme never instantiates on a mirror, so vanilla is_wounded is
-    -- always false; host wound state rides the NPC pstor snapshot instead.
+    -- No wounded scheme on a mirror; host wound state rides the pstor snapshot.
     local function pstor_wounded_state(npc_id)
         local st = db.storage[npc_id]
         local s = st and st.pstor and st.pstor.wounded_state
@@ -761,7 +686,6 @@ function apply()
     function xr_animpoint.evaluator_need_animpoint:evaluate()  return false end
     function xr_animpoint.evaluator_reach_animpoint:evaluate() return false end
 
-    -- All AI evaluators return false: NPC brain is driven by host.
     function axr_beh.evaluator_beh:evaluate()                        return false end
     function axr_fight_from_cover.evaluator_fight_from_cover:evaluate() return false end
     function axr_npc_vs_box.evaluator_npc_vs_box:evaluate()          return false end
@@ -799,7 +723,6 @@ function apply()
     function xrs_facer.evaluator_steal_up:evaluate()                 return false end
     function xrs_kill_wounded.eva_kill_wounded:evaluate()            return false end
 
-    -- State manager evaluators.
     function state_mgr_animation.eva_state_mgr_animation:evaluate()      return false end
     function state_mgr_animstate.eva_state_mgr_animstate:evaluate()      return false end
     function state_mgr_bodystate.eva_state_mgr_bodystate:evaluate()      return false end
@@ -812,27 +735,22 @@ function apply()
     function state_mgr.eva_state_mgr_locked:evaluate()                   return false end
     function state_mgr.evaluator_state_mgr_idle_alife:evaluate()         return false end
 
-    -- Movement / animation update loops: host drives.
     function state_mgr_animation.animation:set_state() end
     function state_mgr_animation.animation:update_anim() end
     function xrs_facer.action_facer:execute() end
     function axr_beh.action_beh:set_desired_target() end
 
-    -- NPC strafing helpers: return identity movement.
     utils_obj.try_to_strafe      = function(npc, v) return utils_obj.lmove(npc, v, v) end
     utils_obj.try_go_aside_object = function(npc, v) return utils_obj.lmove(npc, v, v) end
     utils_obj.try_go_backward    = function(npc, v) return utils_obj.lmove(npc, v, v) end
 
-    -- State/move manager full disable.
     function state_mgr.state_manager:update() end
     function move_mgr.move_mgr:update() end
     function move_mgr.move_mgr:initialize() self.__disable = true end
 
-    -- Combat ignore: client never evaluates enemy status.
     xr_combat_ignore.is_enemy = RETURN_FALSE
 
-    -- UICreateStash:OnAccept's alife_create("inv_backpack") returns nil under the
-    -- block above; the marker comes back via MAP_SPOT_DELTA STASH_ADD.
+    -- Vanilla's alife_create("inv_backpack") returns nil under the block above.
     if item_backpack and item_backpack.UICreateStash then
         function item_backpack.UICreateStash:OnAccept()
             local actor = db.actor
@@ -848,14 +766,13 @@ function apply()
                 actor:game_vertex_id(),
                 hint, "treasure", self.section or "")
             actor_menu.set_msg(1, game.translate_string("st_stash_created"), 4)
-            -- self.id was set in UICreateStash:Reset(obj) at dialog open.
             if self.id then alife_release_id(self.id) end
             self:Close()
         end
     end
 
-    -- Quick Release (itm_actor_backpack): vanilla's own handler no-ops under the
-    -- block above, and the item transfer must wait for the STASH_ADD anchor.
+    -- Quick Release (itm_actor_backpack): vanilla's handler no-ops under the block
+    -- above, and the item transfer must wait for the host-spawned stash.
     local qr_keep_items = utils_data.collect_section(
         ini_file("items\\settings\\backpack_stash.ltx"),
         "actor_backpack_keep_items", true)
@@ -869,8 +786,7 @@ function apply()
         local b_id = backpack:id()
 
         local pos = vector():set(actor:position())
-        -- Older stashes stacked on this spot must not swallow the transfer:
-        -- remember them so the poll below only accepts the fresh anchor.
+        -- Older stashes on this spot must not swallow the transfer.
         local known = {}
         level.iterate_nearest(pos, 2, function(o)
             if o and o:section() == "inv_backpack" then known[o:id()] = true end
@@ -900,7 +816,7 @@ function apply()
             end)
             if not box then
                 attempts = attempts + 1
-                if attempts > 60 then  -- ~15 s: give up, items stay with the actor
+                if attempts > 60 then  -- ~15 s
                     log("[xrRazom] quick-release: stash anchor never onlined, items kept")
                     return true
                 end
@@ -923,8 +839,7 @@ function apply()
         end)
     end)
 
-    -- Psy phantoms: mirrors skip shedule_Update (CCustomMonster early-return),
-    -- so monster_on_update never fires; use a periodic spatial query instead.
+    -- Psy phantoms: mirrors skip shedule_Update, so monster_on_update never fires.
     local _phantom_sec_cache = {}
     xrr_register_cleanup(function() _phantom_sec_cache = {} end)  -- ids are per-session
     local function _phantom_section(npc)
@@ -941,8 +856,8 @@ function apply()
         return v
     end
 
-    -- Throttle to vanilla's 5000 ms cadence: CreateTimeEvent re-fires every frame
-    -- once elapsed, and the phantom count only updates async.
+    -- Own throttle: a false-returning time event re-fires every frame once due,
+    -- and the phantom count updates async.
     local _phantom_next = 0
     CreateTimeEvent("xrr", "xrr_peer_phantoms", 5, function()
         if not db.actor then return false end
@@ -969,8 +884,7 @@ function apply()
         return false
     end)
 
-    -- Player stashes (inv_backpack) must persist until empty, unlike real
-    -- treasure spots.
+    -- Player stashes (inv_backpack) persist until empty, unlike treasure spots.
     RegisterScriptCallback("actor_on_item_take_from_box", function(box, itm)
         if not box then return end
         if box:section() == "inv_backpack" and not box:is_inv_box_empty() then
@@ -992,9 +906,8 @@ function apply()
         end
     end)
 
-    -- Vanilla would alife_release the host-owned box locally — a CSE freed under
-    -- a live CObject. Empty-first: item transfers ride the container rails on
-    -- their own clock, so a non-empty box could be released mid-transfer.
+    -- Vanilla would release the host-owned box locally, a CSE freed under a live
+    -- CObject. Empty first: transfers run on their own clock.
     RegisterScriptCallback("actor_on_stash_remove", function(data)
         if not data then return end
         data.cancel = true
@@ -1046,9 +959,8 @@ function apply()
         end
     end
 
-    -- Mutant-corpse loot: only the rolled table and the looted flag are
-    -- host-owned. FDDA enhanced_animations wraps ui_mutant_loot.start at module
-    -- load (so _mutant_orig_start is EA's wrap) and re-enters it with ea_flag.
+    -- Only the rolled table and the looted flag are host-owned. FDDA's
+    -- enhanced_animations wraps start at load and re-enters it with ea_flag.
     _mutant_orig_start = ui_mutant_loot.start
     ui_mutant_loot.start = function(obj, ...)
         if not obj then return _mutant_orig_start(obj, ...) end
@@ -1056,21 +968,19 @@ function apply()
         local ea = _G.enhanced_animations
 
         if ea and ea.ea_flag then
-            -- EA anim-end re-entry: must reach the real start synchronously
-            -- (EA indexes ui_mutant_loot.GUI right after this call).
+            -- Synchronous: EA indexes ui_mutant_loot.GUI right after this call.
             if _mutant_ea_local == id then
                 _mutant_ea_local = nil
-                return _mutant_orig_start(obj, ...)   -- crow/local: pure vanilla
+                return _mutant_orig_start(obj, ...)
             end
-            -- This path bypasses the use-callback's looted gate, so re-assert it
-            -- here; without a granted STATE the cache must not fall through to a
-            -- local roll.
+            -- This path skips the use-callback's looted gate; without a granted
+            -- STATE the primed empty cache keeps FillList from rolling.
             if se_load_var(id, obj:name(), "looted") then
                 save_var(obj, "looted", true)
                 return _mutant_orig_start(obj, ...)
             end
             if _mutant_ea_roll == id then
-                _mutant_ea_roll = nil            -- verdict 4: FillList rolls here
+                _mutant_ea_roll = nil
             elseif load_var(obj, "loot", nil) == nil then
                 save_var(obj, "loot", {})
             end
@@ -1079,23 +989,19 @@ function apply()
         end
 
         if not XrrWorld():SendMutantLootRequest(id) then
-            -- Remember the id so an EA anim-end re-entry stays vanilla too.
             if ea and ea.enable_animations and ea.mutant_loot_mod then
                 _mutant_ea_local = id
             end
             return _mutant_orig_start(obj, ...)
         end
-        -- Undo the local open-lock monster_on_actor_use_callback just set; the
-        -- host verdict decides.
+        -- Undo the open-lock monster_on_actor_use_callback just set.
         se_save_var(id, obj:name(), "looted", false)
-        -- EA re-enters start at anim end, so STATE must only cache the table.
         if ea and ea.enable_animations and ea.mutant_loot_mod then
             _mutant_ea_wait = id
         end
     end
 
-    -- UI closed: write the remaining table back to the host and release its lock,
-    -- for host-mediated sessions only — a crow's local UI must not send.
+    -- Host-mediated sessions only: a crow's local UI must not send CLOSE.
     local _orig_mutant_set_state = ui_mutant_loot.UIMutantLoot.SetMutantState
     ui_mutant_loot.UIMutantLoot.SetMutantState = function(self, is_more_loot, obj_mutant)
         _orig_mutant_set_state(self, is_more_loot, obj_mutant)
@@ -1109,7 +1015,6 @@ function apply()
     end
 end
 
--- Host replied to our MUTANT_LOOT REQUEST (routed via xrr_net_client).
 function on_mutant_loot_state(local_id, verdict, tbl)
     local obj = level.object_by_id(local_id)
     local ea_wait = (_mutant_ea_wait == local_id)
@@ -1122,18 +1027,13 @@ function on_mutant_loot_state(local_id, verdict, tbl)
             -- Stored remainder: FillList reads this cache instead of rolling.
             save_var(obj, "loot", tbl or {})
         elseif is_empty(load_var(obj, "loot", {})) then
-            -- Nothing stored host-side: FillList rolls here, on the looter, so
-            -- loot_mutant's hunt-kit read and its callbacks (skill XP, guide
-            -- unlock) land on the right actor. An empty cache is a denial's
-            -- priming, never a roll — clear it or FillList would show "useless".
+            -- Nothing stored host-side: FillList rolls here, on the looter. An
+            -- empty cache is a denial's priming; clear it or FillList shows "useless".
             save_var(obj, "loot", nil)
         end
-        -- The looted mirror a previous denial may have set is cleared with it.
         save_var(obj, "looted", nil)
         if ea_wait then
-            -- EA's anim-end re-entry opens the UI from the cache (or rolls, for
-            -- verdict 4); the local flag stays clear so an EA abort self-heals on
-            -- the next use press.
+            -- The se flag stays clear so an EA abort self-heals on the next use.
             _mutant_ea_roll = (verdict == 4) and local_id or nil
             return
         end
@@ -1142,9 +1042,8 @@ function on_mutant_loot_state(local_id, verdict, tbl)
         _mutant_remote_id = local_id
         _mutant_orig_start(obj, local_id, obj:section(), obj:clsid())
         if not (ui_mutant_loot.GUI and ui_mutant_loot.GUI:IsShown()) then
-            -- UI didn't open (another loot window up / empty roll): release the
-            -- host lock right away so the corpse isn't wedged. No cache means
-            -- FillList never ran, so nothing was consumed.
+            -- UI didn't open: release the host lock now. No cache means FillList
+            -- never ran, so nothing was consumed.
             _mutant_remote_id = nil
             local left = load_var(obj, "loot", nil)
             local more = (left == nil) or not is_empty(left)
@@ -1153,8 +1052,7 @@ function on_mutant_loot_state(local_id, verdict, tbl)
             XrrWorld():SendMutantLootClose(local_id, more)
         end
     elseif verdict == 1 or verdict == 2 then
-        -- Mirror the denial into both gates — the se flag (use-callback) and the
-        -- pstor looted var (FillList, EA's direct start) — so no path rolls.
+        -- Both gates: the se flag (use-callback) and the pstor var (FillList, EA).
         save_var(obj, "loot", {})
         save_var(obj, "looted", true)
         se_save_var(local_id, obj:name(), "looted", true)
@@ -1165,16 +1063,14 @@ function on_mutant_loot_state(local_id, verdict, tbl)
         end
     elseif verdict == 3 then      -- someone else has the UI open — retry later
         if ea_wait then
-            -- Transient gate so the EA re-entry shows "useless" instead of
-            -- rolling; cleared by the next granted STATE.
+            -- Transient: the EA re-entry shows "useless" instead of rolling.
             save_var(obj, "looted", true)
         end
         actor_menu.set_msg(1, game.translate_string("st_xrr_mutant_body_busy"), 3)
     end
 end
 
--- No Lua caller: the engine pulls (and clears) the staged remaining-loot table
--- when it writes CLOSE.
+-- Engine-called while writing CLOSE.
 function xrr_get_mutant_close_table()
     local t = _mutant_close_tbl
     _mutant_close_tbl = nil
