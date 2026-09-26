@@ -1,14 +1,14 @@
 #include "stdafx.h"
-#include "pch_script.h"          // Lua API (warfare bridge reads _G.WARFARE set)
+#include "pch_script.h"
 #include "xrr_squad_sync.h"
-#include "xrr_pda_sync.h"        // RemoteApplyScope, role_spot_on_srv
-#include "xrr_join_chunk.h"      // JoinBulkChunker
-#include "xrr_entity_release.h"  // xrr_release_entity
+#include "xrr_pda_sync.h"
+#include "xrr_join_chunk.h"
+#include "xrr_entity_release.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_lua_call.h"  // xrr_lua_collect_table
-#include "script_engine.h"       // ai().script_engine().lua()
+#include "../core/xrr_lua_call.h"
+#include "script_engine.h"
 #include "Level.h"
 #include "map_manager.h"
 #include "map_location.h"
@@ -31,15 +31,8 @@
 #include <unordered_set>
 #include <string>
 
-// Squad registry sync — see xrr_squad_sync.h and
-// docs/plans/xrr_squad_registry_sync.md.
-//
-// Wire (SQUAD_REGISTRY, reliable): u8 sub, then u16 count × entries —
-//   sub=1 UPSERT: SquadEntry::write_upsert
-//   sub=2 MOVE:   SquadEntry::write_move
-//   sub=3 REMOVE: u32 squad
-// JOIN_SQUAD_REGISTRY (chunked, first join only): u16 count × UPSERT entries.
-// The field lists live on SquadEntry below and nowhere else.
+// Wire: SQUAD_REGISTRY (reliable) = u8 sub, u16 count x SquadEntry;
+// JOIN_SQUAD_REGISTRY (first join only) = u16 count x UPSERT entries.
 
 namespace XrrSquadSync
 {
@@ -50,12 +43,10 @@ namespace
     constexpr u8 SUB_REMOVE = 3;
 
     constexpr u32   SCAN_INTERVAL_MS   = 2000;  // a-life movement granularity
-    constexpr u32   RENDER_INTERVAL_MS = 500;   // matches the old faction render tick
+    constexpr u32   RENDER_INTERVAL_MS = 500;
     constexpr float MOVE_THRESHOLD_SQ  = 100.f; // 10 m — below map-icon resolution
 
     constexpr pcstr BEACON_SECTION = "xrr_squad_beacon";
-
-    // ── Faction tables (same ids as the retired faction-spot wire format) ────
 
     constexpr const char* FACTION_NAMES[] = {
         "stalker",  "bandit",   "csky",     "army",
@@ -103,8 +94,6 @@ namespace
         return "warfare_stalker_spot";
     }
 
-    // ── Shared helpers ───────────────────────────────────────────────────────
-
     bool valid_gvid(u16 gvid)
     {
         return ai().get_game_graph() && gvid < ai().game_graph().header().vertex_count();
@@ -136,8 +125,7 @@ namespace
         return RELATION_REGISTRY().GetCommunityRelation(ca.index(), cb.index()) <= FACTION_ENEMIES_THRESHOLD;
     }
 
-    // Mirrors vanilla game_relations.is_factions_friends (>= FRIENDS) plus the
-    // warfare `actor_faction == faction` shortcut (same faction = friend).
+    // Vanilla game_relations.is_factions_friends plus warfare's same-faction shortcut.
     bool factions_friend_of(pcstr a, pcstr b)
     {
         if (!a || !b || std::strcmp(a, "none") == 0 || std::strcmp(b, "none") == 0) return false;
@@ -147,8 +135,7 @@ namespace
         return RELATION_REGISTRY().GetCommunityRelation(ca.index(), cb.index()) >= FACTION_FRIENDS_THRESHOLD;
     }
 
-    // PDA tier: 0 = none/basic (no squad spots), 2 = own faction, 3 = non-enemy.
-    // Matches vanilla sim_squad_scripted:show() item_in_slot(8) checks.
+    // Vanilla sim_squad_scripted:show() tiers: 2 = own faction, 3 = non-enemy, 0 = none.
     u8 actor_pda_tier()
     {
         CActor* actor = Actor();
@@ -162,7 +149,7 @@ namespace
         return 0;
     }
 
-    // ═════════════════════════════ HOST ══════════════════════════════════════
+    // HOST
 
     struct HostSquad
     {
@@ -179,15 +166,12 @@ namespace
     struct Tombstone { u32 squad; u32 tick; };
     xr_vector<Tombstone>               s_removed;   // REMOVEs kept for catch-up
     std::unordered_map<u64, u32>       s_peer_tick; // netid → registry tick delivered
-    u32                                s_tick = 0;  // increments per scan
+    u32                                s_tick = 0;
     u32                                s_last_scan_ms = 0;
 
     struct CurSquad { u32 squad; u32 comm; u8 fac; u16 gvid; Fvector pos; bool warfare; };
 
-    // Host: pull the set of squad server-ids registered with the warfare system
-    // (Lua-only sim_squad_warfare state) via the xrr_patch_warfare bridge. Empty
-    // when warfare is off. One bulk data query per scan — not a per-squad Lua
-    // round-trip, and not a DLL→Lua→DLL loop (pure read).
+    // Warfare registration is Lua-only state: one bulk read per scan pass.
     void read_warfare_squad_set(std::unordered_set<u32>& out)
     {
         out.clear();
@@ -208,14 +192,10 @@ namespace
         lua_pop(L, 1);   // the collector's table
     }
 
-    // Warfare-set snapshot for the current scan pass (read once per pass —
-    // one Lua bulk query, exactly as the old synchronous scan did).
     std::unordered_set<u32> s_warfare_ids;
 
-    // One registry entry → eligible squad? The per-entry body of the scan;
-    // s_warfare_ids must be current. Monster / zombied squads are skipped —
-    // vanilla never renders them outside the debug HUD (same filter as the
-    // retired join bulk).
+    // Needs a current s_warfare_ids. Monster/zombied squads are skipped: vanilla
+    // shows them only on the debug HUD.
     bool classify_squad(CSE_ALifeDynamicObject* se, CurSquad& out)
     {
         if (!se) return false;
@@ -237,8 +217,7 @@ namespace
         const u8 fac_id = faction_name_to_id(fac_name);
         if (fac_id == 0) return false;
 
-        // Position source: the commander se-object (what vanilla anchors
-        // the spot to); squad se as fallback while a commander is absent.
+        // Anchored on the commander like vanilla's spot; the squad SE while there is none.
         const u16 comm = static_cast<u16>(squad->commander_id());
         CSE_ALifeDynamicObject* anchor = se;
         if (CSE_Abstract* cse = ai().alife().objects().object(comm, true))
@@ -255,9 +234,7 @@ namespace
         return true;
     }
 
-    // Full synchronous snapshot — join-path only (plan 81 W7: the periodic
-    // scan is amortized below; a join already sits inside a burst, so one
-    // full walk there is acceptable and keeps the catch-up diff exact).
+    // Join path only: one full walk keeps the catch-up diff exact.
     void collect(xr_vector<CurSquad>& out)
     {
         out.clear();
@@ -271,13 +248,9 @@ namespace
         }
     }
 
-    // ── W7 amortized registry walk ───────────────────────────────────────────
-    // The full a-life registry runs to tens of thousands of entries on GAMMA,
-    // and collect() above walks all of it — a single-frame hitch on the order of
-    // milliseconds, which is why the periodic scan takes a chunk per frame here
-    // and diffs when a pass completes. xr_map is ordered, so an id cursor
-    // resumed via lower_bound is robust to registry churn mid-pass.
-    xr_vector<CurSquad> s_partial;              // accumulates across chunks
+    // The registry runs to tens of thousands of entries, so the periodic scan walks
+    // a chunk per frame. xr_map order lets the lower_bound cursor survive churn.
+    xr_vector<CurSquad> s_partial;
     ALife::_OBJECT_ID   s_scan_cursor = 0;
     bool                s_pass_active = false;
 
@@ -313,13 +286,8 @@ namespace
         return false;
     }
 
-    // UPSERT flags byte (bit0 = registered_with_warfare).
     constexpr u8 UPF_WARFARE = 0x01;
 
-    // SQUAD_REGISTRY speaks two entry forms over the same fields, and the
-    // sub-action byte says which. UPSERT is the whole squad; MOVE is the three
-    // fields that change when it only walks. Each form's writer and reader sit
-    // together.
     struct SquadEntry
     {
         u32     squad{ 0 };
@@ -349,8 +317,6 @@ namespace
             return rd.good();
         }
 
-        // comm / fac / warfare are untouched by a MOVE — the receiver keeps the
-        // ones its last UPSERT established (apply_move only writes gvid + pos).
         void write_move(XrrWriter& w) const
         {
             w.w_u32(squad);
@@ -404,8 +370,6 @@ namespace
             s_removed.end());
     }
 
-    // Diff one completed snapshot against s_host, broadcast deltas to ready
-    // peers, advance the ready peers' sync ticks.
     void diff_and_broadcast(const xr_vector<CurSquad>& cur)
     {
         XrrNetManager* mgr = XrrNetManager::get();
@@ -456,11 +420,8 @@ namespace
         for (auto it = s_host.begin(); it != s_host.end(); )
         {
             if (seen.count(it->first)) { ++it; continue; }
-            // Confirm before removing: the amortized walk can miss an entry
-            // when the registry churns mid-pass. A direct lookup says whether
-            // the squad is really gone/empty; if it still classifies, keep the
-            // stale entry — the next pass refreshes it. A REMOVE tears the
-            // spot off every peer's map, so a false one is visible flicker.
+            // The amortized walk can miss an entry through mid-pass churn, and a false
+            // REMOVE flickers the spot off every peer's map: re-check before removing.
             if (CSE_Abstract* cse = ai().alife().objects().object(it->first, true))
             {
                 CurSquad chk;
@@ -484,9 +445,8 @@ namespace
                 s_tick, n_upsert, n_move, n_remove, (u32)s_host.size());
         }
 
-        // Ready peers received this broadcast (send_rpc_all targets exactly
-        // them); transitioning / joining peers keep their old tick and get a
-        // catch-up from emit_join_bulk.
+        // send_rpc_all reached exactly the ready peers; the rest keep their old tick
+        // and get emit_join_bulk's catch-up.
         XrrPlayerManager* pm = mgr->get_player_manager();
         for (const auto& p : pm->peers())
             if (pm->is_ready(p.netid) && s_peer_tick.count(p.netid))
@@ -495,9 +455,7 @@ namespace
         prune_tombstones();
     }
 
-    // Full synchronous scan-diff — join path only (emit_join_bulk needs the
-    // registry folded NOW for an exact catch-up). Aborts any in-flight
-    // amortized pass: its partial snapshot is superseded by this full one.
+    // Join path: emit_join_bulk needs the registry folded now. Supersedes an in-flight pass.
     void host_scan()
     {
         static xr_vector<CurSquad> cur;
@@ -506,7 +464,7 @@ namespace
         diff_and_broadcast(cur);
     }
 
-    // ═════════════════════════════ PEER ══════════════════════════════════════
+    // PEER
 
     struct PeerSquad
     {
@@ -525,12 +483,8 @@ namespace
     std::unordered_map<u32, u32>       s_comm_to_squad; // comm_srv → squad_srv (reverse index)
     u32 s_last_render_ms = 0;
 
-    // A task spot is riding this squad's anchor: keep the beacon alive even
-    // when the squad *mark* is not shown. The stamp refreshes on every
-    // anchor_for_host_id hit (vanilla check_task re-resolves every few
-    // seconds), so the window only lapses once the task completes / retargets
-    // — then the next render tick releases the beacon (bounded, self-healing,
-    // same shape as the shadow dedup sweep).
+    // A task spot riding the anchor keeps the beacon alive while the mark is hidden.
+    // Every check_task pass restamps it via anchor_for_host_id; it lapses once the task moves on.
     constexpr u32 TASK_REF_GRACE_MS = 12000;
 
     bool task_referenced(const PeerSquad& e)
@@ -564,16 +518,9 @@ namespace
         e.beacon_id = u16(-1);
     }
 
-    // Keep a live beacon's se-object at the squad's synced graph position.
-    // Written DIRECTLY (o_Position + m_tGraphID) rather than via teleport_object
-    // so the beacon can FOLLOW a squad across levels: CMapLocation renders an
-    // offline object from draw_level_position() (== o_Position) on the level
-    // named by m_tGraphID, so a warfare squad on another level shows on the
-    // global map's other-level rect. The beacon never onlines / never saves, so
-    // the graph-registry bookkeeping teleport_object would do is irrelevant, and
-    // m_tNodeID (unused for map draw) is left as spawned. Non-warfare squads
-    // never reach a cross-level position — render() releases their beacon the
-    // moment they go off-level.
+    // Written directly so a beacon can follow its squad cross-level: CMapLocation draws
+    // it at o_Position on m_tGraphID's level. teleport_object's graph bookkeeping is
+    // moot for an object that never onlines or saves.
     void update_beacon_position(PeerSquad& e)
     {
         if (e.beacon_id == u16(-1)) return;
@@ -583,15 +530,8 @@ namespace
             se = smart_cast<CSE_ALifeDynamicObject*>(abs);
         if (!se) { e.beacon_id = u16(-1); return; }
 
-        // A non-warfare squad renders only on the actor's level, so once it
-        // leaves the beacon's level release immediately — otherwise the beacon
-        // (and its spot) would drag onto the new level until the next render
-        // tick. Warfare beacons instead FOLLOW the squad anywhere (whole-map
-        // campaign view), so they fall through to the position write below.
-        // A TASK-referenced beacon also follows cross-level: the vanilla task
-        // spot anchored on it must keep tracking the squad (CMapLocation
-        // renders other-level spots natively); the squad *mark* stays hidden
-        // off-level regardless — render() computes its own show decision.
+        // Only warfare and task-referenced beacons follow cross-level; render() still
+        // hides the mark off-level.
         if (!e.warfare && !task_referenced(e) && level_id_of(se->m_tGraphID) != level_id_of(e.gvid))
         {
             release_beacon(e);
@@ -602,12 +542,8 @@ namespace
         se->o_Position = e.pos;
     }
 
-    // Wave 5: a commander mirror wears comm_srv itself, so what the anchor
-    // resolve asks is membership plus "is its CObject actually up right now".
-    // Membership is kept — not against a stale id, but because it preserves the
-    // existing mirror-vs-beacon choice: a squad whose commander the host has not
-    // put online anchors on its beacon, which gets MOVE deltas, rather than on
-    // this peer's own dormant copy, which does not.
+    // A commander mirror wears comm_srv. Membership is checked so a commander the host
+    // hasn't onlined anchors on the beacon, which gets MOVE deltas, not a dormant copy.
     bool commander_mirror_here(const XrrNetManager* mgr, u32 comm_srv)
     {
         if (!g_pGameLevel || comm_srv > 0xFFFFu) return false;
@@ -636,8 +572,7 @@ namespace
         }
         if (auto* ao = smart_cast<CSE_ALifeObject*>(se))
         {
-            // Inert forever: never onlines (no client object, no visual, no
-            // AI), never saved — re-derived from the registry each session.
+            // Never onlines, never saved: re-derived from the registry each session.
             ao->can_switch_online(false);
             ao->can_switch_offline(false);
             ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
@@ -648,8 +583,6 @@ namespace
 
     void apply_upsert(u32 squad, u32 comm, u8 fac, u16 gvid, const Fvector& pos, bool warfare)
     {
-        // Reverse index: drop a stale comm→squad mapping when the commander
-        // changed (death/replacement UPSERT), then record the current one.
         auto old = s_reg.find(squad);
         if (old != s_reg.end() && old->second.comm_srv != comm)
         {
@@ -695,10 +628,8 @@ namespace
         return dx * dx + dz * dz;
     }
 
-    // Peer's OWN warfare map-display options (per-install ui_options — each
-    // player's own fog-of-war / hide preference, not synced), via the
-    // xrr_patch_warfare bridge. fog_dist arrives as a radius → returned squared.
-    // Absent (warfare not loaded) → whole-map + show-all fallback.
+    // This peer's own warfare display options, not synced. Without warfare loaded:
+    // whole map, show all.
     void read_warfare_opts(bool& fog, float& fog_dist_sq, bool& hide_unfriendly)
     {
         fog = false; fog_dist_sq = 0.f; hide_unfriendly = false;
@@ -713,22 +644,10 @@ namespace
         lua_pop(L, 1);   // options table
     }
 
-    // Minimal snapshot of an actor-faction squad for the warfare_visible
-    // friendly-intel fallback (level + position are the only fields it reads).
-    // Built once per render() call — the source fields (gvid/fac_id/pos)
-    // cannot change mid-call — instead of a fresh O(n) s_reg scan per
-    // warfare-registered squad.
     struct ActorFactionCandidate { u32 level; Fvector pos; };
 
-    // Warfare campaign-map visibility for a registered squad — transliterated
-    // from sim_squad_warfare's show() override. NO PDA gate; uses this peer's
-    // own options. fog off → whole map (show unless hidden by hide_unfriendly);
-    // fog on → visible when near the actor OR near an actor-faction squad on the
-    // target's level; enemies hidden when hide_unfriendly. Relation checks use
-    // vanilla's (squad, actor) argument order — community_relation is a
-    // directional matrix, so the order matters for asymmetric factions.
-    // af_cand/af_cand_built: render()'s per-call candidate cache, filled lazily
-    // on the first squad that actually needs the fallback scan.
+    // Transliterated from sim_squad_warfare's show(), which has no PDA gate. Relation
+    // checks keep vanilla's (squad, actor) order: community relations are directional.
     bool warfare_visible(const PeerSquad& e, pcstr fac, pcstr my_comm,
                          const Fvector& actor_pos, u32 my_level,
                          bool fog, float fog_dist_sq, bool hide_unfriendly,
@@ -744,10 +663,8 @@ namespace
         bool vis = (s_level == my_level) && (dist_xz_sq(e.pos, actor_pos) < fog_dist_sq);
         if (!vis)
         {
-            // Friendly intel: an actor-faction squad on the target's level near
-            // it reveals it (vanilla scans squads_by_level[level] over every
-            // actor-faction group, registered or not — and the target itself is
-            // in that set, so an actor-faction squad self-reveals at distance 0).
+            // Friendly intel: any actor-faction squad near the target reveals it,
+            // registered or not, the target itself included (as vanilla's scan does).
             if (!af_cand_built)
             {
                 af_cand_built = true;
@@ -769,18 +686,12 @@ namespace
         return vis;
     }
 
-    // Peer render of the squad registry. Two display models, per squad:
-    //  - warfare-registered (e.warfare): the sim_squad_warfare campaign-map view
-    //    (whole-map / fog-of-war, no PDA gate, this peer's own options); may
-    //    render cross-level via a beacon that follows the squad anywhere.
-    //  - otherwise: vanilla sim_squad_scripted:show() — same level, PDA-2 → own
-    //    community, PDA-3 → non-enemy.
-    // Both suppress while the commander carries a role marker.
+    // Warfare-registered squads render like warfare's campaign map, the rest like
+    // vanilla sim_squad_scripted:show(). A commander role marker suppresses both.
     void render()
     {
         XrrNetManager* mgr = XrrNetManager::get();
-        // Level first: Actor() dereferences Level(), and update() runs from the
-        // main menu too.
+        // Actor() dereferences Level(), and update() also runs from the main menu.
         if (!g_pGameLevel) return;
         CActor* actor = Actor();
         if (!actor || !ai().get_game_graph()) return;
@@ -796,14 +707,10 @@ namespace
 
         const Fvector actor_pos = actor->Position();
 
-        // Warfare options are read at most once per render tick, and only if the
-        // registry actually holds a warfare-registered squad.
         bool  wf_read = false, wf_fog = false, wf_hide = false;
         float wf_fog_dist_sq = 0.f;
 
-        // Actor-faction candidate cache for warfare_visible's friendly-intel
-        // fallback (see ActorFactionCandidate) — built at most once per render
-        // tick; the static retains capacity across ticks (peer main thread only).
+        // Static only to keep its capacity across ticks (main thread only).
         static xr_vector<ActorFactionCandidate> af_cand;
         af_cand.clear();
         bool af_cand_built = false;
@@ -837,11 +744,8 @@ namespace
             u16 desired_anchor = u16(-1);
             if (!target.empty())
             {
-                // Vanilla online/offline analog: live commander mirror when
-                // one exists (smooth movement via the AI broadcast), beacon
-                // otherwise (graph position at scan granularity). The mirror
-                // wears comm_srv itself (wave 5) — what is asked here is
-                // whether we hold one, not what its id is.
+                // Vanilla's online/offline split: a live mirror moves smoothly with the
+                // AI broadcast, a beacon at scan granularity.
                 if (commander_mirror_here(mgr, e.comm_srv))
                     desired_anchor = static_cast<u16>(e.comm_srv);
                 else
@@ -856,21 +760,8 @@ namespace
             hide_spot(e);
             if (target.empty())
             {
-                // Squad stopped rendering on this peer (off-level, PDA tier too
-                // low, now enemy, or a role marker on the commander) — release
-                // its beacon so update_beacon_position stops teleporting an
-                // inert se-object on every delta and we don't leak one per
-                // shown-then-hidden squad. It re-materializes lazily via
-                // ensure_beacon if the squad renders again. A beacon PARKED
-                // under a live mirror is NOT released (target is non-empty
-                // there), so bubble-edge flicker still avoids spawn/release churn.
-                //
-                // EXCEPT while a task spot rides this squad's anchor
-                // (anchor_for_host_id stamped it within the grace window):
-                // the vanilla task spot — owned by check_task, not by this
-                // render loop — sits on the beacon and must keep tracking.
-                // Once the task reference lapses AND the mark is not shown,
-                // the next render tick releases it here.
+                // ensure_beacon re-materializes it if the mark shows again; a task spot
+                // riding it keeps it until the reference lapses.
                 if (!task_referenced(e))
                     release_beacon(e);
                 continue;
@@ -890,8 +781,6 @@ namespace
     }
 }
 
-// ── Public API ───────────────────────────────────────────────────────────────
-
 void update()
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -904,10 +793,7 @@ void update()
         if (!mgr->has_active_peers()) return;
         if (!g_pGameLevel || !ai().get_alife()) return;
 
-        // Amortized scan (plan 81 W7): a chunk per frame while a pass is
-        // active, diff on completion. The 2 s interval gates pass STARTS, so
-        // the diff cadence matches the old synchronous scan — minus its
-        // single-frame registry walk (see the W7 note above collect()).
+        // The interval gates pass starts; a pass then walks a chunk per frame.
         if (s_pass_active)
         {
             if (collect_chunk())
@@ -960,24 +846,18 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host() || !ai().get_alife()) return;
 
-    // Capture the peer's last-delivered tick BEFORE host_scan(): a re-joining
-    // peer is already back in m_ready_peers, so host_scan() would advance its
-    // s_peer_tick to the current tick and the catch-up below would then compute
-    // an EMPTY diff — dropping every squad change made during the transition
-    // window. This is the whole point of delta-only resync, so order matters.
+    // Read before host_scan(): a re-joining peer is already ready again, so the scan
+    // would advance its tick and leave the catch-up below empty.
     auto pt = s_peer_tick.find(netid);
     const bool have_prev = (pt != s_peer_tick.end());
     const u32  since     = have_prev ? pt->second : 0u;
 
-    // Fold any pending changes into s_host so the snapshot / catch-up below
-    // is current (ready peers get the same diff via the broadcast inside).
     host_scan();
     s_last_scan_ms = Device.dwTimeGlobal;
 
     if (have_prev)
     {
-        // Level-transition re-join: the peer's registry survived — send only
-        // what changed while it was not ready (delta-only resync).
+        // Level-transition re-join: the peer's registry survived.
         XrrWriter upserts; u16 n_upsert = 0;
         XrrWriter moves;   u16 n_move   = 0;
         XrrWriter removes; u16 n_remove = 0;
@@ -1008,7 +888,6 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
         return;
     }
 
-    // First join (or reconnect): full snapshot.
     JoinBulkChunker c(conn, XrrMsgType::JOIN_SQUAD_REGISTRY);
     for (const auto& kv : s_host)
     {
@@ -1076,8 +955,7 @@ u16 anchor_for_host_id(u32 host_id)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || mgr->is_host() || !ai().get_alife()) return u16(-1);
 
-    // host_id is either the squad's own srv id or its commander's (the host's
-    // resolve_task_marker_anchor re-anchors squad targets to the commander).
+    // The host re-anchors squad task targets to the commander, so host_id may be either.
     auto it = s_reg.find(host_id);
     if (it == s_reg.end())
     {
@@ -1088,10 +966,7 @@ u16 anchor_for_host_id(u32 host_id)
     }
     PeerSquad& e = it->second;
 
-    // Same anchor resolution as render(): live commander mirror when one
-    // exists, on-demand beacon otherwise. Deliberately independent of the
-    // squad-mark show decision — a task may need a beacon for a squad whose
-    // mark is hidden (enemy target, PDA tier, hide_unfriendly).
+    // Independent of the mark's show decision: a task may target a hidden squad.
     u16 anchor = u16(-1);
     if (commander_mirror_here(mgr, e.comm_srv))
         anchor = static_cast<u16>(e.comm_srv);
@@ -1100,8 +975,7 @@ u16 anchor_for_host_id(u32 host_id)
 
     if (anchor != u16(-1))
     {
-        // Log the first hit and each re-acquire after a lapse — not the
-        // steady-state re-stamp every check_task tick.
+        // Logs acquisitions only, not the per-check_task restamp.
         if (!task_referenced(e))
             Msg("[xrRazom][SQD] task anchor host=%u -> squad %u anchor %u",
                 host_id, it->first, u32(anchor));
@@ -1115,7 +989,7 @@ bool host_id_is_squad(u32 host_id)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return false;
     if (s_host.count(host_id)) return true;
-    // Linear scan is fine: called only from the task drift path (>5 s apart).
+    // Linear: called only from the task drift path, seconds apart.
     for (const auto& kv : s_host)
         if (kv.second.comm_srv == host_id) return true;
     return false;
@@ -1123,9 +997,6 @@ bool host_id_is_squad(u32 host_id)
 
 void invalidate_local_anchors()
 {
-    // Level transition: spots and beacons die with the old level's
-    // map manager / a-life — drop the local ids, KEEP the registry
-    // (the host resyncs it delta-only via the catch-up path).
     for (auto& kv : s_reg)
     {
         PeerSquad& e = kv.second;

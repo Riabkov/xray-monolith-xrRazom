@@ -2,21 +2,13 @@
 
 class XrrNetManager;
 
-// A-Life entity mirroring, host → peer. Most of this module's writers are file-static
-// beside their readers in xrr_alife_send.cpp; these are here because other TUs call them.
-// The module's join-bulk and STATIC_RELEASED / STATIC_LIVE_SET declarations still live
-// in xrr_destroyable_sync.h, where they were originally filed.
+// A-Life entity mirroring, host -> peer: the writers other modules call.
 
-// Host → all peers: an a-life entity was RELEASED. The peer despawns its
-// mirror silently (no death animation — that is NPC_DIED) and the host does
-// not keep the entity, so NPC flags are forgotten with it.
+// Peers despawn the mirror silently (a death is NPC_DIED); the entity's NPC flags are forgotten.
 void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id);
 
-// Host → all peers: an online NPC switched weapon. Coalesced into the
-// per-tick NPC_EDGE_BATCH rather than sent as its own reliable message.
+// Queued into the per-tick NPC edge batch, not sent immediately.
 void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot);
 
-// Host → all peers: the artifact spawn-path table, rebuilt from the Lua
-// collector. Same JOIN_ARTIFACT_PATHS payload the join bulk sends, so a
-// mid-session anomaly reshuffle reaches peers already in the world.
+// Re-sends the join's artifact-path table after a mid-session anomaly reshuffle.
 void xrr_alife_send_artifact_paths(XrrNetManager* mgr);
