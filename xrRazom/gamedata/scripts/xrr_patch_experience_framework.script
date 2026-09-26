@@ -2,27 +2,20 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Experience Framework keeps the player's progression in one m_data key that six
-  of its scripts write, mixed with world state: nls_storage is every NPC's level
-  (host-authored, and by far the largest part of the key), enemy_last_hits is
-  kill-credit bookkeeping that expires within seconds of the hit. A peer never
-  saves, so the key has to ride the peer m_data blob — but only the player's half.
-
-  Left behind on purpose. The peer registers every mirror it sees under its own
-  GetBaseNPCLevel() roll, so its nls_storage is a locally generated table that
-  already disagrees with the host's; carrying it would preserve that divergence
-  across sessions instead of fixing it. Making the two agree is host→peer per-NPC
-  state, not persistence.
+  Experience Framework: a peer never saves, so its own progression rides the
+  peer m_data blob. nls_storage (NPC levels) is left out on purpose: the peer
+  rolls it locally per mirror, so it already disagrees with the host's and
+  carrying it would persist that.
 ]]
 
 function on_game_start()
     if not experience_core then return end
 
     xrr_peer_mdata.register("experience_framework_savedata", {
-        "XP",               -- actor level and experience
-        "skills_savedata",  -- per-skill levels
-        "traits_savedata",  -- picked traits + the indexer
-        "tasks_manager",    -- the mod's own XP tasks
-        "potion_xp_buff",   -- active XP potion
+        "XP",
+        "skills_savedata",
+        "traits_savedata",
+        "tasks_manager",   -- the mod's own XP tasks, not quest tasks
+        "potion_xp_buff",
     })
 end

@@ -4,15 +4,8 @@
 
   Module: release_item_manager (base game) — un-mark an item a peer picked up.
 
-  The tracker releases anything left free-standing past the MCM threshold. A
-  peer's ground pickup reaches the host as a reparent, so no engine take
-  callback fires and the id stays marked: the item sits in the peer's inventory
-  while the host still counts it as litter. Why the vanilla take contracts
-  cannot carry this is in xrr_host_on_peer_item_take (xrr_net_server).
-
-  Host-only in effect — nothing emits xrr_on_peer_item_take on a peer. This
-  module's peer-side half (gating the release timer for a session) is in
-  xrr_patch_client.apply().
+  A peer's ground pickup reaches the host as a reparent, so no engine take
+  callback fires and the tracker keeps counting the item as litter.
 ]]
 
 local function on_peer_item_take(avatar_id, item_id)

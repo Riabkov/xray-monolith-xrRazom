@@ -2,9 +2,7 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  In-game co-op chat INPUT box. History and overlay are owned engine-side;
-  this script is only the text-entry line, submitted via XrrPlayers():SendChat
-  and opened/closed by the kXRR_CHAT bind.
+  In-game co-op chat input line; history and overlay are owned engine-side.
 ]]
 
 local _box = nil
@@ -50,7 +48,6 @@ function ChatBox:Open()
     self:Show(true)
     self.input:CaptureFocus(true)
     self.shown = true
-    -- Tell the C++ overlay to show the full unfaded scrollback while typing.
     XrrPlayers():SetChatInputOpen(true)
     Register_UI("ChatBox", "xrr_chat")
 end

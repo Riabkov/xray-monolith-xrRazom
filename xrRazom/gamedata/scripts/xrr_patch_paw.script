@@ -9,9 +9,8 @@
 
 local _applied = false
 
--- Peer avatars fail PAW's IsStalker target checks (reticle ID and pin validation),
--- so XrrAvatarAwareCall scopes an IsStalker swap to that case. Both sites resolve
--- at call time, so table patches suffice.
+-- Avatars fail PAW's IsStalker target checks. Both sites resolve at call time,
+-- so table patches suffice.
 local function apply_avatar_targets()
     local twp = tasks_placeable_waypoints
     if twp and type(twp.valid_waypoint_target) == "function" then

@@ -4,8 +4,7 @@
 
   Read-only lock for an options panel whose values this machine does not own.
   The panel stays visible; disabled controls never populate opt_temp, so Apply
-  and Default no-op. install() takes the UI module, so one wrap serves both
-  ui_options and ui_mcm.UI_MCM.
+  and Default no-op.
 ]]
 
 -- The control registries are emptied at the top of every Reset_opt, so once it

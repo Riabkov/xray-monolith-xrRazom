@@ -5,15 +5,8 @@
   Module: Stealth Overhaul (xcvb, GAMMA) — avatar visibility parity.
 
   Its visual_memory_manager.get_visible_value memory branch requires an
-  IsStalker/IsMonster `who`, so NPC vision memory never accumulates against an
-  avatar — peers were measurably harder to re-detect than the host in the same
-  cover. The engine resolves the functor by name on every call
-  (CVisualMemoryManager::get_visible_value), so a module-table wrap takes
-  effect without re-registration.
-
-  Gated on stealth_mcm: the base-game get_visible_value has no such gap, and
-  this identifies the Stealth Overhaul variant regardless of which mod's file
-  wins the MO2 merge.
+  IsStalker/IsMonster `who`, so NPC vision memory never accumulates against
+  an avatar. Gated on stealth_mcm: the base-game version has no such gap.
 ]]
 
 function on_game_start()
@@ -22,6 +15,7 @@ function on_game_start()
     local orig = vmm and vmm.get_visible_value
     if type(orig) ~= "function" then return end
 
+    -- The engine looks this functor up by name on every call; no re-registration.
     vmm.get_visible_value = function(npc, who, ...)
         if who and XrrPlayers():IsPlayerDummy(who:id()) then
             local ok, result = XrrAvatarAwareCall(orig, npc, who, ...)

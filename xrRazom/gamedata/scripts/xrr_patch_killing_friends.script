@@ -4,21 +4,14 @@
 
   Module: G.A.M.M.A. Killing Friends Reduces Goodwill — the penalty is the killer's own.
 
-  relation_kill_check charges the goodwill loss for a friendly or neutral kill to
-  the local actor. Run it in the own-goodwill scope so that loss stays with the
-  player who made the kill instead of being shared: a peer's kill is written on
-  the peer and forwarded to the host as its own, a host kill stays on the host
-  actor. The host never charges a peer's kill twice — it sees that kill with the
-  avatar as killer, which fails the mod's killer == db.actor test.
-
-  The mod registers relation_kill_check by function value in its own
-  on_game_start, which runs before ours, so the wrapper replaces that
-  registration.
+  Wraps relation_kill_check in the own-goodwill scope so a friendly/neutral
+  kill's goodwill loss stays with the player who made it instead of being shared.
+  The host never charges a peer's kill again: the mod only charges db.actor.
 ]]
 
 function on_game_start()
     local m = grok_killing_friends_reduces_goodwill
-    if not m then return end -- mod absent (plain Anomaly / different loadout)
+    if not m then return end
 
     local orig = m.relation_kill_check
     if type(orig) ~= "function" then
@@ -32,6 +25,7 @@ function on_game_start()
         XrrWorld():EndOwnGoodwill()
         if not ok then error(err, 0) end
     end
+    -- The registry keys on the function VALUE; the module-field write is inert.
     m.relation_kill_check = wrapped
     UnregisterScriptCallback("npc_on_death_callback", orig)
     RegisterScriptCallback("npc_on_death_callback", wrapped)

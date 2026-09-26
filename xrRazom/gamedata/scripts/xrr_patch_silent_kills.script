@@ -4,16 +4,9 @@
 
   Module: base-game silent kills — the host judges, the peer does not.
 
-  A peer's hit on a mirror raises the before-hit functor locally before it is
-  relayed (xrr_rpc_npc_hit.cpp raise_before_hit), with the peer's own actor, id
-  0, as draftsman — so the evaluator runs on the peer too, against the mirror's
-  local vision. Its kill hit is dropped by the mirror branch, but its verdict is
-  not: Catspaw's stealth_kill_detection reads it through `pr` and raises the
-  silent-kill callbacks and statistic on the peer for a mirror the host never
-  killed. Every NPC a peer sees is the host's, and the host already judges the
-  relayed hit (configs/xrr_rewrites/xrr_silent_kills.ltx), so the feature is
-  off on a peer. The evaluator and npc_on_update resolve feature_enabled
-  through the module table at call time, so the wrap alone is enough.
+  A peer's hit on a mirror raises the before-hit evaluator locally, with the
+  peer's own actor as draftsman, so stealth_kill_detection would credit a
+  silent kill on a mirror the host never killed.
 ]]
 
 function on_game_start()
@@ -23,7 +16,8 @@ function on_game_start()
         log("[xrRazom][silentkills] INSTALL FAILED: gameplay_silent_kills.feature_enabled missing")
         return
     end
-    -- Per NPC update on the host: plain session globals, no luabind crossing.
+    -- The module resolves feature_enabled at call time, so the table write is
+    -- enough. Runs per NPC update: plain session globals, no luabind crossing.
     gsk.feature_enabled = function()
         if XrrSessionActive and not XrrHosting then return false end
         return orig()
