@@ -2,16 +2,12 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: main-menu behaviour — the connect flow, the peer guards, the faction
-  screen branch, the session teardown. Installed by modxml_xrr_main_menu.
-
-  Methods go on the class once; everything else is per-instance, because the menu
-  object is rebuilt on every construction. The class is captured at
-  main_menu_on_init, never at dxml gather, which is what makes the patch
-  load-order independent.
+  Main-menu behaviour: connect flow, peer guards, faction screen branch, session
+  teardown. The class is patched at main_menu_on_init, never at dxml gather, so
+  load order does not matter; the menu object is rebuilt per construction.
 ]]
 
--- The engine's join handlers reach the live menu through this global.
+-- C++ join handlers read this by name.
 INSTANCE = nil
 
 -- Last host address, in axr_options.ltx — one of the few stores readable at the
@@ -29,7 +25,6 @@ local function xrr_store_ip(ip)
     axr_main.config:save()
 end
 
--- Graceful net teardown before engine disconnect/quit; idempotent.
 local function xrr_end_session_safe()
     local gm = XrrNet and XrrNet()
     if gm and gm.EndSession then
@@ -45,7 +40,6 @@ local function clear_connecting(menu)
     menu.mbox_mode = 0
 end
 
--- ── Methods ──────────────────────────────────────────────────────────────────
 -- luabind resolves method names through the class rep on every call, so
 -- assigning after the class is defined reaches existing and future instances.
 
@@ -123,7 +117,6 @@ local function install_methods()
         self.message_box:Show(false)
         self.mbox_mode = 0
         if not ok then
-            -- Surface the throw via the PendingError watchdog in Update.
             printf("![xrRazom] Connect threw: %s", tostring(err))
             gm:SetPendingError(tostring(err))
             return
@@ -202,10 +195,8 @@ local function install_methods()
         if self.peer_faction_dlg == nil then
             self.peer_faction_dlg = xrr_ui_peer_faction.UIPeerFaction(self)
         end
-        -- Re-read the nickname: it may have changed since the dialog was cached.
+        -- The cached dialog may hold a stale nickname or a previous host's difficulty tier.
         self.peer_faction_dlg:RefreshPlayerName()
-        -- Rebuild the loadout view: the cached dialog may hold a previous host's
-        -- difficulty tier.
         self.peer_faction_dlg:UpdateAll()
         self.peer_faction_dlg:ShowDialog(true)
         self:HideDialog()
@@ -236,20 +227,17 @@ local function install_methods()
     log("[xrRazom] menu: 12 methods installed on ui_main_menu.main_menu")
 end
 
--- ── Per-instance setup ───────────────────────────────────────────────────────
-
--- Registered by modxml_xrr_main_menu. Fires as the last statement of
--- main_menu:__init, so shniaga, message_box and the callback table all exist.
+-- Fires as the last statement of main_menu:__init, so shniaga, message_box
+-- and the callback table all exist.
 function on_main_menu_init(menu)
     install_methods()
 
     menu.xrr_msg_box = CUIMessageBoxEx()
     menu:Register(menu.xrr_msg_box, "xrr_msg_box")
 
-    -- The registry stores the function VALUE and InitCallBacks already captured
-    -- the base copy's methods, so a class assignment never reaches these — every
-    -- patched method with a registry entry is re-registered per instance.
-    -- AddCallback replaces a (control, event) pair, never appends.
+    -- The registry stores the function VALUE, so a class assignment never reaches
+    -- an already-registered callback; each instance re-registers here. AddCallback
+    -- replaces a (control, event) pair, never appends.
     for _, cb in ipairs({
         { "btn_multiplayer", ui_events.BUTTON_CLICKED,                "OnButton_multiplayer_clicked" },
         { "btn_load",        ui_events.BUTTON_CLICKED,                "OnButton_load_clicked"        },

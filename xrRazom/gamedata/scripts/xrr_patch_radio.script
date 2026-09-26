@@ -2,19 +2,13 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: RF receiver (item_radio "detector_radio") frequency tables, host-
-  authoritative. The host owns RF_stashes / RF_targets; peers apply a bulk
-  RF_BIND at join (REPLACE) plus mid-game deltas, resolving host-canonical wire
-  ids to local ids via XrrAlife():GetLocalItemIDByHostID.
-
-  on_rf_bind has no Lua caller here: xrr_net_client.OnRfBind delivers it.
+  RF receiver (item_radio) frequency tables: the host owns RF_stashes / RF_targets;
+  peers take a full replace at join plus mid-game deltas.
 ]]
 
-local UNMAPPED = 65535  -- GetLocalItemIDByHostID's "no mapping" sentinel
+local UNMAPPED = 65535  -- GetLocalItemIDByHostID: the object does not exist here
 
--- ============================================================
--- BINARY BLOB HELPERS  (same layout as xrr_patch_pda)
--- ============================================================
+-- Binary blob helpers
 local function blob_w_u8(t, v)  t[#t+1] = string.char(v % 256) end
 local function blob_w_u16(t, v)
     v = math.floor(v)
@@ -51,9 +45,6 @@ local function blob_r_str()
     _bp = _bp + len; return s
 end
 
--- ============================================================
--- PACK
--- ============================================================
 -- stashes : { [level_name] = { [id] = freq } }   (nil = none)
 -- targets : { [id] = { freq = f, dist = d } }     (nil = none)
 -- removes : { host_id, ... }  target host ids to drop on the peer  (nil = none)
@@ -90,7 +81,6 @@ local function pack_rf(is_bulk, stashes, targets, removes)
         blob_w_u16(t, v.dist or 200)
     end
 
-    -- target removals (host ids)
     removes = removes or {}
     blob_w_u16(t, #removes)
     for _, id in ipairs(removes) do
@@ -105,11 +95,7 @@ local function broadcast(blob)
     if a then a:SendRfBind(blob, #blob) end
 end
 
--- ============================================================
--- HOST: outbound
--- ============================================================
--- Full table to all peers, REPLACE semantics; sent at each join
--- (xrr_net_server.OnClientReady).
+-- Host: full table, REPLACE semantics, sent at each join.
 function broadcast_bulk()
     if not (item_radio and XrrIsHosted and XrrIsHosted()) then return end
     broadcast(pack_rf(true, item_radio.RF_stashes, item_radio.RF_targets))
@@ -117,12 +103,9 @@ end
 
 local _prev_targets = {}
 
--- A target a PLAYER pocketed is done: a pickup re-parents the alife item instead
--- of unregistering it, and vanilla validate_RF_targets only drops ones whose
--- se_object is gone. Only a player's take counts — any-parent would also kill
--- the fate task's target, which tasks_fate registers while the pda sits in a
--- corpse. The host's own take arrives on actor_on_item_take, a peer's on
--- xrr_on_peer_item_take; the diff tick below broadcasts the removal.
+-- A target a PLAYER pocketed is done: a pickup re-parents the alife item rather
+-- than unregistering it, so only a player's take counts here — any-parent would
+-- also kill the fate task's target while it sits in a corpse.
 local function host_clear_pocketed_target(item_id)
     if not (item_radio and item_radio.RF_targets[item_id]) then return end
     if not (XrrIsHosted and XrrIsHosted()) then return end
@@ -154,18 +137,11 @@ local function host_diff_removals()
     end
 end
 
--- ============================================================
--- PEER: inbound + target reconcile
--- ============================================================
--- Stashes are all.spawn objects (host id == peer local id). Quest targets are
--- runtime-spawned, so they park by host id until the mirror exists — re-keyed
--- if the local id changes across an offline/online cycle.
+-- Peer: quest targets are runtime-spawned, so they park until the object exists here.
 local _pending = {}   -- [host_id] = { freq, dist }
 local _applied = {}   -- [host_id] = local_id currently written into RF_targets
 local _recon_tg = 0
 
--- host id → peer local id, or nil if not (yet) mirrored. all.spawn objects are
--- unmapped but identity-resident, so callers fall back to the host id.
 local function resolve_local(host_id)
     local a = XrrAlife and XrrAlife()
     local lid = a and a:GetLocalItemIDByHostID(host_id)
@@ -186,6 +162,7 @@ local function reconcile_targets()
     end
 end
 
+-- No Lua caller: xrr_net_client.OnRfBind delivers it.
 function on_rf_bind(blob)
     if not item_radio then return end
     if XrrIsHost and XrrIsHost() then return end  -- host owns the tables
@@ -199,7 +176,7 @@ function on_rf_bind(blob)
         _applied = {}
     end
 
-    -- Stashes (all.spawn identity; honour a mirror map entry if one exists).
+    -- Stashes are all.spawn objects: the id holds even before the object exists here.
     local level_count = blob_r_u8()
     for _ = 1, level_count do
         local lvl = blob_r_str()
@@ -213,7 +190,6 @@ function on_rf_bind(blob)
         end
     end
 
-    -- Targets (runtime; parked by host id, reconciled to a local id as it appears).
     local tcount = blob_r_u16()
     for _ = 1, tcount do
         local id   = blob_r_u32()
@@ -235,14 +211,10 @@ function on_rf_bind(blob)
     reconcile_targets()
 end
 
--- ============================================================
--- APPLY (host-side delta hooks + peer reconcile poll)
--- ============================================================
 function on_game_start()
     if not item_radio then return end
 
-    -- HOST: a quest registered an RF target → push the delta. Read back from the
-    -- table to forward what item_radio actually stored (it defaults nil freq/dist).
+    -- Read back from the table: item_radio defaults a nil freq/dist when storing.
     local _orig_add_target = item_radio.add_target
     item_radio.add_target = function(id, freq, dist)
         _orig_add_target(id, freq, dist)
@@ -252,7 +224,6 @@ function on_game_start()
         end
     end
 
-    -- HOST: a quest registered an RF stash → push the delta.
     local _orig_add_stash = item_radio.add_stash
     item_radio.add_stash = function(lvl, id, freq)
         _orig_add_stash(lvl, id, freq)

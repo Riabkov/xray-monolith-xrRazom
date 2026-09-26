@@ -2,9 +2,9 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Effector Mirror — host → peers cosmetic relay (WORLD_EFFECTOR).
-  Tier 1: xr_effects entry-point wraps, always relayed (discrete world events).
-  Tier 2: level.* primitive hooks, whitelist + scene-gated (scripted psy scenes).
+  Effector mirror: host → peers cosmetic relay of camera, pp, sound and particle
+  effectors. xr_effects entry points always relay; raw level.* calls relay only
+  whitelisted effectors during a scripted psy scene.
 ]]
 
 -- WORLD_EFFECTOR kinds — must match handle_world_effector engine-side.
@@ -18,8 +18,7 @@ local K_SND        = 6
 local K_PARTICLE   = 7
 local K_SETFACTOR  = 8   -- set_pp_effector_factor(id, factor)
 
--- Peer applies relayed effectors in a separate id-space so they can never
--- collide with a peer-local effector handle.
+-- Relayed effectors get their own id range, clear of peer-local handles.
 local RELAY_ID_OFFSET = 30000
 
 -- Raised while a Tier-1 wrap runs its original, so the level.* hooks don't
@@ -96,7 +95,6 @@ local function bcast(kind, name, id, loop, param)
     if XrrIsHosted() then send_fx(kind, name, id, loop, param) end
 end
 
--- Run an xr_effects original with the dedup guard raised.
 local function run_orig(orig, a, b, c)
     _in_wrap = true
     local ok, err = pcall(orig, a, b, c)
@@ -104,9 +102,7 @@ local function run_orig(orig, a, b, c)
     if not ok then printf("[xrRazom][effects] orig error: %s", tostring(err)) end
 end
 
--- ============================================================
--- TIER 1 — xr_effects entry-point wraps (always relay)
--- ============================================================
+-- Tier 1: xr_effects entry-point wraps, always relayed
 local function apply_xr_effects_wraps()
     if not xr_effects then
         log("[xrRazom][effects] INSTALL FAILED: xr_effects module missing")
@@ -214,9 +210,7 @@ local function apply_xr_effects_wraps()
     end
 end
 
--- ============================================================
--- TIER 2 — level.* primitive hooks (scene-gated; psy pipe)
--- ============================================================
+-- Tier 2: level.* primitive hooks, scene-gated
 -- Hooks forward args verbatim (...) so luabind arity matching is never disturbed.
 local function apply_level_hooks()
     local _add_cam = level.add_cam_effector
@@ -291,9 +285,6 @@ function on_game_start()
     apply_level_hooks()
 end
 
--- ============================================================
--- PEER RECEIVE HANDLER
--- ============================================================
 function OnWorldEffector(kind, name, id, loop, param)
     if not db.actor then return end
     local rid = (id or 0) + RELAY_ID_OFFSET

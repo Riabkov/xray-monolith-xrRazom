@@ -1,40 +1,31 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: Gadgets for Hideout Furniture (DoktorDauerfeuer) — the artifact
-  harvester's storage and the weapon showcase's displays, both on the use-intent
-  seam. The harvester's hidden box is a second entity whose link no channel
-  carries, so the host bridges it into se_object[harvester_id].
-
-  ⚠ The peer must NOT learn that link, hence no mirror_fn on the resolver:
-  artifact_harvester_wrapper:net_destroy evacuates and releases the box on every
-  offline switch, inert only while the peer's harvester_stashes stays empty.
-
-  ⚠ Two weapon_showcase.script copies ship across the modlist; Gadgets wins the
-  load order and is the copy wrapped here — re-check on a Gadgets update.
+  Gadgets for Hideout Furniture (DoktorDauerfeuer): harvester storage and showcase
+  displays are host entities a peer could not reach; both go through use-intent.
+  Two weapon_showcase.script copies ship in the modlist; this wraps Gadgets', the
+  load-order winner — re-check on a Gadgets update.
 ]]
 
--- se_object[harvester_id] key carrying the box's shared id.
+-- se_object[harvester_id] key carrying the box's id: no channel carries that link.
 local KEY = "xrr_harv_stash_id"
 
 -- The mod's STASH_EVENT_NS: the deferred box-open open_harvester_stash queues.
 local OPEN_NS = "hf_artifact_harvester_stash"
 
--- se_object[case_id] key carrying one showcase's display map (the mod's private
--- weapon_displays / _slots / _sections). The world half of a mount is host-only:
--- a peer's nil'd alife_create_item CTDs the mod on the unguarded result.
+-- se_object[case_id] key carrying one showcase's display map. Mounts run host-side:
+-- a peer's gated alife_create_item returns nil, which the mod derefs unguarded.
 local DKEY = "xrr_ws_display"
 
 local _applied = false
 
--- Assigned in on_game_start(); declared here because the delegating halves below
--- capture these locals themselves.
 local _orig_open_stash
 local _orig_spawn_display, _orig_remove_display, _orig_respawn
 
--- ══ PEER ═════════════════════════════════════════════════════════════════════
+-- Peer
 
--- No mirror_fn, by design — see the header.
+-- No mirror_fn: a peer that knew the box link would have
+-- artifact_harvester_wrapper:net_destroy release the box on every offline switch.
 local peer_resolve = xrr_use_intent.linked_box_resolver(KEY)
 
 local function peer_open_harvester_stash(harvester_id)
@@ -44,8 +35,6 @@ local function peer_open_harvester_stash(harvester_id)
         on_ready = xrr_use_intent.open_box_when_online,
     }
 end
-
--- ── Showcase display map codec ───────────────────────────────────────────────
 
 local function ws_tables()
     local ws = weapon_showcase
@@ -107,8 +96,6 @@ local function display_resolver(case_id, item_id, want_mounted)
     end
 end
 
--- ── Showcase mount / unmount (hf:showcase_mount) ─────────────────────────────
-
 local function peer_spawn_display(case_id, item_id, item_sec)
     xrr_use_intent.request{
         verb = "hf:showcase_mount", obj_id = item_id, state = 1,
@@ -127,7 +114,6 @@ local function peer_remove_display(item_id, case_id)
     return true
 end
 
--- Last map blob applied per case, so a re-read is only paid for on a change.
 local _seen_display_blob = {}
 
 local function resweep_displays(pos, radius)
@@ -145,7 +131,7 @@ local function resweep_displays(pos, radius)
     end)
 end
 
--- ══ HOST ═════════════════════════════════════════════════════════════════════
+-- Host
 
 -- Run the mod's own open_harvester_stash (only it writes the box↔harvester
 -- mapping), then drop the box-open it queued — the box belongs to the requester.
@@ -206,8 +192,6 @@ local function host_remove_display(item_id, world_item_id, case_id)
     return ok
 end
 
--- ══ WIRING ═══════════════════════════════════════════════════════════════════
-
 function on_game_start()
     if _applied then return end
     -- Harvester and showcase are separate features; either can be absent alone.
@@ -220,7 +204,6 @@ function on_game_start()
     if not (has_harvester or has_showcase) then return end
     _applied = true
 
-    -- ── host verbs ───────────────────────────────────────────────────────────
     if has_harvester then
         _orig_open_stash = bind_artifact_harvester.open_harvester_stash
         xrr_use_intent.register("hf:harvester_stash", host_harvester_stash)
@@ -232,7 +215,6 @@ function on_game_start()
         xrr_use_intent.register("hf:showcase_mount", host_showcase_mount)
     end
 
-    -- ── peer wraps ───────────────────────────────────────────────────────────
     if has_harvester then
         function bind_artifact_harvester.open_harvester_stash(obj_id)
             if not XrrIsClient() then return _orig_open_stash(obj_id) end
@@ -255,10 +237,9 @@ function on_game_start()
             return peer_remove_display(item_id, case_id)
         end
 
-        -- Peer pump: nothing tells Lua when a bridge key changes, so the map is
-        -- re-read when a display entity spawns nearby. A late map lets a peer
-        -- take a free copy off the rack — actor_on_item_before_pickup only
-        -- refuses the displays the map names.
+        -- Nothing tells Lua when a bridge key changes, so the map is re-read when a
+        -- display spawns nearby. A late map lets a peer pick up a free copy:
+        -- actor_on_item_before_pickup refuses only the displays the map names.
         if XrrIsClient() then
             xrr_register_cleanup(function() _seen_display_blob = {} end)
 
@@ -277,10 +258,9 @@ function on_game_start()
             end)
         end
 
-        -- Re-minting on a peer would release host-owned display entities.
-        -- ⚠ load_state captures this by value into a time event, so a peer that
-        -- reloads before on_game_start() still gets one vanilla pass; the wraps
-        -- above are what keep that pass from creating or releasing anything.
+        -- Re-minting on a peer would release host-owned display entities. A peer
+        -- reloading before on_game_start() still gets one vanilla pass here (the
+        -- time event captured load_state by value); the wraps above keep it inert.
         if weapon_showcase.respawn_weapon_displays then
             _orig_respawn = weapon_showcase.respawn_weapon_displays
             function weapon_showcase.respawn_weapon_displays()

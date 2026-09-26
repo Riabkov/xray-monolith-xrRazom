@@ -2,10 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  DRX Questlines content-mod sync: peer routes task generation and DRX
-  xr_effects to the host via pseudo-ids; host runs vanilla (full A-Life)
-  and broadcasts the result. Also reconstructs peer pstor state on task
-  receipt and clears blocking info portions on task complete.
+  DRX Questlines: task generation and DRX effects need the host's A-Life, so a
+  peer sends them to the host as pseudo-ids and receives the resulting task.
 ]]
 
 local _orig_drx_sl_give = dialogs.drx_sl_give_sl_task
@@ -14,14 +12,9 @@ local _orig_drx_mc_give = dialogs.drx_sl_give_mechanic_task
 local _orig_drx_mc_text = dialogs.drx_sl_text_mechanic_has_ordered_task_to_give
 local _orig_drx_sl_text = dialogs.drx_sl_text_honcho_has_storyline_task_to_give
 
--- Originals captured so the host-side pseudo-id handlers can call vanilla
--- without re-entering our own wrappers.
 local _orig_meet_random_honcho   = xr_effects and xr_effects.drx_sl_meet_random_honcho
 local _orig_decrease_sl_count    = xr_effects and xr_effects.drx_sl_decrease_sl_tasks_count
 
--- ═══════════════════════════════════════════════════════════════
--- DRX GAME-START GATE HYGIENE
--- ═══════════════════════════════════════════════════════════════
 -- <disable_info> runs on whoever is TALKING, so a peer-started questline leaves
 -- the host's drx_sl_start_game_<honcho> gate set. Never strip it pre-emptively
 -- at join/load: bidirectional info sync echoes that onto every save.
@@ -42,12 +35,8 @@ local function run_host_meet_gen()
     disable_all_start_game_gates()
 end
 
--- ═══════════════════════════════════════════════════════════════
--- PEER PSTOR RECONSTRUCTION
--- ═══════════════════════════════════════════════════════════════
--- Host-broadcast DRX tasks need matching peer pstor state so dialog
--- actions can read the correct drx_sl_current_honcho / task_number.
-
+-- A host-broadcast DRX task needs matching peer pstor, so dialog actions read
+-- the right drx_sl_current_honcho / task_number.
 function xrr_drx_task_received(task_id)
     if XrrIsHost() then return end
     if not task_id or string.sub(task_id, 1, 7) ~= "drx_sl_" then return end
@@ -105,10 +94,6 @@ function xrr_drx_on_task_complete(task_id)
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- MAIN PATCH — apply()
--- ═══════════════════════════════════════════════════════════════
-
 function apply()
     log("[xrRazom] Patching DRX Questlines for co-op")
 
@@ -119,9 +104,8 @@ function apply()
     _G.xrr_cf_task_owner = {}
     xrr_register_cleanup(function() _G.xrr_cf_task_owner = {} end)
 
-    -- (0) Peer-routes DRX xr_effects to the host: they read actor pstor / A-Life
-    --     honcho state that is broken on a peer. Skipped while the peer's
-    --     task_callback wrap flags a host-driven effect — the host already ran it.
+    -- (0) DRX xr_effects read actor pstor / A-Life honcho state a peer lacks: routed
+    --     to the host, and skipped for a host-driven effect the host already ran.
     if xr_effects and type(xr_effects.drx_sl_meet_random_honcho) == "function" then
         xr_effects.drx_sl_meet_random_honcho = function(actor, npc, p)
             if XrrIsHost() then return run_host_meet_gen() end

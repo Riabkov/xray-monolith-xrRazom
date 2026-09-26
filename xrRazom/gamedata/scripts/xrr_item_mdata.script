@@ -1,33 +1,12 @@
 --[[
-  xrRazom — per-item m_data riders.
-
-  Per-item state a mod keeps at m_data[key][item_id] instead of se_object[id]:
-  same save blob, one level up and one index over, so the se_object carrier
-  cannot discover it — m_data is full of id-keyed tables that are not per-item.
-
-  The declared entries ride inside the item's se blob, gathered under one
-  "m_data" pair. That pair is the item's COMPLETE declared set, so a key missing
-  from it is a delete — the only deletion an additive apply path can express.
-  Ownership is per entry — the item's holder — never per key.
-
-  Applies write straight into m_data, as a save load does: the peer's
-  world-create restores the gear's riders ahead of the load_state fire, so
-  the mods alias tables that are already populated. A mod that never aliased
-  (no key in m_data at its load_state) republishes its own table at the
-  prime — the one save_state fire per world, which needs a live world (surge
-  manager initialize, Hideout Furniture object walk, db.actor reads) — and the
-  prime merges what was written before that into it. Captures and the poll
-  wait for the prime: before it, m_data may not yet be what the mod reads.
-
-  Design: docs/plans/xrr_item_mdata.md
+  xrRazom — per-item m_data riders: state a mod keeps at m_data[key][item_id]
+  rather than se_object[id], replicated inside the item's own blob.
 ]]
 
 -- Per-ITEM m_data keys, filled at on_game_start. `apply(id, value)` runs after
 -- the entry is stored, for a setter with side effects; value is nil on a delete.
 manifest = {}
 
--- The mod-author route; a call rather than a table edit because a declaration
--- can carry a hook.
 function declare(key, opts)
 	for _, d in ipairs(manifest) do
 		if d.key == key then
@@ -58,9 +37,8 @@ local function by_key(key)
 	end
 end
 
--- Content, not identity: Powered Exos mutates the table it just stored, so an
--- identity check misses the change. Order-sensitive — a same-content table
--- walked in another order costs one spurious voice, never a missed one.
+-- Content, not identity: Powered Exos mutates the table it just stored.
+-- Order-sensitive, which costs at worst a spurious voice, never a missed one.
 local function sig(v, depth)
 	if type(v) ~= "table" then return tostring(v) end
 	if depth <= 0 then return "#" end
@@ -80,8 +58,6 @@ local function sig(v, depth)
 	return table.concat(acc, ";")
 end
 
--- Into the mod's live table, then the mod's own hook, then the poll baseline so
--- the next pass does not voice it back.
 local function store(m, d, id, value)
 	local tbl = m[d.key]
 	if tbl then
@@ -97,9 +73,8 @@ local function store(m, d, id, value)
 			printe("![xrRazom][ItemMData] apply hook for %s failed: %s", d.key, tostring(err))
 		end
 	end
-	-- Seeded whether or not the item is in this inventory: the poll voices an
-	-- item it has no baseline for, and a set stored here is by definition what
-	-- the other side holds — voicing it back could only overwrite a newer one.
+	-- Seeded even for an item outside this inventory: a stored set is what the
+	-- other side holds, and voicing it back could only overwrite a newer one.
 	local b = baseline[id]
 	if not b then b = {}; baseline[id] = b end
 	b[d.key] = sig(value, MAX_DEPTH)
@@ -109,8 +84,8 @@ local function primed()
 	return primed_for ~= nil and alife_storage_manager.get_state() == primed_for
 end
 
--- Over the manifest, not over `set`: a key the sender omitted must be written as
--- nil, which is the delete.
+-- Over the manifest, not over `set`: the set is the item's complete declared
+-- state, so a key the sender omitted is written as nil — the delete.
 local function apply_set(m, id, set)
 	for _, d in ipairs(manifest) do
 		local v = set[d.key]
@@ -119,10 +94,9 @@ local function apply_set(m, id, set)
 	end
 end
 
--- A mod whose load_state found no table for its key aliases a private one;
--- its save_state then publishes that over anything written into m_data
--- before now. Carry those entries across — the inbound set is what the
--- holder stated, and beats whatever the mod minted on its own meanwhile.
+-- A mod that only just aliased its table at load_state publishes it over
+-- m_data at save_state; carry the inbound entries across so they survive
+-- that overwrite.
 local function prime(m)
 	local before = {}
 	for _, d in ipairs(manifest) do before[d.key] = m[d.key] end
@@ -143,25 +117,22 @@ local function prime(m)
 		end
 	end
 
-	-- The declared set is logged here rather than at declare() so a solo game,
-	-- where every patch still installs, stays silent.
+	-- Logged here, not at declare(), so a solo game stays silent.
 	local keys = {}
 	for _, d in ipairs(manifest) do keys[#keys + 1] = d.key end
 	printf("[xrRazom][ItemMData] primed on [%s]%s", table.concat(keys, ", "),
 		merged > 0 and strformat("; %s pre-prime entries merged", tostring(merged)) or "")
 end
 
--- Every declared key present in m_data before a load_state fire, so each mod
--- aliases a table the riders reach. Peer world-create calls this ahead of its
--- fire; the empty tables cost nothing on a machine that never saves.
+-- Call before a load_state fire, so each mod aliases a table the riders reach.
 function xrr_item_mdata_ensure_tables(m)
 	for _, d in ipairs(manifest) do
 		if m[d.key] == nil then m[d.key] = {} end
 	end
 end
 
--- Called by xrr_item_se_data.cpp. `nil`, never an empty table, when there is
--- nothing to say: an empty set means "everything here is gone".
+-- `nil`, never an empty table, when there is nothing to say: an empty set
+-- means everything here is gone.
 function xrr_item_mdata_capture(id)
 	if #manifest == 0 or not (in_session() and primed()) then return nil end
 	local out = {}
@@ -186,25 +157,20 @@ function xrr_item_mdata_apply(id, set)
 	apply_set(primed() and primed_for or alife_storage_manager.get_state(), id, set)
 end
 
--- Read by C++ before the host serves a join. A capture before the prime states
--- nothing, and the peer seeds its baseline silently after the join, so the
--- riders would be missing there until the host next touched each item.
+-- A join served before the prime would carry no riders, and the peer's silent
+-- baseline seed would keep them missing until the host next touches each item.
 function xrr_item_mdata_ready()
 	return #manifest == 0 or primed()
 end
 
--- Bounded to what this machine may voice — the ownership rule itself. C++
--- classifies, gates and coalesces (xrr_mark_se_object_dirty → the drain).
 local function poll(m)
 	local silent = rebuild
 	rebuild = false
 	db.actor:iterate_inventory(function(_, item)
 		local id = item:id()
 		local b = baseline[id]
-		-- No baseline means no set was ever stored for it: this machine's own
-		-- creation, whose entries only it can voice — or, in the first second
-		-- of a sender's session, an item served pair-less before its prime.
-		-- First sight is a voice.
+		-- No baseline means no set was ever stored: this machine's own creation,
+		-- or an item served before the sender's prime. First sight is a voice.
 		if not b then b = {}; baseline[id] = b end
 		local changed = false
 		for _, d in ipairs(manifest) do
@@ -228,6 +194,7 @@ function actor_on_update()
 	next_poll = tg + POLL_MS
 
 	local m = alife_storage_manager.get_state()
+	-- The prime's save_state fire needs a live world (db.actor, surge manager).
 	if m ~= primed_for then prime(m) end
 
 	-- A listening host with nobody connected has nobody to voice to; the join
@@ -260,13 +227,11 @@ end
 local function declare_builtins()
 	if item_exo_device then declare("exo_devices") end                -- Powered Exos: power + PSU
 	if z_mark_switch   then declare("mark_switch_current_marks") end  -- Mark Switch / 3DSS: reticle
-	-- 3DSS 5.x: the installed canted sight exists only as its entry (the module
-	-- item is released at install).
+	-- 3DSS 5.x: an installed canted sight exists only as this entry.
 	if scripted_canted_irons then declare("scripted_canted_irons") end
 	if magnifier_switch      then declare("magnifier_switch_bone_states") end  -- 3DSS: magnifier flip
 	if meat_spoiling   then declare("expiration_table") end           -- Meat Spoiling: spoil clock
-	-- GAMMA Mags Reloaded: the pouch / loader item is released at install and
-	-- exists only as the entry. Direct table writes, nothing to hook.
+	-- GAMMA Mags Reloaded: an installed pouch / loader exists only as its entry.
 	if mag_pouches     then declare("pouches") end
 	if speed_loaders   then declare("speed_loaders") end
 end

@@ -2,13 +2,10 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: PDA Patches — PDA rankings sync + NPC PDA messages sync.
-  Self-applied: axr_main sweeps every script and calls on_game_start().
+  PDA rankings and NPC PDA messages: the host computes them, peers render the host's view.
 ]]
 
--- ============================================================
--- RANKING STATE (peer-side cache)
--- ============================================================
+-- Ranking state (peer-side cache)
 local _orig_calculate_rankings = pda.calculate_rankings
 local _orig_coc_can_show  = pda.coc_rankings_can_show
 local _orig_coc_set_name  = pda.coc_rankings_set_name
@@ -36,9 +33,7 @@ local function avatar_entry_obj(id)
     return level.object_by_id(id)
 end
 
--- ============================================================
--- NPC PDA STATE (peer-side cache)
--- ============================================================
+-- NPC PDA state (peer-side cache)
 local _orig_register_pda = ui_pda_npc_tab and ui_pda_npc_tab.register_pda
 local _orig_use_view     = ui_pda_npc_tab and ui_pda_npc_tab.use_view
 local _orig_on_select_msg = ui_pda_npc_tab and ui_pda_npc_tab.pda_npc_tab
@@ -46,9 +41,7 @@ local _orig_on_select_msg = ui_pda_npc_tab and ui_pda_npc_tab.pda_npc_tab
 
 local _pda_cache = {} -- [host_item_id] = info table
 
--- ============================================================
--- BINARY BLOB HELPERS
--- ============================================================
+-- Binary blob helpers
 local function blob_w_u8(t, v)   t[#t+1] = string.char(v) end
 local function blob_w_u16(t, v)  t[#t+1] = string.char(v % 256, math.floor(v / 256) % 256) end
 local function blob_w_u32(t, v)
@@ -105,9 +98,6 @@ local function blob_r_str()
     return s
 end
 
--- ============================================================
--- RANKING: BLOB PACK/UNPACK
--- ============================================================
 local function pack_ranking_response(actor_place, entries)
     local t = {}
     blob_w_u16(t, actor_place)
@@ -146,9 +136,6 @@ local function unpack_ranking_response(blob)
     return actor_place, entries
 end
 
--- ============================================================
--- PDA INFO: BLOB PACK/UNPACK
--- ============================================================
 local function pack_pda_info(host_item_id, info)
     local t = {}
     blob_w_u32(t, host_item_id)
@@ -267,11 +254,7 @@ local function unpack_pda_info(blob)
     return host_item_id, { state = state, contact = contact, msg = msgs }
 end
 
--- ============================================================
--- MAIN PATCH
--- ============================================================
 function on_game_start()
-    -- ---- PDA RANKINGS ----
     -- Vanilla calculate_rankings filters its CSE sweep on IsStalker, which
     -- excludes avatars. Run it untouched, then insert each avatar into the
     -- visible slice by rank; vanilla's forced actor slot at size+1 is left alone.
@@ -309,7 +292,6 @@ function on_game_start()
                 end
                 if pos <= size then
                     table.insert(ids, pos, cid)
-                    -- an avatar above the actor's row pushes the actor down one
                     if pda.actor_rank_place and pos <= pda.actor_rank_place then
                         pda.actor_rank_place = pda.actor_rank_place + 1
                     end
@@ -448,7 +430,7 @@ function on_game_start()
         return e and e.is_actor or false
     end
 
-    -- ---- NPC PDA MESSAGES ----
+    -- NPC PDA messages
     if ui_pda_npc_tab and _orig_register_pda then
         ui_pda_npc_tab.register_pda = function(npc, pda_sec, pda_id)
             _orig_register_pda(npc, pda_sec, pda_id)
@@ -520,9 +502,7 @@ function on_game_start()
     end
 end
 
--- ============================================================
--- CALLBACKS FROM C++ (called via _G globals in xrr_net_client/server)
--- ============================================================
+-- Callbacks from C++
 
 function on_ranking_request(conn, actor_rank)
     if not XrrIsHost() then return end
@@ -618,9 +598,7 @@ function on_pda_info(blob)
     end
 end
 
--- Host half of a peer's stash reveal: assigns the authoritative content. The
--- map-spot add inside set_random_stash fires the C++ stash seam that broadcasts
--- the marker, and the xrr_net_server wrap eager-spawns the loot.
+-- Host half of a peer's stash reveal: assigns the authoritative content.
 function on_pda_stash_reveal(box_id, spot_type, hint)
     if not XrrIsHost() then return end
     if not (treasure_manager and treasure_manager.caches) then return end

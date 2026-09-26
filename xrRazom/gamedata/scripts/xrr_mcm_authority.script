@@ -2,14 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Host half of host-authored MCM configuration: which third-party MCM keys the
-  host owns, and pushing their values to peers. The peer half is the store wrap
-  in modxml_xrr_mcm_authority.script plus the C++ map in XrrMcmSync.
-
-  The set is DECLARED, never inferred: whether a mod's setting is world-affecting
-  is invisible from outside the mod, and undeclared keys stay peer-local. Two
-  rules override any declaration: key_bind options are per-machine by nature, and
-  cmd-backed options live in the console/user.ltx, which this must never touch.
+  Host half of host-authored MCM config: which third-party keys the host owns,
+  and pushing their values to peers. Declared, never inferred; undeclared keys stay local.
 ]]
 
 -- prefix → "host" | "local"; longest matching prefix wins, so
@@ -21,8 +15,7 @@ local _authored = {}
 local _collected = false
 local _installed = false
 
--- A late declare re-collects on a debounce: one settings change can fire several
--- declarations.
+-- Debounced: one settings change can fire several late declarations.
 local _dirty_at = nil
 local FLUSH_DELAY_MS = 250
 
@@ -32,8 +25,6 @@ local SETTING_TYPES = {
     check = true, list = true, input = true,
     radio_h = true, radio_v = true, track = true, key_bind = true,
 }
-
--- ── Declaration registry ─────────────────────────────────────────────────────
 
 function declare(prefix, authority)
     if type(prefix) ~= "string" or prefix == "" then return end
@@ -60,9 +51,8 @@ local function resolve(path)
     return best
 end
 
--- ── Seed list ────────────────────────────────────────────────────────────────
--- Dynamic Anomalies Overhaul: density, cleanup and spawn-chance decide what
--- world each machine simulates.
+-- Seed list
+-- Dynamic Anomalies Overhaul: density, cleanup and spawn chance shape the world.
 declare("drx_da", "host")
 -- ... but three of its keys are per-machine, not world state:
 declare("drx_da/debug_mode",         "local")  -- log verbosity only
@@ -119,15 +109,14 @@ declare("skill_system/debug",    "local")
 declare("yasc", "host")                 -- where saving is allowed (mod's own id typo)
 declare("yasc/enableNotifications", "local")
 
--- Autolooter's delete-leftovers releases corpses and their contents: shared
--- world state, with no manual equivalent, run on the host (xrr_patch_autolooter).
--- What a looter picks up, strips or disassembles stays each player's own.
+-- Autolooter's delete-leftovers releases corpses: shared world state. What a
+-- looter picks up, strips or disassembles stays each player's own.
 declare("auto_looter/delete_body",   "host")
 declare("auto_looter/delete_armor",  "host")
 declare("auto_looter/delete_weapon", "host")
 declare("auto_looter/delete_misc",   "host")
 
--- ── Collection (host side) ───────────────────────────────────────────────────
+-- Collection (host side)
 
 -- A peer must never push: its map is whatever the host sent. Solo fills the map
 -- anyway — it has to be ready before a peer joins.
@@ -149,7 +138,6 @@ local function walk(gr, prefix, out)
     end
 end
 
--- Also called by xrr_travel_settings_authority, with its own getter and key space.
 function push_authored(getter, path, key)
     local ok, v = pcall(getter, path)
     if not ok then return false end
@@ -188,6 +176,8 @@ local function collect()
     for i = 1, #found do
         local e = found[i]
         if resolve(e.path) == "host" then
+            -- Overrides any declaration: key_bind is per-machine, and cmd-backed
+            -- options live in user.ltx, which this must never touch.
             if e.opt.type == "key_bind" or e.opt.cmd then
                 skipped = skipped + 1
             elseif push(e.path) then
@@ -213,7 +203,7 @@ local function collect()
         " skipped key_bind/cmd)" .. (dropped > 0 and (", " .. dropped .. " un-declared") or ""))
 end
 
--- ── Re-push on host change ───────────────────────────────────────────────────
+-- Re-push on host change
 
 -- One Apply fires this once with the changed-key set; no debounce needed.
 local function on_mcm_option_change(changed)
@@ -233,7 +223,7 @@ local function actor_on_update()
     if may_push() then collect() end
 end
 
--- ── Peer UI lock ─────────────────────────────────────────────────────────────
+-- Peer UI lock
 
 -- Panel granularity: a mixed panel over-locks its excluded keys' controls, but
 -- their values stay the peer's own — the store overlay is the correctness mechanism.
@@ -248,8 +238,6 @@ local function should_lock(curr_tree, path)
     return false
 end
 
--- ── Entry point (xrr_callbacks.on_game_start) ────────────────────────────────
-
 function apply()
     if _installed then return end
     if not XrrNet then return end
@@ -258,8 +246,6 @@ function apply()
 
     if ui_mcm then
         RegisterScriptCallback("mcm_option_change", on_mcm_option_change)
-        -- No `if ui_mcm.UI_MCM` guard: install() makes the same check and logs
-        -- when it fails.
         xrr_ui_option_lock.install(ui_mcm, "UI_MCM", should_lock, "ui_xrr_mcm_host_owned")
     end
     RegisterScriptCallback("actor_on_update", actor_on_update)

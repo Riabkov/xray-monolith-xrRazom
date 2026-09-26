@@ -1,14 +1,7 @@
 --[[
-  xrRazom — the peer m_data surrogate.
-
-  A peer never saves, so vanilla never fires the `save_state` / `load_state`
-  registry for it. prime() and apply() fire that registry outside the save path
-  — prime at each boundary (join, transition, clean leave), apply at the next
-  join ahead of the actor's gear (which raises item_to_slot as it spawns).
-  Between boundaries the engine sweeps every manifest key straight off the live
-  m_data (sync/xrr_peer_mdata.cpp), so nothing here is on the periodic path.
-  Both fires run against the REAL m_data, since mods read `get_state()` rather
-  than the callback argument; the manifest is what bounds what travels.
+  xrRazom — peer m_data surrogate: a peer never saves, so the save_state / load_state
+  registry never fires for it. prime() and apply() fire it at session boundaries;
+  between them the engine sweeps the manifest keys off the live m_data.
 ]]
 
 -- Top-level m_data keys that belong to the peer alone; a key absent here stays
@@ -40,8 +33,7 @@ manifest = {
 	-- BaS NVG scope toggle.
 	"snk_bas_nvg_flag",
 
-	-- Per-weapon ADS / grenade-mode FOV overrides (scope_fov_mcm), keyed by
-	-- weapon section.
+	-- Per-weapon-section ADS / grenade-mode FOV overrides (scope_fov_mcm).
 	"snk_saved_hud_fov",
 	"snk_saved_gl_fov",
 
@@ -52,20 +44,15 @@ manifest = {
 	"gameplay_peace_zone",
 	"gameplay_duty_outpost_storage_data",
 
-	-- Artefact perk cooldowns (perk_based_artefacts) — effect name → threshold
-	-- on a campaign-absolute timebase.
+	-- Artefact perk cooldowns (perk_based_artefacts), on a campaign-absolute timebase.
 	"perk_based_artefacts_cooldowns",
 }
 
--- Manifest keys whose table mixes peer-owned with host-owned or transient state:
--- key → the sub-keys that travel. apply() merges those into the live table
--- instead of replacing it, so the peer's own half of the key survives. A key
--- absent from here travels whole. Filled through register(), not by hand.
+-- Keys whose table mixes peer-owned with host/transient state: key → the sub-keys
+-- that travel. An absent key travels whole.
 sub_filter = {}
 
--- Declare a key from a mod's own xrr_patch_* file, so a mixed key's sub-list
--- lives with the rest of that mod's handling. Call it from on_game_start: the
--- engine reads the manifest later still, when the sweep arms at session start.
+-- Call from on_game_start: the engine reads the manifest when the sweep arms.
 -- `subs` nil means the key travels whole.
 function register(key, subs)
 	for _, k in ipairs(manifest) do
@@ -78,14 +65,10 @@ function register(key, subs)
 	sub_filter[key] = subs
 end
 
--- Log per-sweep timing once a minute, whether or not anything is sent. The
--- first minute's line comes regardless.
---   run_string xrr_peer_mdata.dump_timing = true
+-- Log per-sweep timing once a minute.
 dump_timing = false
 
--- Log every tick send with the keys it carried. Off, only boundaries and
--- deletes log — a key like skills_levels changes on every step.
---   run_string xrr_peer_mdata.dump_sends = true
+-- Log every tick send; off by default because skills_levels changes on every step.
 dump_sends = false
 
 -- The PSTOR codec's table recursion limit for this channel; the engine side
@@ -98,6 +81,7 @@ local MAX_DEPTH = 8
 local CTIME_TAG = "__xrr_ctime"
 local ctime_mt
 
+-- Known defect: luabind shares one instance metatable, so this matches any engine userdata.
 local function is_ctime(v)
 	if type(v) ~= "userdata" then
 		return false
@@ -142,25 +126,21 @@ local function decode_value(v, depth)
 	return out
 end
 
--- The manifest and its sub-key filter, together. No Lua caller: the engine
--- reads both once when the sweep arms, and reading them from one call is what
--- stops the two drifting a session apart.
+-- No Lua caller: the engine reads both in one call when the sweep arms, so the
+-- two cannot drift apart within a session.
 function xrr_peer_mdata_manifest()
 	return manifest, sub_filter
 end
 
--- One save_state fire, at each boundary. It is the only thing that refreshes a
--- key its mod rebuilds inside save_state, and it aliases every other mod's live
--- table into m_data, which is what the engine sweep then reads. Needs a live
--- world. No Lua caller.
+-- No Lua caller; needs a live world. Refreshes keys a mod rebuilds in save_state and
+-- aliases live tables into m_data for the sweep. Fired on the real m_data: mods
+-- read get_state(), not the callback argument.
 function xrr_peer_mdata_prime()
 	SendScriptCallback("save_state", alife_storage_manager.get_state())
 end
 
--- Overlay the restored manifest keys onto the live m_data, then fire every
--- registered load_state callback against it. Returns the restored key count.
 -- No save_state fire here: at world-create those bodies would read a db.actor
--- that does not exist yet. A live-world caller fires prime() first.
+-- that does not exist yet.
 function xrr_peer_mdata_apply(surrogate)
 	local m = alife_storage_manager.get_state()
 
@@ -170,9 +150,8 @@ function xrr_peer_mdata_apply(surrogate)
 		if v ~= nil then
 			local subs = sub_filter[key]
 			if subs then
-				-- Merge, never replace: the rest of a filtered key is the half the
-				-- peer rebuilds locally (EF's nls_storage fills from its own NPC
-				-- registrations), and an assignment here would drop it.
+				-- Merge, never replace: the rest of a filtered key is the half the peer
+				-- rebuilds locally (e.g. EF's nls_storage).
 				local live = m[key]
 				if type(live) ~= "table" then
 					live = {}
@@ -189,9 +168,8 @@ function xrr_peer_mdata_apply(surrogate)
 			n = n + 1
 		end
 	end
-	-- The gear's per-item riders were written into m_data just before this
-	-- (XrrPendingRestore::inject_at_world_create); every declared key gets a
-	-- table now so each mod's load_state aliases one the later riders reach.
+	-- Every declared rider key gets a table before load_state, so each mod aliases
+	-- one the later riders reach.
 	if xrr_item_mdata_ensure_tables then xrr_item_mdata_ensure_tables(m) end
 	SendScriptCallback("load_state", m)
 	return n
@@ -201,6 +179,6 @@ _G.xrr_peer_mdata_apply    = xrr_peer_mdata_apply
 _G.xrr_peer_mdata_manifest = xrr_peer_mdata_manifest
 _G.xrr_peer_mdata_prime    = xrr_peer_mdata_prime
 
--- Shared with xrr_world_mdata, which must encode identically.
+-- The one m_data codec: every channel must encode identically.
 _G.xrr_mdata_encode = encode_value
 _G.xrr_mdata_decode = decode_value

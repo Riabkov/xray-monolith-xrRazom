@@ -1,28 +1,19 @@
 --[[
-  xrRazom — Disguise sync
-
-  PEER_DISGUISE: the peer reports its disguise community; the host re-applies it
-  onto the peer's proxy, which is what host NPCs judge hostility against.
-  PEER_DISGUISE_INPUT: the peer reports the suspicion formula inputs; the host's
-  evaluator runs vanilla's per-NPC formula and answers DISGUISE_EXPOSE, the local
-  half of vanilla expose_actor.
-  DISGUISE_RESTORE: the host persists the disguise and pushes it back at proxy
-  (re)spawn; the report poll stays disarmed until it arrives.
+  xrRazom — Disguise sync: the peer reports its community and suspicion inputs;
+  the host re-applies the disguise onto the proxy that host NPCs judge, runs
+  vanilla's suspicion formula, and answers with an expose.
 ]]
 
-----------------------------------------------------------------------
--- Peer side: report the actor-owned suspicion inputs while disguised
-----------------------------------------------------------------------
+-- Peer side
 
 local last_sent_comm = nil
 local last_sent_true = nil   -- last reported TRUE faction (PEER_FACTION_CHANGE)
 local next_peer_tg   = 0
 local peer_spike     = 0   -- re-tracked locally (vanilla's gameplay_disguise spike is a file-local)
 
--- The reporter stays DISARMED until the host's restore arrives — a rejoin starts
--- on the TRUE faction and would report it over the restored disguise.
--- pending_restore defers set_comm to the actor-update tick: is_disguised derives
--- from default_comm, which vanilla seeds only on actor_on_first_update.
+-- Disarmed until the host's restore arrives, or a rejoin reports its TRUE faction
+-- over the disguise. The restore waits for the update tick: is_disguised needs
+-- default_comm, which vanilla seeds only on actor_on_first_update.
 local reporter_armed  = false
 local pending_restore = nil
 
@@ -33,7 +24,7 @@ local function apply_pending_restore()
     reporter_armed  = true
     local gd = gameplay_disguise
     if comm ~= "" and gd and gd.set_comm then
-        gd.set_comm(comm)                    -- live community + is_disguised re-derived
+        gd.set_comm(comm)
         last_sent_comm = "actor_" .. comm    -- host already holds this state; no echo report
         printf("[xrRazom][disguise] restored disguise as %s", comm)
     else
@@ -77,20 +68,17 @@ local function peer_report()
     local gd = gameplay_disguise
     local disguised = gd and gd.is_actor_disguised and gd.is_actor_disguised() and true or false
 
-    -- Community change → PEER_DISGUISE (host re-applies onto the proxy).
     if cur ~= last_sent_comm then
         last_sent_comm = cur
         XrrPlayers():ReportDisguise(bare, disguised)
     end
 
-    -- While disguised → PEER_DISGUISE_INPUT (the host's suspicion evaluator reads these).
     if disguised then
         XrrPlayers():ReportDisguiseInput(compute_item_factor(), peer_spike)
     end
     peer_spike = 0   -- vanilla resets spike every actor-update window
 
-    -- TRUE faction change: read the vanilla "default" community, NOT the live one a
-    -- disguise swaps; persists host-side via PEER_FACTION_CHANGE.
+    -- The vanilla "default" community, NOT the live one a disguise swaps.
     local true_comm = get_actor_true_community and get_actor_true_community()
     if true_comm and true_comm ~= "" then
         if last_sent_true == nil then
@@ -116,8 +104,7 @@ function OnHostFactionSet(community)
     printf("[xrRazom][faction] OnHostFactionSet -> %s", community)
 end
 
--- DISGUISE_RESTORE (host → peer): always sent, empty = not disguised; applied on
--- the next actor-update tick.
+-- Always sent at proxy (re)spawn; empty = not disguised.
 function OnDisguiseRestore(community)
     if XrrIsHost() then return end
     pending_restore = community or ""
@@ -194,9 +181,7 @@ local function install_hud_override()
     end
 end
 
-----------------------------------------------------------------------
 -- Host side: config push + expose penalty
-----------------------------------------------------------------------
 
 -- Penalty tuning defaults (mirrors vanilla gameplay_disguise locals).
 local host_cfg_loaded = false
@@ -246,9 +231,7 @@ function XrrDisguiseExposePenalty(comm, true_faction, is_enem)
     return math.floor(reputation_hit)
 end
 
-----------------------------------------------------------------------
 -- Dispatch + callback registration
-----------------------------------------------------------------------
 
 -- Cosmetic: peers' local copy of the host shows the disguise faction.
 local last_host_comm = nil
@@ -261,12 +244,11 @@ local function host_own_disguise_poll()
     end
 end
 
--- actor_on_update entry, self-throttled; registered from xrr_callbacks.on_game_start.
 local next_host_tg = 0
 local function disguise_update_impl()
     if not db.actor then return end
     if XrrIsConnected() then          -- peer
-        install_hud_override()        -- one-time
+        install_hud_override()
         apply_pending_restore()
         if reporter_armed then peer_report() end
     elseif XrrIsHosted() then         -- host with peers

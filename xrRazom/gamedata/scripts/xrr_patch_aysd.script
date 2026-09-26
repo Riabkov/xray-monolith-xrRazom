@@ -1,44 +1,8 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: Ashot and Yar's Special Delivery (451- FreeStalkerLhan) — the quest
-  stage is advanced by the host, whoever is doing the talking.
-
-  The mod advances tsk.stage from inside a dialog TEXT getter: dialogs.xml wires
-  dm_ashot_and_yar_dialog through dialog_manager's SetScriptText, so the bump is
-  a side effect of rendering the NPC's reply and lands on whichever machine owns
-  the talk UI. Host→peer already worked (xrr_patch_quests' check_task diff sees
-  stage move and broadcasts); a peer's bump reached nobody.
-
-  The bump cannot be prevented — it is inseparable from the return value the
-  engine wants — so the peer lets it happen, puts it back, and asks the host.
-  The reply text does not depend on the stage, so nothing is lost by undoing it.
-
-  Host-side there is nothing to broadcast by hand: check_task recomputes the
-  target through the mod's own task_target functor and sends stage + target +
-  title + descr on its next tick, and the peer's OnPlayerTask fires the
-  "updated" news pop when the stage it receives differs.
-
-  The money half needs no code here: reward_exact_money is one SUPPRESS_ON_PEER
-  row plus one REWARD_CAPTURE row in xrr_patch_quest_story_effects.
-
-  ⚠ Was unreachable on a peer until 2026-09-22, for a reason that was ours: the
-  mod's dialog precondition identifies the NPC by story id, and our own task
-  shadow — spawned from the target's real section — claimed that story id first,
-  so the mirror's claim was refused and get_object_story_id() returned nil.
-  Fixed by dropping the shadow's claim in xrr_create_shadow_npc; see
-  docs/plans/xrr_mirror_story_identity.md.
-
-  Known and deliberately not patched: the topic stays in the list after a turn
-  is used, because dm_ashot_and_yar_dialog is a two-node phrase pair and the
-  actor_dialog list evaluates its precondition once, when the talk window opens.
-  Clicking again re-runs the generator and the NPC repeats a line. The host
-  refuses the second advance on its receiver check, so nothing moves — which
-  makes a peer STRICTER than single-player here, where the same click really
-  does advance the stage again and farms a reward tier.
-
-  Diagnosis by Nito (GAMMA compatibility pack).
-  Entry point: on_game_start() (self-applied). No-ops when the mod is absent.
+  Ashot and Yar's Special Delivery (451- FreeStalkerLhan): the stage bump in a
+  dialog text getter reaches nobody from a peer, so the host re-advances it.
 ]]
 
 local TASK_ID = "jup_b19_freedom_yar_task_1"
@@ -67,8 +31,9 @@ local function host_advance(npc_id, _, args)
     local current  = tsk and tonumber(tsk.stage)
     if not (expected and current) then return end
 
-    -- Doubles as the replay guard: every request made from one peer snapshot
-    -- carries the same expected stage, so only the first one matches.
+    -- Doubles as the replay guard: requests from one peer snapshot carry the same
+    -- expected stage. A repeat click on the still-listed topic never advances twice,
+    -- unlike solo, where it re-advances and farms a reward tier.
     if current ~= expected then
         printf("[xrRazom][aysd] advance dropped: stage moved to %s, request wanted %s",
                tostring(current), tostring(expected))
@@ -86,8 +51,7 @@ end
 
 function on_game_start()
     if _applied then return end
-    -- Vanilla dialogs_jupiter defines this function too; the mod's presence is
-    -- its own module, which replaces the function when it loads.
+    -- Vanilla defines this function too: the mod's presence is its `aysd` module.
     local orig = aysd and dialogs_jupiter and dialogs_jupiter.dm_ashot_and_yar_generate_dialog
     if type(orig) ~= "function" then return end   -- mod absent
     _applied = true
@@ -104,14 +68,13 @@ function on_game_start()
 
         local reply = orig(a, b)
 
-        -- Only undo the one bump this call made. Anything else means the mod
-        -- changed shape, and guessing at it would corrupt the stage.
+        -- The reply ignores the stage, so undoing the bump loses nothing. Undo only
+        -- the one bump this call made: anything else means the mod changed shape.
         if not (before and tsk) or tonumber(tsk.stage) ~= before + 1 then return reply end
         tsk.stage = before
 
-        -- The talk was opened under an NPC lock, and that lock holds the NPC's
-        -- host id for the whole conversation (it is cleared on release, never
-        -- on grant). Without it there is no id the host would accept.
+        -- The talk's NPC lock holds the host id for the whole conversation (cleared
+        -- on release, never on grant); without it the host has no id to accept.
         local lock_id = tonumber(xrr_pending_npc_lock_host_id()) or 0
         if lock_id <= 0 or lock_id ~= npc_id then
             printf("[xrRazom][aysd] advance not sent: talking to %s under lock %s",

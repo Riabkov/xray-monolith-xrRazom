@@ -1,31 +1,9 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: the placed hideout radio (245- Hideout Furniture) — host-authoritative.
-
-  placeable_radio rolls math.random(3) and radio_pick per machine, per channel,
-  and persists nothing: two players sitting at one radio hear two different
-  programmes. The host runs the vanilla clock and publishes the audible clip on
-  the fixture's own se_object blob; the peer plays what it reads and never
-  picks. The controls become peer→host use-intent verbs so one clock stays the
-  only one.
-
-  The blob needs no channel of its own: a placed radio is runtime-minted and
-  parentless, so the world-seed se mutation voice already carries it — join walk
-  included, with mid-join edits flushed on send_rpc_all_incl_joining.
-
-  ⚠ The mod's volume is a single file-local shared by every radio, so native()
-  scopes it to the fixture being serviced — otherwise an update for one radio
-  moves every other one's volume.
-
-  KNOWN LIMIT — a clip is joined only at its start: a copy that comes online
-  mid-clip (late join, walking into range) plays it from the top and the next
-  clip cuts it off. sound_object cannot seek.
-
-  Adapted from Nito's Hideout Radio Sync 0.2.0.
-
-  Entry point: on_game_start() (self-applied).
-  Needs configs/unlocalizers/unlocalizer_xrr_hf_radio.ltx to reach the locals.
+  245- Hideout Furniture's placed radio picks its clips per machine: the host runs
+  the mod's clock and publishes the audible clip on the radio's se_object; peers play it.
+  Adapted from Nito's Hideout Radio Sync.
 ]]
 
 -- se_object[radio_id] key carrying the published programme.
@@ -61,7 +39,7 @@ local function state(w)
     return m
 end
 
--- ══ SOUND TABLES ═════════════════════════════════════════════════════════════
+-- Sound tables
 
 local CHANNELS     = { "radio_ch", "radio_ch_out", "radio_session", "radio_session_out" }
 local SOUND_LISTS  = { "snd_radio_mixdown", "snd_white_noise_heavy_horror" }
@@ -87,9 +65,8 @@ local function stop_all(w)
     end
 end
 
--- Repeat the mod's own listing so an index can be turned back into a filename:
--- sound_object exposes no name, and the index alone is not portable between
--- installs. The placeholder matches what the mod uses for an empty station.
+-- The mod's own listing, repeated so an index maps back to a filename: sound_object
+-- has no name, and indexes differ between installs. "@no_sound" is the mod's placeholder.
 local function file_names(path)
     local names, index = {}, {}
     local files = getFS():file_list_open("$game_sounds$", path,
@@ -153,7 +130,7 @@ local function active(w)
     if snd and snd:playing() then return KIND_TRACK, ti, snd end
 end
 
--- ══ WIRE SHAPE ═══════════════════════════════════════════════════════════════
+-- Wire shape
 
 -- The host keeps the mod's own ladder, which tops out at 1.1; the wire carries
 -- at most 1.0, the ceiling the mod says is already audible full volume.
@@ -190,11 +167,10 @@ local function native(w, fn, arg, suppress_picker)
     return result
 end
 
--- ══ HOST ═════════════════════════════════════════════════════════════════════
+-- Host
 
--- Power, station and volume start at the mod's defaults, as vanilla's do; only
--- the counter continues, so a rebuilt binder never republishes a string a peer
--- already holds and would read as no change.
+-- Only seq survives a rebuilt binder; the rest starts at the mod's defaults, as
+-- vanilla does. A republished identical blob would read as no change to the peer.
 local function prepare_host(w)
     local m = state(w)
     if m.host_ready then return m end
@@ -225,9 +201,8 @@ local function host_update(w, delta)
     local ch = w.radio_selected
     if w.radio_state and kind then
         if m.restart or not m.was_on or m.was_ch ~= ch then
-            -- Power-on and channel switch join a clip the vanilla clock started
-            -- long ago. Restart it so the peer, which can only begin at the
-            -- top, is hearing the same seconds as the host.
+            -- Power-on and a channel switch join a clip started long ago; restart it
+            -- so the peer, which can only begin at the top, hears the same seconds.
             w.radio_ch[ch][w.radio_now[ch]]:stop()
             w.radio_session[ch][w.radio_session_now[ch]]:stop()
             snd:play_at_pos(w.object, w.object:position(), 0, sound_object.s3d)
@@ -263,7 +238,7 @@ local function host_wrapper(id)
     printf("![xrRazom][hf-radio] control refused: %s is offline or not synced", tostring(id))
 end
 
--- ══ PEER ═════════════════════════════════════════════════════════════════════
+-- Peer
 
 local function peer_apply(w, blob)
     local m = state(w)
@@ -302,14 +277,15 @@ local function peer_apply(w, blob)
             w.radio_now[ch] = idx
             m.sound = w.radio_ch[ch][idx]
         end
+        -- Always starts from the top: sound_object cannot seek, so a late
+        -- join misses whatever the host already played of this clip.
         m.sound:play_at_pos(w.object, w.object:position(), 0, sound_object.s3d)
         m.sound.volume = clamp(m.volume - (P.psi_vol or 0))
         m.token = token
     end
 
-    -- The host's switch sounds play inside its own action calls. Replay them on
-    -- the transitions, but not for the first state a binder reads — that is a
-    -- join or an online switch, not a press.
+    -- Replay the host's switch sounds on transitions, but not for the first state a
+    -- binder reads: that is a join or an online switch, not a press.
     if m.heard then
         if d.on ~= m.heard_on then
             local snd = d.on and w.snd_radio_on or w.snd_radio_off
@@ -348,11 +324,10 @@ local function peer_update(w, delta)
     if m.sound then m.sound.volume = on and clamp(m.volume - (P.psi_vol or 0)) or 0 end
 end
 
--- ══ UI ═══════════════════════════════════════════════════════════════════════
+-- UI
 
--- The peer's action_radio_ch returns false, so the mod's own OnSelectChannel
--- never moves the needle. Follow the wrapper's real channel instead, once per
--- change — the refresh flag keeps SetText from re-entering the selection.
+-- A peer's action_radio_ch returns false, so the mod never moves the needle: follow
+-- the wrapper's real channel. The refresh flag keeps SetText from re-entering selection.
 local function install_ui()
     local U = P.UIFurnitureRadio
     if not (U and type(U.Update) == "function") then return end
@@ -384,7 +359,7 @@ local function install_ui()
     end
 end
 
--- ══ APPLY ════════════════════════════════════════════════════════════════════
+-- Apply
 
 -- Peer button → host verb. The flag is the raw wire u8, so handlers test it
 -- against 0/1 rather than truthiness.
