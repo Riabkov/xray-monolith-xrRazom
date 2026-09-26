@@ -1,74 +1,72 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
-#include "xrr_info_filter.h"        // BlockInfoPortion (mod extension hook)
+#include "xrr_info_filter.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_lua_call.h"   // xrr_str_to_u64
-#include "../core/xrr_engine_bridge.h"  // xrr_set_peer_dialog_active
+#include "../core/xrr_lua_call.h"
+#include "../core/xrr_engine_bridge.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_sync.h"
 #include "../player/xrr_peer_avatar.h"
-#include "../player/xrr_peer_proxy.h"     // proxy spawn / release, join sync, host avatar id
+#include "../player/xrr_peer_proxy.h"
 #include "Level.h"
 #include "Actor.h"
 #include "InventoryOwner.h"
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_container_intent.h"
-#include "../sync/xrr_possession.h"       // xrr_intent_inflight (Cond_Move veto)
-#include "../sync/xrr_mcm_sync.h"        // host-authored MCM overlay (Set*/Overlay* bindings)
+#include "../sync/xrr_possession.h"
+#include "../sync/xrr_mcm_sync.h"
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_npc_lock.h"
-#include "../sync/xrr_mutant_loot_sync.h"  // MUTANT_LOOT senders
-#include "xrr_rpc_player_sync.h"          // PEER_ANIM / MONEY_TRANSFER senders
-#include "xrr_rpc_join.h"                 // character select / transition notice / difficulty
-#include "xrr_net_level_change.h"         // LOAD_LEVEL / SHOW_START writers
-#include "xrr_world_entry.h"              // world-entry latches the menu polls
-#include "xrr_rpc_pda.h"                  // task / quest / stat / ranking / pda senders
-#include "xrr_rpc_world.h"                // interact / door / radio / emission / time / weather senders
-#include "../sync/xrr_entity_release.h"  // xrr_release_entity (online-safe teardown)
-#include "../sync/xrr_send_to_peer.h"     // xrr_spawn_section_into_actor (arena loadout)
-#include "../sync/xrr_chat.h"             // co-op text chat send / input-open flag
-#include "../sync/xrr_rename_sync.h"      // mid-session rename request (PLAYER_NAME_CHANGE)
-#include "../sync/xrr_achievement_sync.h"  // ACHIEVEMENT_EARNED send
-#include "../sync/xrr_route_sync.h"        // ROUTE_OPENED send
-#include "../sync/xrr_encyclopedia_sync.h" // ENCYCLOPEDIA_UNLOCKED send
-#include "../sync/xrr_disguise_sync.h"    // disguise report / input / suspicion binds
-#include "../sync/xrr_alife_send.h"       // JOIN_ARTIFACT_PATHS re-push
-#include "xrr_item_intent_send.h"         // ITEM_INTENT give / gift-section binds
-#include "../sync/xrr_peer_report.h"      // peer vars, stats / condition setters
-#include "../sync/xrr_item_facts_host.h"  // xrr_mark_planted_explosive (mine sync)
-#include "../sync/xrr_item_facts.h"       // xrr_item_snapshot_of_se
-#include "../sync/xrr_world_seed.h"       // xrr_mark_se_object_dirty (se_save_var wrap)
-#include "../sync/xrr_world_mdata.h"      // xrr_world_mdata_touch (host m_data mirror)
-#include "../sync/xrr_squad_sync.h"       // squad-registry task anchor
-#include "../sync/xrr_news_i18n.h"        // Pack/UnpackI18nText (locale-portable text blobs)
-#include "../sync/xrr_wounded.h"          // wounded flags + rescue kUSE intercept
+#include "../sync/xrr_mutant_loot_sync.h"
+#include "xrr_rpc_player_sync.h"
+#include "xrr_rpc_join.h"
+#include "xrr_net_level_change.h"
+#include "xrr_world_entry.h"
+#include "xrr_rpc_pda.h"
+#include "xrr_rpc_world.h"
+#include "../sync/xrr_entity_release.h"
+#include "../sync/xrr_send_to_peer.h"
+#include "../sync/xrr_chat.h"
+#include "../sync/xrr_rename_sync.h"
+#include "../sync/xrr_achievement_sync.h"
+#include "../sync/xrr_route_sync.h"
+#include "../sync/xrr_encyclopedia_sync.h"
+#include "../sync/xrr_disguise_sync.h"
+#include "../sync/xrr_alife_send.h"
+#include "xrr_item_intent_send.h"
+#include "../sync/xrr_peer_report.h"
+#include "../sync/xrr_item_facts_host.h"
+#include "../sync/xrr_item_facts.h"
+#include "../sync/xrr_world_seed.h"
+#include "../sync/xrr_world_mdata.h"
+#include "../sync/xrr_squad_sync.h"
+#include "../sync/xrr_news_i18n.h"
+#include "../sync/xrr_wounded.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "game_level_cross_table.h"
-#include "alife_simulator.h"         // PinShadow: se lookup for shadow anchors
+#include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife.h"
-#include <iterator>  // std::advance for unordered_set iteration in send-to enum
+#include <iterator>
 
 void xrr_set_news_sound(LPCSTR sound);
 
 using namespace luabind;
 
-// ─── Shorthand ────────────────────────────────────────────────────────
 static XrrNetManager* M() { return XrrNetManager::instance(); }
 
-// ─── XrrNet() — session / connection singleton ────────────────────────
+// XrrNet
 static XrrNetManager* lua_XrrNet() { return M(); }
 
 static bool   lua_IsListening(XrrNetManager* m)  { return m->is_listening(); }
 static bool   lua_IsConnected(XrrNetManager* m)   { return m->is_connected_to_host(); }
 static bool   lua_WillHost(XrrNetManager* m)      { return m->will_host(); }
 
-// Locale-portable text blobs for Lua-owned channels: host packs a composed
-// string into hex, marker-prefixed xrr_news_i18n parts while the translation
-// journal is fresh; peer unpacks at display time. Unmarked input passes through.
+// Locale-portable text: the host packs while its translation journal is fresh,
+// the peer unpacks at display time. Unmarked input passes through.
 static const char* XRR_I18N_PFX = "XRRI18N1:";
 
 static const char* lua_net_pack_i18n_text(XrrNetManager*, pcstr text)
@@ -102,7 +100,7 @@ static const char* lua_net_unpack_i18n_text(XrrNetManager*, pcstr blob)
     out = blob ? blob : "";
     const size_t pfx = std::strlen(XRR_I18N_PFX);
     if (out.size() < pfx || 0 != std::strncmp(out.c_str(), XRR_I18N_PFX, pfx))
-        return out.c_str();  // not a packed blob — passthrough
+        return out.c_str();
 
     xr_vector<u8> bytes;
     bytes.reserve((out.size() - pfx) / 2);
@@ -110,7 +108,7 @@ static const char* lua_net_unpack_i18n_text(XrrNetManager*, pcstr blob)
     {
         const int hi = xrr_hex_nibble(out[i]);
         const int lo = xrr_hex_nibble(out[i + 1]);
-        if (hi < 0 || lo < 0) return out.c_str();  // corrupt — passthrough
+        if (hi < 0 || lo < 0) return out.c_str();
         bytes.push_back(static_cast<u8>((hi << 4) | lo));
     }
     XrrReader rd(bytes.data(), bytes.size());
@@ -121,9 +119,8 @@ static const char* lua_net_unpack_i18n_text(XrrNetManager*, pcstr blob)
     return out.c_str();
 }
 
-// Every u64 surfaced to Lua goes as a decimal string — lua_Number is a double
-// and truncates 64-bit IDs at 53 bits. The static buf is safe: luabind copies
-// const char* into a Lua string before returning.
+// u64 reaches Lua as a decimal string: lua_Number truncates at 53 bits. The
+// static buf is safe because luabind copies it before returning.
 static const char* lua_GetMySNETID(XrrNetManager* m)
 {
     static char buf[32];
@@ -131,8 +128,7 @@ static const char* lua_GetMySNETID(XrrNetManager* m)
     return buf;
 }
 
-// ─── Facade tags ──────────────────────────────────────────────────────
-// Stateless — luabind just needs a distinct C++ type per Lua class.
+// Stateless: luabind needs a distinct C++ type per Lua class.
 struct XrrPlayersFacade {};
 struct XrrMirrorsFacade {};
 struct XrrAlifeFacade   {};
@@ -154,10 +150,7 @@ static XrrWorldFacade*   lua_XrrWorld()   { return &s_world; }
 static XrrMcmFacade*     lua_XrrMcm()     { return &s_mcm; }
 static XrrPdaFacade*     lua_XrrPda()     { return &s_pda; }
 
-// ─── XrrMcm wrappers ──────────────────────────────────────────────────
-// Host-authored MCM configuration: Authority* author the map, Flush ships
-// everything touched since the last call, Overlay* is the peer's read half. The
-// state is XrrMcmSync's own namespace, never the manager's — see xrr_mcm_sync.h.
+// XrrMcm
 static void   lua_mcm_authority_set_bool  (XrrMcmFacade*, pcstr path, bool v)
                                                   { XrrMcmSync::set_bool(path, v); }
 static void   lua_mcm_authority_set_number(XrrMcmFacade*, pcstr path, double v)
@@ -177,31 +170,22 @@ static double lua_mcm_overlay_number      (XrrMcmFacade*, pcstr path)
 static pcstr  lua_mcm_overlay_string      (XrrMcmFacade*, pcstr path)
                                                   { return XrrMcmSync::overlay_string(path); }
 
-// ─── XrrPda wrappers ──────────────────────────────────────────────────
-// The actor's own knowledge and record: what it has been granted once and must
-// replicate without echoing (achievements, map routes, encyclopedia articles,
-// info portions), plus the PDA's statistics, ranking and stash entries.
-
-// Locally-originated earn; suppressed inside a remote-apply scope.
+// XrrPda
 static void   lua_pda_send_achievement_earned(XrrPdaFacade*, pcstr name)
                                                   { XrrAchievementSync::send_earned(M(), name); }
 static bool   lua_pda_is_applying_remote_achievement(XrrPdaFacade*)
                                                   { return XrrAchievementSync::applying_remote(); }
 
-// Lets actor_on_info_callback tell a locally-ORIGINATED info from a wire one.
 static bool   lua_pda_is_applying_remote_info(XrrPdaFacade*)
                                                   { return xrr_applying_remote_info_portion(); }
 
-// Locally-originated open; no reflexive guard — inbound calls the saved original.
 static void   lua_pda_send_route_opened(XrrPdaFacade*, pcstr map1, pcstr map2)
                                                   { XrrRouteSync::send_opened(M(), map1, map2); }
 
-// Locally-originated unlock; no reflexive guard, same as SendRouteOpened.
 static void   lua_pda_send_encyclopedia_unlocked(XrrPdaFacade*, pcstr section)
                                                   { XrrEncyclopediaSync::send_unlocked(M(), section); }
 
-// No caller in our own scripts by design: this is the door a per-mod patch uses
-// to suppress an info portion without an engine edit. See xrr_info_filter.h.
+// No caller in our own scripts: the hook a per-mod patch uses to suppress an info portion.
 static void   lua_pda_block_info_portion(XrrPdaFacade*, pcstr name)
                                                   { xrr::infofilter::block(name); }
 
@@ -225,7 +209,7 @@ static void lua_pda_send_info(XrrPdaFacade*, pcstr blob, u32 blob_len)
 static void lua_pda_send_stash_reveal(XrrPdaFacade*, u32 box_id, pcstr spot_type, pcstr hint)
 { xrr_pda_send_stash_reveal(M(), box_id, spot_type, hint); }
 
-// ─── XrrPlayers wrappers ──────────────────────────────────────────────
+// XrrPlayers
 static void lua_players_spawn_proxy(XrrPlayersFacade*, pcstr peer_netid_str, pcstr nickname,
     pcstr visual, pcstr faction, pcstr weapon_section, u8 active_slot,
     float x, float y, float z, u32 lvid, u32 gvid)
@@ -244,8 +228,6 @@ static const char* lua_players_dummy_peer_netid(XrrPlayersFacade*, u32 host_id)
     return buf;
 }
 
-// The host id of a peer's avatar, -1 when that netid has none. Host side: a
-// handler acting as a peer (XrrPlayerIdentityCall) finds its body this way.
 static int lua_players_peer_avatar_id(XrrPlayersFacade*, pcstr netid_str)
 {
     const u32 id = M()->dummies().host_id(xrr_str_to_u64(netid_str));
@@ -261,9 +243,7 @@ static bool lua_players_has_peer_data(XrrPlayersFacade*, pcstr nickname)
 static bool lua_players_any_peer_beyond(XrrPlayersFacade*, float radius)
 { return M()->any_peer_proxy_beyond(radius); }
 
-// ── Peer enumeration for the inventory "Send To" Lua menu ─────────────
-// host_ids() is an unordered_set — index→peer holds only within one pass.
-
+// host_ids() is an unordered_set: an index names a peer only within one pass.
 static u32 lua_players_peer_count(XrrPlayersFacade*)
 {
     return static_cast<u32>(M()->dummies().host_ids().size());
@@ -281,7 +261,7 @@ static u32 lua_players_peer_host_id_at(XrrPlayersFacade*, u32 idx_1based)
     return *it;
 }
 
-// Party-HUD leader star; 0 on the host itself, so its own list stays guests-only.
+// 0 on the host itself, so its own list stays guests-only.
 static bool lua_players_is_peer_host_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_avatar = xrr_proxy_host_avatar_host_id(M());
@@ -309,8 +289,6 @@ static u32 lua_players_peer_local_id_at(XrrPlayersFacade* f, u32 idx_1based)
     return (cid == u16(-1)) ? 0 : static_cast<u32>(cid);
 }
 
-// conn → the ACTING peer's proxy local id (host-side, 0 if unresolved), so
-// delegated dialog can aim NPC relation changes at it instead of the host actor.
 static u32 lua_players_peer_local_id_by_conn(XrrPlayersFacade*, u32 conn)
 {
     const XrrPlayerManager* pm = M()->get_player_manager();
@@ -320,10 +298,8 @@ static u32 lua_players_peer_local_id_by_conn(XrrPlayersFacade*, u32 conn)
     return (cid == u16(-1)) ? 0 : static_cast<u32>(cid);
 }
 
-// PEER_VAR — per-peer persistent key→value store. Set writes the local mirror
-// and, on a peer, reports to the host, which persists it in PeerDb and hands it
-// back at the next proxy spawn. Host-side sets are session-local scratch — the
-// host's own persistent state belongs in the actor pstor.
+// A peer's set persists in the host's PeerDb; a host-side set is session-local
+// scratch, as the host's own persistent state belongs in the actor pstor.
 static void lua_players_set_peer_var(XrrPlayersFacade*, pcstr key, pcstr value)
 {
     if (!key || !key[0] || xr_strlen(key) > 64)
@@ -347,9 +323,6 @@ static pcstr lua_players_get_peer_var(XrrPlayersFacade*, pcstr key)
     return xrr_local_peer_var(key);   // luabind copies before the next mutation
 }
 
-// Host-side seam over ANY peer's stored vars, keyed by nickname. A write to a
-// CONNECTED peer is pushed to its mirror immediately; a disconnected one gets it
-// at its next proxy spawn. Last writer wins — plain KV, no merge semantics.
 static pcstr lua_players_get_peer_var_of(XrrPlayersFacade*, pcstr nickname, pcstr key)
 {
     XrrNetManager* mgr = M();
@@ -396,18 +369,16 @@ static bool lua_players_set_peer_var_of(XrrPlayersFacade*, pcstr nickname, pcstr
     return true;
 }
 
-// Host NPCs greeting a peer dummy need the PEER's synced posture, not the host
-// actor's. A strapped dummy keeps the slung weapon as its active item, so
-// active_item() alone misreports "weapon in hand".
 static bool lua_players_proxy_safemode(XrrPlayersFacade*, u32 local_id)
 {
     if (!g_pGameLevel) return false;
     CObject* obj = Level().Objects.net_Find(static_cast<u16>(local_id));
-    // CXrrPeerAvatar IS a CActor — the wire write lands on the same m_bSafemode.
     auto* actor = smart_cast<CActor*>(obj);
     return actor && actor->is_safemode();
 }
 
+// A strapped avatar keeps the slung weapon as its active item, so active_item()
+// alone misreports a weapon in hand.
 static bool lua_players_proxy_strapped(XrrPlayersFacade*, u32 local_id)
 {
     if (!g_pGameLevel) return false;
@@ -430,15 +401,12 @@ static void lua_players_send_gift_section(XrrPlayersFacade*, pcstr target_netid_
                                    section ? section : "", condition);
 }
 
-// Clamps to the local actor's balance, deducts and sends in one step; returns
-// the amount actually sent (0 = refused: broke, bad target, no session).
 static u32 lua_players_send_money(XrrPlayersFacade*, pcstr target_netid_str, u32 amount)
 {
     return xrr_player_send_money_transfer(M(), xrr_str_to_u64(target_netid_str), amount);
 }
 
-// Host-side: nearest player within max_dist (horizontal XZ) of (x,z) — "" none,
-// "host" the host actor, or a decimal netid string for the nearest peer proxy.
+// Host only. "" = none in range, "host" = the host actor, else the peer's netid string.
 static const char* lua_players_nearest_in_range_xz(XrrPlayersFacade*, float x, float z,
                                                    float max_dist)
 {
@@ -497,9 +465,7 @@ static pcstr lua_players_get_peer_faction(XrrPlayersFacade*, pcstr nickname)
     return (pd && !pd->faction.empty()) ? pd->faction.c_str() : "";
 }
 
-// HUD enumeration sources from the local avatar entity, not PeerDb: PeerDb is
-// host-only, so a lookup keyed by it returns empty on peers. The avatar exists
-// symmetrically on both sides.
+// The avatar entity, not PeerDb: PeerDb exists on the host only.
 static CEntityAlive* resolve_dummy_at_index(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
@@ -524,12 +490,10 @@ static const char* lua_players_get_peer_nickname_at(XrrPlayersFacade* f, u32 idx
 
 static float lua_players_get_peer_health_at(XrrPlayersFacade* f, u32 idx_1based)
 {
-    // Avatar health is owner-authoritative on the entity condition.
     CEntityAlive* p = resolve_dummy_at_index(f, idx_1based);
     return (p && p->g_Alive()) ? p->GetfHealth() : 0.f;
 }
 
-// Party-HUD "needs rescue" marker (WOUNDED_STATE edges → wounded netid set).
 static bool lua_players_is_peer_wounded_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     const u32 host_id = lua_players_peer_host_id_at(f, idx_1based);
@@ -538,12 +502,10 @@ static bool lua_players_is_peer_wounded_at(XrrPlayersFacade* f, u32 idx_1based)
     return netid != 0 && xrr_wounded_is_netid(netid);
 }
 
-// Wounded / rescue input glue (xrr_wounded.script key callbacks).
 static bool lua_players_is_local_wounded(XrrPlayersFacade*) { return xrr_wounded_local(); }
 static bool lua_players_rescue_key_down(XrrPlayersFacade*)  { return xrr_wounded_rescue_key_down(); }
 static void lua_players_rescue_key_up(XrrPlayersFacade*)    { xrr_wounded_rescue_key_up(); }
 
-// Equipped outfit section, "" when unknown.
 static const char* lua_players_get_peer_outfit_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     static char buf[64];
@@ -558,9 +520,8 @@ static const char* lua_players_get_peer_outfit_at(XrrPlayersFacade* f, u32 idx_1
     return buf;
 }
 
-// Bare community for the faction marker colour. Host reads PeerDb; peers have
-// none and read the DISGUISE_MIRROR community keyed by netid, so it survives
-// the avatar going offline during a transition.
+// Peers have no PeerDb; the netid-keyed community survives the avatar going
+// offline during a transition.
 static const char* lua_players_get_peer_faction_at(XrrPlayersFacade* f, u32 idx_1based)
 {
     static char buf[64];
@@ -619,8 +580,7 @@ static void lua_players_send_load_level(XrrPlayersFacade*, pcstr netid_str, pcst
         }
     }
 
-    // XRR_LOAD_TRANSITION stated explicitly: the returning peer's fresh actor
-    // has nothing to reconcile away, so ADDITIVE is the correct semantics.
+    // The returning peer's fresh actor has nothing to reconcile away.
     xrr_level_send_load_level(M(), id, level, lvid, gvid, x, y, z, faction,
                               /*with_seed=*/true, pd,
                               XRR_LOAD_TRANSITION, pd ? pd->health : 1.f);
@@ -642,9 +602,7 @@ static void lua_players_send_peer_anim_item(XrrPlayersFacade*, pcstr motion, flo
 static void lua_players_send_peer_anim_loop_item(XrrPlayersFacade*, pcstr motion, float duration, pcstr sound, pcstr item)
 { xrr_player_send_anim_loop_item(M(), motion, duration, sound, item); }
 
-// Peer → host: faction + loadout from the new-game menu. items_str is
-// "section:count,..." — section names carry no ':' or ',', so the split is
-// unambiguous. Host replies with LOAD_LEVEL.
+// items_str is "section:count,..."; section names carry no ':' or ','.
 static void lua_players_send_character_select(XrrPlayersFacade*, pcstr faction,
                                               u32 money, pcstr items_str)
 {
@@ -671,7 +629,6 @@ static void lua_players_send_character_select(XrrPlayersFacade*, pcstr faction,
 static void lua_players_send_load_last_save_req(XrrPlayersFacade*)
 { M()->send_peer_load_last_save_request(); }
 
-// Accept-time transition notice; a peer's goes to the host, which relays it on.
 static void lua_players_send_transition_pending(XrrPlayersFacade*)
 { xrr_join_notify_transition_pending(M()); }
 
@@ -681,43 +638,30 @@ static void lua_players_force_send_inventory(XrrPlayersFacade*)
 static void lua_net_resync_difficulty(XrrNetManager* mgr)
 { xrr_join_resync_difficulty(mgr); }
 
-// True while this peer is still assembling the world it just entered — the
-// actor is already live, so anything reading its inventory reads it empty.
+// The actor is already live while this holds, but its inventory still reads empty.
 static bool lua_net_join_settling(XrrNetManager* mgr)
 { return mgr && (xrr_world_entry().pending_world_sync() || mgr->pending_restore().has_pending()); }
 
-// The world-entry latches the menu polls. Wrappers rather than direct member
-// pointers because the state left XrrNetManager for XrrWorldEntry; the bind
-// names below are unchanged.
 static bool        lua_net_consume_auto_rejoin(XrrNetManager*)   { return xrr_world_entry().consume_pending_auto_rejoin(); }
-// True between a LOAD_LEVEL and its snapshot group's SNAPSHOT_END. The binder's
-// first update waits on it, so the actor-state readers behind it see the host's
-// state and not a new game's (xrr_callbacks.script).
 static bool        lua_net_consume_show_connecting(XrrNetManager*) { return xrr_world_entry().consume_show_connecting(); }
 static const char* lua_net_pending_join_faction(XrrNetManager*)  { return xrr_world_entry().pending_faction(); }
 static u8          lua_net_host_eco_tier(XrrNetManager*)         { return xrr_world_entry().host_eco_tier(); }
 
-// Co-op text chat — C++ owns the echo, transmission and overlay from here on.
 static void lua_players_send_chat(XrrPlayersFacade*, pcstr text)
 { xrr_chat_send(text ? text : ""); }
 
 static void lua_players_set_chat_input_open(XrrPlayersFacade*, bool open)
 { xrr_chat_set_input_open(open); }
 
-// The peer's gameplay_disguise community changed; the host re-applies it to
-// that peer's proxy. No-op off a session / on host.
 static void lua_players_report_disguise(XrrPlayersFacade*, pcstr community, bool is_disguised)
 { xrr_send_peer_disguise_report(M(), community ? community : "", is_disguised); }
 
-// Permanent true-faction change; the host persists it as PeerPlayerData::faction.
 static void lua_players_report_faction_change(XrrPlayersFacade*, pcstr community)
 { xrr_send_peer_faction_change(M(), community ? community : ""); }
 
-// Disguise v2 suspicion inputs (peer→host); the evaluator is xrr_disguise_host_tick.
 static void lua_players_report_disguise_input(XrrPlayersFacade*, u32 item_factor, u32 spike)
 { xrr_send_peer_disguise_input(M(), static_cast<u8>(item_factor), static_cast<u8>(spike)); }
 
-// The evaluator's tuning lives in Lua-read MCM; SetDisguiseCfg arms it.
 static void lua_players_set_disguise_cfg(XrrPlayersFacade*, float break_point,
                                          float usual_mem, float enemy_mem, float memory_multi)
 { xrr_disguise_set_cfg(break_point, usual_mem, enemy_mem, memory_multi); }
@@ -731,28 +675,24 @@ static void lua_players_set_disguise_awareness(XrrPlayersFacade*, float a0, floa
                                                float a3, float a4, float a5)
 { xrr_disguise_set_awareness(a0, a1, a2, a3, a4, a5); }
 
-// Peer reads the host-computed suspicion meter for its proxy (feeds the vanilla bar).
 static u32 lua_players_disguise_suspicion(XrrPlayersFacade*)
 { return xrr_peer_disguise_suspicion(); }
 
-// Host's OWN disguise community — cosmetic, so peers' copy of the host matches.
 static void lua_players_broadcast_my_disguise(XrrPlayersFacade*, pcstr community)
 { xrr_send_my_disguise(M(), community ? community : ""); }
 
-// ─── XrrMirrors wrappers ──────────────────────────────────────────────
-// A mirror wears the host's id — nothing to translate, so callers ask
-// membership instead, with no sentinel to misread.
+// XrrMirrors
 static bool lua_mirrors_is_mirror(XrrMirrorsFacade*, u32 id)
 { return id <= 0xFFFFu && M()->mirrors().is_mirror(static_cast<u16>(id)); }
 
 static bool lua_mirrors_is_mirror_or_corpse(XrrMirrorsFacade*, u32 id)
 { return id <= 0xFFFFu && M()->mirrors().is_mirror_or_corpse(static_cast<u16>(id)); }
 
-// ─── XrrAlife wrappers ───────────────────────────────────────────────
+// XrrAlife
 static void lua_alife_request_despawn(XrrAlifeFacade*, u16 se_id)
 { xrr_world_request_entity_despawn(M(), se_id); }
 
-// A HOST world-item id IS the local id, so this answers presence (0xFFFF = absent).
+// Ids are shared, so this answers presence only (0xFFFF = absent).
 static u16 lua_alife_local_item_by_host(XrrAlifeFacade*, u32 host_id)
 {
     if (host_id > 0xFFFF || !g_pGameLevel) return u16(-1);
@@ -763,22 +703,19 @@ static u16 lua_alife_local_item_by_host(XrrAlifeFacade*, u32 host_id)
     return u16(-1);
 }
 
-// Peer-side: may we forward a pack-up despawn for this id? (0 == not ours)
+// 0 = not a stash anchor.
 static u32 lua_alife_stash_host_id(XrrAlifeFacade*, u32 local_id)
 { return XrrPdaSync::is_stash_anchor(static_cast<u16>(local_id)) ? local_id : 0; }
 
-// Peer-side: squad srv id (or its commander's) → local anchor, 0xFFFF when not
-// a registry squad. Stamps a task-ref time so render() keeps the beacon alive.
+// 0xFFFF when not a registry squad. Stamps a task-ref time that keeps the beacon alive.
 static u16 lua_alife_squad_anchor(XrrAlifeFacade*, u32 host_id)
 { return XrrSquadSync::anchor_for_host_id(host_id); }
 
-// Host-side: gates the task drift re-broadcast — squad targets ride the registry.
 static bool lua_alife_host_id_is_squad(XrrAlifeFacade*, u32 host_id)
 { return XrrSquadSync::host_id_is_squad(host_id); }
 
-// Pins a peer-local shadow anchor: never onlines, and never saves — a shadow
-// baked into a quicksave resurrects outside the dedup registry as a ghost.
-// In C++ because Lua's can_switch_online is missing on several server classes.
+// A saved shadow resurrects outside the dedup registry. In C++ because Lua's
+// can_switch_online is missing on several server classes.
 static void lua_alife_pin_shadow(XrrAlifeFacade*, u16 se_id)
 {
     if (!ai().get_alife()) return;
@@ -788,18 +725,9 @@ static void lua_alife_pin_shadow(XrrAlifeFacade*, u16 se_id)
     se->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 }
 
-// ── Host: write a world item's roll onto its server entity ──────────────────
-// The engine gives Lua no setter for an OFFLINE item's condition or ammo count,
-// which is why game_setup parks its roll until the actor's pickup. These write
-// the CSE field net_Spawn reads (and the live object, when there is one). An
-// item already announced to peers states the change as ITEM_STATE; one whose
-// creation is still queued carries it in the spawn. Refused on a peer: its
-// world items are the host's to state.
-//
-// Not the whole truth for condition: a saved item also carries the client blob
-// (CInventoryItem::load re-applies it after net_Spawn) and, above both, the
-// vanilla binder tables bind_item restores on its first update. The Lua caller
-// writes those; this is the entity half.
+// Lua has no setter for an OFFLINE item's condition or ammo count. Condition is
+// only the entity half: the client blob and bind_item's table override it, and
+// the Lua caller writes those.
 static bool host_bake_item(u16 item_id, u16 field, float condition, u16 ammo_count)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -831,36 +759,27 @@ static bool lua_alife_set_ammo_count(XrrAlifeFacade*, u16 item_id, u16 count)
     return host_bake_item(item_id, INV_F_COUNT, 0.f, count);
 }
 
-// title / descr are the host's resolved task_info[id] strings; a Lua nil arrives
-// as NULL, which xrr_pda_send_task_update coalesces to "".
+// A Lua nil title / descr arrives as NULL; the sender coalesces it to "".
 static void lua_alife_send_get_task(XrrAlifeFacade*, pcstr task, u32 giver_id, u16 stage,
                                     u32 target_id, pcstr title, pcstr descr)
 { xrr_pda_send_task_update(M(), task, giver_id, stage, target_id, title, descr); }
 
-// Host-side TASK_ENEMY_SPOT: edge sends plus a 5 s keepalive while shown.
 static void lua_alife_send_task_enemy_spot(XrrAlifeFacade*, pcstr task_id, bool show, u32 squad_srv_id)
 { xrr_pda_send_task_enemy_spot(M(), task_id, show, squad_srv_id); }
 
 static void lua_alife_send_forced_task_state(XrrAlifeFacade*, pcstr task_id, u8 state)
 { xrr_pda_send_forced_task_state(M(), task_id, state); }
 
-// Keeps the vanilla task generators' db.actor:is_talking() guard agreeing with
-// the GetTalkingNpc shim it guards. See xrr_engine_bridge.h.
 static void lua_alife_set_peer_dialog_active(XrrAlifeFacade*, bool on)
 { xrr_set_peer_dialog_active(on); }
 
-// Host-side: per-NPC capability bits; C++ dedupes and broadcasts flips (NPC_FLAGS).
 static void lua_alife_set_npc_flags(XrrAlifeFacade*, u16 npc_id, bool talkable, bool trader)
 { xrr_npc_flags_set(npc_id, talkable, trader); }
 
-// Peer-side: the replicated trader bit — a mirror runs no xr_logic, so
-// vanilla's own is_trader test cannot see the trade line.
+// A mirror runs no xr_logic, so vanilla's is_trader test cannot see the trade line.
 static bool lua_alife_is_npc_trader(XrrAlifeFacade*, u16 npc_id)
 { return xrr_npc_is_trader(npc_id); }
 
-// Close releases the interaction lock only when THIS machine took it to open
-// trade AND a window actually appeared — a dialog's lock outlives the trade
-// window nested in it, and an in-flight one outlives closing some other menu.
 static void lua_alife_on_trade_ui_opened(XrrAlifeFacade*)
 { xrr_trade_ui_opened(); }
 
@@ -879,7 +798,6 @@ static void lua_alife_send_quest_list_response(XrrAlifeFacade*, u32 conn, u32 np
 static void lua_alife_send_quest_accept(XrrAlifeFacade*, pcstr task_id, u32 npc_host_id)
 { xrr_pda_send_quest_accept(M(), task_id, npc_host_id, "", 0); }
 
-// Carries the peer's rolled fetch item so the host adopts it instead of re-rolling.
 static void lua_alife_send_quest_accept_fetch(XrrAlifeFacade*, pcstr task_id, u32 npc_host_id,
                                               pcstr fetch_sec, u32 fetch_count)
 { xrr_pda_send_quest_accept(M(), task_id, npc_host_id, fetch_sec, fetch_count); }
@@ -887,8 +805,6 @@ static void lua_alife_send_quest_accept_fetch(XrrAlifeFacade*, pcstr task_id, u3
 static void lua_alife_send_quest_skip(XrrAlifeFacade*, u32 npc_host_id)
 { xrr_pda_send_quest_skip(M(), npc_host_id); }
 
-// HOST_FACTION_SET — commands one peer (by sender conn handle) to change its
-// TRUE faction locally, leaving the host's own actor unchanged.
 static void lua_alife_send_faction_set(XrrAlifeFacade*, u32 conn, pcstr community)
 { xrr_send_host_faction_set(M(), conn, community ? community : ""); }
 
@@ -896,10 +812,8 @@ static void lua_alife_send_quest_reward(XrrAlifeFacade*, pcstr task_id, s32 mone
                                         pcstr items_blob)
 { xrr_pda_send_quest_reward(M(), task_id, money, items_blob); }
 
-// HOST: Σ of all CONNECTED peers' holdings of `section` from peer_db (0 off host).
-// UNIT: counts uses for a multiuse section, instances otherwise — vanilla
-// measures fetch progress in that unit, so instances alone under-report.
-// remaining_uses 0 predates the item's eatable state; treated as 1.
+// Counts uses for a multiuse section, the unit vanilla measures fetch progress
+// in. remaining_uses 0 predates the item's eatable state and counts as 1.
 static u32 lua_alife_party_item_count(XrrAlifeFacade*, pcstr section)
 {
     XrrNetManager* m = M();
@@ -921,17 +835,13 @@ static u32 lua_alife_party_item_count(XrrAlifeFacade*, pcstr section)
     return total;
 }
 
-// HOST: distribute a turn-in's remaining consume across the party — `count` is
-// what is left after the host's own share. Removals go out by entity id, not by
-// section, so no two machines pick a different instance.
+// count is what is left after the host's own share.
 static void lua_alife_consume_party_items(XrrAlifeFacade*, pcstr section, u16 count)
 {
     xrr_consume_party_section(section, count);
 }
 
-// HOST: open the quest-consume window just before a task's on_complete effects.
-// Most quest families remove their item by id inside vanilla's own Lua, so
-// xrRazom sees only the moment. Self-closing — no close() to leave it latched.
+// Arm just before a task's on_complete effects. Self-closing.
 static void lua_alife_arm_quest_consume(XrrAlifeFacade*)
 {
     xrr_arm_quest_consume_window();
@@ -940,7 +850,7 @@ static void lua_alife_arm_quest_consume(XrrAlifeFacade*)
 static void lua_alife_send_rf_bind(XrrAlifeFacade*, pcstr blob, u32 blob_len)
 { xrr_pda_send_rf_bind(M(), blob ? blob : "", blob_len); }
 
-// ─── XrrWorld wrappers ───────────────────────────────────────────────
+// XrrWorld
 static void lua_world_begin_own_goodwill(XrrWorldFacade*) { xrr_own_goodwill_enter(); }
 static void lua_world_end_own_goodwill(XrrWorldFacade*)   { xrr_own_goodwill_leave(); }
 
@@ -970,7 +880,6 @@ static void lua_world_send_artifact_paths(XrrWorldFacade*)
 static void lua_world_send_pulse_anomaly(XrrWorldFacade*, pcstr level, float x, float y, float z)
 { xrr_world_send_pulse_anomaly(M(), level ? level : "", x, y, z); }
 
-// UI half of the in-flight guard: Cond_Move vetoes a click with no answer yet.
 static bool lua_world_item_intent_pending(XrrWorldFacade*, u32 local_id)
 { return xrr_intent_inflight(static_cast<u16>(local_id)); }
 
@@ -990,44 +899,35 @@ static void lua_world_send_peer_stash_deploy(XrrWorldFacade*, pcstr section,
     float x, float y, float z, u32 lvid, u16 gvid, pcstr hint, pcstr spot_type, pcstr item_section)
 { XrrPdaSync::send_peer_stash_deploy(section, x, y, z, lvid, gvid, hint, spot_type, item_section); }
 
-// ── Mines sync (txr_mines.plant_bomb forwarding) ────────────────────────────
 static void lua_world_send_peer_mine_plant(XrrWorldFacade*, pcstr section, u8 mode, u8 delay,
                                            float x, float y, float z, u32 lvid, u16 gvid)
 { xrr_world_send_mine_plant(M(), section, mode, delay, x, y, z, lvid, gvid); }
 
-// Host: tag a just-planted mine, before it onlines, so its _blow entity syncs
-// through the world-item channel. Level-static explosives stay excluded.
+// Must run before the mine onlines.
 static void lua_world_mark_planted_explosive(XrrWorldFacade*, u32 id)
 { xrr_mark_planted_explosive(static_cast<u16>(id)); }
 
-// The se_save_var wrap's one call: this id's Lua-side per-object store changed.
-// C++ self-gates off-session, routes by entity class, and coalesces.
 static void lua_world_mark_se_dirty(XrrWorldFacade*, u32 id)
 { xrr_mark_se_object_dirty(static_cast<u16>(id)); }
 
-// C++ self-gates off-session and off-manifest, so callers need no role fork.
 static void lua_world_touch_world_mdata(XrrWorldFacade*, pcstr key)
 { xrr_world_mdata_touch(key); }
 
 static void lua_world_broadcast_container(XrrWorldFacade*, u16 id, u8 kind)
 { xrr_broadcast_container_snapshot(id, kind == 1 ? XrrSnapKind::Corpse : XrrSnapKind::Box); }
 
-// Peer → host: solicit authoritative container contents on open. Anomaly's
-// ui_inventory opens boxes and corpses from script callbacks, and that UI trips
-// the TopInputReceiver guard in CUIGameSP::StartCarBody where the engine-side
-// hook lives — so the Lua open seams call in here instead.
+// Called from Lua because ui_inventory's open trips the TopInputReceiver guard
+// in CUIGameSP::StartCarBody, where an engine-side hook would sit.
 static void lua_world_request_container(XrrWorldFacade*, u16 id, u8 kind)
 { xrr_request_container_open(id, kind == 1); }
 
-// Peer → host: detach a weapon addon inside a box/corpse. typ: 0=scope, 1=sil, 2=gl.
+// typ: 0=scope, 1=silencer, 2=GL.
 static void lua_world_send_container_detach(XrrWorldFacade*, u16 cont_id, u16 wpn_id, u8 typ)
 { xrr_send_container_detach_addon(cont_id, wpn_id, typ); }
 
-// Peer → host: unload a weapon in a box/corpse. Nothing happens locally.
 static void lua_world_send_container_unload(XrrWorldFacade*, u16 cont_id, u16 wpn_id)
 { xrr_send_container_unload(cont_id, wpn_id); }
 
-// Peer → host: disassemble in a box/corpse. The peer's half is wear + anim only.
 static void lua_world_send_container_disassemble(XrrWorldFacade*, u16 cont_id,
                                                  u16 item_id, pcstr tool_section)
 { xrr_send_container_disassemble(cont_id, item_id, tool_section); }
@@ -1035,21 +935,18 @@ static void lua_world_send_container_disassemble(XrrWorldFacade*, u16 cont_id,
 static void lua_world_send_peer_stash_cleaned(XrrWorldFacade*, u32 host_id)
 { XrrPdaSync::send_peer_stash_remove(host_id, "treasure"); }
 
-// ── Sleep coordination (5m proximity gate + host-authoritative time skip) ──
 static void lua_world_send_sleep_request(XrrWorldFacade*, u8 hours)
 { M()->rpc_sleep_request(hours); }
 
 static void lua_world_broadcast_sleep_begin(XrrWorldFacade*, u8 hours)
 { M()->rpc_sleep_begin(hours); }
 
-// ── Time authority (peer action's time cost → shared clock) ──
 static void lua_world_arm_time_forward(XrrWorldFacade*, u8 reason)
 { xrr_time_advance_arm(reason); }
 
 static void lua_world_disarm_time_forward(XrrWorldFacade*)
 { xrr_time_advance_disarm(); }
 
-// ── Mutant-corpse loot (host-authoritative virtual loot; MUTANT_LOOT) ──
 static bool lua_world_send_mutant_loot_request(XrrWorldFacade*, u32 local_corpse_id)
 { return xrr_mutant_loot_send_request(M(), static_cast<u16>(local_corpse_id)); }
 
@@ -1059,20 +956,13 @@ static void lua_world_send_mutant_loot_close(XrrWorldFacade*, u32 local_corpse_i
 static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_id, bool looted)
 { xrr_mutant_loot_send_looted_edge(M(), static_cast<u16>(host_corpse_id), looted); }
 
-// Peer-report blobs: the local player reporting its own persisted state upward,
-// the write half of the peer-var pair on this facade. Lua serializes,
-// xrr_peer_report.cpp owns arming/gate. Adapters, not direct binds, so luabind's
-// this-comes-first convention doesn't fix the domain functions' parameter order.
 static void lua_players_set_local_stats_blob(XrrPlayersFacade*, pcstr blob)
 { xrr_peer_stats_set(M(), blob); }
 
 static void lua_players_set_local_condition_blob(XrrPlayersFacade*, pcstr blob)
 { xrr_peer_condition_set(M(), blob); }
 
-// ── Teleport sync (intra-level quest/dialog actor teleport) ──
-// The local actor moves only via OnTeleportApply. "No look path" rides a
-// sentinel heading (>= 9e9) so luabind arity stays 9, not a separate bool.
-
+// Heading sentinel for "no look direction"; keeps the luabind arity at 9.
 static constexpr float XRR_TP_NO_DIR = 9.0e9f;
 
 static void lua_players_send_teleport_all(XrrPlayersFacade*,
@@ -1097,15 +987,13 @@ static void lua_players_send_teleport_request(XrrPlayersFacade*,
     xrr_teleport_send_request(mgr, dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
 }
 
-// Client-side alife-spawn gate — impl in xrr_mirror_registry.cpp.
 void xrr_set_client_alife_create_gate(bool armed);
 
 static void lua_net_set_client_create_gate(XrrNetManager*, bool armed)
 { xrr_set_client_alife_create_gate(armed); }
 
-// Peer-session ownership gate on the two global teardown verbs. _G.alife_release
-// routes through xrr_release_entity, so these thunks — not alife():release — are
-// the door most script code reaches.
+// _G.alife_release routes through xrr_release_entity, so these gates, not
+// alife():release, are what most script teardown reaches.
 static void lua_gated_force_destroy_object(u16 id)
 {
     if (xrr_peer_release_blocked(id, "xrr_force_destroy_object")) return;
@@ -1118,12 +1006,8 @@ static void lua_gated_release_entity(u16 id)
     xrr_release_entity(id);
 }
 
-// ═══════════════════════════════════════════════════════════════════════
-
-// Message handler for the pcall below: runs AT the error site, while the frames
-// inside fn are still on the stack, so the logged traceback reaches into
-// news_manager / treasure_manager instead of starting after the unwind. Returns
-// the error object untouched, so an enclosing script pcall still catches it.
+// Runs at the error site, before the unwind, so the traceback reaches into fn.
+// Returns the error object untouched for any enclosing pcall.
 static int news_scope_traceback(lua_State* L)
 {
     // lua_tostring would convert a number error object in place; leave it alone.
@@ -1140,46 +1024,38 @@ static int news_scope_traceback(lua_State* L)
     return 1;
 }
 
-// xrr_without_news_broadcast(fn, ...) -> fn's results. Runs fn(...) with the
-// host's GAME_NEWS auto-broadcast suppressed, for news the other side already
-// shows for itself. A raw lua_CFunction, not a luabind def: it forwards varargs
-// and multiple returns. A non-callable fn fails inside the pcall, as a bare call would.
+// xrr_without_news_broadcast(fn, ...) -> fn's results, with the host's GAME_NEWS
+// auto-broadcast suppressed. A raw lua_CFunction: it forwards varargs and multret.
 static int lua_without_news_broadcast(lua_State* L)
 {
     luaL_checkany(L, 1);                                  // raises before any scope exists
 
-    // LuaJIT's lua_pushvalue grows the stack itself (incr_top); stock Lua 5.1
-    // only asserts, so a port here would need lua_checkstack for 2+nargs.
+    // Relies on LuaJIT's lua_pushvalue growing the stack; stock Lua 5.1 would
+    // need lua_checkstack here.
     const int nargs = lua_gettop(L) - 1;
     lua_pushcfunction(L, &news_scope_traceback);
     const int errfunc = lua_gettop(L);
-    lua_pushvalue(L, 1);                                  // fn above the handler
+    lua_pushvalue(L, 1);
     for (int i = 0; i < nargs; ++i)
         lua_pushvalue(L, 2 + i);
 
-    // lua_error MUST stay outside this block. x64 builds LuaJIT with
-    // LJ_UNWIND_EXT and this project with /EH-, so a Lua error is a foreign SEH
-    // exception MSVC runs no destructor for: raising inside would skip
-    // ~XrrNewsBroadcastSuppress and pin news off for the process, silently.
+    // lua_error must stay outside this block: under /EH- a Lua error is a foreign
+    // SEH exception that skips destructors, pinning news off for the process.
     int status;
     {
         XrrNewsBroadcastSuppress scope;
         status = lua_pcall(L, nargs, LUA_MULTRET, errfunc);
     }
     if (status != 0)
-        return lua_error(L);                              // error object is on top
+        return lua_error(L);
 
-    return lua_gettop(L) - errfunc;                       // whatever fn returned
+    return lua_gettop(L) - errfunc;
 }
 
-// Single luabind entry point, so script_engine_export.cpp needs no internals.
-// Seven classes are bound here; XrrNetManager is one of them, which is why this
-// is a free function and not the engine's usual T::script_register member.
 void xrr_script_register(lua_State* L)
 {
     module(L)
     [
-        // ── XrrNet() — session / connection ───────────────────────────
         class_<XrrNetManager>("XrrNetType")
             .def("IsHost",                   &XrrNetManager::is_host)
             .def("IsListening",              &lua_IsListening)
@@ -1206,7 +1082,6 @@ void xrr_script_register(lua_State* L)
             .def("PendingJoinFaction",       &lua_net_pending_join_faction)
             .def("HostEcoTier",              &lua_net_host_eco_tier),
 
-        // ── XrrPlayers() — player proxy / peer data / animation ──────
         class_<XrrPlayersFacade>("XrrPlayersType")
             .def("SpawnPeerProxy",               &lua_players_spawn_proxy)
             .def("IsPlayerDummy",                &lua_players_is_dummy)
@@ -1230,14 +1105,12 @@ void xrr_script_register(lua_State* L)
             .def("SetChatInputOpen",             &lua_players_set_chat_input_open)
             .def("ReportDisguise",               &lua_players_report_disguise)
             .def("ReportFactionChange",          &lua_players_report_faction_change)
-            // Disguise v2 — host-authoritative suspicion / exposure
             .def("ReportDisguiseInput",          &lua_players_report_disguise_input)
             .def("DisguiseSuspicion",            &lua_players_disguise_suspicion)
             .def("SetDisguiseCfg",               &lua_players_set_disguise_cfg)
             .def("SetDisguiseFactors",           &lua_players_set_disguise_factors)
             .def("SetDisguiseAwareness",         &lua_players_set_disguise_awareness)
             .def("BroadcastMyDisguise",          &lua_players_broadcast_my_disguise)
-            // "Send To" inventory submenu (Tronex UIInventory monkey-patch)
             .def("GetPeerCount",                 &lua_players_peer_count)
             .def("GetPeerNetidAt",               &lua_players_peer_netid_at)
             .def("GetPeerLocalIdAt",             &lua_players_peer_local_id_at)
@@ -1250,7 +1123,6 @@ void xrr_script_register(lua_State* L)
             .def("RescueKeyUp",                  &lua_players_rescue_key_up)
             .def("GetPeerOutfitAt",              &lua_players_get_peer_outfit_at)
             .def("IsPeerHostAt",                 &lua_players_is_peer_host_at)
-            // PEER_VAR persistent per-peer key→value store
             .def("SetPeerVar",                   &lua_players_set_peer_var)
             .def("GetPeerVar",                   &lua_players_get_peer_var)
             .def("SetPeerVarOf",                 &lua_players_set_peer_var_of)
@@ -1258,25 +1130,20 @@ void xrr_script_register(lua_State* L)
             .def("SendGiveItem",                 &lua_players_send_give_item)
             .def("SendGiftSection",              &lua_players_send_gift_section)
             .def("SendMoneyTransfer",            &lua_players_send_money)
-            // NPC-reaction (xr_meet) peer posture queries
             .def("IsProxySafemode",              &lua_players_proxy_safemode)
             .def("IsProxyWeaponStrapped",        &lua_players_proxy_strapped)
             .def("NearestPlayerInRangeXZ",       &lua_players_nearest_in_range_xz)
-            // Named event: "" = all, "host", or a netid string
             .def("SendScriptEvent",              &lua_players_send_script_event)
-            // The local player's own persisted state.
             .def("SetLocalStatsBlob",            &lua_players_set_local_stats_blob)
             .def("SetLocalConditionBlob",        &lua_players_set_local_condition_blob)
-            // Party movement: All is the host's fan-out, Request the peer's ask.
+            // All is the host's fan-out, Request the peer's ask.
             .def("SendTeleportAll",              &lua_players_send_teleport_all)
             .def("SendTeleportRequest",          &lua_players_send_teleport_request),
 
-        // ── XrrMirrors() — mirror NPC registry ───────────────────────
         class_<XrrMirrorsFacade>("XrrMirrorsType")
             .def("IsMirror",         &lua_mirrors_is_mirror)
             .def("IsMirrorOrCorpse", &lua_mirrors_is_mirror_or_corpse),
 
-        // ── XrrAlife() — entity lifecycle / ID mapping ───────────────
         class_<XrrAlifeFacade>("XrrAlifeType")
             .def("RequestEntityDespawn",  &lua_alife_request_despawn)
             .def("GetLocalItemIDByHostID", &lua_alife_local_item_by_host)
@@ -1306,7 +1173,6 @@ void xrr_script_register(lua_State* L)
             .def("ArmQuestConsume",          &lua_alife_arm_quest_consume)
             .def("SendRfBind",               &lua_alife_send_rf_bind),
 
-        // ── XrrWorld() — world state sync RPCs ───────────────────────
         class_<XrrWorldFacade>("XrrWorldType")
             .def("BeginOwnGoodwill",         &lua_world_begin_own_goodwill)
             .def("EndOwnGoodwill",           &lua_world_end_own_goodwill)
@@ -1341,7 +1207,6 @@ void xrr_script_register(lua_State* L)
             .def("SendMutantLootClose",      &lua_world_send_mutant_loot_close)
             .def("SendMutantLootedEdge",     &lua_world_send_mutant_looted_edge),
 
-        // ── XrrPda() — the actor's own knowledge and record ──────────
         class_<XrrPdaFacade>("XrrPdaType")
             .def("SendAchievementEarned",       &lua_pda_send_achievement_earned)
             .def("IsApplyingRemoteAchievement", &lua_pda_is_applying_remote_achievement)
@@ -1356,7 +1221,6 @@ void xrr_script_register(lua_State* L)
             .def("SendPdaInfo",                 &lua_pda_send_info)
             .def("SendPdaStashReveal",          &lua_pda_send_stash_reveal),
 
-        // ── XrrMcm() — host-authored MCM settings ────────────────────
         class_<XrrMcmFacade>("XrrMcmType")
             .def("AuthoritySetBool",   &lua_mcm_authority_set_bool)
             .def("AuthoritySetNumber", &lua_mcm_authority_set_number)
@@ -1368,7 +1232,6 @@ void xrr_script_register(lua_State* L)
             .def("OverlayNumber",      &lua_mcm_overlay_number)
             .def("OverlayString",      &lua_mcm_overlay_string),
 
-        // ── Global accessors ─────────────────────────────────────────
         def("XrrNet",     &lua_XrrNet),
         def("XrrPlayers", &lua_XrrPlayers),
         def("XrrMirrors", &lua_XrrMirrors),
@@ -1386,7 +1249,5 @@ void xrr_script_register(lua_State* L)
         def("xrr_spawn_actor_item",           &xrr_spawn_section_into_actor)
     ];
 
-    // Outside the module block: luabind's def() cannot carry a raw
-    // lua_CFunction, and this one needs varargs + multret.
     lua_register(L, "xrr_without_news_broadcast", &lua_without_news_broadcast);
 }
