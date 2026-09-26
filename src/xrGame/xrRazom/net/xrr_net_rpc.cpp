@@ -3,14 +3,14 @@
 #include "../core/xrr_lua_call.h"
 #include "xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_perf_stats.h"  // dispatch counters
-#include "../core/xrr_engine_bridge.h"  // g_xrr_perf_probe cvar
-#include "xrr_perf_probe.h"          // xrr_probe_note_inbound() — per-frame inbound tap
-#include "xrr_host_transition.h"     // CLIENT_READY held through the settle window
-#include "xrr_world_entry.h"         // LOAD_LEVEL held through a peer world build
+#include "../core/xrr_perf_stats.h"
+#include "../core/xrr_engine_bridge.h"
+#include "xrr_perf_probe.h"
+#include "xrr_host_transition.h"
+#include "xrr_world_entry.h"
 #include "../sync/xrr_teleport_sync.h"
 #include "../sync/xrr_destroyable_sync.h"
-#include "../core/xrr_id_space.h"   // lease grant/refill handlers
+#include "../core/xrr_id_space.h"
 #include "../sync/xrr_physics_sync.h"
 #include "../sync/xrr_corpse_sync.h"
 #include "../sync/xrr_npc_use.h"
@@ -22,34 +22,32 @@
 #include "../sync/xrr_peer_pstor.h"
 #include "../sync/xrr_world_mdata.h"
 #include "../sync/xrr_send_to_peer.h"
-#include "../sync/xrr_possession.h"   // gift = avatar → avatar transfer
+#include "../sync/xrr_possession.h"
 #include "../sync/xrr_item_snapshot.h"
-#include "../sync/xrr_item_se_data.h"   // xrr_item_mdata_ready: the CLIENT_READY hold
+#include "../sync/xrr_item_se_data.h"
 #include "../sync/xrr_achievement_sync.h"
 #include "../sync/xrr_route_sync.h"
 #include "../sync/xrr_encyclopedia_sync.h"
 #include "../sync/xrr_rename_sync.h"
 #include "../sync/xrr_mutant_loot_sync.h"
 #include "../sync/xrr_wounded.h"
-#include "xrr_rpc_npc_trade.h"   // dispatch + ITEM_INTENT sub-ops
-#include "xrr_rpc_player_sync.h" // dispatch + PEER_ANIM / MONEY_TRANSFER senders
-#include "xrr_rpc_join.h"        // dispatch + character select / transition notice / difficulty
-#include "xrr_rpc_pda.h"         // dispatch + task / quest / stat / ranking / pda senders
-#include "xrr_rpc_world.h"       // dispatch + interact / door / time / weather / effector senders
+#include "xrr_rpc_npc_trade.h"
+#include "xrr_rpc_player_sync.h"
+#include "xrr_rpc_join.h"
+#include "xrr_rpc_pda.h"
+#include "xrr_rpc_world.h"
 #include "xrr_net_manager.h"
-#include "ai_space.h"        // ai().get_alife() — join-flow readiness gate
+#include "ai_space.h"
 #include "alife_simulator.h"
-#include "Level.h"           // Level().CurrentEntity() — gift into the host actor
-#include "Actor.h"           // CActor cast for the same
+#include "Level.h"
+#include "Actor.h"
 #include "UIGameCustom.h"
 #include "string_table.h"
 #include "../../../xrEngine/xr_ioconsole.h"
-#include "xrr_transport.h"  // forwards SteamNetworkingSockets() to active transport
+#include "xrr_transport.h"
 #include <unordered_map>
 
-// Domain handlers (defined in xrr_rpc_*.cpp)
 bool xrr_dispatch_alife_msg       (lua_State* L, XrrMsgType type, XrrReader& rd);
-// ITEM_INTENT per-op handlers (op byte consumed by dispatch_typed below)
 void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_drop  (XrrReader& rd, HSteamNetConnection sender);
@@ -59,16 +57,10 @@ void xrr_apply_monster_ability_effect(XrrReader& rd);
 void xrr_handle_monster_control_edge(XrrReader& rd);
 void xrr_handle_stalker_planner_edge(XrrReader& rd);
 
-// ── RPC stats logging ─────────────────────────────────────────────────────────
-// Runtime-toggled by console cvar "xrr_rpc_stats" (0 = off); accumulates inbound
-// + outbound volume per XrrMsgType, dumped every 5 s ([RPC-stats] / [RPC-out]).
-// Off costs only a per-message branch check.
+// Console cvar: per-type inbound + outbound volume, dumped every 5 s.
 int g_xrr_rpc_stats = 0;
 
-// ── Slot-table self-checks ───────────────────────────────────────────────────
-// The enum, the log names below and the join-flow set are all generated from
-// net/xrr_msg_table.h, so they cannot disagree. Two hazards survive that: a
-// duplicate log name (silently merges two stats counters) and an empty expansion.
+// Slot-table self-checks
 
 #define XRR_MSG(name, jf, s) s,
 static constexpr const char* k_all_shorts[] = {
@@ -92,23 +84,14 @@ static constexpr bool xrr_msg_shorts_unique()
     return true;
 }
 
-// A floor, not a count: an include guard in the table, or a macro left
-// undefined, empties every expansion after the first, and nothing else here
-// would fail loudly.  Deliberately not an equality — the whole point of the
-// table is that adding a row costs one row.
+// A floor, not an equality: an include guard or undefined macro empties the later
+// expansions, yet adding a row must stay a one-row change.
 static_assert(k_msg_row_count >= 100,  "xrr_msg_table.h: an expansion came out empty or partial");
 static_assert(xrr_msg_shorts_unique(), "xrr_msg_table.h: two rows claim the same RPC-stats name");
 
-// The fingerprint check rides INSIDE HELLO, so the receive loop recognizes a
-// HELLO by raw first byte before any check can run — and every build ever
-// shipped sends it as 0x00. A row filed above HELLO would land a mismatched
-// peer's HELLO on whatever message owns byte 0 instead of the clean reject.
 static_assert(static_cast<u8>(XrrMsgType::HELLO) == 0,
               "HELLO is matched by raw byte before the fingerprint check can run - row 0 is its wire value, forever");
 
-// Fingerprint of the row ORDER, which is what the values are.  FNV-1a over the
-// enumerator names; any row added, removed or moved changes it, and HELLO
-// carries it so a peer built from a different table is rejected up front.
 static constexpr u32 xrr_msg_fnv1a(const char* s, u32 h)
 {
     while (*s) { h = (h ^ static_cast<u32>(static_cast<unsigned char>(*s++))) * 16777619u; }
@@ -238,8 +221,6 @@ struct XrrRpcOutStats
 
 static XrrRpcOutStats s_rpc_out_stats = {};
 
-// ── Wire helpers ──────────────────────────────────────────────────────────────
-
 static xr_vector<u8> make_packet(XrrMsgType type, const xr_vector<u8>& payload)
 {
     xr_vector<u8> buf;
@@ -249,22 +230,16 @@ static xr_vector<u8> make_packet(XrrMsgType type, const xr_vector<u8>& payload)
     return buf;
 }
 
-// ── Thread-safe inbound queue ─────────────────────────────────────────────────
+// Inbound queue
 
-// Pure type test, defined with is_join_flow_msg below; touches no world state, so
-// enqueue() may call it from whatever thread it ends up running on.
 static bool is_join_flow_candidate(u8 type_byte);
 
-// Arrival stamp and queue sequence of the message dispatch_one is currently
-// running. Set once per dispatch on the main thread; read by handlers through
-// xrr_msg_queue_wait_ms() / xrr_msg_queue_drop_preceding().
+// The message dispatch_one is currently running; main-thread only.
 static u32 s_cur_recv_ms = 0;
 static u32 s_cur_seq     = 0;
 
-// Watermark: every queued message with seq <= this is dropped at its next
-// drain. Main-thread only, like the queue's two ends. Never reset — sequences
-// are monotonic for the process, so a stale watermark can only match messages
-// that are already gone.
+// Queued messages with seq <= this are dropped at their next drain. Never reset:
+// sequences are monotonic, so a stale watermark only matches messages already gone.
 static u32 s_drop_before_seq = 0;
 
 u32 xrr_msg_queue_wait_ms()
@@ -302,12 +277,10 @@ void XrrRpcDispatcher::flush()
     std::lock_guard<std::mutex> lk(m_mutex);
     std::queue<XrrRawMessage> empty;
     std::swap(m_queue, empty);
-    // Budget-deferred messages are session state too — without this they replay
-    // into the NEXT session (stale conns, recycled ids, wrong-level positions).
+    // Budget-deferred messages are session state too.
     m_deferred.clear();
-    // Both latches describe the queue that just went away.
     m_join_flow_pending   = false;
-    m_world_gated_pending = false;   // the parked STATIC_LIVE_SET went with the queue
+    m_world_gated_pending = false;
 }
 
 void XrrRpcDispatcher::purge_type(XrrMsgType type)
@@ -315,7 +288,6 @@ void XrrRpcDispatcher::purge_type(XrrMsgType type)
     const u8 want = static_cast<u8>(type);   // data[0] is the prepended type byte
     std::lock_guard<std::mutex> lk(m_mutex);
 
-    // std::queue has no erase — rebuild keeping everything except `want`.
     u32 dropped = 0;
     std::queue<XrrRawMessage> kept;
     while (!m_queue.empty())
@@ -337,12 +309,9 @@ void XrrRpcDispatcher::purge_type(XrrMsgType type)
         Msg("[xrRazom][RPC] purged %u queued %s message(s)", dropped, xrr_msg_type_name(want));
 }
 
-// ── Outbound ──────────────────────────────────────────────────────────────────
+// Outbound
 
-// One reliable send of an already-framed packet, so the single-target and
-// fan-out paths cannot drift. A failed reliable send is a DROP, not a retry —
-// silence here once cost a stranded join, so every failure is loud.
-// `payload_bytes` excludes the framed packet's extra type byte.
+// `payload_bytes` excludes the framed packet's type byte.
 bool XrrRpcDispatcher::send_reliable_pkt(HSteamNetConnection conn,
                                          XrrMsgType type,
                                          const xr_vector<u8>& pkt,
@@ -387,8 +356,7 @@ bool XrrRpcDispatcher::broadcast_reliable(const xr_vector<HSteamNetConnection>& 
                                           const xr_vector<u8>& payload)
 {
     if (peers.empty()) return true;
-    // One packet build for the whole fan-out (mirrors broadcast_unreliable) —
-    // SendMessageToConnection copies synchronously, so the buffer is reusable.
+    // SendMessageToConnection copies synchronously, so one packet serves the fan-out.
     const auto pkt = make_packet(type, payload);
     const u32  payload_bytes = (u32)payload.size();
     bool all_ok = true;
@@ -416,7 +384,7 @@ void XrrRpcDispatcher::broadcast_unreliable(const xr_vector<HSteamNetConnection>
     if (g_xrr_rpc_stats) s_rpc_out_stats.maybe_log();
 }
 
-// ── Peer-delegated save/load handlers ─────────────────────────────────────────
+// Peer-delegated save/load
 
 static bool check_peer_save_load_allowed(XrrNetManager* mgr, const char* tag)
 {
@@ -440,8 +408,7 @@ static void handle_peer_quicksave_request(lua_State* L, XrrReader& rd)
     const u64 requester = rd.r_u64();
     auto* mgr = XrrNetManager::get();
     if (!check_peer_save_load_allowed(mgr, "PEER_QUICKSAVE_REQUEST")) return;
-    // Requester netid so the host's own on_before_save_input chain can answer a
-    // refusal to that peer alone (PEER_SCREEN_MSG kind 1).
+    // Lets the host's on_before_save_input chain answer a refusal to that peer alone.
     xrr_lua_push_u64_str(L, requester);
     if (!xrr_lua_call_safe(L, "OnPeerQuicksaveRequest", 1))
         Msg("![xrRazom] PEER_QUICKSAVE_REQUEST: Lua call failed (function missing or error)");
@@ -452,10 +419,8 @@ static void handle_peer_load_last_save_request()
     auto* mgr = XrrNetManager::get();
     if (!check_peer_save_load_allowed(mgr, "PEER_LOAD_LAST_SAVE_REQUEST")) return;
     Msg("[xrRazom] PEER_LOAD_LAST_SAVE_REQUEST accepted — executing load_last_save");
-    // Arm the menu block for the whole load: a dead host pressing Space mid-load
-    // opens the main menu, whose scripted page the Lua-VM reset then frees under a
-    // live input-stack pointer, and the intro sequencer walks into it. Close any
-    // menu already open now, while the page is still valid.
+    // A menu opened mid-load (a dead host pressing Space) has its scripted page freed by
+    // the Lua-VM reset under a live input-stack pointer. Close any open one now, while valid.
     xrr_arm_host_menu_block();
     Console->Execute("main_menu off");
     Console->Execute("load_last_save");
@@ -489,10 +454,7 @@ static void handle_sleep_begin(lua_State* L, XrrReader& rd)
         Msg("![xrRazom] SLEEP_BEGIN: Lua call failed (function missing or error)");
 }
 
-// ── Teleport sync handlers ────────────────────────────────────────────────────
-// PEER_TELEPORT_REQUEST: host applies to itself (if in range) + re-broadcasts.
-// TELEPORT_ALL: every recipient applies through the shared radius/level/dedup
-// gate.  Both payloads are XrrTeleportWire, which owns its own read and write.
+// Teleport
 
 static void handle_peer_teleport_request(XrrReader& rd)
 {
@@ -531,10 +493,7 @@ static void handle_host_game_saved(XrrReader& rd)
     Msg("[xrRazom] HOST_GAME_SAVED: %s", s_name.c_str());
 }
 
-// ── ITEM_INTENT GIVE (peer-to-peer gift) handler ─────────────────────────────
-// Source side already destroyed the item. Host consumes locally when target is
-// 0 (host-as-sender sentinel) or its own snetid, else forwards unchanged to the
-// target peer. A peer always consumes; sender_nick rides along for naming.
+// ITEM_INTENT GIVE (peer-to-peer gift)
 static void notify_gift_received(lua_State* L, const xr_string& sender_nick)
 {
     if (!L) return;
@@ -557,10 +516,8 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
 
     if (mgr->is_host())
     {
-        // A gift is an avatar → avatar transfer: the real entity moves so the
-        // id survives. Must run before the giver's ITEM_INTENT REMOVE — the
-        // giver sends this message first, before tearing its copy down (see
-        // xrr_item_intent_give in xrr_item_intent_send.cpp).
+        // The real entity moves so its id survives. A peer giver touches nothing
+        // locally, so its avatar still holds the item here.
         const u32 giver_avatar = sender_netid ? mgr->dummies().host_id(sender_netid) : 0;
         const bool host_is_recipient =
             (target_netid == 0 || target_netid == mgr->get_my_snetid());
@@ -588,24 +545,16 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         }
         if (!moved)
         {
-            // Refuse rather than relay: the giver no longer destroys its copy
-            // optimistically, so completing only on transfer success is what
-            // stops duplication. Rare — needs a genuinely missing entity or a
-            // dead destination.
+            // Refuse rather than relay: completing only on transfer success is
+            // what stops duplication.
             Msg("![xrRazom][send-to] gift %s(%u) from %llu REFUSED: no avatar-held entity to "
                 "transfer (giver avatar %u, dst %u) — the giver keeps it, nothing relayed",
                 snap.section.c_str(), snap.item_id, sender_netid, giver_avatar, dst);
             return;
         }
 
-        // Host is the recipient when target == 0 (sender-side host-as-host
-        // sentinel) OR when target equals the host's own snetid (peer-side
-        // takes the host's netid from its dummy registry — see the
-        // "register dummy peer=<host_snetid> host=0 …" log line).
         if (host_is_recipient)
         {
-            // The transfer already put the entity in the host actor's hands;
-            // spawning as well would duplicate it.
             if (moved)
             {
                 Msg("[xrRazom][send-to] received target=host from=%llu sec=%s id=%u (transferred)",
@@ -622,10 +571,7 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
             return;
         }
 
-        // Forward to the target peer, re-serialising header + snapshot (which
-        // already carries the per-item se_object blob, so the relay round-trips
-        // it for free). The snapshot's shared id rides with it, so the
-        // recipient adopts the very id we just transferred.
+        // The snapshot's shared id rides along, so the recipient adopts the id just transferred.
         XrrWriter w;
         w.w_u8(XRR_INTENT_GIVE);
         w.w_u64(sender_netid);
@@ -638,7 +584,7 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
         return;
     }
 
-    // Peer side — host already validated and routed.  Spawn locally.
+    // Peer side: the host already validated and routed.
     if (xrr_spawn_gift_into_actor(snap))
     {
         Msg("[xrRazom][send-to] received from=%llu sec=%s",
@@ -647,12 +593,10 @@ static void handle_peer_give_item(lua_State* L, XrrReader& rd)
     }
 }
 
-// ── Inbound typed dispatch (main-thread only) ─────────────────────────────────
+// Inbound typed dispatch (main-thread only)
 
-// Unwraps flush_edges's coalesced entries back into the per-type payloads
-// MONSTER_CONTROL_EDGE / STALKER_PLANNER_EDGE / ALIFE_NPC_WEAPON_CHANGE carry on
-// their own. Restricted to exactly those three: nested dispatch of an
-// arbitrary type would bypass dispatch_typed's join-flow gating.
+// Only these three inner types: nested dispatch of an arbitrary type would bypass
+// dispatch_typed's join-flow gating.
 static void xrr_handle_npc_edge_batch(lua_State* L, XrrReader& rd)
 {
     const u16 count = rd.r_u16();
@@ -668,16 +612,14 @@ static void xrr_handle_npc_edge_batch(lua_State* L, XrrReader& rd)
                 i, count, len);
             return;
         }
-        // The writer always frames a non-empty payload, so a zero-length entry is
-        // malformed — the inner handlers would read past an exhausted sub-reader.
+        // The writer never frames an empty payload.
         if (len == 0)
         {
             Msg("![xrRazom][RPC] NPC_EDGE_BATCH: entry %u/%u type 0x%02X has zero length — skipped", i, count, inner);
             continue;
         }
 
-        // Sub-reader over the parent buffer: this message exists to cut per-edge
-        // overhead, so it must not pay a heap alloc + copy per entry.
+        // A view over the parent buffer: no alloc + copy per entry.
         XrrReader sub(rd.p, len);
         rd.p += len;
         switch (static_cast<XrrMsgType>(inner))
@@ -692,14 +634,9 @@ static void xrr_handle_npc_edge_batch(lua_State* L, XrrReader& rd)
     }
 }
 
-// The host's actor-scoped snapshot group plus the info deltas that interleave
-// with it. PEER_PSTOR matches on every sub-action, SNAPSHOT_END included: it is
-// what the first-update wait reads, so it has to sit in the replay stream at its
-// true position. The two Phase A members that apply onto db.actor ride along:
-// the task bulk drives vanilla give_task, which dereferences the actor without
-// a check, and the Phase A terminator keeps its place behind it. They normally
-// land after the gate is up and dispatch straight through; the hold catches
-// the bulk that reaches the menu window of a host-driven reload.
+// PEER_PSTOR matches every sub-action so SNAPSHOT_END keeps its true replay position.
+// The task bulk rides along because vanilla give_task dereferences db.actor unchecked;
+// JOIN_PRE_COMPLETE keeps its place behind it.
 static bool is_actor_state_msg(XrrMsgType type)
 {
     switch (type)
@@ -720,31 +657,21 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
 {
     if (type == XrrMsgType::HELLO) return;
 
-    // Peer: the actor snapshot rides behind LOAD_LEVEL, so it lands while the
-    // world is still being built and db.actor does not exist — applying it here
-    // drops every portion on a nil actor. Hold it in arrival order; the gate flip
-    // inside the binder's first update replays it, ahead of every reader
-    // (docs/plans/xrr_actor_state_before_first_update.md). Peer-only: the host
-    // sees these types as peer-authored saves and peer-originated deltas, which
-    // it must apply at once. Not logged per message — the replay reports the count.
+    // Peer: the actor snapshot lands before db.actor exists. Hold it in arrival order;
+    // the binder's first update replays it. The host applies these types at once.
     {
         auto* mgr = XrrNetManager::get();
         if (mgr && !mgr->is_host() && !mgr->is_game_loaded() && is_actor_state_msg(type))
         {
-            // Behind a LOAD_LEVEL held for the next world it belongs to that
-            // world: it rides the same queue and is held again once that
-            // LOAD_LEVEL replays and lowers the gate. Held here, it would replay
-            // into the world being finished, and its SNAPSHOT_END would be spent
-            // before the boot that waits for it.
+            // Behind a held LOAD_LEVEL it belongs to that next world, not the one
+            // being finished.
             if (xrr_world_entry().has_deferred_load_level())
             {
                 xrr_world_entry().defer_load_level(sender, raw, s_cur_seq);
                 return;
             }
             xrr_world_entry().hold_actor_state(sender, raw);
-            // The terminator is what the boot hold waits for after a DETACH:
-            // held here, the whole group is on this machine and replays at the
-            // gate flip before any reader.
+            // The boot hold after a DETACH waits for this terminator.
             if (type == XrrMsgType::PEER_PSTOR && raw.size() >= 2
                 && raw[1] == XRR_PSTOR_SNAPSHOT_END)
             {
@@ -755,13 +682,8 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    // Peer world build in flight: handle_load_level's branches assume a settled
-    // state, so a LOAD_LEVEL landing mid-build half-applies the new target
-    // (the stranded-peer / far-away-avatar class). Hold it and replay at
-    // world-ready, where the in-game branches are reachable. A WORLD_CREATE
-    // runs inline — it is what the boot hold is waiting for — unless a
-    // LOAD_LEVEL is already held, in which case it belongs to that one and
-    // keeps its place behind it.
+    // handle_load_level assumes a settled state, so mid-build it is held until world-ready.
+    // WORLD_CREATE runs inline (the boot hold waits for it) unless a LOAD_LEVEL is held ahead.
     if (type == XrrMsgType::LOAD_LEVEL || type == XrrMsgType::WORLD_CREATE)
     {
         auto* mgr = XrrNetManager::get();
@@ -775,12 +697,8 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    // Host: defer CLIENT_READY (and therefore sync_join_all + EmitJoinSyncTo,
-    // which iterate Level().Objects) while the freshly loaded level is still
-    // placing entities, so the join snapshot isn't built mid-placement — and
-    // while the per-item m_data prime is pending, so the served blobs carry
-    // their riders (a same-level QuickLoad raises the dispatch gate before the
-    // first actor update primes the new table). Replayed from update().
+    // Host: the join snapshot must not be built while the loaded level is still placing
+    // entities, nor before the per-item m_data prime. Replayed from update().
     if (type == XrrMsgType::CLIENT_READY)
     {
         auto* mgr = XrrNetManager::get();
@@ -797,8 +715,7 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    // ITEM_INTENT: one envelope, op-routed. The op byte is consumed
-    // HERE — every xrr_handle_* below parses only its own body.
+    // The op byte is consumed here; each handler parses only its own body.
     if (type == XrrMsgType::ITEM_INTENT)
     {
         const u8 op = rd.r_u8();
@@ -898,12 +815,10 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     }
 }
 
-// ── Queue drain (main-thread only) ────────────────────────────────────────────
+// Queue drain (main-thread only)
 
-// Type-membership half of the join-flow test — no world state, so enqueue()
-// may call it from the GNS poll thread to arm m_join_flow_pending. Built at
-// compile time, not lazily, to avoid a thread-safe-init guard on that path.
-// Why a slot is in or out of the set is documented with its row in xrr_msg_table.h.
+// Touches no world state, so enqueue() may call it off the main thread. Built at
+// compile time to avoid a thread-safe-init guard on that path.
 struct XrrJoinFlowTable { bool v[256]; };
 
 static constexpr XrrJoinFlowTable xrr_make_join_flow_table()
@@ -925,10 +840,8 @@ static bool is_join_flow_candidate(u8 type_byte)
 static bool is_join_flow_msg(u8 type_byte)
 {
     if (!is_join_flow_candidate(type_byte)) return false;
-    // STATIC_LIVE_SET additionally waits for the world: dispatch_pending_join
-    // runs from the start of the load, and dispatch_one CONSUMES what it
-    // dispatches, so draining it before the peer's world is built would no-op
-    // the reconcile away entirely; it stays queued and retries instead.
+    // Dispatch consumes the message, so draining it before the peer's world exists
+    // would no-op the reconcile; it stays queued until then.
     if (static_cast<XrrMsgType>(type_byte) == XrrMsgType::STATIC_LIVE_SET)
         return ai().get_alife() != nullptr;
     return true;
@@ -940,10 +853,6 @@ void XrrRpcDispatcher::dispatch_pending_join(lua_State* L)
     std::queue<XrrRawMessage> local;
     {
         std::lock_guard<std::mutex> lk(m_mutex);
-        // Steady state: no join-flow candidate since the last drain — skip the
-        // swap-and-resplice. A parked world-gated candidate (STATIC_LIVE_SET
-        // before the peer's world exists) deliberately does NOT hold this latch
-        // — that would force a full swap every frame — and waits on m_world_gated_pending.
         if (!m_join_flow_pending)
         {
             if (!m_world_gated_pending) return;
@@ -955,7 +864,7 @@ void XrrRpcDispatcher::dispatch_pending_join(lua_State* L)
         std::swap(m_queue, local);
     }
     std::queue<XrrRawMessage> keep;
-    bool keep_has_candidate = false;   // world-gated candidate (STATIC_LIVE_SET) must retry
+    bool keep_has_candidate = false;   // a world-gated candidate must retry
     u32  dropped = 0;
     while (!local.empty())
     {
@@ -986,10 +895,7 @@ void XrrRpcDispatcher::dispatch_pending_join(lua_State* L)
         Msg("[xrRazom] inbound queue: dropped %u messages that preceded LOAD_LEVEL on the wire", dropped);
     if (!keep.empty())
     {
-        // Put them back IN FRONT of whatever arrived while we were dispatching.
-        // m_queue was swapped empty above and the GNS poll thread keeps filling
-        // it throughout, so a plain re-push would demote every non-join message
-        // behind a whole burst it actually preceded.
+        // Back IN FRONT of whatever arrived meanwhile: they preceded it on the wire.
         std::lock_guard<std::mutex> lk(m_mutex);
         while (!m_queue.empty())
         {
@@ -997,26 +903,20 @@ void XrrRpcDispatcher::dispatch_pending_join(lua_State* L)
             m_queue.pop();
         }
         std::swap(m_queue, keep);
-        // Only a world-gated candidate can survive the dispatch loop (every
-        // other candidate type passes is_join_flow_msg unconditionally), so it
-        // re-arms the cheap world-watch flag, never the full-swap latch —
-        // enqueue() still arms that one for genuinely new arrivals.
+        // Only a world-gated candidate survives the loop: re-arm the cheap world watch,
+        // never the full-swap latch.
         if (keep_has_candidate)
             m_world_gated_pending = true;
     }
 }
 
-// Budget: max ms spent in dispatch_pending per frame. Prevents the feedback
-// loop where slow processing → lower FPS → more messages pile up → even slower.
+// Breaks the loop of slow processing → lower FPS → bigger backlog per frame.
 static const u32 DISPATCH_BUDGET_MS = 4;
 
 void XrrRpcDispatcher::dispatch_pending(lua_State* L)
 {
     PROF_EVENT("xrr::dispatch");
-    // `msgs` holds THIS frame's arrivals only. The deferred backlog is not
-    // re-merged and re-scanned every frame — PLAYER_STATE and JOIN_PRE_COMPLETE
-    // never defer, so it only ever carries pass-3b traffic — because re-merging
-    // made a flood's per-frame bookkeeping grow with the backlog the budget couldn't drain.
+    // This frame's arrivals only: re-merging the backlog would grow per-frame work with it.
     xr_vector<XrrRawMessage> msgs;
     {
         std::queue<XrrRawMessage> local;
@@ -1049,16 +949,14 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
 
     if (msgs.empty() && m_deferred.empty())
     {
-        // Note a zero inbound frame so a later unrelated stutter isn't mis-attributed
-        // to a stale flood record.
+        // So a later stutter isn't blamed on a stale flood record.
         if (g_xrr_perf_probe) xrr_probe_note_inbound(0, "", 0);
         return;
     }
 
     if (g_xrr_rpc_stats)
     {
-        // Backlog is re-counted each frame it survives — same shape as the old
-        // merged-vector count, so the 5 s stat lines stay comparable.
+        // The backlog is re-counted each frame it survives.
         for (const auto& m : m_deferred)
             if (!m.data.empty())
             {
@@ -1073,10 +971,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
             }
     }
 
-    // Perf-probe inbound tap: tally this frame's inbound BEFORE dispatch
-    // clears msgs[].data. The formatted top-2 types + total are handed to the probe
-    // at the END of dispatch (below) together with the final deferred count, so a
-    // [xrr-stutter] line can name the flood (e.g. the join ITEM_INTENT burst).
+    // Tallied before dispatch clears msgs[].data; reported to the probe at the end.
     char      probe_inb_desc[96] = {0};
     const u32 probe_inb_total    = (u32)(backlog_at_start + msgs.size());
     if (g_xrr_perf_probe)
@@ -1104,27 +999,22 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
     static const u8 PS_TYPE = static_cast<u8>(XrrMsgType::PLAYER_STATE);
     static const u8 AI_BULK = static_cast<u8>(XrrMsgType::ALIFE_NPC_STATE_BULK);
 
-    // Pass 1: coalesce PLAYER_STATE — keep only last per sender.
-    // Function-static (main-thread only): clear() keeps the bucket array, so
-    // steady-state frames stop paying a map construction.
+    // Coalesce PLAYER_STATE to the last per sender. Function-static, main-thread only:
+    // clear() keeps the bucket array.
     static std::unordered_map<HSteamNetConnection, size_t> last_ps;
     last_ps.clear();
     for (size_t i = 0; i < msgs.size(); ++i)
         if (!msgs[i].data.empty() && msgs[i].data[0] == PS_TYPE)
             last_ps[msgs[i].sender] = i;
 
-    // Pass 2: thin AI_BULK — keep the last XRR_AI_BULK_KEEP per sender, drop
-    // older. Not keep-only-last: the host's 16 ms tick beats against a 16.7 ms
-    // peer frame, so two broadcast ticks periodically land in one frame and
-    // dropping one punches a hole in the NPC sample timeline.
+    // Thin AI_BULK per sender, but not to one: the host's 16 ms tick beats against a
+    // 16.7 ms peer frame, so two ticks often share a frame and both are real samples.
     static const u32 XRR_AI_BULK_KEEP = 4;
     {
         static std::unordered_map<HSteamNetConnection, u32> ai_total, ai_seen;  // main-thread only
         ai_total.clear();
         ai_seen.clear();
-        // Backlog bulks count toward the same per-sender window as arrivals —
-        // they're the oldest, so they're the first the cap drops (identical to
-        // the old merged-vector pass).
+        // Backlog bulks share the window; being oldest, the cap drops them first.
         for (const auto& m : m_deferred)
             if (!m.data.empty() && m.data[0] == AI_BULK)
                 ++ai_total[m.sender];
@@ -1161,10 +1051,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
             }
         }
 
-    // Pass 3: dispatch — PLAYER_STATE first (always), then everything else
-    // within a time budget.
-
-    // 3a. PLAYER_STATE — always processed, never deferred.
+    // PLAYER_STATE is never deferred.
     for (size_t i = 0; i < msgs.size(); ++i)
     {
         auto& msg = msgs[i];
@@ -1176,10 +1063,8 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
         msg.data.clear();
     }
 
-    // 3a½. Critical join sentinel — budget-exempt so a continuous PLAYER_STATE
-    // stream can't starve it. JOIN_BULK_COMPLETE is deliberately NOT exempt: it
-    // must run in wire order (pass 3b) after the ALIFE_ONLINE_BULK /
-    // ALIFE_ENTITY_ONLINE ahead of it, or world_sync_ready() drops the load-screen hold early.
+    // Budget-exempt so a PLAYER_STATE stream can't starve it. JOIN_BULK_COMPLETE is not:
+    // it must run in wire order after the online bulks ahead of it.
     static constexpr u8 JPC_TYPE = static_cast<u8>(XrrMsgType::JOIN_PRE_COMPLETE);
     for (size_t i = 0; i < msgs.size(); ++i)
     {
@@ -1190,14 +1075,12 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
         msg.data.clear();
     }
 
-    // 3b. Everything else — time-budgeted.
-    // NOTE: Device.dwTimeGlobal is updated once per frame — useless for
-    // intra-frame budgeting.  GetTickCount() gives real wall-clock ms.
+    // Everything else, time-budgeted. Device.dwTimeGlobal moves once per frame, so
+    // intra-frame budgeting needs GetTickCount().
     bool did_defer = false;
     const DWORD t0 = GetTickCount();
 
-    // Backlog first (FIFO) — it precedes this frame's arrivals on the wire.
-    // Emptied in place; only compacted when the budget dies mid-backlog.
+    // Backlog first: it precedes this frame's arrivals on the wire.
     size_t def_done = 0;
     xr_vector<u8> payload;   // buffers rotate through here — no free per message
     for (; def_done < m_deferred.size(); ++def_done)
@@ -1242,9 +1125,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
     }
     else
     {
-        // Budget died inside the backlog: compact the survivors (dropping the
-        // dispatched prefix and thinned husks) and append the arrivals behind
-        // them — the one splice this path pays.
+        // Budget died inside the backlog: compact it and append the arrivals behind.
         xr_vector<XrrRawMessage> keep;
         keep.reserve((m_deferred.size() - def_done) + msgs.size());
         for (size_t j = def_done; j < m_deferred.size(); ++j)
@@ -1275,10 +1156,7 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
             s_rpc_stats.log_and_reset();
     }
 
-    // Perf-probe inbound tap: hand the pre-tallied top-types + total and
-    // the backlog size to the probe. Since the backlog persists across frames now,
-    // this is the TOTAL outstanding backlog, not just messages first-deferred this
-    // frame — the more useful number for naming a flood.
+    // The total outstanding backlog, not only this frame's new deferrals.
     if (g_xrr_perf_probe)
         xrr_probe_note_inbound(probe_inb_total, probe_inb_desc, (u32)m_deferred.size());
 }
