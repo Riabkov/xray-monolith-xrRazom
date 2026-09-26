@@ -1,13 +1,13 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_pending_restore.h"
-#include "xrr_player_sync.h"   // XrrPlayerSyncState
-#include "../sync/xrr_container_sync.h"   // xrr_defer_item_props
+#include "xrr_player_sync.h"
+#include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_item_snapshot.h"
-#include "../sync/xrr_item_se_data.h"     // xrr_read_item_se_data (riders at world-create)
-#include "../core/xrr_buf.h"              // XrrReader
-#include "../sync/xrr_mirror_map.h"       // xrr_adopt_host_id (shared ID space)
-#include "../sync/xrr_peer_mdata.h"       // xrr_peer_mdata_apply
+#include "../sync/xrr_item_se_data.h"
+#include "../core/xrr_buf.h"
+#include "../sync/xrr_mirror_map.h"
+#include "../sync/xrr_peer_mdata.h"
 #include "Actor.h"
 #include "Inventory.h"
 #include "Weapon.h"
@@ -15,7 +15,7 @@
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Items.h"
-#include "xrServer_Objects_ALife_Monsters.h"   // CSE_ALifeCreatureActor (world-create injection)
+#include "xrServer_Objects_ALife_Monsters.h"
 #include "actor_defs.h"
 #include "script_engine.h"
 
@@ -86,8 +86,6 @@ void XrrPendingRestore::apply_quickslots()
         ACTOR_DEFS::g_quick_use_slots[2], ACTOR_DEFS::g_quick_use_slots[3]);
 }
 
-// Bundle entry → CSE fields the engine reads in net_Spawn. Mirrors the bake in
-// xrr_spawn_item_with_snapshot.
 static void bake_bundle_entry(CSE_Abstract* se, const PeerInventoryItem& item)
 {
     if (CSE_ALifeInventoryItem* ii = se->cast_inventory_item())
@@ -102,22 +100,16 @@ static void bake_bundle_entry(CSE_Abstract* se, const PeerInventoryItem& item)
     else if (CSE_ALifeItemWeapon* wpn_se = se->cast_item_weapon())
     {
         wpn_se->a_elapsed = item.ammo_elapsed;
-        wpn_se->ammo_type = item.ammo_type;   // loaded ammo index — engine reads E->ammo_type in net_Spawn
+        wpn_se->ammo_type = item.ammo_type;
         wpn_se->m_addon_flags.assign(item.addon_state);
         wpn_se->m_cur_scope = item.scope_index;
-        // Underbarrel GL grenade — net_Spawn reads a_elapsed_grenades into
-        // iAmmoElapsed2/m_ammoType2 (WeaponMagazinedWGrenade.cpp). Packed byte
-        // is type<<6 | count, matching grenade_count_t::pack_to_byte.
         wpn_se->a_elapsed_grenades.unpack_from_byte(item.gl_grenades);
     }
 }
 
-// Post-online payload for the client-only fields the spawn packet can't carry
-// (CEatableItem uses, the live GL round). 120 s: queued before the level
-// exists, and the drain is gated on game_live — a whole level load and
-// precache away. Entries are removed as soon as they apply, so the long window
-// costs nothing. The se blob is NOT carried: it is applied at world-create,
-// and a second apply here would land after the mods' first tick.
+// Client-only fields the spawn packet can't carry. 120 s because the drain is
+// gated on game_live, a whole level load away. The se blob is not carried: a
+// second apply here would land after the mods' first tick.
 static void defer_bundle_props(u16 item_id, const PeerInventoryItem& item)
 {
     constexpr u32 deadline_ms = 120000;
@@ -146,13 +138,6 @@ void XrrPendingRestore::apply_mdata()
     m_mdata_at = 0;
 }
 
-// Order matters, and it is vanilla's: a save load restores se_object and the
-// mods' per-item tables from the .scoc, then fires load_state, and only then
-// do objects come online. So the gear's se blobs (per-item riders included)
-// are written into m_data as each entity is created, and the m_data blob's
-// load_state fire comes AFTER the loop — the mods alias tables that are
-// already populated, and item_to_slot / actor_on_item_take find the entries
-// there instead of minting fresh ones.
 void XrrPendingRestore::inject_at_world_create()
 {
     if (m_inventory.empty())
@@ -161,10 +146,8 @@ void XrrPendingRestore::inject_at_world_create()
         return;
     }
 
-    // Actor id is 0 by construction (the graph actor). It must still be OFFLINE:
-    // add_online_impl walks `children` when the actor goes online, so a child
-    // added after that would never reach the client inventory.
-    // (objects() is protected on the base — go through the const simulator.)
+    // The actor must still be offline: add_online_impl walks `children` once, so a
+    // child added after that never reaches the client inventory.
     CSE_Abstract* se_actor = ai().get_alife() ? ai().get_alife()->objects().object(0, true) : nullptr;
     CSE_ALifeCreatureActor* actor_se = se_actor ? smart_cast<CSE_ALifeCreatureActor*>(se_actor) : nullptr;
     if (!actor_se || actor_se->m_bOnline)
@@ -185,14 +168,12 @@ void XrrPendingRestore::inject_at_world_create()
     m_slot_assignments.clear();
     for (const auto& item : m_inventory)
     {
-        // Shared ID space: the bundle key is the host's id for this item. Probe
-        // it; a failure is telemetry, not breakage — the item still restores,
-        // its id just isn't shared (§Stage 1).
+        // A failed adoption still restores the item, just under an unshared id.
         const u16 want = xrr_adopt_host_id(item.peer_item_id, item.section.c_str());
         if (want == u16(-1)) ++fallback;
 
-        // Asserts on an unknown section — the HELLO config fingerprint is what
-        // keeps a peer's item set equal to the host's.
+        // Asserts on an unknown section; the HELLO config fingerprint keeps the
+        // peer's item set equal to the host's.
         CSE_Abstract* se = alife->spawn_item(item.section.c_str(), pos, lvid, gvid,
                                              actor_se->ID, true, want);
         bake_bundle_entry(se, item);
@@ -205,7 +186,7 @@ void XrrPendingRestore::inject_at_world_create()
         defer_bundle_props(se->ID, item);
         ++adopted;
 
-        if (item.place == 1 || item.place == 2) // eItemPlaceSlot or eItemPlaceBelt
+        if (item.place == 1 || item.place == 2) // eItemPlaceSlot / eItemPlaceBelt
             m_slot_assignments.push_back({item.section, item.slot, item.place});
     }
 
@@ -214,9 +195,11 @@ void XrrPendingRestore::inject_at_world_create()
         "%u slot/belt assignments for the deferred equip",
         adopted, (u32)m_inventory.size(), fallback, riders, (u32)m_slot_assignments.size());
     m_inventory.clear();
+    // Vanilla order: load_state fires only after every entity (and its se blob)
+    // exists, so mods alias populated tables instead of minting fresh ones.
     apply_mdata();
-    // Take slots each item into its base slot as it comes online; the equip
-    // pass corrects that to the record once the actor is live.
+    // CInventory::Take puts each item into its free base slot as it comes online;
+    // the equip pass re-places them to the record once the actor is live.
     m_equip_frames = 3;
 }
 
@@ -266,15 +249,9 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
         {
             m_slot_assignments.clear();
             m_equip_slot = 0;
-            // Post-restore rekey: items are spawned, equipped, and the
-            // holster window has settled. Force a PLAYER_INVENTORY snapshot
-            // so the host rebuilds its PeerDb map with the peer-side
-            // CGameObject::IDs of this world's injection.
+            // The host rekeys its PeerDb with this world's peer-side ids.
             sync_state.inv_force_send = true;
-            // And one PLAYER_EQUIPPED: the equip poll was suppressed for the
-            // whole restore, and the only snapshot sent so far (send_full's)
-            // predates it — without a forced resend the dressed visual never
-            // ships when the poll baseline seeds after the restore.
+            // The equip poll was suppressed for the whole restore.
             sync_state.equipped_force_send = true;
         }
     }
@@ -286,11 +263,8 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
     CActor* actor = Actor();
     if (!actor || !actor->g_Alive()) return;
 
-    // An assignment-less bundle is a placement data gap (fresh-character
-    // template, PeerDb drift), not "everything belongs in the ruck" — leave
-    // the engine's auto-equip alone. The holster window still runs so the
-    // post-restore rekey snapshot fires; its weapon sweep is gated on
-    // assignments existing and stays inert.
+    // No assignments is a placement data gap, not "everything in the ruck": keep
+    // the engine's auto-equip, but still run the holster window for the rekey.
     if (m_slot_assignments.empty())
     {
         Msg("[xrRazom] Deferred equip: no slot/belt assignments — placement left as-is");
@@ -300,11 +274,9 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
 
     CInventory& inv = actor->inventory();
 
-    // Nothing may be active or mid-switch while the pass moves items: Activate()
-    // reads an active slot as a shown item, so a target re-slotted while its
-    // own hide is in flight ends hidden with the slot still marked active. Take
-    // auto-activated whichever weapon spawned first — take it down the way a
-    // manual switch does and let Update finish before touching a slot.
+    // Nothing may be active or mid-switch: Activate() reads an active slot as a
+    // shown item, so a target re-slotted mid-hide ends hidden with the slot
+    // still marked active.
     if (inv.GetActiveSlot() != NO_ACTIVE_SLOT || inv.GetNextActiveSlot() != NO_ACTIVE_SLOT)
     {
         if (inv.GetNextActiveSlot() != NO_ACTIVE_SLOT)
@@ -319,10 +291,6 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
     }
     m_settle_frames = 0;
 
-    // Phase 1: un-slot everything the record does not place there. Take slots
-    // each item into its base slot as it spawns, and an outfit the peer had
-    // stowed comes online worn — the record is what says otherwise. An
-    // occupant the record does place there stays put.
     u32 cleared = 0;
     for (u16 s = KNIFE_SLOT; s <= inv.LastSlot(); ++s)
     {
@@ -337,13 +305,8 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
         ++cleared;
     }
 
-    // Phase 2a: Slot items FIRST. Armor specifically must equip before
-    // artifacts get belted — the bare actor has ZERO artifact-belt slots;
-    // outfits unlock them. Belting any artifact before armor fails
-    // unconditionally. Stat order ("artifacts before armor") is the
-    // player's setup-time preference, not a restore-time constraint —
-    // Anomaly recalculates artifact stats on each equip regardless of
-    // armor state.
+    // Slots before the belt: the bare actor has zero artifact-belt slots, the
+    // outfit unlocks them.
     u32 slotted = 0, belted = 0;
     for (const auto& a : m_slot_assignments)
     {
@@ -362,8 +325,6 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
         }
     }
 
-    // Phase 2b: Belt items (artifacts, grenades) — armor now equipped so
-    // the belt's full artifact-slot count is available.
     for (const auto& a : m_slot_assignments)
     {
         if (a.place != 2) continue;
@@ -381,9 +342,8 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
         }
     }
 
-    // The active slot last, through the engine's own switch — nothing is active
-    // by now, so Activate() queues it and Update shows it. A bundle with no
-    // active slot matches no assignment and leaves the hands empty.
+    // The active slot last, through the engine's own switch: nothing is active by
+    // now, so Activate() queues it and Update shows it.
     for (const auto& a : m_slot_assignments)
         if (a.place == 1 && a.slot == m_equip_slot)
         {

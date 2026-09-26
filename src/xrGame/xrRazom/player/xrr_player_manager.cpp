@@ -11,7 +11,7 @@
 #include "xrr_peer_data.h"
 #include <algorithm>
 
-// ── Peer registry ─────────────────────────────────────────────────────────────
+// Peer registry
 
 void XrrPlayerManager::add_peer(u64 netid, HSteamNetConnection conn, pcstr nickname)
 {
@@ -63,7 +63,7 @@ HSteamNetConnection XrrPlayerManager::conn_by_netid(u64 netid) const
     return k_HSteamNetConnection_Invalid;
 }
 
-// ── Targeted in-session sync ──────────────────────────────────────────────────
+// Targeted in-session sync
 
 void XrrPlayerManager::sync_task_with(u64 netid, pcstr task, u32 giver_id, u16 stage)
 {
@@ -77,7 +77,7 @@ void XrrPlayerManager::sync_task_with(u64 netid, pcstr task, u32 giver_id, u16 s
     XrrRpcDispatcher::send_reliable(conn, XrrMsgType::TASK_SYNC_WITH, w.buf);
 }
 
-// ── Join-time sync ────────────────────────────────────────────────────────────
+// Join-time sync
 
 bool XrrPlayerManager::sync_join_all(u64 netid, lua_State* L)
 {
@@ -89,40 +89,27 @@ bool XrrPlayerManager::sync_join_all(u64 netid, lua_State* L)
     HSteamNetConnection conn = conn_by_netid(netid);
     if (conn == k_HSteamNetConnection_Invalid) return true;
 
-    // Phase A — map spots and task state, drained ahead of the peer's dispatch
-    // gate. The actor-scoped snapshot is NOT here: it rides behind LOAD_LEVEL
-    // (xrr_net_send_level.cpp) or, when the host had no actor at that send, is
-    // paid just above by handle_client_ready — either way ahead of this, and
-    // ahead of the peer's first update, which Phase A never was
-    // (docs/plans/xrr_actor_state_before_first_update.md).
+    // Phase A, drained ahead of the peer's dispatch gate. Actor-scoped state is
+    // not here: it must land before the peer's first update, which Phase A doesn't.
     XrrJoinSync::tasks        (conn, netid, L);
-    // The host's own world m_data goes the other way — on the wire in Phase A,
-    // but dispatched only after the peer's first update, so it lands on the
-    // m_data the level load leaves behind (see is_join_flow_candidate).
+    // Sent in Phase A but dispatched only after the peer's first update, so it
+    // lands on the m_data the level load leaves behind.
     xrr_world_mdata_send_join(conn, L);
     XrrJoinSync::role_markers (conn, netid, L);
 
-    // Gate-open sentinel: empty payload, marks end of Phase A.
+    // Gate-open sentinel: ends Phase A.
     Msg("[xrRazom] HOST: sending JOIN_PRE_COMPLETE to peer %llu", netid);
     XrrRpcDispatcher::send_reliable(conn, XrrMsgType::JOIN_PRE_COMPLETE, xr_vector<u8>{});
 
-    // Phase B — streams into a running world after the peer's first-update
-    // gate has opened. These touch global tables and alife objects but do not
-    // feed first_update.
-    // Dead-statics reconcile first: frees the ghost-static ids before the
-    // sweeps below try to adopt into them (same reliable stream → processed
-    // in order; the handler releases synchronously).
+    // Phase B. Dead statics first: their ids must be free before the sweeps
+    // below adopt into them (same reliable stream, released synchronously).
     XrrJoinSync::static_live_set(conn, netid);
     XrrJoinSync::difficulty    (conn, netid, L);
     XrrJoinSync::time_sync    (conn, netid);
     XrrJoinSync::weather_sync (conn, netid);
-    // After time_sync: the peer's clock is fast-forwarded, so emission() can
-    // reconstruct inited_time = now − elapsed and resume a mid-surge in phase.
+    // After time_sync: emission() reconstructs inited_time = now − elapsed.
     XrrJoinSync::emission     (conn, netid, L);
     XrrJoinSync::stash_spots    (conn, netid, L);
-    // Squad registry: full snapshot on first join, delta-only catch-up on a
-    // level-transition re-join (Phase B — peer-local state, doesn't feed the
-    // first-update gate).
     XrrSquadSync::emit_join_bulk(conn, netid);
     XrrJoinSync::interactables  (conn, netid, L);
     XrrJoinSync::anomaly_zones  (conn, netid, L);
@@ -140,8 +127,6 @@ bool XrrPlayerManager::sync_join_all(u64 netid, lua_State* L)
     XrrJoinSync::achievements       (conn, netid, L);
     XrrJoinSync::routes             (conn, netid, L);
     XrrJoinSync::encyclopedia       (conn, netid, L);
-    // No wounded seed: it rides every player's PLAYER_STATE as an absolute bit,
-    // so a joiner converges on the first delta without one.
     return true;
 }
 
