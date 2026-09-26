@@ -16,21 +16,14 @@ struct PhysSyncEntry
     float   last_sent_qx, last_sent_qy, last_sent_qz, last_sent_qw;
     u32     grace_expire;
 
-    // Classification cache (audit plan 4D): the immutable is_physics_prop cast
-    // chain is re-run only when the fresh net_Find pointer differs from `obj`
-    // (id recycled). NEVER dereference obj/psh without that pointer-equality
-    // check passing first; the dynamic part (shell present + active + sync
-    // item) is still verified every tick.
+    // Classification cache, valid only while `obj` equals a fresh net_Find of the
+    // id: never dereference obj/psh before that check.
     class CObject*             obj { nullptr };
     class CPhysicsShellHolder* psh { nullptr };
     bool                       generic { false };  // is_generic_world_item verdict, cached with obj
 };
 
-// Peer-side per-object snapshot state for kinematic interpolation.  We hold
-// the two most recent broadcasts (prev/curr) plus their arrival timestamps,
-// and lerp between them at render time = now - INTERP_DELAY_MS so peer renders
-// ~100 ms behind real-time but smoothly.  Mirrors the snapshot-interpolation
-// pattern from Quake/Source.
+// Peer-side: the two latest broadcasts for one prop, lerped at now - INTERP_DELAY_MS.
 struct KinObjectState
 {
     u32         prev_ms;     // arrival time of the older snapshot
@@ -41,10 +34,7 @@ struct KinObjectState
     Fquaternion curr_quat;
     bool        has_prev;    // true once two broadcasts have arrived
 
-    // Last transform actually written via sync->set_State.  apply_kinematic_interp
-    // compares the freshly interpolated transform against this and skips the
-    // per-frame set_State/XFORM churn when it's within epsilon (Option C — kills
-    // the no-op teleport that slides a rider standing on a settled prop).
+    // Last transform written via set_State, for the KIN_NOOP_* re-apply skip.
     Fvector     applied_pos;
     Fquaternion applied_quat;
     bool        has_applied;
@@ -62,11 +52,7 @@ public:
     void on_object_destroyed(u16 id);
     bool is_body_disabled(u16 id) const { return m_body_disabled.count(id) != 0; }
 
-    // Peer-side snapshot buffering for kinematic interpolation.  The bulk
-    // handler pushes incoming broadcasts here; apply_kinematic_interp
-    // (called from on_peer_tick every frame) reads two snapshots and lerps
-    // between them at render time.  Also disables the shell once per object
-    // so the local ODE doesn't drive prop motion.
+    // Peer-side. Also records the id as peer-kinematic (is_body_disabled).
     void push_kinematic_snapshot(u16 id, const Fvector& pos, const Fquaternion& quat,
                                  class CPhysicsShell* shell);
 
@@ -81,7 +67,7 @@ private:
     xr_hash_map<u16, PhysSyncEntry>  m_tracked;
     xr_hash_map<u16, Fvector>        m_settled;   // id → position when settled
     xr_hash_map<u16, KinObjectState> m_kin_snapshots;   // peer-side: last 2 broadcasts per object
-    xr_set<u16>                      m_body_disabled;   // peer-side: shells we've Disabled (one-shot)
+    xr_set<u16>                      m_body_disabled;   // peer-side: peer-kinematic ids
     xr_vector<PendingExplosion>      m_pending_explosions;  // host-side: queued explosion marks, drained once per emit tick
     u32 m_tick{ 0 };               // 60 Hz tick counter (drives distance-band skip)
     u32 m_emit_accum{ 0 };         // gates the broadcast loop at EMIT_PERIOD_MS
@@ -91,32 +77,24 @@ private:
     u32 m_scan_cursor{ 0 };        // amortized discovery cursor over Level().Objects
 };
 
-// ── Bridge functions (called from engine code) ─────────────────────────────
+// Bridge functions (called from engine code)
 
 void xrr_on_phys_impulse(u16 target_id, const Fvector& hit_pos,
                          const Fvector& dir, float impulse, u16 bone_id);
 void xrr_mark_phys_explosion(const Fvector& center, float radius);
 void xrr_physics_sync_reset();
 
-// Install a proxy-side contact callback that wakes the prop's ODE body so
-// post-sleep contacts integrate.  Momentum transfer itself is left to the
-// ODE solver (the avatar's native NET_A/CrPr pipeline supplies real
-// control_force-driven velocity — see CXrrPeerAvatar::apply_player_state).
+// Not a logger: the contact callback wakes a sleeping prop or corpse body so
+// post-sleep contacts integrate.
 void xrr_install_proxy_contact_logger(CPHMovementControl* mc);
 
-// Predicate: is this prop's body managed as a peer-side kinematic mirror
-// (i.e. host-authoritative, replicated via PHYS_STATE_BULK and recorded
-// in m_body_disabled)?  Used by CPHCollisionDamageReceiver to suppress
-// local collision damage on mirror boxes — host is the only authority
-// for fracture / destruction on these props, so any local collision
-// damage would just desync (peer's box destroyed while host's intact).
+// Host-authoritative prop on a peer: local collision damage on it would desync
+// fracture state against the host's copy.
 bool xrr_is_peer_kinematic_prop(u16 id);
-
-// ── Join-time bulk ─────────────────────────────────────────────────────────
 
 void xrr_send_join_physics_objects(HSteamNetConnection conn, u64 netid);
 
-// ── Runtime handlers (called from dispatch) ────────────────────────────────
+// Runtime handlers (called from dispatch)
 
 void xrr_handle_phys_state_bulk(XrrReader& rd);
 void xrr_handle_phys_impulse(XrrReader& rd, HSteamNetConnection sender);
