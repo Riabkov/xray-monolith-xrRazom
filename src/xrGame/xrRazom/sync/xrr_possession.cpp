@@ -2,19 +2,19 @@
 #include "pch_script.h"
 #include "xrr_possession.h"
 #include "xrr_item_snapshot.h"
-#include "xrr_item_se_data.h"            // InvFieldMask codec: SE blob field
-#include "xrr_container_sync.h"          // xrr_defer_item_props
-#include "../core/xrr_buf.h"             // InvFieldMask codec: XrrReader / XrrWriter
-#include "xrr_entity_release.h"          // xrr_release_entity (online-safe GE_DESTROY)
-#include "xrr_item_facts.h"               // xrr_log_budget
-#include "xrr_item_facts_host.h"          // xrr_suppress_world_item
-#include "xrr_item_facts_peer.h"          // xrr_queue_world_item_fixup
-#include "../core/xrr_engine_bridge.h"   // xrr_is_player_dummy, spike declarations
-#include "../core/xrr_id_space.h"        // lease owner/consume, possession mint
-#include "../core/xrr_settings.h"        // g_xrr_max_players (gear reserve floor)
-#include "../mirror/xrr_mirror_registry.h"  // forget_weapon_item / is_torch_item
+#include "xrr_item_se_data.h"
+#include "xrr_container_sync.h"
+#include "../core/xrr_buf.h"
+#include "xrr_entity_release.h"
+#include "xrr_item_facts.h"
+#include "xrr_item_facts_host.h"
+#include "xrr_item_facts_peer.h"
+#include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_id_space.h"
+#include "../core/xrr_settings.h"
+#include "../mirror/xrr_mirror_registry.h"
 #include "../net/xrr_net_manager.h"
-#include "../net/xrr_net_rpc.h"          // InvFieldMask, XrrInvRemoveReason
+#include "../net/xrr_net_rpc.h"
 #include "../player/xrr_peer_data.h"
 #include "../player/xrr_peer_db.h"
 #include "../player/xrr_player_manager.h"
@@ -22,31 +22,27 @@
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "GameObject.h"
-#include "entity_alive.h"                // g_Alive() gate on the settlement seam
+#include "entity_alive.h"
 #include "Inventory_item.h"
-#include "Missile.h"                     // thrown-missile carve-out in the flCanSave expectation
-#include "eatable_item.h"                // party consume: uses, not instances
-#include <algorithm>                     // party consume: smallest-instance-first
-#include "InventoryOwner.h"              // verb: destination CanTakeItem pre-check
-#include "Inventory.h"                   // verb: CInventory::CanTakeItem
-#include "game_cl_base.h"                // Game().SendPickUpEvent
-#include "xrMessages.h"                  // GE_TRADE_SELL/BUY, GE_OWNERSHIP_REJECT, GE_CHANGE_POS
+#include "Missile.h"
+#include "eatable_item.h"
+#include <algorithm>
+#include "InventoryOwner.h"
+#include "Inventory.h"
+#include "game_cl_base.h"
+#include "xrMessages.h"
 #include "ai_space.h"
-#include "script_engine.h"               // xrr_peer_take_item: the seam's lua_State
-#include "../core/xrr_lua_call.h"        // xrr_lua_call_safe
+#include "script_engine.h"
+#include "../core/xrr_lua_call.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
-#include "alife_graph_registry.h"        // verb CSE arms: registry attach / detach
+#include "alife_graph_registry.h"
 #include "xrServer.h"
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Items.h"
-#include "xrServer_Objects_ALife_Monsters.h"  // alife_add_online_child (CSE -> live arm)
-#include <cmath>                         // spike: sin/cos/sqrt
-#include <cstdlib>                       // spike: atoi
-
-// ── State refresh ─────────────────────────────────────────────────────
-// The entity already exists, so BOTH representations need the values: the CSE
-// (what a host save serializes, what a later net_Spawn reads) and the live one.
+#include "xrServer_Objects_ALife_Monsters.h"
+#include <cmath>
+#include <cstdlib>
 
 void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
                             const XrrItemSnapshot& snap)
@@ -73,8 +69,6 @@ void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
         snap.apply_to(itm);
 }
 
-// ── The transfer helper ───────────────────────────────────────────────
-
 bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
                        const XrrItemSnapshot* refresh,
                        u32 world_lvid, u16 world_gvid,
@@ -92,8 +86,6 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
         return false;
     }
 
-    // xrr_server_entity also resolves the engine's non-alife NPC bolt, which has
-    // no alife registry entry.
     CSE_Abstract* se_abs = xrr_server_entity(item_id);
     CSE_ALifeObject* se = se_abs ? smart_cast<CSE_ALifeObject*>(se_abs) : nullptr;
     if (!se)
@@ -102,10 +94,8 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
         return false;
     }
 
-    // Parentage comes from the SERVER entity, never from the client object: the
-    // ownership/reject handlers rewrite ID_Parent synchronously while H_Parent()
-    // only catches up a frame later, when the broadcast event drains. Two moves
-    // in one drain would otherwise read a stale world.
+    // SERVER entity, never H_Parent(): ID_Parent is rewritten synchronously, the
+    // client parent a frame later, so two moves in one drain would read stale.
     const u16 cur_parent_id = se_abs->ID_Parent;
 
     if (cur_parent_id == new_parent)
@@ -118,15 +108,13 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
     if (refresh)
         xrr_apply_item_refresh(se_abs, itm, *refresh);
 
-    // flCanSave discipline: the expected pre-state is the last transfer's
-    // post-state, so a mismatch means some path missed a toggle. A thrown
-    // missile is exempt — vanilla mints the flying fake non-savable.
     const bool from_avatar = cur_parent_id != u16(-1) && xrr_is_player_dummy(cur_parent_id);
     const bool to_avatar   = new_parent    != u16(-1) && xrr_is_player_dummy(new_parent);
+    // Exempt from the check below: vanilla mints a thrown missile's fake non-savable.
     CMissile*  missile     = smart_cast<CMissile*>(obj);
     const bool thrown       = cur_parent_id == u16(-1) && missile
                               && missile->destroy_time() != 0xffffffff;
-    const bool expected_pre = !from_avatar;   // held by avatar → FALSE, else TRUE
+    const bool expected_pre = !from_avatar;
     const bool actual_pre   = !!se->m_flags.test(CSE_ALifeObject::flCanSave);
     if (actual_pre != expected_pre && !thrown)
         Msg("![xrRazom][possess] transfer %s(%u): flCanSave pre-state %d, expected %d — missed toggle upstream",
@@ -134,7 +122,6 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
 
     if (new_parent == u16(-1))
     {
-        // → world at world_pos (vanilla drop_item_and_teleport pair).
         if (!world_pos)
         {
             Msg("![xrRazom][possess] transfer %u: world destination needs a position", item_id);
@@ -155,10 +142,8 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
         PP.w_vec3(*world_pos);
         CGameObject::u_EventSend(PP);
 
-        // Place the SERVER entity too: the engine's detach copied the PARENT's
-        // placement onto the item and GE_CHANGE_POS moved only the live physics
-        // shell. Nothing reconciles the two in this game type (CInventoryItem::
-        // net_Export returns immediately under IsGameTypeSingle).
+        // Place the SERVER entity too: GE_CHANGE_POS moves only the live shell, and
+        // net_Export no-ops under IsGameTypeSingle, so nothing reconciles the two.
         if (CSE_ALifeDynamicObject* dyn = smart_cast<CSE_ALifeDynamicObject*>(se_abs))
         {
             dyn->o_Position = *world_pos;
@@ -176,10 +161,8 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
         }
         if (cur_parent_id != u16(-1))
         {
-            // owner/box → owner (vanilla transfer_item pair). The item is
-            // momentarily free-standing between the two events, so the taken
-            // seam fires: a non-zero fact_exclude_conn silences it for the peer
-            // that already predicted the result locally, 0 tells everyone.
+            // Between SELL and BUY the item is free-standing and the taken seam
+            // fires; a peer that already predicted the move is spared it.
             if (fact_exclude_conn)
                 xrr_suppress_world_item(item_id, fact_exclude_conn);
 
@@ -194,17 +177,14 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
         }
         else
         {
-            // ground → owner (vanilla pickup event).
             Game().SendPickUpEvent(new_parent, item_id);
         }
     }
 
     se->m_flags.set(CSE_ALifeObject::flCanSave, to_avatar ? FALSE : TRUE);
 
-    // The host authored this move, so it records BOTH ends now rather than
-    // waiting for the peer's ITEM_INTENT — a peer that disconnects inside that
-    // window leaves a stale entry the next rejoin would restore. The peer's own
-    // reports stay idempotent, so they become confirmations.
+    // Recorded now, not on the peer's ITEM_INTENT: a disconnect in between would
+    // leave a stale entry for the rejoin to restore.
     auto peer_nick_of_avatar = [&](u16 avatar_id) -> xr_string
     {
         const u64 netid = mgr->dummies().peer_netid(avatar_id);
@@ -233,16 +213,10 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
     return true;
 }
 
-// ── A peer's take ────────────────────────────────────────────────────────────
-
 bool xrr_peer_take_item(u16 item_id, u16 avatar_id, u32 fact_exclude_conn)
 {
-    // A reparent fires no engine take callback, so host bookkeeping keyed on
-    // the item (world-loot spawn tables, aged-item GC, spawned-artefact tables,
-    // RF targets) would keep the id forever. Lua fans this out via xrRazom's own
-    // xrr_on_peer_item_take, not a vanilla take contract — this taker is
-    // neither NPC nor player. Without a live object the transfer refuses, so
-    // the seam stays silent too.
+    // A reparent fires no engine take callback: item-keyed host bookkeeping
+    // hears of it only through xrr_on_peer_item_take.
     CObject* live = Level().Objects.net_Find(item_id);
     CInventoryItem* itm = live ? smart_cast<CInventoryItem*>(live) : nullptr;
     XrrItemSnapshot after;
@@ -268,14 +242,9 @@ bool xrr_peer_take_item(u16 item_id, u16 avatar_id, u32 fact_exclude_conn)
                              u32(-1), u16(-1), fact_exclude_conn);
 }
 
-// ── The peer-side move verb ──────────────────────────────────────────────────
-//
-// Counterpart of xrr_transfer_item above, sharing its event vocabulary because
-// the peer runs its own in-process xrServer and processes them the same way.
-// What differs is the surrounding policy — the per-machine duties in the header.
+// The peer-side move verb: the peer's in-process xrServer runs the same events
+// as the host's.
 
-// The item the verb is detaching from OUR OWN actor right now, for the length of
-// one synchronous event dispatch. u16(-1) = nothing in flight.
 static u16 s_verb_moving_own = u16(-1);
 
 bool xrr_verb_is_moving_own_item(u16 local_id)
@@ -283,8 +252,6 @@ bool xrr_verb_is_moving_own_item(u16 local_id)
     return s_verb_moving_own != u16(-1) && s_verb_moving_own == local_id;
 }
 
-// Set for the whole event-dispatch stretch of xrr_move_item so a verb-applied
-// fact reaches the LOCAL engine — the routing seams stand down. See the header.
 static bool s_verb_applying = false;
 
 bool xrr_verb_applying()
@@ -292,7 +259,6 @@ bool xrr_verb_applying()
     return s_verb_applying;
 }
 
-// ── In-flight intent guard — see the header ─────────────────────────────────
 static constexpr u32 XRR_INTENT_INFLIGHT_TTL_MS = 5000;
 static xr_map<u16, u32> s_intent_inflight;   // item id → send tick
 
@@ -347,8 +313,8 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     }
 
     const bool to_world = (dest_host_id == 0xFFFFu);
-    // "The destination is YOU" — the host rewrites it per-recipient because we
-    // cannot resolve our own avatar's host id. The one sanctioned duty-7 exception.
+    // The host rewrites a gift's destination per recipient: we cannot resolve our
+    // own avatar's host id.
     const bool to_self  = (dest_host_id == XRR_ITEM_DEST_SELF);
     if (to_world && !world_pos)
     {
@@ -356,10 +322,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         return XrrMoveResult::Refused;
     }
 
-    // ── Resolve through xrr_server_entity, not the alife registry ───────────
-    // The engine's non-alife NPC bolt is a real parented server entity with NO
-    // registry entry (xrr_entity_release.cpp:49-55), and it is ordinary lootable
-    // shared loot the verb must be able to move.
     const u16 local_id = static_cast<u16>(host_item_id);
 
     CSE_Abstract* se_abs = xrr_server_entity(local_id);
@@ -372,24 +334,19 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     }
     if (!smart_cast<CSE_ALifeItem*>(se_abs))
     {
-        // Class guard: a creature / world object / proxy wearing the same number
-        // must survive a stray verb call.
         Msg("![xrRazom][possess] move: host %u -> local %u is %s, not an item — refused",
             host_item_id, local_id, se_abs->s_name.c_str());
         return XrrMoveResult::Refused;
     }
 
-    // Parentage from the SERVER entity, never H_Parent() — see xrr_transfer_item.
+    // SERVER entity, never H_Parent(): the client parent lags a frame.
     const u16 cur_parent = se_abs->ID_Parent;
 
-    // ── Never touch the local actor's own items ─────────────────────────────
-    // Every machine's actor is id 0 locally, so an incoming 0 can only mean "my
-    // own actor" — the host's avatar rides the wire as a minted stand-in id.
+    // Never touch our own actor's items. Every machine's actor is id 0 locally;
+    // the host's own avatar rides the wire under a minted stand-in id.
     CObject* me = Level().CurrentEntity();
     if (!me)
     {
-        // Without our own id that guard is unenforceable; refuse rather than
-        // run the checks vacuously.
         Msg("![xrRazom][possess] move %u: no local actor — refused (duty 7 is unenforceable)",
             host_item_id);
         return XrrMoveResult::Refused;
@@ -402,7 +359,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         return XrrMoveResult::Refused;
     }
 
-    // ── Destination resolve ──────────────────────────────────────────────────
     u16 dest_local = u16(-1);
     if (to_self)
     {
@@ -429,8 +385,8 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     const u16 want_parent = to_world ? u16(-1) : dest_local;
     if (cur_parent == want_parent)
     {
-        // Reads the CSE alone, ahead of any look at the local copy: a re-parent
-        // that lands while the copy's spawn is in flight is already true.
+        // Ahead of any look at the local copy: a re-parent landing while the
+        // copy's spawn is in flight is already true.
         static u32 s_noop_lines = 0;
         if (xrr_log_budget(s_noop_lines))
             Msg("[xrRazom][possess] move: local %u already parented to %u — no-op",
@@ -438,8 +394,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         return XrrMoveResult::NoOp;
     }
 
-    // A mirror's device_torch is peer-local furniture owned outright by the
-    // registry, never shared-world loot.
     if (mgr->mirrors().is_torch_item(local_id))
     {
         Msg("![xrRazom][possess] move: local %u is a registry-owned mirror torch — refused",
@@ -447,9 +401,8 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         return XrrMoveResult::Refused;
     }
 
-    // ── Classify the copy ────────────────────────────────────────────────────
-    // On m_bOnline, never on whether a CObject exists. Every item is a dynamic
-    // object and an inventory item; an offline one is always registered.
+    // Online-ness from m_bOnline, never from whether a CObject exists. Every item
+    // is a dynamic object and an inventory item, so these casts cannot fail.
     CSE_ALifeDynamicObject* dyn   = smart_cast<CSE_ALifeDynamicObject*>(se_abs);
     CSE_ALifeInventoryItem* se_ii = smart_cast<CSE_ALifeInventoryItem*>(se_abs);
     CObject*                obj   = Level().Objects.net_Find(local_id);
@@ -464,7 +417,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     }
     if (copy_online && !obj)
     {
-        // The M_SPAWN is still in the client's net queue; the caller re-asks.
         static u32 s_inflight_lines = 0;
         if (xrr_log_budget(s_inflight_lines))
             Msg("[xrRazom][possess] move: local %u online with no object yet (CSE parent %u) — "
@@ -481,9 +433,7 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
                 host_item_id, local_id);
             return XrrMoveResult::Refused;
         }
-        // Section cross-check: two views of ONE entity can only disagree when
-        // `local_id` resolved to two different things. Self-consistency only — the
-        // primitive takes no section, so a caller that has one must check it itself.
+        // Self-consistency only: a caller that knows the section checks it itself.
         if (xr_strcmp(se_abs->s_name.c_str(), itm->object().cNameSect().c_str()) != 0)
         {
             Msg("![xrRazom][possess] move: local %u CSE says %s but the object says %s — id "
@@ -493,7 +443,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         }
     }
 
-    // ── Classify the destination holder ──────────────────────────────────────
     CObject*                dst       = nullptr;
     CSE_ALifeDynamicObject* dst_dyn   = nullptr;
     bool                    dest_live = false;
@@ -503,7 +452,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         dest_live = dst && !dst->getDestroy();
         dst_dyn   = smart_cast<CSE_ALifeDynamicObject*>(xrr_server_entity(dest_local));
 
-        // The holder's own spawn can be the one in flight.
         if (!dest_live && dst_dyn && dst_dyn->m_bOnline && !dst)
         {
             static u32 s_dest_inflight_lines = 0;
@@ -526,9 +474,8 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
             return XrrMoveResult::Refused;
         }
 
-        // A take the destination refuses is destructive on a peer: the engine
-        // answers with its own GE_OWNERSHIP_REJECT. Running the predicate up-front
-        // is the only way to change NOTHING on failure.
+        // A refused take is destructive on a peer (the engine answers with its own
+        // GE_OWNERSHIP_REJECT), so the predicate runs up-front.
         if (dest_live && copy_online)
         {
             if (CInventoryOwner* dst_io = smart_cast<CInventoryOwner*>(dst))
@@ -555,9 +502,7 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
                 "from — refused", se_abs->s_name.c_str(), local_id, cur_parent);
             return XrrMoveResult::Refused;
         }
-        // CSE_ALifeDynamicObject::detach asserts membership, and the assert is
-        // live in Release — a holder whose children disagree with the item's
-        // ID_Parent is refused here rather than crashed on there.
+        // CSE_ALifeDynamicObject::detach asserts membership, live in Release.
         if (std::find(src_dyn->children.begin(), src_dyn->children.end(), local_id)
             == src_dyn->children.end())
         {
@@ -566,8 +511,7 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
             return XrrMoveResult::Refused;
         }
     }
-    // The registry attach (every offline copy, and an online copy bound for an
-    // offline holder) asserts the mirror image.
+    // The registry attach asserts the item is not yet a child.
     if (!to_world && dst_dyn && (!copy_online || !dest_live)
         && std::find(dst_dyn->children.begin(), dst_dyn->children.end(), local_id)
            != dst_dyn->children.end())
@@ -579,41 +523,31 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
 
     const u16 dest_gvid = (world_gvid != u16(-1)) ? world_gvid : dyn->m_tGraphID;
 
-    // ── The same exemption, for the one source the actor guard allows ───────
-    // A host-stated move OUT of our own actor fires CActor::OnItemDrop inside
-    // the synchronous u_EventSend below; unmarked, the drop bridge reads it as a
-    // ground drop and asks the host to drop an item it just gave away.
+    // A move out of our own actor fires CActor::OnItemDrop synchronously below;
+    // unmarked, the drop bridge would ask the host to drop what it just gave away.
     const bool own_source = (cur_parent == my_id);
     if (own_source) s_verb_moving_own = local_id;
 
-    // The routing seams stand down while the verb dispatches — its ground→owner
-    // arm calls SendPickUpEvent, which is itself a routed seam.
+    // The ground→owner arm's SendPickUpEvent is itself a routed seam.
     s_verb_applying = true;
 
-    // An online end moves by engine event, an offline end by the a-life registry:
-    // detach, at most one online→offline transition, attach.
-
-    // ── Detach ───────────────────────────────────────────────────────────────
     if (cur_parent != u16(-1))
     {
         if (!copy_online)
         {
-            // Buckets the item at the gvid passed, then copies the holder's
-            // coordinates onto it; the attach step rewrites those for the world.
+            // Copies the holder's coordinates onto the item; a world-bound one is
+            // re-placed below.
             dyn->alife().graph().detach(*src_dyn, se_ii,
                                         to_world ? dest_gvid : src_dyn->m_tGraphID, true);
         }
         else if (dest_live)
         {
-            // The container-transfer mark CScriptGameObject::TransferItem would have
-            // set (the verb sends the GE pair itself): item_money's consumption
-            // fires OnItemDrop right after the take, and unmarked the drop bridge
-            // reads that as a ground drop. No-op for non-container sources.
+            // Stands in for CScriptGameObject::TransferItem's container mark:
+            // without it, item_money's post-take OnItemDrop reads as a ground drop.
             if (to_self)
                 xrr_suppress_if_container(cur_parent, my_id, local_id);
 
-            // owner/box → owner is SELL/BUY, not a take: GE_OWNERSHIP_TAKE only
-            // works on a free-standing item (Process_event_ownership:59).
+            // GE_OWNERSHIP_TAKE only works on a free-standing item.
             send_item_event(GE_TRADE_SELL, cur_parent, local_id);
         }
         else
@@ -623,14 +557,11 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     const bool detached = (se_abs->ID_Parent == u16(-1));
     if (detached)
     {
-        // ── Transition ───────────────────────────────────────────────────────
-        // switch_offline is the engine's road from a free-standing online item
-        // to a CSE the registry can file, and it keeps the id. A world-bound
-        // copy stays online; the switch manager offlines it by distance.
+        // switch_offline turns a free-standing online item into a CSE the
+        // registry can file, keeping the id.
         if (copy_online && !to_world && !dest_live)
             dyn->switch_offline();
 
-        // ── Attach ───────────────────────────────────────────────────────────
         if (to_world)
         {
             if (copy_online)
@@ -640,7 +571,6 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
                 P.w_vec3(*world_pos);
                 CGameObject::u_EventSend(P);
             }
-            // Place the SERVER entity too, same reasoning as the host twin.
             dyn->o_Position = *world_pos;
             if (world_lvid != u32(-1)) dyn->m_tNodeID = world_lvid;
             dyn->m_tGraphID = dest_gvid;
@@ -650,14 +580,13 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
             if (cur_parent != u16(-1))
                 send_item_event(GE_TRADE_BUY, dest_local, local_id);
             else
-                Game().SendPickUpEvent(dest_local, local_id);   // ground → owner
+                Game().SendPickUpEvent(dest_local, local_id);
         }
         else
         {
             // attach's remove() expects the bucket entry detach / add_offline left.
             dyn->alife().graph().attach(*dst_dyn, se_ii, dyn->m_tGraphID, true);
 
-            // Under a live holder the item onlines the way NPC gear does on online.
             if (dest_live)
                 alife_add_online_child(dst_dyn, dyn);
         }
@@ -666,9 +595,8 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     s_verb_applying = false;
     if (own_source) s_verb_moving_own = u16(-1);
 
-    // Server-side verify: the events ran synchronously in the peer's own
-    // xrServer, so ID_Parent already reflects every gate the SERVER applied. (A
-    // CLIENT-side CanTakeItem refusal is a frame later — pre-empted above.)
+    // The events ran synchronously in our own xrServer, so ID_Parent already
+    // reflects every server-side refusal.
     if (se_abs->ID_Parent != want_parent)
     {
         Msg("![xrRazom][possess] move %s(local %u): asked for parent %u, server left it at %u — "
@@ -677,14 +605,10 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
         return XrrMoveResult::Refused;
     }
 
-    // ── Force flCanSave = FALSE — except into our own actor ─────────────────
-    // Mandatory: every other destination on a peer is host-authoritative and
-    // re-synced on world entry, so a serialized copy resurrects untracked and
-    // duplicates the host's re-send. Our own inventory is peer-authoritative and
-    // must persist. The host's policy is the INVERSE — deliberately not copied.
+    // Every holder but our own actor is host-authoritative and re-synced on entry,
+    // so a saved copy there would resurrect untracked.
     se->m_flags.set(CSE_ALifeObject::flCanSave, to_self ? TRUE : FALSE);
 
-    // ── Re-point or erase m_weapons[client] ─────────────────────────────────
     const u16 forgot = mgr->mirrors().forget_weapon_item(local_id);
 
     Msg("[xrRazom][possess] move %s(host %u/local %u): parent %u -> %u%s%s%s%s",
@@ -696,16 +620,12 @@ XrrMoveResult xrr_move_item(u32 host_item_id, u32 dest_host_id, const Fvector* w
     return XrrMoveResult::Applied;
 }
 
-// ── Spike: xrr_spike_move ────────────────────────────────────────────────────
-// Peer-side console exercise of xrr_move_item's detach-to-world arm; argument
-// forms in docs/xrr_sync_reference.md, "xrr_spike_move console command".
+// Spike: peer-side console exercise of xrr_move_item's detach-to-world arm.
 
 namespace
 {
     constexpr float SPIKE_RADIUS = 15.f;
 
-    // 1 m in front of the actor, at its feet — flattened so an actor looking up
-    // or down still drops at foot level.
     Fvector spike_ground_pos(CObject* actor)
     {
         Fvector fwd = actor->XFORM().k;
@@ -717,7 +637,6 @@ namespace
         return pos;
     }
 
-    // The active item if there is one, else the first non-torch inventory entry.
     u16 spike_pick_item(XrrNetManager* mgr, CObject* mirror)
     {
         CInventoryOwner* io = smart_cast<CInventoryOwner*>(mirror);
@@ -778,22 +697,19 @@ void xrr_spike_move(const char* args)
 
     const Fvector ground = spike_ground_pos(actor);
 
-    // Explicit target: the argument is a HOST id, which is what the verb takes.
     const int want_host = (args && *args) ? std::atoi(args) : 0;
     if (want_host > 0 && want_host <= 0xFFFF)
     {
         Msg("[xrRazom][possess] spike_move: host id %d -> ground (%.2f %.2f %.2f)",
             want_host, ground.x, ground.y, ground.z);
         const XrrMoveResult r = xrr_move_item(static_cast<u32>(want_host), 0xFFFFu, &ground);
-        // The verb no longer poses a world move itself — the spike stands in for
-        // the fact handler that would, so it still lands at the actor's feet.
+        // Posing a world move is the fact handler's job, not the verb's.
         if (r == XrrMoveResult::Applied)
             xrr_queue_world_item_fixup(static_cast<u16>(want_host), ground, Fvector{0.f, 0.f, 0.f});
         Msg("[xrRazom][possess] spike_move: %s", spike_verdict(r));
         return;
     }
 
-    // Auto-pick: nearest mirror holding something movable.
     u16   best_mirror = u16(-1);
     u16   best_item   = u16(-1);
     float best_d2     = SPIKE_RADIUS * SPIKE_RADIUS;
@@ -817,9 +733,7 @@ void xrr_spike_move(const char* args)
         return;
     }
 
-    // The verb speaks HOST ids, which are our ids. An item whose adoption fell
-    // back has none, and the spike then moves it under a number the host does
-    // not know — visible in the log next to the adopt alarm for the same id.
+    // Host ids are our ids, except for an item whose adoption fell back.
     const u32 arg_id = best_item;
 
     Msg("[xrRazom][possess] spike_move: mirror local=%u at %.1f m holds local item %u "
@@ -833,12 +747,9 @@ void xrr_spike_move(const char* args)
         spike_verdict(r));
 }
 
-// ── Lease-id promotion ────────────────────────────────────────────────
-
 namespace
 {
-    // FreeID + immediate requested-path re-reserve: both run synchronously
-    // inside this call on the host main tick — nothing can interleave.
+    // Synchronous on the main tick: nothing can take the id between the two.
     void consume_leased_id_for_spawn(u64 owner, u16 id)
     {
         Level().Server->FreeID(id, 0);
@@ -860,10 +771,8 @@ CSE_Abstract* xrr_promote_leased_id(u16 id, const XrrItemSnapshot& snap,
     const u64 owner = xrr::idspace::host_lease_owner_of(id);
     if (!owner)
     {
-        // An id we never leased. The peer keys every later ITEM_INTENT by it, so
-        // adopt it whenever the generator says it is free. A taken id is
-        // identity or nothing: an entity under any other number is unreachable
-        // for the peer, and the second copy is how items dupe.
+        // Never leased, yet the peer keys every later intent by it: adopt it if
+        // free. A fresh mint instead of a taken id is how items dupe.
         if (Level().Server->xrr_id_is_free(id))
         {
             Msg("![xrRazom][possess] promote: id %u (%s) in no lease record but free — adopted",
@@ -905,30 +814,22 @@ bool xrr_retire_phantom_intent(u16 item_id, pcstr section, u32 sender_conn, pcst
     return true;
 }
 
-// ── Contention telemetry ─────────────────────────────────────────────────────
-// Count the loser, never act on it: a late or duplicate intent is a clean no-op.
-
 namespace
 {
     xr_map<xr_string, u32> s_contended;   // channel → count
     u32                    s_contended_total{ 0 };
 
-    // Who took the id: a save-resident occupant cannot be avoided by reserving
-    // earlier, a level-start runtime mint can.
-    u32 s_gear_taken_at_ready{ 0 };   // taken by CLIENT_READY
-    u32 s_gear_taken_at_load { 0 };   // already taken the instant alife load returned
+    u32 s_gear_taken_at_ready{ 0 };
+    u32 s_gear_taken_at_load { 0 };
     u32 s_gear_probed_at_load{ 0 };
-    u32 s_materialize_lost   { 0 };   // items that actually lost identity
+    u32 s_materialize_lost   { 0 };
 
-    // ── ADD-promotion census (the peer-local creation seam, below) ───────────
     u32 s_promote_made     { 0 };
-    u32 s_promote_elsewhere{ 0 };   // id already names an entity another channel owns
-    u32 s_promote_bundle   { 0 };   // the join dump reserved it and hasn't spawned it yet
-    u32 s_promote_id_taken { 0 };   // id neither leased nor free — identity unrecoverable
-    u32 s_promote_failed   { 0 };   // avatar not live, or the spawn itself failed
+    u32 s_promote_elsewhere{ 0 };   // another channel already made the entity
+    u32 s_promote_bundle   { 0 };   // a join-bundle reservation not yet spawned
+    u32 s_promote_id_taken { 0 };   // neither leased nor free: identity lost
+    u32 s_promote_failed   { 0 };
 
-    // Name whoever holds `id`, for the collision reports: an alife entity vs. a
-    // bare generator reservation.
     void describe_id_occupant(u16 id, char* out, size_t cap)
     {
         const CALifeSimulator* alife = ai().get_alife();
@@ -965,9 +866,8 @@ void xrr_dump_possession_telemetry(const char* tag)
     s_contended.clear();
     s_contended_total = 0;
 
-    // at-load 0 with at-ready climbing = the host's own level-start mints open
-    // every collision; the two matching = save-resident occupants, which only
-    // the materialise fallback can help.
+    // taken_at_ready climbing past taken_at_load = the host's level-start mints
+    // collide; the two matching = save-resident occupants no earlier reserve avoids.
     Msg("[xrRazom][possess] gear-id census (%s): reserved_at_load=%u taken_at_load=%u "
         "taken_at_ready=%u not_materialised=%u",
         tag, s_gear_probed_at_load, s_gear_taken_at_load,
@@ -975,9 +875,7 @@ void xrr_dump_possession_telemetry(const char* tag)
     s_gear_taken_at_ready = s_gear_taken_at_load = 0;
     s_gear_probed_at_load = s_materialize_lost = 0;
 
-    // `elsewhere` is the healthy majority (an ADD whose entity another channel
-    // already parked in the avatar); `id_taken` is the only identity loss and
-    // must stay at 0.
+    // id_taken must stay at 0.
     Msg("[xrRazom][possess] avatar-promote census (%s): made=%u already_owned=%u "
         "join_bundle=%u id_taken=%u failed=%u",
         tag, s_promote_made, s_promote_elsewhere, s_promote_bundle,
@@ -986,15 +884,14 @@ void xrr_dump_possession_telemetry(const char* tag)
     s_promote_id_taken = s_promote_failed = 0;
 }
 
-// ── Avatar real inventory ────────────────────────────────────────────────────
+// Avatar real inventory
 
 namespace
 {
-    // Session-scoped on purpose: a stale frontier ratchets the lease window shut.
+    // Session-scoped on purpose: a persisted frontier ratchets the lease window shut.
     xr_map<u64, u32> s_peer_frontier_block;
 
-    // avatar id → deadline while its materialized inventory comes online. Long
-    // enough for a 600-item spawn burst to drain, short enough that a genuinely
+    // Long enough for a 600-item spawn burst to drain, short enough that a truly
     // missing weapon still reaches the fallback.
     constexpr u32 GEAR_INFLIGHT_MS = 3000;
     xr_map<u16, u32> s_gear_inflight;
@@ -1018,15 +915,11 @@ namespace
         return snap;
     }
 
-    // The item's live object, but only when it is still held by `avatar_id`.
-    // "Held by" is decided on the SERVER entity: the CObject keeps its
-    // H_Parent() a frame longer, and a peer's ITEM_INTENT DROP and the REMOVE
-    // behind it land in the SAME dispatch drain.
+    // SERVER entity, not H_Parent(): the CObject keeps its parent a frame longer,
+    // and a peer's DROP lands in the same dispatch drain as the REMOVE behind it.
     CInventoryItem* avatar_held_item(u16 avatar_id, u16 item_id)
     {
         if (!g_pGameLevel || avatar_id == u16(-1)) return nullptr;
-        // xrr_server_entity: a transferred NPC bolt is avatar-held with no
-        // registry entry.
         CSE_Abstract* se = xrr_server_entity(item_id);
         if (!se || se->ID_Parent != avatar_id) return nullptr;
         CObject* obj = Level().Objects.net_Find(item_id);
@@ -1034,7 +927,6 @@ namespace
         return smart_cast<CInventoryItem*>(obj);
     }
 
-    // The CLIENT half of the same question — see avatar_held_item.
     bool avatar_client_holds(u16 avatar_id, CInventoryItem* itm)
     {
         CObject* parent = itm->object().H_Parent();
@@ -1050,9 +942,8 @@ namespace
         xrr_release_entity(item_id);
     }
 
-    // Removes parked until the client object catches up. The deadline is a
-    // detector, not a timeout to lean on: an avatar that REFUSED the take never
-    // parents the object at all, and that divergence wants a name.
+    // The deadline only names a divergence (an avatar that refused the take never
+    // parents the object); it is not a timeout to lean on.
     struct PendingAvatarDrop { u16 avatar_id; u16 item_id; u8 reason; u32 deadline_frame; };
     xr_vector<PendingAvatarDrop> s_pending_avatar_drops;
     constexpr u32 AVATAR_DROP_WAIT_FRAMES = 4;
@@ -1094,10 +985,8 @@ namespace
 
     struct GearRetake { u32 reserved{ 0 }; u32 held{ 0 }; u32 taken{ 0 }; };
 
-    // No avatar test here: every seam that calls this runs with the peer's
-    // avatar already gone — after remove_objects at any load, before the spawn
-    // at CLIENT_READY, after the destroy at disconnect. The serve is where a
-    // live avatar can still hold a recorded id.
+    // No avatar test: every caller but the serve runs with the peer's avatar gone,
+    // and the serve checks it itself.
     GearRetake retake_recorded_gear_ids(PeerPlayerData& pd, pcstr seam)
     {
         GearRetake n;
@@ -1130,8 +1019,7 @@ namespace
         return n;
     }
 
-    // No entity holds an orphan mark: a mark becomes an entity only in the
-    // materialise, which erases it from the set first.
+    // Safe to FreeID: the materialise erases a mark before it becomes an entity.
     u32 free_orphan_gear_marks(PeerPlayerData& pd)
     {
         u32 freed = 0;
@@ -1171,8 +1059,7 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
     const u32 avatar32  = mgr->dummies().host_id(netid);
     const u16 avatar_id = avatar32 ? static_cast<u16>(avatar32) : u16(-1);
 
-    // Recorded ids first: the retake marks every free recorded id before any
-    // mint runs, so a fresh mint can never take a later entry's still-free id.
+    // Before any mint, so a fresh mint cannot take a later entry's still-free id.
     const GearRetake n = retake_recorded_gear_ids(pd, "at world-create");
 
     std::unordered_map<u32, PeerInventoryItem> served;
@@ -1183,7 +1070,6 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
     for (auto& kv : pd.inventory)
     {
         const u16 id = kv.first <= 0xFFFFu ? static_cast<u16>(kv.first) : u16(-1);
-        // Marked by the retake, or an entity the peer's avatar still holds.
         if (id != u16(-1) &&
             (pd.reserved.count(id) || xrr_avatar_holds_item(avatar_id, id, kv.second.section.c_str())))
         {
@@ -1206,7 +1092,6 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
                 item.section.c_str());
             continue;
         }
-        // The occupant for `key` was already logged by the retake above.
         if (key <= 0xFFFFu && ++rekey_lines <= 8)
             Msg("![xrRazom][possess] gear serve: recorded id %u (%s) re-keyed to %u",
                 key, item.section.c_str(), id);
@@ -1269,7 +1154,6 @@ u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& p
     const u16      gvid = av_go->ai_location().game_vertex_id();
 
     u32 made = 0, fallback = 0, from_lease = 0;
-    // Rebuilt keyed by the spawned id; an unaddressable entry keeps its own key.
     std::unordered_map<u32, PeerInventoryItem> next;
     next.reserve(pd.inventory.size());
 
@@ -1280,8 +1164,7 @@ u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& p
 
         if (want != u16(-1) && pd.reserved.erase(want))
         {
-            // Our own mark: hand it back so the requested-id spawn below can
-            // re-reserve it. Both halves run on the host main tick.
+            // Freed so the requested-id spawn below can re-reserve it.
             Level().Server->FreeID(want, 0);
         }
         else if (want != u16(-1) && netid && xrr::idspace::host_lease_owner_of(want) == netid)
@@ -1292,10 +1175,8 @@ u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& p
         }
         else if (want != u16(-1) && !Level().Server->xrr_id_is_free(want))
         {
-            // The recorded id is owned by the world we just loaded, and minting
-            // a fresh one desynchronises the pair permanently — the peer is
-            // never told the new key. So don't create it: the peer still holds
-            // the item and a rejoin serves it a fresh id.
+            // No fresh mint: the peer is never told a new key, so the pair would
+            // stay desynced.
             char who[192];
             describe_id_occupant(want, who, sizeof(who));
             Msg("![xrRazom][possess] materialize: id %u (%s) is owned by the loaded world "
@@ -1316,8 +1197,7 @@ u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& p
             continue;
         }
 
-        // Avatar-held items are never serialized — the avatar itself is
-        // flCanSave=FALSE, so a saved child would dangle. PeerDb records these.
+        // The avatar itself is never saved, so a saved child would dangle.
         if (CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se))
             ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 
@@ -1352,7 +1232,7 @@ bool xrr_avatar_gear_pending(u16 avatar_id)
 
 void xrr_drop_all_gear_reservations()
 {
-    s_peer_frontier_block.clear();   // session over — the frontier goes too
+    s_peer_frontier_block.clear();
 
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !g_pGameLevel || !Level().Server) return;
@@ -1381,8 +1261,8 @@ void xrr_forget_gear_reservations()
 
 u32 xrr_gear_reserve_floor()
 {
-    // Only max_players can hold a lease at once, however many characters the
-    // sidecar has seen — a floor that grew with them skipped the oldest first.
+    // Only max_players peers hold a lease at once, however many characters the
+    // sidecar knows; the extra one is world growth.
     return (static_cast<u32>(g_xrr_max_players) + 1) * xrr::idspace::LEASE_INITIAL;
 }
 
@@ -1423,8 +1303,8 @@ void xrr_reserve_gear_ids_after_load()
     }
 }
 
-// Relies on the host dispatching the avatar's GE_DESTROY inline: its items' ids
-// are already free when xrr_proxy_release returns.
+// Relies on the avatar's GE_DESTROY dispatching inline: its items' ids are free
+// by the time xrr_proxy_release returns.
 void xrr_reserve_gear_ids_at_disconnect(u64 netid)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -1439,8 +1319,6 @@ void xrr_reserve_gear_ids_at_disconnect(u64 netid)
         n.reserved, n.taken, n.held);
 }
 
-// Named, not silent: a refusal is the difference between a clean sidecar and a
-// phantom, so the first few say which item and which seam refused it.
 static u32 s_anim_prop_lines = 0;
 static constexpr u32 XRR_ANIM_PROP_MAX_LINES = 8;
 
@@ -1451,12 +1329,7 @@ static void note_anim_prop(pcstr seam, pcstr section, u16 id)
     Msg("[xrRazom][possess] %s: %s(%u) is a use-animation prop — not tracked", seam, section, id);
 }
 
-// ── The peer-local creation seam (ITEM_INTENT ADD) ──────────────────────────
-//
-// The PEER creating an item inside its OWN inventory — a `menu_scope` detach,
-// crafting, disassembly, an unload spill, a quest reward — is the one case
-// neither the equip channel nor the host's own creations cover. ITEM_SPAWN to
-// the other peers is NOT sent from here: the spawn below broadcasts it already.
+// ITEM_SPAWN to the other peers comes from the spawn itself, not from here.
 bool xrr_promote_peer_item_into_avatar(u64 netid, u16 avatar_id, u16 item_id,
                                        const XrrItemSnapshot& snap)
 {
@@ -1465,35 +1338,29 @@ bool xrr_promote_peer_item_into_avatar(u64 netid, u16 avatar_id, u16 item_id,
     if (avatar_id == u16(-1) || item_id == u16(-1) || snap.section.empty()) return false;
     if (!ai().get_alife()) return false;
 
-    // The prop lives and dies inside the peer's own animation; a host copy would
-    // only have to be consumed or torn down later.
     if (xrr_section_is_anim_prop(snap.section.c_str()))
     {
         note_anim_prop("avatar-promote", snap.section.c_str(), item_id);
         return false;
     }
 
-    // The id already names an entity: this ADD is the record half of a channel
-    // that owns the entity half. Promoting would mint a second copy.
+    // Another channel already made the entity; this ADD is only its record.
     if (xrr_server_entity(item_id))
     {
         ++s_promote_elsewhere;
         return false;
     }
 
-    // Between LOAD_LEVEL and CLIENT_READY the join bundle's ids are bare
-    // generator reservations, indistinguishable below from a squatted id; the
-    // peer's restore-sweep ADDs land in that gap. Keyed on the RESERVATION, not
-    // on xrr_avatar_gear_pending, which a successful promotion also arms.
+    // The restore-sweep ADDs land on the join bundle's bare reservations before
+    // CLIENT_READY. Keyed on the reservation: promotions arm gear_pending too.
     if (const PeerPlayerData* pd = peer_data_of(mgr, netid); pd && pd->reserved.count(item_id))
     {
         ++s_promote_bundle;
         return false;
     }
 
-    // Identity or nothing: xrr_promote_leased_id's fresh-mint fallback is
-    // useless here, since the peer keys every later ITEM_INTENT by ITS id and an
-    // entity at another one is unreachable for the session. PeerDb-only is better.
+    // Identity or nothing: an entity at any other id is unreachable for the peer,
+    // so staying PeerDb-only beats a fresh mint.
     if (!xrr::idspace::host_lease_owner_of(item_id)
         && !Level().Server->xrr_id_is_free(item_id))
     {
@@ -1522,15 +1389,14 @@ bool xrr_promote_peer_item_into_avatar(u64 netid, u16 avatar_id, u16 item_id,
         return false;
     }
 
-    // Avatar-held items are never serialized — the avatar itself is
-    // flCanSave=FALSE, so a saved child would dangle.
+    // The avatar itself is never saved, so a saved child would dangle.
     if (CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se))
         ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
 
     xrr_defer_item_props(se->ID, snap);
 
-    // Same window the materialise arms: until the queued client object exists,
-    // the weapon-arm drain must not read the avatar as empty-handed.
+    // Until the queued client object exists, the weapon-arm drain must not see
+    // an empty hand.
     s_gear_inflight[avatar_id] = Device.dwTimeGlobal + GEAR_INFLIGHT_MS;
 
     ++s_promote_made;
@@ -1558,28 +1424,23 @@ bool xrr_destroy_avatar_item(u16 avatar_id, u16 item_id, u8 reason)
     CInventoryItem* itm = avatar_held_item(avatar_id, item_id);
     if (!itm) return false;   // already re-homed by another channel, or never ours
 
-    // The release detaches through the CLIENT object (CActor::OnEvent reads
-    // H_Parent()), so a removal issued in the same dispatch drain as the pickup
-    // is refused with "tries to reject item that has no parent".
+    // The release detaches through the CLIENT parent (CActor::OnEvent reads
+    // H_Parent()), which a pickup in the same drain has not set yet.
     if (!avatar_client_holds(avatar_id, itm))
     {
         defer_avatar_drop(avatar_id, item_id, reason);
-        return true;   // the avatar does hold it — this is not the caller's no-op
+        return true;   // held on the server: not the caller's no-op
     }
 
     release_avatar_item(avatar_id, itm, item_id, reason);
     return true;
 }
 
-// ── Host-side party consume ───────────────────────────────
-
 static bool section_is_anim_prop_uncached(pcstr section)
 {
     if (!pSettings->section_exist(section)) return false;
-    // Vanilla's `anim_item` means "an NPC's prop, keep it off corpses", which
-    // coincides with "transient" for every section but the bolt — real
-    // persistent gear whose only peer-side persistence is PeerDb
-    // (CSE_ALifeItemBolt::can_save() is false).
+    // The bolt carries vanilla's anim_item yet is persistent gear, kept only in
+    // PeerDb since its can_save() is false.
     if (xrr_section_is_bolt(section)) return false;
     return pSettings->line_exist(section, "anim_item")
         && pSettings->r_bool(section, "anim_item");
@@ -1588,9 +1449,8 @@ static bool section_is_anim_prop_uncached(pcstr section)
 bool xrr_section_is_anim_prop(pcstr section)
 {
     if (!section || !section[0]) return false;
-    // Memoised, keyed to the pSettings instance rather than to startup:
-    // reload_system_ini() rebuilds it from Lua mid-level (GAMMA reaches that
-    // from the options screen on a language change).
+    // Keyed to the pSettings instance: reload_system_ini() rebuilds it mid-level
+    // (GAMMA does, on a language change).
     static std::unordered_map<xr_string, bool> s_verdict;
     static const CInifile* s_parsed_from = nullptr;
     if (s_parsed_from != pSettings)
@@ -1636,8 +1496,7 @@ void xrr_forget_avatar_item_by_avatar(u16 avatar_id, u16 item_id)
         mgr->peer_db().on_item_remove(nick.c_str(), static_cast<u32>(item_id));
 }
 
-// What one entity is worth in the unit `multiuse` selects. The LIVE object wins
-// over the record, which is only as fresh as the peer's last MUTATE.
+// The live object wins over the record, which is only as fresh as the last MUTATE.
 static u16 consume_units_of(CInventoryItem* itm, const PeerInventoryItem& rec, bool multiuse)
 {
     if (!multiuse) return 1;
@@ -1661,10 +1520,8 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
     u32 candidates_seen = 0;
     u32 overshoot       = 0;
 
-    // Collect from EVERY connected peer BEFORE taking anything: releasing
-    // re-enters this machinery (the destroy hook edits PeerDb), so no mutation
-    // may happen while a peer_db iteration is live — and which instance to take
-    // is a decision across the whole party, not per peer.
+    // Collect before taking anything: a release re-enters PeerDb through the
+    // destroy hook, so nothing may mutate it mid-iteration.
     struct Cand
     {
         u16       id;
@@ -1690,18 +1547,17 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
             CInventoryItem* itm = avatar_held_item(avatar_id, id);
             if (!itm)
             {
-                // Recorded but not inside the avatar: the materialise left it in
-                // PeerDb only, so there is no host entity to destroy.
+                // Left PeerDb-only by the materialise: no host entity to destroy.
                 ++unreachable;
                 continue;
             }
             cands.push_back({ id, consume_units_of(itm, rec, multiuse), kv.first });
-            ++candidates_seen;   // what the party HOLDS, party-wide
+            ++candidates_seen;
         }
     }
 
-    // Smallest first, across the whole party, so the instance that overshoots is
-    // the smallest one that can — and a nearly-spent item goes before a fresh one.
+    // Smallest first, party-wide: the overshoot stays minimal and nearly-spent
+    // items go before fresh ones.
     std::sort(cands.begin(), cands.end(),
               [](const Cand& a, const Cand& b) { return a.units < b.units; });
 
@@ -1709,20 +1565,17 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
     {
         if (taken >= want) break;
 
-        // A partially-used instance is never SPLIT — that needs a host→peer
-        // STATE fact aimed at an item in the peer's own hands, a second duty-7
-        // relaxation. So the last instance OVERSHOOTS rather than being skipped:
-        // skipping lets the task complete while the peer keeps the item.
+        // Never split (that needs a host fact aimed at the peer's own hands): the
+        // last instance overshoots, since skipping it would falsely complete the task.
         if (taken + c.units > want)
             overshoot += (taken + c.units) - want;
 
-        // Normally already open around the on_complete replay; re-armed so the
-        // executor is also correct from a dialog effect or an on_cancel.
+        // Re-armed so a dialog effect or on_cancel is covered, not just on_complete.
         xrr_arm_quest_consume_window();
         xrr_release_entity(c.id);
 
-        // The peer's own echo cleans this a round trip later; drop it now so a
-        // second consume this frame cannot count a destroyed entity.
+        // Not left to the peer's echo: a second consume this frame must not count
+        // a destroyed entity.
         mgr->peer_db().on_item_remove(c.nick.c_str(), c.id);
 
         taken = static_cast<u16>(taken + c.units);
@@ -1735,8 +1588,6 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
 
     if (candidates_seen == 0 && unreachable == 0)
     {
-        // The backstop asks for every quest section on every completion, so
-        // "already removed, or no peer carried one" is ordinary, not a fault.
         Msg("[xrRazom][possess] party consume %s: no peer holds one (already "
             "removed, or none carried)", section);
     }
@@ -1749,8 +1600,7 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
     }
     else if (overshoot)
     {
-        // Expected when an instance is larger than the remainder; vanilla would
-        // hand back the difference, we cannot yet.
+        // Known gap: vanilla would hand back the difference.
         Msg("[xrRazom][possess] party consume %s: took %u extra %s — the last "
             "instance could not be split, no change given", section, overshoot, unit);
     }
@@ -1760,8 +1610,6 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
 void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
                             const PeerInventoryItem& diff)
 {
-    // SLOT / PLACE are the avatar's ONLY un-applied fields (see below) and the
-    // bulk of the traffic, so a slot-only mutate skips the round trip entirely.
     if (0 == (field_mask & ~u16(INV_F_SLOT | INV_F_PLACE))) return;
 
     CInventoryItem* itm = avatar_held_item(avatar_id, item_id);
@@ -1771,20 +1619,16 @@ void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
     CSE_Abstract* se = alife ? alife->objects().object(item_id, true) : nullptr;
     if (!se) return;
 
-    // Merge onto current state, then reuse the refresh helper: it writes BOTH
-    // representations. No local blob: the diff's replaces it or the field is
-    // absent, and a captured one would only be re-applied to itself — a Lua
-    // capture plus every declared hook, on each condition tick.
+    // No local blob: the diff carries a changed one, and capturing it would cost a
+    // Lua call per condition tick only to re-apply itself.
     XrrItemSnapshot snap = XrrItemSnapshot::from_item(itm, /*with_se_data=*/false);
     xrr_merge_inv_fields(field_mask, diff, snap);
 
-    // SLOT / PLACE are deliberately NOT applied: the equip channel owns the
-    // avatar's visible loadout and slots the active item itself.
+    // SLOT / PLACE stay unapplied: the equip channel owns the avatar's loadout.
     xrr_apply_item_refresh(se, itm, snap);
 }
 
-// ── InvFieldMask wire codec + the ITEM_STATE apply ───────────────
-// One field order, two directions: an edit here changes BOTH ITEM_INTENT MUTATE
+// InvFieldMask codec: one field order, so an edit changes both ITEM_INTENT MUTATE
 // and ITEM_STATE.
 
 void xrr_merge_inv_fields(u16 field_mask, const PeerInventoryItem& diff,
@@ -1835,8 +1679,7 @@ bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out)
         }
     }
     if (field_mask & INV_F_AMMO_TYPE)      out.ammo_type      = rd.r_u8();
-    // GL_GRENADES after AMMO_TYPE, before the variable-length blob, despite its
-    // higher bit (0x400 vs SE_DATA's 0x200) — no message combines the two.
+    // Out of bit order (0x400 vs SE_DATA's 0x200): the variable-length blob stays last.
     if (field_mask & INV_F_GL_GRENADES)    out.gl_grenades    = rd.r_u8();
     if (field_mask & INV_F_FIXED)
     {
@@ -1864,8 +1707,7 @@ void xrr_write_inv_fields(XrrWriter& w, u16 field_mask, const XrrItemSnapshot& s
         w.w_u8(src.addon_state);
         w.w_u8(src.scope_index);
     }
-    // SLOT / PLACE are never written by ITEM_STATE, but the reader still knows
-    // them because ITEM_INTENT sends them.
+    // No SLOT / PLACE: only ITEM_INTENT carries them, written by its own sender.
     if (field_mask & INV_F_REMAINING_USES) w.w_u8(src.remaining_uses);
     if (field_mask & INV_F_UPGRADES)
     {
@@ -1878,10 +1720,8 @@ void xrr_write_inv_fields(XrrWriter& w, u16 field_mask, const XrrItemSnapshot& s
     if (field_mask & INV_F_GL_GRENADES)    w.w_u8(src.gl_grenades);
     if (field_mask & INV_F_FIXED)
     {
-        // Read off the live object, not the snapshot: stated from the freeze
-        // itself, where the shell is already fixed at its final pose. The pose
-        // rides along so the peer pins its copy where the host's rests, not
-        // where the spawn's anti-sink lift left it.
+        // The live object's pose, so the peer pins its copy where the host's rests
+        // rather than where the spawn's anti-sink lift left it.
         CObject* o = g_pGameLevel ? Level().Objects.net_Find(src.item_id) : nullptr;
         const bool fixed = o && xrr_item_is_fixed(src.item_id);
         w.w_u8(fixed ? 1u : 0u);
@@ -1916,18 +1756,14 @@ u16 xrr_inv_fields_diff(const XrrItemSnapshot& before, const XrrItemSnapshot& af
 
 bool xrr_apply_item_state(u16 item_id, u16 field_mask, const PeerInventoryItem& diff)
 {
-    // SLOT / PLACE never cross this way — same rule as xrr_mutate_avatar_item.
     field_mask &= ~u16(INV_F_SLOT | INV_F_PLACE);
     if (!field_mask || !g_pGameLevel) return false;
 
-    // xrr_server_entity, not the registry: the engine's non-alife NPC bolt has
-    // no registry entry.
     CSE_Abstract* se = xrr_server_entity(item_id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se))
-        return false;   // class guard — a creature/world object at this id survives
+        return false;
 
-    // The local actor's own items are peer-authoritative — ITEM_INTENT reports
-    // them upward and a host fact would fight that report.
+    // Our own items are peer-authoritative: a host fact would fight our report.
     if (CObject* me = Level().CurrentEntity())
         if (se->ID_Parent == me->ID())
             return false;
@@ -1935,9 +1771,7 @@ bool xrr_apply_item_state(u16 item_id, u16 field_mask, const PeerInventoryItem& 
     CObject* obj = Level().Objects.net_Find(item_id);
     CInventoryItem* itm = (obj && !obj->getDestroy()) ? smart_cast<CInventoryItem*>(obj) : nullptr;
 
-    // Live object when there is one (richer: remaining_uses, canonical GL),
-    // otherwise the CSE — an item in an offline container has no CObject. No
-    // local blob, as in xrr_mutate_avatar_item.
+    // An item in an offline container has no CObject; its CSE stands in.
     XrrItemSnapshot snap = itm ? XrrItemSnapshot::from_item(itm, /*with_se_data=*/false)
                                : xrr_item_snapshot_of_se(se, /*with_se_data=*/false);
     xrr_merge_inv_fields(field_mask, diff, snap);
@@ -1945,19 +1779,16 @@ bool xrr_apply_item_state(u16 item_id, u16 field_mask, const PeerInventoryItem& 
     return true;
 }
 
-// ── Deferred materialisation + death settlement ─────────────────────────────
-
 namespace
 {
     struct PendingSettle { u16 item_id; u64 netid; u32 frame; };
     xr_vector<PendingSettle> s_pending_settles;
 
-    // Avatars whose inventory is waiting for their client object to exist.
+    // switch_online only queues the avatar's client object; its inventory waits.
     struct PendingMaterialize { u64 netid; u16 avatar_id; u32 deadline; };
     xr_vector<PendingMaterialize> s_pending_materialize;
 
-    // Generous: the avatar's spawn event lands within a frame or two, but a join
-    // drain can be busy. A miss is loud, not silent.
+    // Generous: a busy join drain can hold back the avatar's spawn event.
     constexpr u32 MATERIALIZE_TIMEOUT_MS = 15000;
 }
 
@@ -1966,9 +1797,7 @@ void xrr_queue_avatar_materialize(u64 netid, u16 avatar_id)
     for (auto& e : s_pending_materialize)
         if (e.netid == netid) { e.avatar_id = avatar_id; e.deadline = Device.dwTimeGlobal + MATERIALIZE_TIMEOUT_MS; return; }
     s_pending_materialize.push_back({ netid, avatar_id, Device.dwTimeGlobal + MATERIALIZE_TIMEOUT_MS });
-    // Arm the fallback-suppression window NOW, not at materialise time: the
-    // weapon-arm drain would otherwise fallback-spawn the active weapon while
-    // we are still waiting.
+    // Armed now: the weapon-arm drain would fallback-spawn while we wait.
     s_gear_inflight[avatar_id] = Device.dwTimeGlobal + MATERIALIZE_TIMEOUT_MS + GEAR_INFLIGHT_MS;
 }
 
@@ -1978,8 +1807,7 @@ void xrr_note_avatar_item_reject(u16 item_id, u16 parent_id)
     if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return;
     if (!xrr_is_player_dummy(parent_id)) return;
 
-    // Only a DEAD avatar settles: a live peer moving its own gear is ordinary
-    // churn, reported over ITEM_INTENT by the peer itself.
+    // A live peer reports its own gear moves over ITEM_INTENT.
     CObject* av = g_pGameLevel ? Level().Objects.net_Find(parent_id) : nullptr;
     CEntityAlive* alive = av ? smart_cast<CEntityAlive*>(av) : nullptr;
     if (!alive || alive->g_Alive()) return;
@@ -1994,10 +1822,8 @@ void xrr_tick_possession()
 {
     XrrNetManager* mgr = XrrNetManager::get();
 
-    // ── Removes waiting on the client object's parent ───────────────────────
     drain_avatar_drops();
 
-    // ── Deferred avatar materialisation ─────────────────────────────────────
     if (!s_pending_materialize.empty() && mgr && g_pGameLevel)
     {
         auto done = std::remove_if(s_pending_materialize.begin(), s_pending_materialize.end(),
@@ -2006,7 +1832,7 @@ void xrr_tick_possession()
                 CObject* av = Level().Objects.net_Find(p.avatar_id);
                 if (!av || av->getDestroy())
                 {
-                    if (Device.dwTimeGlobal < p.deadline) return false;   // keep waiting
+                    if (Device.dwTimeGlobal < p.deadline) return false;
                     Msg("![xrRazom][possess] materialize: avatar %u never came online — "
                         "peer keeps a cosmetic avatar this session", p.avatar_id);
                     return true;
@@ -2024,7 +1850,6 @@ void xrr_tick_possession()
         s_pending_materialize.erase(done, s_pending_materialize.end());
     }
 
-    // ── Death settlement ────────────────────────────────────────────────────
     if (s_pending_settles.empty()) return;
 
     const CALifeSimulator* alife = ai().get_alife();
@@ -2035,8 +1860,8 @@ void xrr_tick_possession()
             if (p.frame >= Device.dwFrame) return false;   // decide next frame
             if (!mgr || !alife) return true;
 
-            // Survived the frame → genuinely looted off the corpse. Gone → the
-            // rejoin GE_DESTROY cascade tore the avatar down; the record stays.
+            // Gone after a frame = the rejoin GE_DESTROY cascade, and the record
+            // stays; survived = looted off the corpse.
             if (!alife->objects().object(p.item_id, true))
                 return true;
 
@@ -2055,9 +1880,6 @@ void xrr_tick_possession()
     s_pending_settles.erase(dead, s_pending_settles.end());
 }
 
-// Session ids against Device deadlines that keep advancing: a survivor is
-// already expired next session and would act on whatever now answers to those
-// recycled ids.
 void xrr_possession_clear_pending()
 {
     s_pending_avatar_drops.clear();
