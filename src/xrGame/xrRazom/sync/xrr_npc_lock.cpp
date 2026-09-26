@@ -10,7 +10,7 @@
 #include "entity_alive.h"
 #include "Level.h"
 
-static constexpr u32 LOCK_TIMEOUT_MS = 300000; // 5 min auto-release
+static constexpr u32 LOCK_TIMEOUT_MS = 300000;
 
 struct NpcLock {
     HSteamNetConnection holder;
@@ -83,8 +83,6 @@ void xrr_npc_lock_tick()
             ++it;
     }
 
-    // Finish the unlock (re-enable talk, clear busy, notify peers) so a stale
-    // lock actually restores talkability instead of just vanishing from the map.
     for (u32 npc_host_id : timed_out)
     {
         Msg("[xrRazom] NPC lock timeout: npc_id=%u", npc_host_id);
@@ -92,31 +90,27 @@ void xrr_npc_lock_tick()
     }
 }
 
-// ── Peer-side pending lock state (forward-declared for xrr_npc_lock_clear) ──
-
 static u32 s_pending_lock_host_id  = 0;
 static u16 s_pending_lock_local_id = u16(-1);
 static XrrLockPurpose s_pending_lock_purpose = XRR_LOCK_TALK;
 
-// Host: the NPC whose lock the HOST PLAYER took to open trade with no dialog
-// behind it. A dialog's lock (actor_communication.cpp) leaves this unset, and
-// so is never released by the trade window closing.
+// Host: the NPC the HOST PLAYER locked to trade with no dialog behind it. A
+// dialog's lock leaves this unset, so the trade window closing never releases it.
 static u16 s_host_trade_lock_npc = u16(-1);
 
 // Set while a trade window is on screen: a close event has to tell "my trade
 // ended" from "some other menu closed while my open is still in flight".
 static bool s_trade_ui_open = false;
 
-// Peer: our trade lock was granted. Before that the host has locked nothing on
-// our behalf; a grant that never arrives is covered by its lock timeout, whose
-// unlock broadcast clears our pending entry (xrr_peer_forget_lock).
+// A grant that never arrives is covered by the host's lock timeout, whose unlock
+// broadcast clears our pending entry.
 static bool s_peer_trade_granted = false;
 
 // Watchdog deadline for a trade lock with no window behind it (0 = not armed).
 static u32 s_trade_watchdog_deadline = 0;
 static constexpr u32 TRADE_UI_GRACE_MS = 3000;
 
-// ── Local "busy NPC" set ───────────────────────────────────────────────────
+// Local "busy NPC" set
 
 static xr_set<u16> s_busy_npcs;
 
@@ -124,13 +118,11 @@ void xrr_npc_busy_add(u16 local_id)    { s_busy_npcs.insert(local_id); }
 void xrr_npc_busy_remove(u16 local_id) { s_busy_npcs.erase(local_id); }
 bool xrr_npc_is_busy(u16 local_id)     { return s_busy_npcs.count(local_id) > 0; }
 
-// ── Per-NPC capability sync (NPC_FLAGS) ─────────────────────────────────────
+// Per-NPC capability sync (NPC_FLAGS)
 
 static xr_map<u16, u8> s_host_npc_flags;   // host: last byte per NPC (broadcast on flip)
-// Peer store needs no per-entity erase: every mirror birth carries the current
-// flags (ALIFE_ENTITY_ONLINE / ALIFE_ONLINE_BULK entry tail → apply), so a
-// recycled id is always overwritten before its mirror exists. Residual is
-// bounded map growth, cleared with the session.
+// No per-entity erase: every mirror birth carries the current flags, so a
+// recycled id is overwritten before its mirror exists.
 static xr_map<u16, u8> s_peer_npc_flags;   // peer: last byte received for a mirror
 
 void xrr_npc_flags_set(u16 npc_id, bool talkable, bool trader)
@@ -151,9 +143,8 @@ void xrr_npc_flags_set(u16 npc_id, bool talkable, bool trader)
 
 u8 xrr_npc_flags_get(u16 npc_id)
 {
-    // Default talkable (vanilla's EnableTalk), trader clear. A fresh online is
-    // written BEFORE its binder first runs xr_logic, so a genuine trader is
-    // always born with the bit down — which is what the flip channel is for.
+    // Default talkable (vanilla's EnableTalk), trader clear: a fresh online is
+    // written before its binder runs xr_logic, so the flip channel raises the bit.
     auto it = s_host_npc_flags.find(npc_id);
     return it == s_host_npc_flags.end() ? u8(XRR_NPC_TALKABLE) : it->second;
 }
@@ -163,8 +154,8 @@ void xrr_npc_flags_apply(u16 npc_id, u8 v) { s_peer_npc_flags[npc_id] = v; }
 
 bool xrr_npc_is_trader(u16 local_id)
 {
-    // Mirror guard, as in xrr_npc_talk_allowed below: the flags map is never
-    // erased per entity, so a recycled id would read back its old mirror's byte.
+    // The flags map is never erased per entity, so without the mirror guard a
+    // recycled id would read back its old mirror's byte.
     auto* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active() || mgr->is_host()) return false;
     if (!mgr->mirrors().is_mirror(local_id)) return false;
@@ -173,13 +164,8 @@ bool xrr_npc_is_trader(u16 local_id)
     return it != s_peer_npc_flags.end() && (it->second & XRR_NPC_TRADER) != 0;
 }
 
-// Engine bridge (Actor interaction hint): would the host let the local player
-// talk to this NPC? HINT-ONLY — the actual talk request always goes to the
-// host gate (handle_npc_lock), which evaluates the requesting peer's own
-// proxy. The broadcast verdict is computed against the NEAREST proxy, so with
-// two peers of different standing it can be wrong for one of them; gating the
-// F-press on it would silently block that peer, gating only the hint cannot.
-// The enemy-relation check is local and exact (relations are synced).
+// Hint only: the flag is computed against the nearest proxy, so it can be wrong
+// for another peer; gating the F-press on it would silently block that peer.
 bool xrr_npc_talk_allowed(u16 local_id)
 {
     auto* mgr = XrrNetManager::get();
@@ -224,7 +210,7 @@ void xrr_peer_forget_lock(u32 npc_host_id)
     xrr_trade_clear_stock_pending();
 }
 
-// ── Peer-side pending lock — outbound sends ─────────────────────────────────
+// Peer-side pending lock
 
 u32  xrr_pending_npc_lock_host_id()  { return s_pending_lock_host_id; }
 u16  xrr_pending_npc_lock_local_id() { return s_pending_lock_local_id; }
@@ -242,8 +228,8 @@ void xrr_request_npc_lock(u16 local_npc_id, XrrLockPurpose purpose)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || mgr->is_host()) return;
 
-    // A mirror wears the host's id (wave 5), and a static all.spawn NPC shares it
-    // — either way the local id IS the host id.
+    // A mirror wears the host's id, and a static all.spawn NPC shares it —
+    // either way the local id IS the host id.
     const u32 host_id = static_cast<u32>(local_npc_id);
 
     Msg("[xrRazom] request_npc_lock: id=%u for=%s (mirror=%s)", local_npc_id,
@@ -274,9 +260,6 @@ void xrr_send_npc_unlock(u32 npc_host_id)
         mgr->send_to_host_reliable(XrrMsgType::NPC_UNLOCK, w.buf);
 }
 
-// Engine-bridge (CUITalkWnd): release the NPC interaction lock when the talk
-// dialog closes. Host releases + broadcasts; peer sends the unlock for its
-// pending lock. Self-gating so the UI file carries no session logic.
 void xrr_on_talk_dialog_closed(u16 npc_local_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -296,17 +279,13 @@ void xrr_on_talk_dialog_closed(u16 npc_local_id)
         xrr_send_npc_unlock(xrr_pending_npc_lock_host_id());
         xrr_clear_pending_npc_lock();
 
-        // A stock request may still be in flight (host defers the response
-        // behind a buy_supplies restock). The peer just left the conversation
-        // — a late response must not pop the trade window open mid-walk.
-        // Clearing the pending flag makes it reconcile silently (open_ui=false
-        // in xrr_npc_snapshot_arrived) and mark the trader synced, so the next
-        // talk+trade opens instantly with correct stock.
+        // A late stock response must not pop the trade window open after the
+        // peer walked away; clearing the pending flag makes it reconcile silently.
         xrr_trade_clear_stock_pending();
     }
 }
 
-// ── Bridge functions for actor_communication.cpp ──────────────────────────
+// Bridge functions for actor_communication.cpp
 
 XrrTalkResult xrr_talk_peer_request(u16 npc_local_id)
 {
@@ -360,7 +339,7 @@ void xrr_talk_release_pending()
     }
 }
 
-// ── Trade-initiated interaction lock (CUIGameSP::StartTrade) ────────────────
+// Trade-initiated interaction lock (CUIGameSP::StartTrade)
 
 bool xrr_trade_acquire_lock(u16 npc_local_id)
 {
@@ -382,17 +361,15 @@ bool xrr_trade_acquire_lock(u16 npc_local_id)
             return true;
         }
 
-        xrr_talk_host_lock(npc_local_id);      // lock + busy + broadcast
-        s_host_trade_lock_npc = npc_local_id;  // ours to release when trade closes
+        xrr_talk_host_lock(npc_local_id);
+        s_host_trade_lock_npc = npc_local_id;
         return false;
     }
 
-    // Peer. The pending entry doubles as "held" (see the header), so a match
-    // means we may open: the dialog path already granted it, or this is the
-    // grant's own re-entry through StartTrade.
+    // The pending entry doubles as "held": the dialog already has the lock, or
+    // this is the grant re-entering through StartTrade.
     if (s_pending_lock_local_id == npc_local_id) return false;
 
-    // Interacting with someone else — give that NPC back before taking this one.
     if (s_pending_lock_host_id != 0)
     {
         xrr_send_npc_unlock(s_pending_lock_host_id);
@@ -402,8 +379,6 @@ bool xrr_trade_acquire_lock(u16 npc_local_id)
     return true;   // grant re-enters via xrr_trade_open_after_lock
 }
 
-// Release a trade-purpose lock on whichever machine holds one. Shared by the
-// close hook and the watchdog.
 static void release_trade_lock(const char* why)
 {
     auto* mgr = XrrNetManager::get();
@@ -427,8 +402,7 @@ static void release_trade_lock(const char* why)
     xrr_send_npc_unlock(s_pending_lock_host_id);
     xrr_clear_pending_npc_lock();
 
-    // As on the talk-close path: a deferred stock response must not pop the
-    // window open after the player walked away.
+    // A deferred stock response must not pop the window open after the player left.
     xrr_trade_clear_stock_pending();
 }
 
@@ -471,8 +445,6 @@ void xrr_trade_lock_tick()
         }
     }
 
-    // Nothing open, nothing coming. Give the window a moment to appear, then
-    // reclaim.
     if (s_trade_watchdog_deadline == 0)
     {
         s_trade_watchdog_deadline = Device.dwTimeGlobal + TRADE_UI_GRACE_MS;

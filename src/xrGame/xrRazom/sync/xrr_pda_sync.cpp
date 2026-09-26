@@ -4,29 +4,24 @@
 #include "xrr_news_i18n.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_section_placement.h"   // the stash entry's section+placement
+#include "../core/xrr_section_placement.h"
 
-// Coordinator — lifecycle, Lua-seam dispatch, per-tick routing.
-// The four spot families (sterrain, role, faction, stash) live in their own
-// translation units; this file calls into them via XrrPdaSync::detail::.
+// PDA sync coordinator: lifecycle, Lua-seam dispatch and per-tick routing into
+// the per-family spot modules.
 
 namespace XrrPdaSync
 {
 namespace
 {
-    // Per-thread flag: true while we're applying a remote map-spot delta.
-    // The Lua-seam hooks (on_lua_spot_added/removed) short-circuit when set
-    // so we don't echo placements back to the wire.
+    // Set while applying a remote delta, so the seam hooks do not echo it back.
     thread_local bool tl_in_remote_apply = false;
 }
-
-// ── RemoteApplyScope (defined in xrr_pda_sync.h) ────────────────────────────
 
 RemoteApplyScope::RemoteApplyScope()  { tl_in_remote_apply = true;  }
 RemoteApplyScope::~RemoteApplyScope() { tl_in_remote_apply = false; }
 bool in_remote_apply()                { return tl_in_remote_apply;  }
 
-// ── Lifecycle ───────────────────────────────────────────────────────────────
+// Lifecycle
 
 void on_session_start(bool as_host)
 {
@@ -49,8 +44,6 @@ void on_world_reload()
     Msg("[xrRazom][PDA] world reload — spot tracking cleared");
 }
 
-// ── Per-tick ────────────────────────────────────────────────────────────────
-
 void update()
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -60,7 +53,7 @@ void update()
     detail::role_tick(now);
 }
 
-// ── Lua-seam hooks ──────────────────────────────────────────────────────────
+// Lua-seam hooks
 
 void on_lua_spot_added(u16 id, pcstr spot_type, pcstr hint, bool serializable)
 {
@@ -97,28 +90,21 @@ void on_lua_spot_removed(u16 id, pcstr spot_type)
     }
 }
 
-// ── Entity death ────────────────────────────────────────────────────────────
-
 void on_entity_died(u16 local_id)
 {
-    // Peer-only: clean the dead mirror's role markers. The host has no
-    // per-family death hook anymore (faction squad death now surfaces as an
-    // ordinary REMOVE diff from XrrSquadSync::host_scan).
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active() || mgr->is_host()) return;
 
     detail::role_peer_entity_died(local_id);
 }
 
-// ── Outbound sends ─────────────────────────────────────────────────────────
-// Wire format: MAP_SPOT_DELTA = action byte + per-action fields.
-// Action codes kept in sync with handle_map_spot_delta in xrr_net_rpc.cpp.
+// Outbound sends
 
+// MAP_SPOT_DELTA's leading action byte; must match the reader's MAP_SPOT_* values.
 namespace {
     constexpr u8 ACT_ROLE_ADD        = 0x01;
     constexpr u8 ACT_ROLE_REMOVE     = 0x02;
-    // 0x03 / 0x04 RETIRED (faction add/remove) — squad marks moved to the
-    // host-authoritative SQUAD_REGISTRY channel; codes reserved, no sender.
+    // 0x03 / 0x04: retired faction add/remove, reserved.
     constexpr u8 ACT_STERRAIN_ADD    = 0x05;
     constexpr u8 ACT_STERRAIN_REMOVE = 0x06;
     constexpr u8 ACT_STASH_ADD       = 0x07;
@@ -250,7 +236,7 @@ void send_peer_stash_deploy(pcstr section, float x, float y, float z,
 
 }  // namespace XrrPdaSync
 
-// ── Engine-bridge shims (level_script.cpp map-spot Lua seams) ────────────────
+// Engine-bridge shims
 
 void xrr_on_lua_spot_added(u16 id, pcstr spot_type, pcstr hint, bool serializable)
 { XrrPdaSync::on_lua_spot_added(id, spot_type, hint, serializable); }

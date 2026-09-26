@@ -6,27 +6,11 @@
 struct XrrReader;
 class  XrrNetManager;
 
-// ── Corpse pose sync (host-authoritative, awake-only streaming) ──────────────
-//
-// A dead NPC's ragdoll is a multi-element skeleton shell.  Vanilla plays the
-// death ragdoll and settle *locally* on each machine, so host and peer corpses
-// drift apart in resting pose/position and never react to each other's pushes,
-// shots or grenades.  This module makes the HOST the single authority: it
-// streams the corpse's per-element pose (the vanilla SaveNetState/RestoreNetState
-// bone-state model) to peers while the ragdoll is *awake* (ODE body enabled),
-// and stops once it settles — so a corpse that isn't being disturbed costs zero
-// bandwidth.  Peers replay the stream onto a Disabled (kinematic) mirror shell.
-//
-// Reaction cases resolve on the host and echo back through this stream:
-//   • host player push / shot / grenade → host ragdoll wakes → streamed.
-//   • peer grenade (explodes host-side) / peer proxy body shove → same.
-//   • peer bullet → PEER_NPC_HIT corpse branch shoves the host ragdoll → same.
-// The peer never simulates corpse physics itself; it is pure playback, so
-// peer-local reactions render after ~RTT + stream latency (the same cost the
-// host-authoritative physics-prop channel already pays).  "Close enough".
-//
-// Rejected: routing corpses through PHYS_STATE_BULK (that channel's
-// is_physics_prop excludes CEntity and assumes a single PHGetSyncItem(0)).
+// Corpse pose sync: host streams a dead NPC's per-element ragdoll pose while
+// it is awake (ODE body enabled) and stops once it settles, so an undisturbed
+// corpse costs no bandwidth; peers play the stream onto a disabled (kinematic)
+// mirror shell. Not routed through PHYS_STATE_BULK: that channel excludes
+// CEntity and assumes a single PHGetSyncItem(0).
 
 struct CorpseEntry
 {
@@ -42,22 +26,16 @@ class XrrCorpseBroadcast
 public:
     XrrCorpseBroadcast() = default;
 
-    // Host: record a freshly-dead NPC so its fall streams immediately.  Tolerant
-    // of the ragdoll shell not being active yet — on_host_tick re-validates.
+    // Host: safe before the ragdoll shell is active; on_host_tick re-validates.
     void register_corpse(u16 host_id);
-    void on_object_removed(u16 host_id);   // corpse released / recycled
+    void on_object_removed(u16 host_id);
 
     void on_host_tick(u32 dt_ms, XrrNetManager* mgr);
 
-    // Host: is this id a corpse we're streaming? The proxy contact callback uses it
-    // to wake a settled corpse ragdoll on proxy contact — the proxy's custom contact
-    // callback replaced the engine's default object-contact wake, so a sleeping
-    // corpse it now collides with wouldn't otherwise integrate the push.
     bool is_tracked(u16 host_id) const { return m_corpses.count(host_id) != 0; }
 
-    // Peer: the corpse this peer is currently drag-relaying (0 = none).
-    // Tracks the grab so the next use-press relays a release (the peer has no local
-    // PHCapture to toggle — the drag is pure host authority + CORPSE_POSE playback).
+    // Peer: the corpse being drag-relayed (0 = none), so the next use-press
+    // relays a release; the peer has no local PHCapture to toggle.
     void set_peer_drag(u16 id) { m_peer_drag_id = id; }
     void clear_peer_drag()     { m_peer_drag_id = 0; }
     u16  peer_drag_id() const  { return m_peer_drag_id; }
@@ -65,24 +43,20 @@ public:
     void reset();
 
 private:
-    // host-id → tracked corpse.  host_id re-resolves each tick via net_Find;
-    // dropped when the entity is gone, alive again, or has no active shell.
     std::unordered_map<u16, CorpseEntry> m_corpses;
     u32 m_emit_accum{ 0 };
-    u32 m_scan_cursor{ 0 };     // amortized corpse-discovery cursor over Level().Objects
-    u16 m_peer_drag_id{ 0 };    // peer-side: corpse currently being drag-relayed
-    u32 m_first_tick_ms{ 0 };   // first on_host_tick after reset — scan-soak baseline
-                                // (plan 3: MISSED lines only after the 60 s backfill window)
-    // Corpses dropped by the distance cull: their scan re-add on approach is
-    // by-design, not a death-hook gap — excluded from the MISSED soak log.
+    u32 m_scan_cursor{ 0 };
+    u16 m_peer_drag_id{ 0 };
+    u32 m_first_tick_ms{ 0 };   // MISSED logs only 60 s past this
+    // Distance-culled ids: their scan re-add is expected, not a MISSED.
     std::unordered_set<u16> m_culled;
 
     void scan_for_corpses(XrrNetManager* mgr);
 };
 
-// ── Runtime handlers (called from dispatch) ─────────────────────────────────
+// Runtime handlers (called from dispatch)
 void xrr_handle_corpse_pose(XrrReader& rd);
 void xrr_handle_corpse_drag(XrrReader& rd);
 
-// ── Reset (level transition / session end) ──────────────────────────────────
+// Reset (level transition / session end)
 void xrr_corpse_sync_reset();

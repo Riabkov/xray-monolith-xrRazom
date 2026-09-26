@@ -1,7 +1,6 @@
 #pragma once
 
-// Typed-value tags for the JOIN_ACTOR_PSTOR wire format.
-// Writer and reader both live in xrr_pstor_serialize.cpp.
+// Typed-value tags of the pstor wire format.
 // u8 is provided by stdafx.h in every including TU.
 enum : u8
 {

@@ -5,17 +5,15 @@
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
-#include "xrr_pstor_types.h"       // PSTOR_NIL
+#include "xrr_pstor_types.h"
 #include "xrr_pstor_serialize.h"
 #include "../player/xrr_player_manager.h"
-#include "ai_space.h"               // ai().script_engine().lua()
+#include "ai_space.h"
 #include "script_engine.h"
 
-// MUTANT_LOOT — host-locked loot from a dead mutant (sub-actions XRR_MLOOT_*, wire spec
-// in xrr_net_rpc.h; the switch below names each). A peer opening a corpse first asks the
-// host, which open-locks the corpse and sends back the stored remainder — or, for a fresh
-// corpse, lets the peer roll it with vanilla code, so the looter's own hunt kit and
-// callbacks apply. Either way two peers on one carcass cannot duplicate it.
+// MUTANT_LOOT: host-locked loot from a dead mutant. The host open-locks the corpse
+// and returns its stored remainder; a fresh corpse is rolled by the peer's vanilla
+// code, so the looter's own hunt kit applies. The table itself is Lua-owned.
 
 bool xrr_mutant_loot_send_request(XrrNetManager* mgr, u16 local_corpse_id)
 {
@@ -54,7 +52,6 @@ void xrr_mutant_loot_send_close(XrrNetManager* mgr, u16 local_corpse_id, bool mo
     mgr->send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
 }
 
-// The corpse's looted flag flipped host-side; peers mirror it onto their own.
 void xrr_mutant_loot_send_looted_edge(XrrNetManager* mgr, u16 host_corpse_id, bool looted)
 {
     if (!mgr->is_host() || !mgr->is_session_active()) return;
@@ -65,10 +62,6 @@ void xrr_mutant_loot_send_looted_edge(XrrNetManager* mgr, u16 host_corpse_id, bo
     mgr->send_rpc_all(XrrMsgType::MUTANT_LOOT, w.buf);
 }
 
-// The loot table is Lua-owned on both ends: host in xrr_net_server.script
-// (OnMutantLootRequest/OnMutantLootClose, driving vanilla ui_mutant_loot state), peer
-// in xrr_net_client/xrr_patch_client. This handler only marshals ids (host↔local
-// mapping, same policy as container sync) and the pstor loot-table blob.
 void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
 {
     const u8 sub = rd.r_u8();

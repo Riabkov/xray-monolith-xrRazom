@@ -4,16 +4,14 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_hit_wire.h"  // XrrHitWire
+#include "../core/xrr_hit_wire.h"
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Hit.h"
 #include "GameObject.h"
 #include "xrr_physics_sync.h"
-#include "xrr_mirror_map.h"  // xrr_resolve_host_id
-
-// ── Destroyed-object tracking ───────────────────────────────────────────────
+#include "xrr_mirror_map.h"
 
 static xr_set<u16> s_destroyed_ids;
 
@@ -22,13 +20,9 @@ bool xrr_is_destroyed(u16 object_id)    { return s_destroyed_ids.count(object_id
 void xrr_destroyed_clear()              { s_destroyed_ids.clear(); }
 void xrr_destroyed_prune(u16 object_id) { s_destroyed_ids.erase(object_id); }
 
-// ── Peer explosion flag ─────────────────────────────────────────────────────
-
 static bool s_peer_explosion_in_progress = false;
 
 bool xrr_is_peer_explosion() { return s_peer_explosion_in_progress; }
-
-// ── Bridge: peer → host hit forward ─────────────────────────────────────────
 
 bool xrr_send_peer_destroyable_hit(u16 target_id, const SHit& hit)
 {
@@ -50,15 +44,12 @@ bool xrr_send_peer_destroyable_hit(u16 target_id, const SHit& hit)
     return true;
 }
 
-// ── Bridge: host broadcasts destruction ─────────────────────────────────────
-
 void xrr_on_destroyable_destroyed(u16 object_id, const Fvector& hit_dir)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host()) return;
 
-    // Track session-wide regardless of peer presence so late-joiners receive
-    // the full destroyed list via JOIN_DESTROYED_OBJECTS.
+    // Recorded even with no peers: late joiners replay it.
     xrr_destroyed_add(object_id);
 
     if (!mgr->has_active_peers()) return;
@@ -69,8 +60,6 @@ void xrr_on_destroyable_destroyed(u16 object_id, const Fvector& hit_dir)
     mgr->send_rpc_all(XrrMsgType::DESTROYABLE_DESTROY, w.buf);
 }
 
-// ── Bridge: host broadcasts explosion ───────────────────────────────────────
-
 void xrr_on_explosive_exploded(u16 object_id, u16 initiator_id,
                                const Fvector& pos, const Fvector& normal)
 {
@@ -80,8 +69,7 @@ void xrr_on_explosive_exploded(u16 object_id, u16 initiator_id,
     CObject* obj = g_pGameLevel ? Level().Objects.net_Find(object_id) : nullptr;
     if (!obj || !xrr_is_explosive_item(obj)) return;
 
-    // Track session-wide regardless of peer presence so late-joiners receive
-    // the full destroyed list via JOIN_DESTROYED_OBJECTS.
+    // Recorded even with no peers: late joiners replay it.
     xrr_destroyed_add(object_id);
 
     if (!mgr->has_active_peers()) return;
@@ -95,8 +83,6 @@ void xrr_on_explosive_exploded(u16 object_id, u16 initiator_id,
     w.w_vec3(normal);
     mgr->send_rpc_all(XrrMsgType::EXPLOSIVE_EXPLODE, w.buf);
 }
-
-// ── Host handler: PEER_DESTROYABLE_HIT ──────────────────────────────────────
 
 void xrr_handle_peer_destroyable_hit(XrrReader& rd)
 {
@@ -120,8 +106,7 @@ void xrr_handle_peer_destroyable_hit(XrrReader& rd)
     CGameObject* target = smart_cast<CGameObject*>(Level().Objects.net_Find(target_id));
     if (!target) return;
 
-    // No CurrentEntity() fallback: that misattributes the peer's hit to the
-    // HOST actor (faction reprisals, kill stats). Offline proxy → drop the hit.
+    // No CurrentEntity() fallback: it would credit the peer's hit to the host actor.
     CObject* attacker = Level().Objects.net_Find(static_cast<u16>(attacker_host_id));
     if (!attacker)
     {
@@ -132,8 +117,6 @@ void xrr_handle_peer_destroyable_hit(XrrReader& rd)
     SHit hit = wire.to_shit(attacker);
     target->Hit(&hit);
 }
-
-// ── Peer handler: DESTROYABLE_DESTROY ───────────────────────────────────────
 
 void xrr_handle_destroyable_destroy(XrrReader& rd)
 {
@@ -152,8 +135,6 @@ void xrr_handle_destroyable_destroy(XrrReader& rd)
 
     Msg("![xrRazom] DESTROYABLE_DESTROY: id %u is neither CDestroyablePhysicsObject, CBreakableObject nor CHangingLamp", object_id);
 }
-
-// ── Peer handler: EXPLOSIVE_EXPLODE ─────────────────────────────────────────
 
 void xrr_handle_explosive_explode(XrrReader& rd)
 {
@@ -176,8 +157,6 @@ void xrr_handle_explosive_explode(XrrReader& rd)
         Msg("![xrRazom] EXPLOSIVE_EXPLODE: id %u is not CExplosive", object_id);
 }
 
-// ── Join-time: host sends bulk ──────────────────────────────────────────────
-
 void xrr_send_join_destroyed_objects(HSteamNetConnection conn, u64 netid)
 {
     if (s_destroyed_ids.empty()) return;
@@ -191,8 +170,6 @@ void xrr_send_join_destroyed_objects(HSteamNetConnection conn, u64 netid)
     Msg("[xrRazom] SyncJoinDestroyedObjects: %u entries -> peer %llu",
         static_cast<u32>(s_destroyed_ids.size()), netid);
 }
-
-// ── Join-time: peer receives bulk ───────────────────────────────────────────
 
 void xrr_handle_join_destroyed_objects(XrrReader& rd)
 {

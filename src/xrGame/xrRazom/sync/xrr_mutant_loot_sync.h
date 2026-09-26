@@ -5,23 +5,17 @@ struct lua_State;
 struct XrrReader;
 class  XrrNetManager;
 
-// MUTANT_LOOT — host-authoritative loot from a dead mutant. Module overview in
-// the .cpp; wire spec and the XRR_MLOOT_* sub-action bytes in xrr_net_rpc.h.
+// MUTANT_LOOT — host-authoritative loot from a dead mutant.
 
-// peer → host: take the open-lock on a dead mutant mirror and get the host's
-// rolled loot table back (STATE). Returns false when the corpse is not one of
-// ours (crow / peer-local corpse) — the caller falls back to the untouched
-// vanilla local path.
+// peer → host: asks for the open-lock and the stored loot. Returns false for a
+// corpse that isn't mirrored; the caller keeps vanilla's local path.
 bool xrr_mutant_loot_send_request(XrrNetManager* mgr, u16 local_corpse_id);
 
-// peer → host: UI closed — write the remaining table back and release the
-// lock. The table is staged Lua-side (xrr_get_mutant_close_table returns and
-// clears it) because the wire shape is a pstor blob serialized off the stack.
+// peer → host on UI close: sends the remaining table and releases the lock. The
+// caller stages the table Lua-side first, for xrr_get_mutant_close_table to return.
 void xrr_mutant_loot_send_close(XrrNetManager* mgr, u16 local_corpse_id, bool more_loot);
 
-// host → all peers: the corpse's looted flag changed outside a peer's own UI
-// session (host player / host NPC looted it, or a close/disconnect released
-// the lock with loot remaining) — peers mirror the flag locally.
+// host → peers: the looted flag changed outside a peer's own loot UI.
 void xrr_mutant_loot_send_looted_edge(XrrNetManager* mgr, u16 host_corpse_id, bool looted);
 
 // Inbound: all four sub-actions, both roles.

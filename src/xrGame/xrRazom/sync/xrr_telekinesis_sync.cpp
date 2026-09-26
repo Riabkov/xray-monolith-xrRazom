@@ -19,18 +19,8 @@
 #include "ParticlesPlayer.h"
 #include "../../xrphysics/icolisiondamageinfo.h"
 
-// ── Host-side state ───────────────────────────────────────────────────────
-
 static xr_hash_map<u16, TeleGrabEntry>  s_host_grabs;
-
-// ── Peer-side state ───────────────────────────────────────────────────────
-
 static xr_hash_map<u16, TelePeerEntry>  s_peer_grabs;
-
-// ── Object resolution ─────────────────────────────────────────────────────
-// Wire ids on TELE_GRAB / TELE_RELEASE are host-canonical, and a peer's props
-// wear the host's id by adoption — so both roles resolve the same number
-// through the shared mirror-map resolver.
 
 static CPhysicsShellHolder* resolve_psh(u16 id)
 {
@@ -43,12 +33,9 @@ static CPhysicsShellHolder* resolve_psh(u16 id)
     return psh;
 }
 
-// ── Wire helpers ──────────────────────────────────────────────────────────
+// Wire helpers
 
-// A grab: which prop, held by which monster. Both senders speak it — the live
-// broadcast and the join-time replay — and differ only in where it goes.
-// height is where the host lifts the prop to; the peer never applies it (the
-// motion arrives as PHYS_STATE_BULK), so it rides along unread.
+// height is unread by the peer: the motion arrives via PHYS_STATE_BULK.
 struct XrrTeleGrabWire
 {
     u16   object      { 0 };   // grabbed prop; host-canonical id
@@ -98,10 +85,7 @@ static void send_tele_grab_to(HSteamNetConnection conn, const XrrTeleGrabWire& g
     XrrRpcDispatcher::send_reliable(conn, XrrMsgType::TELE_GRAB, w.buf);
 }
 
-// fire_mode: 0 = passive drop (monster gave up), 1 = throw (monster fired).
-// Throw trajectory + flight is host-simulated on the real prop and replicated
-// via PHYS_STATE_BULK; fire_mode is kept on the wire purely so peer-side audio
-// or VFX can later branch on drop-vs-throw without another protocol bump.
+// fire_mode: 0 = passive drop, 1 = throw; a throw arms the peer's collision-hit override.
 static void send_tele_release_msg(XrrNetManager* mgr, u16 object_id, u8 fire_mode)
 {
     XrrWriter w;
@@ -110,7 +94,7 @@ static void send_tele_release_msg(XrrNetManager* mgr, u16 object_id, u8 fire_mod
     mgr->send_rpc_all(XrrMsgType::TELE_RELEASE, w.buf);
 }
 
-// ── Host API ──────────────────────────────────────────────────────────────
+// Host API
 
 void xrr_tele_on_activate(u16 monster_id, u16 object_id, u8 monster_type, float height)
 {
@@ -156,7 +140,7 @@ void xrr_tele_on_deactivate(u16 monster_id)
     }
 }
 
-// ── Host tick safety net ──────────────────────────────────────────────────
+// Host tick safety net
 
 void xrr_tele_host_tick(XrrNetManager* mgr)
 {
@@ -212,23 +196,12 @@ void xrr_tele_mark_grabbed_interesting(XrrNetManager* mgr)
         mgr->phys_broadcast().mark_interesting(kv.first);
 }
 
-// ── Peer handlers ─────────────────────────────────────────────────────────
+// Peer handlers
 
-// Both mirror their respective monster's own file-local SCollisionHitCallback
-// (poltergeist_telekinesis.cpp / burer_state_attack_tele.h). Host attaches its
-// own copy on the real prop right before firing it; on the peer the object is
-// never grabbed/fired through the real AI (mirror schedule is cut — see
-// CPoltergeist::shedule_Update / base_monster.cpp), so the real attach site
-// never runs there and set_collision_hit_callback() is never called on the
-// peer's copy of the item. The peer's own local physics still detects a
-// genuine contact against the peer's own actor (Local()-gated
-// CActor::g_Physics) — attach the same overrides here, using data already
-// sent at grab time (TelePeerEntry), so no protocol change is needed.
+// A mirror's schedule is cut, so the monster never attaches its own collision-hit
+// callback on the peer; these stand in for it on a throw.
 
-// Poltergeist: overrides both the health-loss fraction and the initiator.
-// Without it, damage falls through to the generic velocity-threshold
-// fallback, which is near-zero for the slow arc a poltergeist throws with —
-// net effect: no damage on peer.
+// Without the fraction override a slow poltergeist arc deals near-zero damage.
 struct PeerPoltergeistCollisionCallback : public ICollisionHitCallback
 {
     CObject* m_initiator;
@@ -256,10 +229,7 @@ struct PeerPoltergeistCollisionCallback : public ICollisionHitCallback
     }
 };
 
-// Burer: attribution only — it never overrides hl, so damage itself already
-// flows through the generic velocity-threshold fallback on peer today. Without
-// this, a burer-thrown prop that lands on a peer deals damage but is not
-// attributed to the burer (wrong/no initiator).
+// Attribution only: the generic fallback already deals a burer throw's damage.
 struct PeerBurerCollisionCallback : public ICollisionHitCallback
 {
     CObject* m_initiator;
@@ -306,12 +276,8 @@ void xrr_handle_tele_grab(XrrReader& rd)
     XrrTeleGrabWire g;
     if (!g.read(rd)) return;
 
-    // No body-state writes here: the prop's motion (lift, hover, throw flight)
-    // is driven host-side and replicated via PHYS_STATE_BULK → push_kinematic_
-    // snapshot / apply_kinematic_interp.  Touching gravity / Enable / velocity
-    // would un-Disable the body and let peer-side ODE fight the kinematic
-    // playback, producing duplicated collision audio.
-
+    // No body-state writes, here or on release: waking the body lets peer ODE fight
+    // the PHYS_STATE_BULK playback.
     CPhysicsShellHolder* psh = resolve_psh(g.object);
     if (!psh) return;
 
@@ -350,17 +316,9 @@ void xrr_handle_tele_release(XrrReader& rd)
 
     if (!rd.good()) return;
 
-    // Body-state restore is unnecessary: under host-authoritative kinematic
-    // playback the body stays Disabled on peer regardless of grab state, and
-    // host simulates both the throw trajectory and the post-release fall on
-    // its real prop.  Peer plays the result back through apply_kinematic_interp.
-
     auto it = s_peer_grabs.find(object_id);
     if (it != s_peer_grabs.end())
     {
-        // Real throw (not a passive drop): attach the same collision-hit
-        // callback override the host attaches at its own fire site — see
-        // PeerPoltergeistCollisionCallback / PeerBurerCollisionCallback above.
         if (fire_mode == 1)
         {
             CObject* mon = Level().Objects.net_Find(it->second.monster_mirror_id);
@@ -388,7 +346,7 @@ void xrr_handle_tele_release(XrrReader& rd)
     }
 }
 
-// ── Lifecycle ─────────────────────────────────────────────────────────────
+// Lifecycle
 
 void xrr_tele_reset()
 {
@@ -403,7 +361,7 @@ void xrr_tele_cleanup_peer_effects()
     s_peer_grabs.clear();
 }
 
-// ── Join-time bulk ────────────────────────────────────────────────────────
+// Join-time bulk
 
 void xrr_send_join_tele_objects(HSteamNetConnection conn, u64 netid)
 {

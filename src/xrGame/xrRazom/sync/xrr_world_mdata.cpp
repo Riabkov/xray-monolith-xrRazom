@@ -2,11 +2,11 @@
 #include "pch_script.h"
 #include "xrr_world_mdata.h"
 #include "xrr_pstor_serialize.h"
-#include "xrr_peer_pstor.h"           // XRR_PEER_PSTOR_KEY_MAX / _TOTAL_MAX
+#include "xrr_peer_pstor.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_lua_call.h"
-#include "ai_space.h"                 // ai().script_engine().lua() for the touch entry
+#include "ai_space.h"
 #include "script_engine.h"
 #include <map>
 #include <algorithm>
@@ -16,8 +16,7 @@ namespace
 
 constexpr u32 REPORT_PERIOD_MS = 5000;
 
-// Must match MAX_DEPTH in xrr_world_mdata.script, or the peer decodes a table
-// the host truncated.
+// Must match MAX_DEPTH in xrr_world_mdata.script.
 constexpr int VALUE_DEPTH = 8;
 
 // s_cache holds the bytes peers were last sent — what the rotation diffs against.
@@ -31,7 +30,7 @@ std::map<xr_string, xr_vector<u8>> s_cache;
 // Absent ships as a delete, so a Lua error must not fold into it.
 enum class KeyRead { Value, Absent, Failed };
 
-// One manifest key's live value. Reads m_data directly — no save_state fire.
+// Reads m_data directly, without firing save_state.
 KeyRead encode_live_key(lua_State* L, const xr_string& key, xr_vector<u8>& out)
 {
     lua_getglobal(L, "xrr_world_mdata_live_key");
@@ -59,8 +58,7 @@ void frame_key(XrrWriter& w, const xr_string& key, const xr_vector<u8>* bytes)
     if (len) w.buf.insert(w.buf.end(), bytes->begin(), bytes->end());
 }
 
-// Read the manifest, then seed the cache from live values WITHOUT sending —
-// otherwise the first rotation broadcasts every key.
+// Seeds the cache without sending, or the first rotation would broadcast every key.
 void arm(lua_State* L)
 {
     s_keys.clear();
@@ -99,7 +97,6 @@ void arm(lua_State* L)
     Msg("[xrRazom][WorldMData] rotation armed: %u keys", static_cast<u32>(s_keys.size()));
 }
 
-// Lazy arm shared by both host entry points — whichever runs first pays it.
 bool ensure_armed(lua_State* L)
 {
     if (s_armed) return true;
@@ -116,9 +113,6 @@ bool over_cap(const xr_string& key, size_t len, pcstr context)
     return true;
 }
 
-// Encode one key and broadcast it if it differs from what peers already hold.
-// force skips that diff: arm() seeds the cache from live values, so a caller that
-// armed on this very call would otherwise announce a change into its own baseline.
 void push_if_changed(XrrNetManager* mgr, lua_State* L, const xr_string& key, pcstr context,
                      bool force = false)
 {
@@ -135,8 +129,8 @@ void push_if_changed(XrrNetManager* mgr, lua_State* L, const xr_string& key, pcs
 
     XrrWriter w;
     frame_key(w, key, live ? &bytes : nullptr);
-    // incl_joining: send_rpc_all drops a peer between HELLO and its CLIENT_READY.
-    // The receiver defers us to its first-update gate either way.
+    // send_rpc_all would skip a peer between HELLO and CLIENT_READY; the receiver
+    // holds the message until its first update either way.
     if (!mgr->send_rpc_all_incl_joining(XrrMsgType::WORLD_MDATA, w.buf))
         return;   // cache only what went out, so a failure retries
 
@@ -174,16 +168,14 @@ void xrr_world_mdata_touch(pcstr key)
     const bool was_armed = s_armed;
     if (!L || !ensure_armed(L)) return;
 
-    // The manifest bounds the channel: an unlisted key is a caller typo, not a
-    // key to start mirroring.
+    // An unlisted key is a caller typo, not a key to start mirroring.
     const xr_string k(key);
     if (std::find(s_keys.begin(), s_keys.end(), k) == s_keys.end())
     {
         Msg("![xrRazom][WorldMData] touch '%s': not on the manifest — ignored", key);
         return;
     }
-    // Arming here seeded the cache with the very value being announced, so the
-    // diff would come up clean and the rotation would inherit that silence.
+    // Arming just now seeded the cache with this very value: the diff would be clean.
     push_if_changed(mgr, L, k, "touch", !was_armed);
 }
 

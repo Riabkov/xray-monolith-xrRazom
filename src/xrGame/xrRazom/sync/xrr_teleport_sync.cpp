@@ -2,10 +2,10 @@
 #include "pch_script.h"
 #include "xrr_teleport_sync.h"
 #include "../net/xrr_net_manager.h"
-#include "../net/xrr_net_rpc.h"     // XrrMsgType
+#include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
-#include "../core/xrr_settings.h"    // g_xrr_teleport_radius
+#include "../core/xrr_settings.h"
 #include "Actor.h"
 #include "ai_space.h"
 #include "game_graph.h"
@@ -15,7 +15,6 @@
 static constexpr u32   TELEPORT_DEDUP_MS   = 1500;  // ignore repeat applies to ~same dest
 static constexpr float TELEPORT_DEDUP_DIST = 2.0f;  // metres
 
-// Dedup state: destination and time_global() of the last applied teleport.
 struct TeleportDedup
 {
     Fvector dest{};
@@ -28,8 +27,7 @@ void xrr_teleport_sync_reset()
     s_dedup = TeleportDedup{};
 }
 
-// ── Wire form ───────────────────────────────────────────────────────────────
-// Adjacent on purpose — read them as a diff.
+// Wire form — adjacent on purpose, read them as a diff.
 
 void XrrTeleportWire::write(XrrWriter& w) const
 {
@@ -61,7 +59,6 @@ void xrr_teleport_apply_filtered(const XrrTeleportWire& tp)
     CActor* actor = Actor();
     if (!actor) return;
 
-    // Same-level guard: dest gvid's level must match the local actor's level.
     const GameGraph::_GRAPH_ID n        = ai().game_graph().header().vertex_count();
     const u16                  my_gvid  = actor->ai_location().game_vertex_id();
     if (gvid >= n || my_gvid >= n) return;
@@ -69,12 +66,11 @@ void xrr_teleport_apply_filtered(const XrrTeleportWire& tp)
         ai().game_graph().vertex(my_gvid)->level_id())
         return;
 
-    // Radius guard (0 = whole level → always in range).
+    // radius 0 = the whole level.
     if (radius > 0.f && actor->Position().distance_to(origin) > radius)
         return;
 
-    // Dedup: absorb info-portion-driven re-fires of the same teleport so a
-    // player isn't yanked twice (host + own logic both reaching the effect).
+    // Absorbs info-portion re-fires: host and local logic can both reach the effect.
     const u32 now = Device.dwTimeGlobal;
     if (s_dedup.ms != 0 && (now - s_dedup.ms) < TELEPORT_DEDUP_MS &&
         s_dedup.dest.distance_to(dest) < TELEPORT_DEDUP_DIST)
@@ -96,11 +92,9 @@ void xrr_teleport_send_all(XrrNetManager* mgr, const Fvector& dest, float headin
                            bool has_dir, const Fvector& origin, u16 gvid)
 {
     if (!mgr->is_host()) return;
-    // Party-follow radius in metres (0 = whole level). Carried in the wire so
-    // behaviour follows the initiator's setting, not the recipient's.
     const XrrTeleportWire tp{ dest, heading, has_dir, origin, gvid,
                               float(g_xrr_teleport_radius) };
-    // Host sits at `origin` (its own pre-teleport pos) → applies to itself.
+    // origin is the host's own position, so the radius gate passes for itself.
     xrr_teleport_apply_filtered(tp);
     if (mgr->get_player_manager()->peers().empty()) return;
     XrrWriter w;
@@ -113,7 +107,7 @@ void xrr_teleport_send_all(XrrNetManager* mgr, const Fvector& dest, float headin
 void xrr_teleport_send_request(XrrNetManager* mgr, const Fvector& dest, float heading,
                                bool has_dir, const Fvector& origin, u16 gvid)
 {
-    if (mgr->is_host()) return;  // host path is xrr_teleport_send_all
+    if (mgr->is_host()) return;
     const XrrTeleportWire tp{ dest, heading, has_dir, origin, gvid,
                               float(g_xrr_teleport_radius) };
     XrrWriter w;
@@ -129,11 +123,9 @@ void xrr_teleport_handle_request(XrrNetManager* mgr, XrrReader& rd)
     XrrTeleportWire tp;
     if (!tp.read(rd)) return;
 
-    // Apply to host-self using the originator's radius (carried in the wire).
     xrr_teleport_apply_filtered(tp);
 
-    // Re-broadcast verbatim to all peers, incl. originator (it suppressed its
-    // local move and relies on this echo; dest dist 0 ≤ radius → it applies).
+    // The originator is included: it skipped its local move and waits for this echo.
     XrrWriter w;
     tp.write(w);
     mgr->send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);

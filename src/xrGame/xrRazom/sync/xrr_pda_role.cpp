@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "xrr_pda_sync.h"
 #include "xrr_pda_detail.h"
-#include "xrr_join_chunk.h"   // JoinBulkChunker
+#include "xrr_join_chunk.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "Level.h"
@@ -41,8 +41,6 @@ namespace
     u32 s_last_retry_tick_ms = 0;
     bool s_host_scanned = false;
 
-    // Role spots carry a host server id as u32; the peer-side answer is now
-    // "do we hold a mirror at that id" rather than a translation (wave 5).
     bool mirror_here(const XrrNetManager* mgr, u32 srv_id)
     {
         return srv_id <= 0xFFFFu && mgr->mirrors().is_mirror(static_cast<u16>(srv_id));
@@ -85,12 +83,8 @@ namespace
         if (tracked != s_tracked.end() && tracked->second.count(spot_type))
             return;
 
-        // The mirror wears the host's id (wave 5), so srv_id IS the local id.
-        // Still gated on the mirror existing, which is exactly the old
-        // behaviour: a role spot for an NPC the host has not put online waits
-        // rather than anchoring on this peer's own dormant copy of it.
-        // Whether it SHOULD anchor there is a separate question from this
-        // stage's deletion — see the wave doc, §5.5.
+        // srv_id is also the local id, but only a mirror counts: a spot for an NPC
+        // the host hasn't put online waits rather than anchor on the dormant copy.
         if (!mirror_here(mgr, srv_id))
         {
             if (!from_drain)
@@ -200,7 +194,7 @@ namespace
     }
 }
 
-// ── Public API (declared in xrr_pda_sync.h) ─────────────────────────────────
+// Public API
 
 bool is_role_spot(pcstr spot_type)
 {
@@ -212,10 +206,7 @@ bool is_role_spot(pcstr spot_type)
 
 bool role_spot_on_srv(u32 srv_id)
 {
-    // Peer-side: s_tracked holds only srv ids with at least one live role
-    // marker (apply_remove_local erases the entry once its last spot is gone),
-    // so mere presence answers "is a role marker on this commander". Empty on
-    // the host, which never populates s_tracked — returns false there.
+    // An id leaves s_tracked with its last marker. Always false on the host.
     return s_tracked.find(srv_id) != s_tracked.end();
 }
 
@@ -254,12 +245,12 @@ void append_role_to_join_bulk(JoinBulkChunker& c)
             c.next_entry();
             c.w.w_str(spot.c_str());
             c.w.w_u32(static_cast<u32>(id));
-            c.w.w_u8(0);  // hint — empty parts list; field kept uniform with sterrain entries
+            c.w.w_u8(0);  // empty hint: the entry shape is shared with sterrain
         }
     }
 }
 
-// ── Detail hooks (called by coordinator) ────────────────────────────────────
+// Detail hooks
 
 namespace detail
 {
@@ -294,8 +285,7 @@ namespace detail
 
     void role_peer_entity_died(u16 local_id)
     {
-        // s_tracked is keyed by the host server id, which IS this id since
-        // wave 5 — a miss means the dead entity carried no role marker.
+        // s_tracked's host server ids are local ids too.
         auto rt = s_tracked.find(local_id);
         if (rt == s_tracked.end()) return;
 

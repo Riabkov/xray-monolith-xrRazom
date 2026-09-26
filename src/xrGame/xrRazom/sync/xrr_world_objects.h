@@ -4,51 +4,31 @@
 struct XrrReader;
 class  CSE_Abstract;
 
-// Host-authoritative replication for non-item dynamic visuals — anything
-// CSE_PHSkeleton-derived that isn't a CSE_ALifeItem or CSE_ALifeCreatureAbstract
-// (debris from destroyable hulls, generic CSE_ALifeObjectPhysic props, lamps,
-// vehicles, ...). Parallel to the item-fact channel (sync/xrr_item_facts*);
-// shares the host_id↔local_id id resolver in xrr_mirror_map so physics sync /
-// telekinesis / artifact sync resolve non-item mirrors transparently.
+// Host-authoritative replication for non-item dynamic visuals: anything
+// CSE_PHSkeleton-derived that is neither an item nor a creature (destroyable-hull
+// debris, physic props, lamps, vehicles).
 
-// True when the alife entity is a non-item, non-creature, CSE_PHSkeleton-
-// derived independent dynamic visual.  Used by both the broadcast filter
-// and the join-time auth walk.
 bool xrr_is_world_object_se(CSE_Abstract* se);
 
-// Deployed sleep placeables (sleeping bag / tent) — owned end to end by the
-// stash channel; excluded from both this channel and the world seed.
+// Beds are the stash channel's; this channel and the world seed both exclude them.
 bool xrr_is_sleep_deployable_section(pcstr sec);
 
-// Host-side: called from xrr_on_object_net_spawn for non-item, non-monster
-// dynamic visuals.  Broadcasts WORLD_OBJECT_SPAWN if the SE matches our
-// filter; otherwise no-op.
+// Host: a seed fixture goes out as a seed delta, a world object as WORLD_OBJECT_SPAWN.
 void xrr_on_world_object_online(u16 object_id);
 
-// Host-side: called from xrServer::Process_event_destroy for non-items.
-// Broadcasts WORLD_OBJECT_REMOVE if the SE matches our filter.
 void xrr_on_world_object_destroy(u16 object_id);
 
-// Host-side: called from alife_switch_manager::remove_online for non-items.
-// Broadcasts WORLD_OBJECT_REMOVE if the SE matches our filter (host's offline
-// transition is authoritative for peer — peer releases its mirror).
+// Host: the host's copy going offline releases the peer's mirror too.
 void xrr_on_world_object_offline(u16 object_id);
 
-// Peer-side handlers (dispatched from xrr_rpc_alife.cpp).
 void xrr_handle_world_object_spawn (XrrReader& rd);
 void xrr_handle_world_object_remove(XrrReader& rd);
 
-// Per-frame tick — drains the deferred transform fixup queue.  Called from
-// XrrNetManager::run_frame_polls.
+// Every frame: applies the deferred spawn transforms.
 void xrr_world_objects_tick();
 
-// Peer-side: clear partial-receive accumulator state, clear suppress map.
-// Entity teardown is the engine's: session end kicks the peer to the menu and
-// net_Stop/Unload destroys these mirrors, so this only drops bookkeeping.
-// Called by XrrNetManager::reset_session_modules.
+// Bookkeeping only: session end kicks the peer to the menu, and net_Stop/Unload
+// destroys these mirrors.
 void xrr_world_objects_clear();
 
-// Peer-side: lightweight reset for level transitions, called by
-// XrrNetManager::clear_level_sync_state. Drops accumulator state only — there
-// is no separate mirror-id map to clear.
 void xrr_world_objects_reset_maps();

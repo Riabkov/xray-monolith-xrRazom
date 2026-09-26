@@ -1,23 +1,11 @@
 #pragma once
 #include "../net/xrr_net_rpc.h"
-#include "../core/xrr_buf.h"          // XrrWriter
-#include "../ai/xrr_ai_broadcast.h"   // XRR_BULK_CHUNK_BYTES
+#include "../core/xrr_buf.h"
+#include "../ai/xrr_ai_broadcast.h"
 #include <cstring>
 
-// Chunked emitter for join-bulk messages whose wire shape is
-// [count:u16][entries...] and whose receiver applies entries independently
-// per message. Each flushed chunk is a complete, self-contained message, so
-// no terminator chunk is needed (unlike world_objects, whose receiver
-// reconciles on an explicit count==0 terminator).
-//
-// Usage:
-//   JoinBulkChunker c(conn, XrrMsgType::JOIN_FOO);
-//   for (entry : entries) { c.next_entry(); write entry into c.w; }
-//   u32 total = c.finish();
-//
-// next_entry() flushes BEFORE the write when the buffer is near
-// XRR_BULK_CHUNK_BYTES, so a single oversized entry still ships (as one large
-// chunk) rather than overflowing a following one.
+// Splits a [count:u16][entries…] join bulk into self-contained messages. There is
+// no terminator chunk: the receiver must apply each message on its own.
 struct JoinBulkChunker
 {
     XrrWriter w;
@@ -28,7 +16,8 @@ struct JoinBulkChunker
         begin();
     }
 
-    // Call before serializing each entry into w.
+    // Call before writing each entry into w. Flushing before the write lets an
+    // oversized entry ship as one large chunk instead of overflowing the next.
     void next_entry()
     {
         if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 256)

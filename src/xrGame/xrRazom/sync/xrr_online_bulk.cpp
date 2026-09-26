@@ -2,7 +2,7 @@
 #include "pch_script.h"
 #include "xrr_online_bulk.h"
 #include "../net/xrr_net_manager.h"
-#include "xrr_pstor_serialize.h"  // pstor_patch_u16
+#include "xrr_pstor_serialize.h"
 #include "../ai/xrr_ai_flags.h"
 #include "../../xrEngine/xr_object.h"
 #include "CustomMonster.h"
@@ -19,27 +19,20 @@
 #include "Inventory.h"
 #include "Weapon.h"
 #include "InventoryOwner.h"
-#include "xrServer_Objects_ALife_Monsters.h"   // CSE_ALifeTraderAbstract — raw name key
+#include "xrServer_Objects_ALife_Monsters.h"
 
 float xrr_spawn_body_yaw(CObject* o)
 {
-    // Prefer the movement manager's heading over the XFORM: XFORM is stale between
-    // net_Spawn and the first UpdateCL rotate — a host save-load spawned mirrors at
-    // the save's stale angle, and anim-controlled ones stuck there. m_body.current.yaw
-    // is right from spawn (seeded o_torso), and for dormant NPCs no settle ever fixes.
+    // A monster's XFORM is stale until its first UpdateCL rotate; m_body.current.yaw
+    // is seeded from o_torso at spawn.
     if (auto* mon = smart_cast<CCustomMonster*>(o))
         return mon->movement().m_body.current.yaw;
-    // Actor / avatar / crow: XFORM heading (the actor's o_Angle is kept in
-    // sync with o_torso by the engine, so its spawn XFORM is already right).
+    // Actor / avatar / crow: o_Angle tracks o_torso, so the XFORM is right.
     float h, p, b;
     o->XFORM().getHPB(h, p, b);
-    return -h;   // getHPB heading = -rotateY angle (see header note)
+    return -h;   // getHPB heading = -rotateY angle
 }
 
-// Initial pose for a stalker mirror. The state stream corrects it, so accuracy
-// here only decides the first frames of rendering — but the receiver reads these
-// fields raw, and eBodyStateCrouch / eMentalStateDanger are both 0, so a wrong
-// answer is worse than no answer.
 static void derive_stalker_initial_state(CAI_Stalker* s, bool pose_observable,
                                          u8& body, u8& mental, u8& movement, u8& flags)
 {
@@ -50,18 +43,8 @@ static void derive_stalker_initial_state(CAI_Stalker* s, bool pose_observable,
         if (w->IsWorking())     flags |= FLAG_FIRING;
     }
 
-    // Two ways the movement manager is not the visual truth, and the receiver
-    // reads these fields raw — so where we cannot answer, we leave the neutral
-    // defaults and let the first ALIFE_NPC_STATE_BULK say it instead.
-    //
-    // Not observable: at the net_Spawn seam the manager still holds
-    // stalker_movement_params' ctor values — Stand / Stand / DANGER — so
-    // sampling there mirrors every fresh NPC in alarm posture.
-    //
-    // Script pose: same gate derive_flags_stalker applies in xrr_ai_broadcast.cpp.
-    // A campfire sit or scripted gesture overrides the visual but leaves
-    // body_state() at whatever the pose expects, often Crouch, and the peer
-    // cannot replay the script anim — it would render a bare crouch-idle squat.
+    // Keep the record's neutral defaults: an unobserved manager still holds its ctor
+    // Stand/Stand/DANGER, and under a script anim body_state() is not the visual.
     if (!pose_observable || s->bfScriptAnimation())
         return;
 
@@ -101,24 +84,19 @@ void xrr_fill_creature_record(PendingMirrorSpawn& e, CCustomMonster* mon, bool p
 
     if (CAI_Stalker* st = smart_cast<CAI_Stalker*>(mon))
     {
-        // Snapshot the host's *actual* drawn weapon: ActiveItem() is null when
-        // stowed (scripted idle/sit/talk), so the mirror must be weaponless too.
-        // A strapped rifle is still the active item and carries normally. The
-        // spawn-race null is covered by ALIFE_NPC_WEAPON_CHANGE's deferral (MirrorRegistry).
+        // Null while stowed (scripted idle/sit/talk): the mirror spawns weaponless too.
         if (PIItem item = st->inventory().ActiveItem())
             e.weap_sec = xrr_wire_str(item->object().cNameSect().c_str());
         e.weap_slot = static_cast<u8>(st->inventory().GetActiveSlot());
         e.visual    = xrr_wire_str(mon->cNameVisual().c_str());
-        // LIVE community, not the section profile — a story faction swap
-        // (agent-rescue join) must survive into the mirror.
+        // Live community, not the profile's: a story faction swap must reach the mirror.
         e.community = xrr_wire_str(*st->CharacterInfo().Community().id());
 
         if (const CALifeSimulator* alife = ai().get_alife())
         {
             CSE_Abstract* se = alife->objects().object(host_id, true);
-            // Raw name key (string ID / "first:lname" pair), NOT the translated
-            // m_character_name — the mirror-spawn apply TranslateName()s it, so
-            // each peer resolves the name in its own locale.
+            // The raw name key, not the translated name: each peer translates it
+            // in its own locale.
             if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
                 e.char_name = xrr_wire_str(trader->m_character_name_str.c_str());
         }
@@ -128,8 +106,6 @@ void xrr_fill_creature_record(PendingMirrorSpawn& e, CCustomMonster* mon, bool p
     }
     else if (auto* bm = smart_cast<CBaseMonster*>(mon))
     {
-        // Not gated on pose_observable: "not attacking, fully visible" is the
-        // right answer for a monster that has only just spawned.
         derive_monster_initial_flags(bm, e.flags);
     }
 }
@@ -137,8 +113,8 @@ void xrr_fill_creature_record(PendingMirrorSpawn& e, CCustomMonster* mon, bool p
 void OnlineBulkAccumulator::begin(u64 target_netid)
 {
     m_writer = XrrWriter{};
-    m_writer.w_u16(0);                         // count placeholder — patched in flush
-    m_writer.w_u64(m_mgr.get_my_snetid());     // host identity — read by peer to key player dummy
+    m_writer.w_u16(0);                         // count, patched on send
+    m_writer.w_u64(m_mgr.get_my_snetid());     // keys the host's player dummy on the peer
     m_target_netid = target_netid;
     m_count        = 0;
 }
@@ -148,22 +124,20 @@ void OnlineBulkAccumulator::add_entity(const PendingMirrorSpawn& e)
     e.write(m_writer);
     ++m_count;
 
-    // Mid-accumulation flush when chunk threshold reached
     if (m_count >= CHUNK_ENTITIES)
     {
         pstor_patch_u16(m_writer.buf, 0, m_count);
         m_mgr.send_rpc_to(m_target_netid, XrrMsgType::ALIFE_ONLINE_BULK, m_writer.buf);
         Msg("[xrRazom] AlifeOnlineBulk mid-flush: %u entities → peer %llu", m_count, m_target_netid);
         m_writer = XrrWriter{};
-        m_writer.w_u16(0);                         // count placeholder for next chunk
-        m_writer.w_u64(m_mgr.get_my_snetid());     // host identity repeated for each chunk
+        m_writer.w_u16(0);
+        m_writer.w_u64(m_mgr.get_my_snetid());
         m_count = 0;
     }
 }
 
 void OnlineBulkAccumulator::flush()
 {
-    // Guard: mid-accumulation flush may have already drained the last chunk
     if (m_count == 0) return;
 
     pstor_patch_u16(m_writer.buf, 0, m_count);

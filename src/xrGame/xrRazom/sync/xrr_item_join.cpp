@@ -3,9 +3,9 @@
 #include "xrr_item_join.h"
 #include "xrr_item_facts_host.h"
 #include "xrr_item_facts_peer.h"
-#include "xrr_container_sync.h"  // xrr_defer_item_props
-#include "xrr_join_chunk.h"      // JoinBulkChunker (JOIN_WORLD_ITEMS chunking)
-#include "xrr_possession.h"      // xrr_section_is_anim_prop
+#include "xrr_container_sync.h"
+#include "xrr_join_chunk.h"
+#include "xrr_possession.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "Level.h"
@@ -14,7 +14,6 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Items.h"
 
-// The three senders run from the host's join flow; one gate.
 static const CALifeSimulator* host_alife()
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -22,12 +21,7 @@ static const CALifeSimulator* host_alife()
     return ai().get_alife();
 }
 
-// ── Join bulk: world items ──────────────────────────────────────────────────
-// The ADDITIVE half of the world channel: links or spawns, never releases —
-// destructive ground reconciliation is class-split across STATIC_LIVE_SET /
-// JOIN_EXPLOSIVES_AUTH / ITEM_REMOVE. With no surplus sweep to run, every chunk
-// is a complete statement, hence no FINAL flag and no terminator.
-// Wire: one XrrItemSnapshot + XrrItemPlacement per entry.
+// Additive only: the peer links or spawns each entry and never releases a surplus.
 void xrr_send_join_world_items(HSteamNetConnection conn, u64 netid)
 {
     const CALifeSimulator* alife = host_alife();
@@ -41,13 +35,10 @@ void xrr_send_join_world_items(HSteamNetConnection conn, u64 netid)
     {
         CSE_ALifeDynamicObject* obj = kv.second;
         if (!obj || !obj->m_bOnline) continue;
-        // The channel's own membership predicate, not an open-coded class test: a
-        // level-static explosive barrel is a genuine CSE_ALifeItem the peer owns.
         if (!xrr_item_rides_world_channel(obj)) continue;
 
-        // A use-animation prop standing in the world is a leftover from an old
-        // save, and items_anm_dummy has no cform — shipping one hands every peer a
-        // crash inherited from the host's save.
+        // A use-animation prop on the ground is an old-save leftover; items_anm_dummy
+        // has no cform and would crash the peer.
         if (xrr_section_is_anim_prop(obj->s_name.c_str())) continue;
 
         c.next_entry();
@@ -77,15 +68,6 @@ void xrr_send_join_world_items(HSteamNetConnection conn, u64 netid)
         total, c.chunks(), netid);
 }
 
-// ── Join bulk: player inventories ───────────────────────────────────────────
-// Vanilla MP's model: every client gets every other player's full inventory, one
-// ITEM_SPAWN(parent = the player's id) per held item. Real entities at shared
-// ids, which is what lets a gift or a drop re-parent an entity everyone owns.
-
-// One ITEM_SPAWN per held item of `player_id`, via the same writer the runtime
-// emitters use. Its placement carries the ITEM's own CSE position, not the
-// player's — unread by the receiver for a parented fact either way.
-// device_torch is skipped: the mirror torch registry seats its own peer-local one.
 static u32 send_player_item_facts(HSteamNetConnection conn, const CALifeSimulator* alife,
                                   u16 player_id)
 {
@@ -99,6 +81,7 @@ static u32 send_player_item_facts(HSteamNetConnection conn, const CALifeSimulato
     {
         CSE_Abstract* cse = alife->objects().object(child_id, true);
         if (!cse || !smart_cast<CSE_ALifeItem*>(cse)) continue;
+        // The mirror torch registry seats the peer's own local torch.
         if (xr_strcmp(cse->s_name.c_str(), "device_torch") == 0) continue;
 
         XrrWriter w;
@@ -109,8 +92,6 @@ static u32 send_player_item_facts(HSteamNetConnection conn, const CALifeSimulato
     return n;
 }
 
-// Join: every player's held items to the joining peer — the host actor plus every
-// avatar EXCEPT the joiner's own, which is just its own inventory reflected back.
 void xrr_send_join_player_items(HSteamNetConnection conn, u64 joiner_netid)
 {
     const CALifeSimulator* alife = host_alife();
@@ -134,14 +115,8 @@ void xrr_send_join_player_items(HSteamNetConnection conn, u64 joiner_netid)
         total, static_cast<u32>(players.size()), joiner_netid);
 }
 
-// No post-join re-broadcast: every gear entity announces itself once through a
-// creation seam. The JOIN dump above covers only what predates the peer's join.
-
-// ── Join bulk apply: world items ────────────────────────────────────────────
-
-// A join item's add_online is postponed past precache and drained a few per frame,
-// while xrr_defer_item_props measures its deadline from the queue call, mid-load.
-// The 2 s default would expire on EVERY entry, silently, before its object existed.
+// Join items go online after precache, a few per frame, but the props deadline runs
+// from the queue call mid-load: the 2 s default would expire every entry.
 static constexpr u32 JOIN_ITEM_PROPS_DEADLINE_MS = 120000;
 
 void xrr_handle_join_world_items(XrrReader& rd)
@@ -152,8 +127,7 @@ void xrr_handle_join_world_items(XrrReader& rd)
     for (u16 i = 0; i < count; ++i)
     {
         XrrItemSnapshot snap;
-        // A short read costs alignment for every entry behind it, so abandon this
-        // chunk; the rest of the bulk is self-contained and applies anyway.
+        // A short read misaligns every later entry; only this chunk is abandoned.
         if (!snap.read(rd)) break;
         XrrItemPlacement pl;
         pl.read(rd);
@@ -163,9 +137,6 @@ void xrr_handle_join_world_items(XrrReader& rd)
         if (local_id == u16(-1)) { ++failed; continue; }
         ++placed;
 
-        // The post-online half: remaining_uses, the live GL magazine, the client
-        // upgrade install + InitAddons, and the se_object blob onto the CSE
-        // (which exists already — only its onlining is deferred).
         xrr_defer_item_props(local_id, snap, u16(-1), JOIN_ITEM_PROPS_DEADLINE_MS);
 
         if ((snap.remaining_uses > 0 || snap.gl_grenades > 0) && diag_lines < 8)
@@ -182,15 +153,8 @@ void xrr_handle_join_world_items(XrrReader& rd)
         count, placed, failed);
 }
 
-// ── Explosive-prop authoritative reconciliation ─────────────────────────────
-// Sent at every join + level transition: the host snapshots every independent
-// CSE_ALifeItemExplosive, the peer releases any local one not in it. Explosives
-// are the class this exists for — the only CSE_ALifeItem subclass vanilla places
-// loose in all.spawn (see xrr_item_rides_world_channel), so the only class where
-// both sides load identical copies that can drift when the host removes one
-// out-of-band. The set means "what the host has right now" — a runtime-planted
-// mine gets no carve-out on either side.
-
+// all.spawn places explosives loose, so both sides load their own copies; the peer
+// releases any not in this full host set, runtime-planted mines included.
 void xrr_send_join_explosives_auth(HSteamNetConnection conn, u64 netid)
 {
     const CALifeSimulator* alife = host_alife();
@@ -231,9 +195,7 @@ void xrr_handle_join_explosives_auth(XrrReader& rd)
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
 
-    // Collect IDs to release in a separate pass — xrr_release_ground_item_copy
-    // dispatches GE_DESTROY / alife->release(), either of which mutates the alife
-    // object table we're iterating.
+    // Released after the walk: a release mutates the object table.
     xr_vector<u16> to_release;
     const auto& objects = alife->objects().objects();
     for (const auto& kv : objects)
@@ -242,8 +204,6 @@ void xrr_handle_join_explosives_auth(XrrReader& rd)
         if (!se || se->ID_Parent != u16(-1)) continue;
         if (!smart_cast<CSE_ALifeItemExplosive*>(se)) continue;
         const u16 id = static_cast<u16>(se->ID);
-        // Ids are shared, so a mirror the host still has is already in host_set;
-        // no separate mirror-skip is needed.
         if (host_set.count(id)) continue;
         to_release.push_back(id);
     }

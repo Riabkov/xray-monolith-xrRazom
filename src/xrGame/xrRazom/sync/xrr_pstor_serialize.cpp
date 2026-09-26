@@ -2,11 +2,11 @@
 #include "pch_script.h"
 #include "xrr_pstor_serialize.h"
 #include "xrr_pstor_types.h"
-#include "../core/xrr_lua_call.h"   // xrr_lua_pcall (pstor_apply_actor_var)
+#include "../core/xrr_lua_call.h"
 #include "../player/xrr_player_manager.h"
 #include <cstring>
 
-// ── Writer-side utilities ─────────────────────────────────────────────────────
+// Writer-side utilities
 
 void pstor_patch_u16(xr_vector<u8>& buf, size_t offset, u16 value)
 {
@@ -22,14 +22,10 @@ void pstor_write_lua_str(XrrWriter& w, const char* s, size_t len)
     w.buf.insert(w.buf.end(), b, b + n);
 }
 
-// ── Writer: Lua → wire ────────────────────────────────────────────────────────
+// Writer: Lua → wire
 
-// NPC-pstor filter for the dialog-lock-grant snapshot (xrr_rpc_npc_trade.cpp).
-// The actor-pstor join path no longer calls this — actor keys classify through
-// the ESSENTIALS ownership allowlist (xrr_pstor_essentials.h) instead.
 bool pstor_strip_key(const char* k, size_t n)
 {
-    // Machine-local xrRazom namespace: never crosses the wire.
     if (n >= 10 && std::memcmp(k, "xrr_local_", 10) == 0) return true;
 
     // Own-machine-derived vanilla keys with no meaning on the receiving side.
@@ -52,7 +48,6 @@ bool pstor_strip_key(const char* k, size_t n)
     return false;
 }
 
-// Defined down in the CTime section: the shared walk needs value_is_ctime.
 static void write_table(XrrWriter& w, lua_State* L, int idx, int depth_left, bool ctime_aware);
 
 void pstor_write_value(XrrWriter& w, lua_State* L, int idx, int depth_left)
@@ -92,23 +87,18 @@ void pstor_write_value(XrrWriter& w, lua_State* L, int idx, int depth_left)
     }
 }
 
-// ── Writer: the m_data variant (CTime-aware) ─────────────────────────────────
+// Writer: the m_data variant (CTime-aware)
 
 static const char MDATA_CTIME_TAG[] = "__xrr_ctime";
 
-// luabind gives every C++-bound class instance the SAME metatable (class_rep's
-// m_instance_metatable is the registry's shared cpp_instance table), so a
-// metatable compare passes any engine userdata. The class the instance carries
-// is the identity; "CTime" is the name level_script.cpp binds xrTime under, and
-// the class utils_data.CTime_to_table is written for.
+// luabind gives every bound class one shared instance metatable; the class name
+// is the identity.
 static bool value_is_ctime(lua_State* L, int idx)
 {
     luabind::detail::object_rep* rep = luabind::detail::is_class_object(L, idx);
     return rep && rep->crep() && std::strcmp(rep->crep()->name(), "CTime") == 0;
 }
 
-// The userdata drop sits in this loop, not in the value switch, so a CTime has
-// to be let through HERE as well to reach the tag writer.
 static void write_table(XrrWriter& w, lua_State* L, int idx, int depth_left, bool ctime_aware)
 {
     w.w_u8(PSTOR_TABLE);
@@ -135,8 +125,7 @@ static void write_table(XrrWriter& w, lua_State* L, int idx, int depth_left, boo
     pstor_patch_u16(w.buf, count_offset, count);
 }
 
-// Lua does the component split: CTime's seven fields are reachable through
-// ct:get() alone, and the codec has no luabind cast to reach it from here.
+// CTime's fields are reachable only through ct:get(), so Lua does the split.
 static void write_ctime_tag(XrrWriter& w, lua_State* L, int idx, int depth_left)
 {
     lua_getglobal(L, "utils_data");
@@ -175,7 +164,7 @@ void pstor_write_mdata_value(XrrWriter& w, lua_State* L, int idx, int depth_left
     write_table(w, L, idx, depth_left, true);
 }
 
-// ── Reader: wire → Lua ────────────────────────────────────────────────────────
+// Reader: wire → Lua
 
 bool pstor_skip_value(XrrReader& rd)
 {
@@ -280,7 +269,7 @@ void pstor_read_value(XrrReader& rd, lua_State* L)
     }
 }
 
-// ── Reader: wire → shape ──────────────────────────────────────────────────────
+// Reader: wire → shape
 
 static void shape_put_u16(xr_vector<u8>& out, u16 v)
 {
@@ -288,14 +277,11 @@ static void shape_put_u16(xr_vector<u8>& out, u16 v)
     out.push_back(u8(v >> 8));
 }
 
-// Above every depth pstor_write_value can emit (6 for an se_object value, 9 for
-// the m_data rider): a bound, not a tight one. Three input bytes of table header
-// per level is what an unbounded walk costs on a blob this side did not write.
+// A loose bound above any depth our writers emit: a stream this side did not
+// write must not recurse unbounded.
 static constexpr int PSTOR_SHAPE_MAX_DEPTH = 16;
 
-// is_key mirrors pstor_write_value's own table loop: it writes a full value for
-// the key too, restricted to string/number by its filter. depth_left is spent
-// the same way that writer spends it — a level per table, keys at the parent's.
+// Spends depth_left as the writer does: a level per table, keys at the parent's.
 static bool copy_value_shape(XrrReader& rd, xr_vector<u8>& out, bool is_key, int depth_left)
 {
     const u8 tag = rd.r_u8();

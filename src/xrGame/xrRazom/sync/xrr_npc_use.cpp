@@ -3,27 +3,16 @@
 #include "xrr_npc_use.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
-#include "../core/xrr_buf.h"              // XrrWriter / XrrReader
-#include "../core/xrr_engine_bridge.h"    // xrr_relay_mirror_npc_use declaration
+#include "../core/xrr_buf.h"
+#include "../core/xrr_engine_bridge.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "GameObject.h"
 #include "entity_alive.h"
 
-// ── Peer use of a live mirrored monster (the tushkano/rat kick) ──────────────
-//
-// bind_monster registers the kick from the binder's per-tick update, and a
-// mirror's binder never ticks (CGameObject::shedule_Update skips mirrors), so on
-// a peer the whole use chain lands on an empty callback. The relay moves the USE,
-// not its effect: the host runs whatever callback its own binder installed —
-// vanilla's use_kick or a mod's replacement — with the peer's proxy as who_use,
-// and the resulting hit is an ordinary host-side hit whose flight streams back on
-// ALIFE_NPC_STATE_BULK. Relaying the resulting hit instead would make xrRazom a
-// second source of truth for which clsids are kickable and with what force.
-//
-// Wire layout (peer → host, reliable):
-//   u64  sender_netid   — peer's own netid (resolves to the proxy via dummies())
-//   u16  target_id      — the monster's id (shared id space)
+// Peer use of a live mirrored monster (the tushkano/rat kick). A mirror's binder
+// never ticks, so the peer has no use callback; the host runs its own with the
+// proxy as who_use, which keeps the kick's force to one source of truth.
 
 bool xrr_relay_mirror_npc_use(CGameObject* target)
 {
@@ -34,8 +23,7 @@ bool xrr_relay_mirror_npc_use(CGameObject* target)
     const u16 tid = static_cast<u16>(target->ID());
     if (!mgr->mirrors().is_mirror(tid)) return false;
 
-    // Dead mirrors stay with MUTANT_LOOT — its binder callback is the other
-    // use_object branch and is_mirror has already gone false for a corpse.
+    // A corpse's use belongs to MUTANT_LOOT.
     CEntityAlive* alive = smart_cast<CEntityAlive*>(target);
     if (!alive || !alive->g_Alive()) return false;
 
@@ -52,10 +40,9 @@ bool xrr_relay_mirror_npc_use(CGameObject* target)
     return true;                                       // caller skips the local use()
 }
 
-// Host: run the target's use-object callback with the relaying peer's proxy as
-// who_use. CGameObject::use, never the Lua-bound CScriptGameObject::Use — the
-// latter's actor-only tail would StartCarBody a CInventoryOwner target, and the
-// proxy is CActor-derived.
+// CGameObject::use, never the Lua-bound CScriptGameObject::Use — the latter's
+// actor-only tail would StartCarBody a CInventoryOwner target, and the proxy
+// is CActor-derived.
 void xrr_handle_peer_npc_use(XrrReader& rd)
 {
     const u64 sender    = rd.r_u64();

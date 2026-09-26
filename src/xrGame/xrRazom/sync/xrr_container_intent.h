@@ -9,9 +9,7 @@ struct lua_State;
 enum   XrrIntentContKind : u8;
 
 // ITEM_INTENT's container ops: the peer routes and sends them (TAKE batched per
-// frame), the host resolves each by id and applies it. Container snapshots are
-// xrr_container_sync's. The engine seams (xrr_suppress_if_container,
-// xrr_notify_container_move, xrr_route_*) are declared in xrr_engine_bridge.h only.
+// frame), the host resolves each by id and applies it.
 
 // True while item_id carries a suppression mark (2 s).
 bool xrr_is_container_transfer(u16 item_id);
@@ -19,9 +17,9 @@ bool xrr_is_container_transfer(u16 item_id);
 // Both sides, every frame.
 void xrr_tick_container_suppression();
 
-// ── Routing ─────────────────────────────────────────────────────────────────
-// Why an id resolve failed. Contended earns no corrective (the winner's fact
-// already reached the loser); the others are divergence: corrective + loud log.
+// Routing
+// Contended earns no corrective (the winner's fact already reached the loser);
+// the others are divergence: corrective + loud log.
 enum class XrrItemResolve : u8
 {
     Resolved,
@@ -40,8 +38,7 @@ u16 xrr_held_item_by_id(u16 cont_id, u16 item_id, const char* section,
 // Peer, every frame: sends the queued TAKEs, one message per container.
 void xrr_tick_intent_takes();
 
-// Host: moves each resolved id into the taker's avatar, whose only confirmation
-// is the resulting ITEM_MOVE. A resolve failure refuses; nothing is destroyed.
+// Host: a resolve failure refuses; nothing is destroyed.
 void xrr_apply_container_take(XrrIntentContKind kind, u16 local_cont_id,
                               const xr_vector<std::pair<u16, xr_string>>& items,
                               u16 taker_avatar_id, u32 sender_conn);
@@ -53,35 +50,33 @@ void xrr_apply_container_put(XrrIntentContKind kind, u16 local_cont_id,
                              u16 taker_avatar_id = u16(-1),
                              u32 sender_conn = 0);
 
-// ── Container addon detach (ITEM_INTENT DETACH_ADDON) ───────────────────────
+// Container addon detach (ITEM_INTENT DETACH_ADDON)
 // Not local on a peer: the addon and swap-clone spawns need the alife it lacks.
 
 // Peer → host. typ: 0=scope, 1=sil, 2=gl.
 void xrr_send_container_detach_addon(u16 cont_local_id, u16 wpn_local_id, u8 typ);
 
-// Host: runs vanilla's detach through _G.xrr_host_on_container_detach; the result
-// goes out as facts. A resolve failure follows the XrrItemResolve split.
+// Host: runs vanilla's detach through _G.xrr_host_on_container_detach.
 void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
                                      XrrIntentContKind kind, u16 cont_id,
                                      u8 typ, const XrrItemSnapshot& snap);
 
-// ── Container-held field report (ITEM_INTENT CONTAINER_MUTATE) ──────────────
+// Container-held field report (ITEM_INTENT CONTAINER_MUTATE)
 // Peer → host: report fields the peer already wrote on a box/corpse item. Does
 // nothing for a live NPC's item — that inventory is the snapshot channel's.
 void xrr_send_container_mutate(u16 cont_id, u16 item_id, u16 mask);
 
-// ── Container weapon unload (ITEM_INTENT UNLOAD) ────────────────────────────
+// Container weapon unload (ITEM_INTENT UNLOAD)
 // Not local on a peer: CWeapon::SpawnAmmo would spawn rounds the host never has.
 
 // Peer → host. Nothing changes locally until the result arrives as facts.
 void xrr_send_container_unload(u16 cont_local_id, u16 wpn_local_id);
 
-// Host: unloads into the container (or, kind GROUND, discards) and states the
-// result. A resolve failure follows the XrrItemResolve split.
+// Host: unloads into the container; kind GROUND discards the rounds.
 void xrr_host_container_unload(HSteamNetConnection sender, XrrIntentContKind kind,
                                u16 cont_id, const XrrItemSnapshot& snap);
 
-// ── Container-item disassembly (ITEM_INTENT DISASSEMBLE) ────────────────────
+// Container-item disassembly (ITEM_INTENT DISASSEMBLE)
 // Not local on a peer: the parts spawns need the alife it lacks.
 
 // Peer → host. tool_section names the tool to find in the sender's avatar. The
@@ -91,7 +86,6 @@ void xrr_send_container_disassemble(u16 cont_local_id, u16 item_local_id,
 
 // Host: runs vanilla's per-class disassembly through
 // _G.xrr_host_on_container_disassemble; the parts go into the container.
-// A resolve failure follows the XrrItemResolve split.
 void xrr_host_container_disassemble(lua_State* L, HSteamNetConnection sender,
                                     XrrIntentContKind kind, u16 cont_id, u16 item_id,
                                     pcstr section, pcstr tool_section,

@@ -2,7 +2,7 @@
 #include "xrr_pda_sync.h"
 #include "xrr_pda_detail.h"
 #include "xrr_news_i18n.h"
-#include "xrr_join_chunk.h"   // JoinBulkChunker
+#include "xrr_join_chunk.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
@@ -29,13 +29,8 @@ namespace
         "primary_object",  "fast_travel",
     };
 
-    // spot_type → hint parts (xrr_news_i18n). The hint the host passed to
-    // map_add_object_spot is decompiled at capture time — synchronously with
-    // its composition, so the translation journal still holds the pieces
-    // (fast_travel: translate(level).." "..translate(name); warfare circles:
-    // get_*_info() — those get peer-rebuilt again by OnWarfareSpotApplied
-    // anyway). Captured at add time; live map_change_spot_hint updates are
-    // not seamed yet.
+    // Hints are decompiled at spot add, the only moment their pieces are known;
+    // later map_change_spot_hint updates are not synced.
     std::unordered_map<u16, std::unordered_map<std::string, xr_vector<XrrNewsPart>>> s_host_known;
 
     bool host_remember(u16 id, pcstr spot, pcstr hint, xr_vector<XrrNewsPart>& parts_out)
@@ -69,10 +64,8 @@ namespace
         if (ml && hint && *hint)
             ml->SetHint(hint);
 
-        // Warfare base circles: the host hint is composed host-locale text.
-        // Let peer Lua rebuild it from local data (smart name / props / the
-        // faction encoded in the spot type) in the peer's own language. The
-        // host hint set above stays as the fallback if Lua doesn't rebuild.
+        // Warfare circles: peer Lua rebuilds the host-locale hint in the peer's
+        // language; the host hint set above is the fallback.
         if (ml && std::strncmp(spot_type, "circle_", 7) == 0)
         {
             XrrNetManager* mgr = XrrNetManager::get();
@@ -96,7 +89,7 @@ namespace
     }
 }
 
-// ── Public API (declared in xrr_pda_sync.h) ─────────────────────────────────
+// Public API
 
 bool is_sterrain_spot(pcstr spot_type)
 {
@@ -144,7 +137,7 @@ void append_sterrain_to_join_bulk(JoinBulkChunker& c)
     }
 }
 
-// ── Detail hooks (called by coordinator) ────────────────────────────────────
+// Detail hooks
 
 namespace detail
 {

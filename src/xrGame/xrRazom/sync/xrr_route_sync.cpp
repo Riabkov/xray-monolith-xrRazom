@@ -6,13 +6,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 
-// State (opened_routes flag + per-route discovery) lives entirely in Lua
-// (alife_storage_manager + mlr pstor), so this module is a thin transport: a Lua
-// collector feeds the join bulk and Lua callbacks apply incoming routes through
-// the vanilla txr_routes path.  Loop-freedom is structural — the Lua apply
-// callbacks call the SAVED original open_route, never the wrapped one, so an
-// applied route never re-enters the outbound wrapper.  Host fan-out for peer-
-// originated routes is done explicitly below (send_opened with sender).
+// Thin transport: route state (opened_routes flag, per-route mlr pstor) lives in Lua.
 
 namespace XrrRouteSync
 {
@@ -107,8 +101,7 @@ void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
     const u16 count = rd.r_u16();
     if (count == 0) return;
 
-    // Collect pairs up front so we can re-broadcast on host after applying.
-    // XrrStrView points into the inbound packet buffer — valid for this frame.
+    // XrrStrView points into the inbound packet: valid for this frame only.
     struct Pair { XrrStrView a, b; };
     xr_vector<Pair> pairs;
     pairs.reserve(count);
@@ -125,8 +118,6 @@ void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
             Msg("![xrRazom] OnRouteOpened: Lua call failed (handler missing?)");
     }
 
-    // Host fan-out: re-broadcast each pair to every peer except the originator.
-    // Peer side has no fan-out (only one connection — host).
     if (mgr && mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
     {
         for (const auto& pr : pairs)

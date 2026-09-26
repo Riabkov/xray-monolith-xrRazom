@@ -1,19 +1,19 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_container_intent.h"
-#include "xrr_container_sync.h"     // refresh slot, deferred box/corpse sends, deferred item props
-#include "../net/xrr_item_intent_send.h"   // TAKE_GROUND on a picked-up world item
+#include "xrr_container_sync.h"
+#include "../net/xrr_item_intent_send.h"
 #include "xrr_entity_release.h"
 #include "xrr_item_snapshot.h"
-#include "xrr_item_facts.h"         // xrr_container_kind
-#include "xrr_possession.h"         // transfer / promote / contention telemetry
-#include "xrr_trade_sync.h"         // live-NPC take = trade buy
-#include "xrr_item_facts_host.h"    // ITEM_STATE emit + container-arrival fact
+#include "xrr_item_facts.h"
+#include "xrr_possession.h"
+#include "xrr_trade_sync.h"
+#include "xrr_item_facts_host.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
-#include "../core/xrr_engine_bridge.h"  // xrr_on_weapon_magazine_unloaded
+#include "../core/xrr_engine_bridge.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Inventory_item.h"
@@ -24,10 +24,10 @@
 #include "ai_object_location.h"
 #include "xrServer_Objects_ALife_Items.h"
 
-// ── Suppression map ─────────────────────────────────────────────────────────
+// Suppression map
 // The 2 s window also covers a follow-up auto-destruction (item_money → balance).
 
-static xr_map<u16, u32> s_suppressed_items;  // item_id → timestamp
+static xr_map<u16, u32> s_suppressed_items;
 
 void xrr_suppress_if_container(u16 from_id, u16 to_id, u16 item_id)
 {
@@ -71,7 +71,7 @@ void xrr_tick_container_suppression()
     }
 }
 
-// ── Peer PUT intent ─────────────────────────────────────────────────────────
+// Peer PUT intent
 
 void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
 {
@@ -95,10 +95,10 @@ void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
     u32 container_id  = 0;
     u8  action        = 0;   // 0 = TAKE, 1 = PUT
 
-    if      (from_kind == XRR_CONT_BOX)    { kind = XRR_CONT_BOX;    container_id = from_id; action = 0; }  // TAKE from box
-    else if (to_kind   == XRR_CONT_BOX)    { kind = XRR_CONT_BOX;    container_id = to_id;   action = 1; }  // PUT into box
-    else if (from_kind == XRR_CONT_CORPSE) { kind = XRR_CONT_CORPSE; container_id = from_id; action = 0; }  // TAKE from corpse
-    else if (to_kind   == XRR_CONT_CORPSE) { kind = XRR_CONT_CORPSE; container_id = to_id;   action = 1; }  // PUT into corpse
+    if      (from_kind == XRR_CONT_BOX)    { kind = XRR_CONT_BOX;    container_id = from_id; action = 0; }
+    else if (to_kind   == XRR_CONT_BOX)    { kind = XRR_CONT_BOX;    container_id = to_id;   action = 1; }
+    else if (from_kind == XRR_CONT_CORPSE) { kind = XRR_CONT_CORPSE; container_id = from_id; action = 0; }
+    else if (to_kind   == XRR_CONT_CORPSE) { kind = XRR_CONT_CORPSE; container_id = to_id;   action = 1; }
 
     if (kind == XRR_CONT_NONE)
         return;
@@ -121,8 +121,7 @@ void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
     mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-// ── Routing ─────────────────────────────────────────────────────────────────
-// On a peer, an action on a host-owned item is an intent; the answer is a fact.
+// Routing
 
 // A Take-All loops Action_Move over every item in one frame; batching makes it
 // one message per container.
@@ -198,7 +197,7 @@ bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
     CEntityAlive*    ea = smart_cast<CEntityAlive*>(from_obj);
     CInventoryOwner* io = smart_cast<CInventoryOwner*>(from_obj);
     const bool live_npc = (kind == XRR_CONT_NONE) && ea && io && ea->g_Alive();
-    if (kind == XRR_CONT_NONE && !live_npc) return false;   // not a host-owned source
+    if (kind == XRR_CONT_NONE && !live_npc) return false;
 
     // Multiclick on an item already on its way out: consume, send nothing.
     if (item_obj->getDestroy()) return true;
@@ -218,8 +217,7 @@ bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
 
     if (live_npc)
     {
-        // A trade buy and a companion loot are the same op. The mirror wears the
-        // host's id, so from_id needs no mapping.
+        // A companion loot is a trade buy; the mirror wears the host's id.
         xrr_send_trader_buy(from_id, XrrItemSnapshot::matcher_of(itm));
     }
     else
@@ -238,7 +236,6 @@ bool xrr_route_ground_pickup(u16 who_id, u16 what_id)
     if (xrr_verb_applying()) return false;   // the verb's ground→owner arm
     if (!g_pGameLevel) return false;
 
-    // A mirror's ground→owner move comes through the verb, exempt above.
     CObject* me = Level().CurrentEntity();
     if (!me || who_id != me->ID()) return false;
 
@@ -264,7 +261,7 @@ bool xrr_route_ground_pickup(u16 who_id, u16 what_id)
     return true;
 }
 
-// ── Host: container TAKE / PUT ──────────────────────────────────────────────
+// Host: container TAKE / PUT
 
 // By id alone, never falling back to a section match: an id the host cannot
 // honour means "not my entity".
@@ -280,7 +277,7 @@ u16 xrr_held_item_by_id(u16 cont_id, u16 item_id, const char* section,
     // Not the alife registry alone: the engine's NPC bolt is a lootable corpse
     // item with a server entity but no registry entry.
     CSE_Abstract* se = xrr_server_entity(item_id);
-    if (!se) return fail(XrrItemResolve::NoEntity);   // never had this id
+    if (!se) return fail(XrrItemResolve::NoEntity);
 
     // Section first, THEN parent: an unrelated entity wearing this id is an id
     // collision, not contention, and must not be counted as one.
@@ -293,7 +290,6 @@ u16 xrr_held_item_by_id(u16 cont_id, u16 item_id, const char* section,
 
     if (se->ID_Parent != cont_id)
     {
-        // Right item, wrong place: another intent moved it first.
         if (report_contention)
             xrr_note_possession_contended(channel, item_id, se->s_name.c_str(),
                                           cont_id, se->ID_Parent);
@@ -346,13 +342,12 @@ void xrr_apply_container_take(XrrIntentContKind kind, u16 local_cont_id,
         }
         if (cause == XrrItemResolve::Contended)
         {
-            ++contended;   // counted by xrr_held_item_by_id; no corrective
+            ++contended;
             continue;
         }
-        ++divergent;       // NoEntity / Collision / Dead — the sender's view is wrong
+        ++divergent;
     }
 
-    // One corrective per batch; contention earns none, the winner's fact landed.
     if (divergent && sender_conn)
     {
         Msg("![xrRazom][possess] container-take: %u divergent id(s) in cont %u — "
@@ -450,7 +445,7 @@ void xrr_apply_container_put(XrrIntentContKind kind, u16 local_cont_id,
     }
 }
 
-// ── Container addon detach (ITEM_INTENT DETACH_ADDON) ───────────────────────
+// Container addon detach (ITEM_INTENT DETACH_ADDON)
 
 void xrr_send_container_detach_addon(u16 cont_local_id, u16 wpn_local_id, u8 typ)
 {
@@ -487,7 +482,7 @@ void xrr_send_container_detach_addon(u16 cont_local_id, u16 wpn_local_id, u8 typ
     xrr_schedule_container_refresh(cont_local_id);
 }
 
-// ── Container-held field report (ITEM_INTENT CONTAINER_MUTATE) ──────────────
+// Container-held field report (ITEM_INTENT CONTAINER_MUTATE)
 
 void xrr_send_container_mutate(u16 cont_id, u16 item_id, u16 mask)
 {
@@ -531,7 +526,6 @@ void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
         return;
     }
 
-    // The peer mutated nothing, so contention needs no corrective; divergence does.
     XrrItemResolve cause = XrrItemResolve::Resolved;
     const u16 wpn_id = xrr_held_item_by_id(cont_id, snap.item_id, snap.section.c_str(),
                                            "container-detach",
@@ -573,7 +567,7 @@ void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
     xrr_schedule_container_refresh(cont_id);
 }
 
-// ── Container weapon unload (ITEM_INTENT UNLOAD) ────────────────────────────
+// Container weapon unload (ITEM_INTENT UNLOAD)
 
 void xrr_send_container_unload(u16 cont_local_id, u16 wpn_local_id)
 {
@@ -597,13 +591,13 @@ void xrr_send_container_unload(u16 cont_local_id, u16 wpn_local_id)
     if (wpn_obj->getDestroy())
         return;
     if (wm->GetAmmoElapsed() <= 0)
-        return;   // already empty — nothing to forward
+        return;
 
     XrrWriter w;
     w.w_u8(XRR_INTENT_UNLOAD);
     w.w_u8(kind);
     w.w_u32(cont_local_id);
-    XrrItemSnapshot::matcher_of(itm).write(w);   // pre-unload snapshot for matching
+    XrrItemSnapshot::matcher_of(itm).write(w);
     mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
 
     // No optimistic local unload; the ITEM_STATE answer refreshes the open panel.
@@ -716,7 +710,6 @@ void xrr_host_container_unload(HSteamNetConnection sender, XrrIntentContKind kin
         return;
     }
 
-    // The peer mutated nothing, so contention needs no corrective; divergence does.
     XrrItemResolve cause = XrrItemResolve::Resolved;
     const u16 wpn_id = xrr_held_item_by_id(cont_id, snap.item_id, snap.section.c_str(),
                                            "container-unload",
@@ -747,7 +740,7 @@ void xrr_host_container_unload(HSteamNetConnection sender, XrrIntentContKind kin
     xrr_schedule_container_refresh(cont_id);
 }
 
-// ── Container-item disassembly (ITEM_INTENT DISASSEMBLE) ────────────────────
+// Container-item disassembly (ITEM_INTENT DISASSEMBLE)
 
 void xrr_send_container_disassemble(u16 cont_local_id, u16 item_local_id,
                                     pcstr tool_section)
@@ -798,7 +791,6 @@ void xrr_host_container_disassemble(lua_State* L, HSteamNetConnection sender,
         return;
     }
 
-    // The peer spent only its own tool use, so contention needs no corrective.
     XrrItemResolve cause = XrrItemResolve::Resolved;
     const u16 obj_id = xrr_held_item_by_id(cont_id, item_id, section,
                                            "container-disassemble",
@@ -835,7 +827,7 @@ void xrr_host_container_disassemble(lua_State* L, HSteamNetConnection sender,
     xrr_schedule_container_refresh(cont_id, 1000);
 }
 
-// ── Host-side container ARRIVAL hooks ───────────────────────────────────────
+// Host-side container ARRIVAL hooks
 
 void xrr_on_box_item_added(u16 box_id, u16 item_id)
 {
@@ -848,8 +840,7 @@ void xrr_on_box_item_added(u16 box_id, u16 item_id)
     xrr_on_container_item_arrived(box_id, item_id);
 }
 
-// From CAI_Stalker::OnEvent GE_OWNERSHIP_TAKE. Corpses only: a live stalker's
-// inventory is CONTAINER_SNAPSHOT(kind=Npc)'s.
+// Corpses only: a live stalker's inventory is CONTAINER_SNAPSHOT(kind=Npc)'s.
 void xrr_on_npc_item_added(u16 npc_id, u16 item_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -857,9 +848,9 @@ void xrr_on_npc_item_added(u16 npc_id, u16 item_id)
     if (!g_pGameLevel) return;
 
     CObject* owner = Level().Objects.net_Find(npc_id);
-    if (!owner || xrr_container_kind(owner) != XRR_CONT_CORPSE) return;   // corpses only
+    if (!owner || xrr_container_kind(owner) != XRR_CONT_CORPSE) return;
 
-    if (xrr_is_container_transfer(item_id)) return;         // same guard as the box
+    if (xrr_is_container_transfer(item_id)) return;
 
     xrr_on_container_item_arrived(npc_id, item_id);
 }

@@ -1,39 +1,31 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_corpse_sync.h"
-#include "../core/xrr_perf_stats.h"       // scan counters + MISSED soak (plan 3)
+#include "../core/xrr_perf_stats.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
-#include "../core/xrr_buf.h"              // XrrWriter / XrrReader
-#include "../core/xrr_engine_bridge.h"   // xrr_is_mirror_corpse (drag relay gate)
-#include "../ai/xrr_ai_broadcast.h"      // XRR_BULK_CHUNK_BYTES
+#include "../core/xrr_buf.h"
+#include "../core/xrr_engine_bridge.h"
+#include "../ai/xrr_ai_broadcast.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "GameObject.h"
 #include "entity_alive.h"
 #include "PhysicsShellHolder.h"
-#include "CharacterPhysicsSupport.h"     // proxy movement() for PHCapture drag
-#include "PHMovementControl.h"           // PHCaptureObject / PHReleaseObject
+#include "CharacterPhysicsSupport.h"
+#include "PHMovementControl.h"
 #include "../../xrphysics/PhysicsShell.h"
 #include "../../xrServerEntities/PHSynchronize.h"
 
-// ── Wire constants ──────────────────────────────────────────────────────────
+static constexpr u8    CORPSE_FLAG_SETTLED = 0x01;  // the last frame before the corpse goes dormant
 
-static constexpr u8    CORPSE_FLAG_SETTLED = 0x01;  // final frame — peer snaps, stays frozen
-
-static constexpr u32   EMIT_PERIOD_MS  = 33;        // ~30 Hz awake stream cap
-// Corpse discovery is amortized: a slice of Level().Objects per host tick,
-// cursor-wrapped (see scan_for_corpses) — a full pass completes in <48 ticks
-// (~0.8 s, within the old 1 Hz latency), replacing the 1 Hz full-o_count() walk
-// that spiked over ~thousands of objects in a single frame.
-static constexpr float POS_DELTA_SQ    = 0.03f * 0.03f;   // 3 cm root-delta gate
+static constexpr u32   EMIT_PERIOD_MS  = 33;
+static constexpr float POS_DELTA_SQ    = 0.03f * 0.03f;
 static constexpr float QUAT_DOT_THR    = 0.9998f;         // ~2 degrees
-static constexpr float CULL_RANGE_SQ   = 100.f * 100.f;   // drop far corpses (scan re-adds)
+static constexpr float CULL_RANGE_SQ   = 100.f * 100.f;
 static constexpr float SCAN_RANGE_SQ   = 60.f  * 60.f;
 
-static constexpr u16   MAX_ELEMS       = 64;        // sanity cap on skeleton size
-
-// ── Helpers ─────────────────────────────────────────────────────────────────
+static constexpr u16   MAX_ELEMS       = 64;
 
 static bool gather_players(XrrNetManager* mgr, xr_vector<Fvector>& out)
 {
@@ -47,9 +39,7 @@ static bool gather_players(XrrNetManager* mgr, xr_vector<Fvector>& out)
     return true;
 }
 
-// Per-tick scaffolds for on_host_tick, file-scope so their capacity survives
-// across the 30 Hz ticks instead of reallocating each one. Rebuilt from scratch
-// every tick; reset() releases them.
+// File-scope so their capacity survives across ticks; reset() releases them.
 static xr_vector<Fvector>     s_tick_players;
 static xr_vector<u16>         s_tick_to_erase;
 static xr_vector<SPHNetState> s_tick_states;
@@ -84,7 +74,7 @@ static CEntityAlive* corpse_at(XrrNetManager* mgr, u16 host_id, CPhysicsShell** 
     return ea;
 }
 
-// ── XrrCorpseBroadcast ──────────────────────────────────────────────────────
+// XrrCorpseBroadcast
 
 void XrrCorpseBroadcast::register_corpse(u16 host_id)
 {
@@ -122,9 +112,8 @@ void XrrCorpseBroadcast::scan_for_corpses(XrrNetManager* mgr)
     const u32 n = list.o_count();
     if (n == 0) return;
 
-    // Amortized: a chunk of the object list per 30 Hz emit tick, cursor-wrapped —
-    // full pass in <24 ticks (~0.8 s), no 1 Hz full-list spike. An object shifted
-    // by list churn mid-pass is caught the next pass (discovery SLA "within ~1 s").
+    // A full pass spans <24 emit ticks; an object shifted by list churn mid-pass
+    // is caught on the next pass.
     u32 chunk = n / 24 + 1;
     if (chunk < 64) chunk = 64;
     if (chunk > n)  chunk = n;
@@ -140,12 +129,8 @@ void XrrCorpseBroadcast::scan_for_corpses(XrrNetManager* mgr)
         if (nearest_player_sq(obj->Position(), players) > SCAN_RANGE_SQ) continue;
         if (!corpse_at(mgr, id, nullptr, nullptr)) continue;
 
-        // Plan-3 soak: steady-state corpses should ALL arrive via the death
-        // hook (register_corpse from xrr_on_entity_die) or the re-approach of
-        // a distance-culled entry (m_culled — by-design, not logged). A scan
-        // discovery past the backfill window that is NEITHER is a gap in the
-        // death-hook model — log it so the scan can eventually be demoted to
-        // join/transition one-shots (docs/plans/perf/30).
+        // Past the backfill window, a discovery that is not a culled re-add is a
+        // death-hook gap.
         if (m_first_tick_ms != 0 && Device.dwTimeGlobal - m_first_tick_ms > 60000
             && m_culled.count(id) == 0)
             Msg("[xrr-corpse-scan] MISSED id=%u sect=%s (past backfill window)",
@@ -162,18 +147,13 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     if (!g_pGameLevel) return;
 
     if (m_first_tick_ms == 0)
-        m_first_tick_ms = Device.dwTimeGlobal;   // scan-soak backfill anchor (plan 3)
+        m_first_tick_ms = Device.dwTimeGlobal;
 
-    // 30 Hz emit cap — gates the scan AND the awake stream (plan 81 W8: the
-    // discovery chunk walk has no business running faster than anything that
-    // consumes its results).
     m_emit_accum += dt_ms;
     if (m_emit_accum < EMIT_PERIOD_MS) return;
     m_emit_accum -= EMIT_PERIOD_MS;
 
-    // Discovery: pick up corpses that existed before a peer joined, plus a safety
-    // net for any the death hook missed. Amortized across ticks (see
-    // scan_for_corpses) — no longer a 1 Hz full-object-list spike.
+    // Catches corpses that predate a peer's join or that the death hook missed.
     scan_for_corpses(mgr);
 
     if (m_corpses.empty()) return;
@@ -205,29 +185,20 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         CEntityAlive* ea = corpse_at(mgr, host_id, &shell, &psh);
         if (!ea) { to_erase.push_back(host_id); continue; }
 
-        // Distance cull — far corpses stop streaming (scan re-adds on return).
         if (nearest_player_sq(ea->Position(), players) > CULL_RANGE_SQ)
         {
-            m_culled.insert(host_id);   // by-design re-add path, not a MISSED case
+            m_culled.insert(host_id);
             to_erase.push_back(host_id);
             continue;
         }
 
-        // Dormant short-circuit (plan 81 W8): after the SETTLED frame, skip the
-        // per-element get_State pass while ODE keeps the shell asleep — a body
-        // under an inactive shell is not simulated, so nothing can change. A
-        // re-wake (host push / shot / grenade) reactivates the shell and resumes
-        // the full pass the same tick.
+        // A body under a sleeping shell is not simulated, so nothing can change.
         if (e.settled_sent && !e.awake_prev && !shell->isEnabled())
             continue;
 
         const u16 ne = psh->PHGetSyncItemsNumber();
         if (ne == 0 || ne > MAX_ELEMS) { to_erase.push_back(host_id); continue; }
 
-        // Collect every element's state up front — one get_State pass drives both
-        // the awake/settle decision (any body enabled) and, if we emit, the wire.
-        // Cheap enough to run each 33 ms tick for awake corpses; dormant ones are
-        // short-circuited above.
         states.clear();
         states.reserve(ne);
         bool awake = false;
@@ -247,7 +218,6 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
         if (awake)
         {
-            // Root (element 0) delta gate — skip re-sends of a barely-moving pose.
             const SPHNetState& root = states[0];
             float dpos = e.last_root_pos.distance_to_sqr(root.position);
             float qdot = e.last_root_quat.x * root.quaternion.x
@@ -267,7 +237,7 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         }
         else
         {
-            // Settling edge — one final authoritative frame, then dormant.
+            // Settling edge: one final frame, then dormant.
             if (e.awake_prev && !e.settled_sent)
             {
                 emit = true;
@@ -279,7 +249,6 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
         if (!emit) continue;
 
-        // Chunk flush — keep each datagram under the MTU-safe cap.
         const size_t entry_bytes = 4 + static_cast<size_t>(ne) * 16;
         if (count > 0 && w.buf.size() + entry_bytes > XRR_BULK_CHUNK_BYTES)
         {
@@ -314,15 +283,6 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     }
 }
 
-// ── Peer handler: apply streamed corpse pose ────────────────────────────────
-//
-// Vanilla CPHSkeleton::RestoreNetState pattern: set each element's saved state
-// and refresh the render XFORM.  set_State(enabled=false) DISABLES each body
-// (PHElementNetState.cpp), so the mirror ragdoll is frozen at the host pose and
-// holds it between broadcasts — no local ODE fights the playback, and after the
-// SETTLED frame it stays put with zero further traffic.  A re-wake on the host
-// resumes the stream and the frozen mirror snaps to each new pose.
-
 void xrr_handle_corpse_pose(XrrReader& rd)
 {
     if (!g_pGameLevel) return;
@@ -350,16 +310,15 @@ void xrr_handle_corpse_pose(XrrReader& rd)
         }
         if (!rd.good()) return;
 
-        // Membership first — resolve_obj covers the corpse set the mirror moved into.
+        // resolve_obj also covers the corpse set a dead mirror moves into.
         CEntityAlive* ea = smart_cast<CEntityAlive*>(mgr->mirrors().resolve_obj(corpse_id));
         if (!ea) continue;
         CPhysicsShellHolder* psh = ea->cast_physics_shell_holder();
         CPhysicsShell* shell = psh ? psh->PPhysicsShell() : nullptr;
         if (!shell || !shell->isActive()) continue;
 
-        // Skeleton-count guard — mirrors RestoreNetState's saved-bones check.
-        // Also protects the ordering race where a CORPSE_POSE outruns the mirror's
-        // NPC_DIED ragdoll (still a live character = single sync item).
+        // Also covers a CORPSE_POSE outrunning NPC_DIED: the still-live mirror
+        // has a single sync item.
         if (psh->PHGetSyncItemsNumber() != ne) continue;
 
         for (u16 i = 0; i < ne; ++i)
@@ -375,7 +334,7 @@ void xrr_handle_corpse_pose(XrrReader& rd)
             st.angular_vel.set(0.f, 0.f, 0.f);
             st.force.set(0.f, 0.f, 0.f);
             st.torque.set(0.f, 0.f, 0.f);
-            st.enabled = false;   // freeze — host is the only authority for this ragdoll
+            st.enabled = false;   // disables the body: no local ODE fights the playback
             s->set_State(st);
         }
 
@@ -384,20 +343,14 @@ void xrr_handle_corpse_pose(XrrReader& rd)
     }
 }
 
-// ── Reset ───────────────────────────────────────────────────────────────────
-
 void xrr_corpse_sync_reset()
 {
     if (XrrNetManager* mgr = XrrNetManager::get())
         mgr->corpse_broadcast().reset();
 }
 
-// ── Corpse drag (peer relay → host proxy PHCapture) ─────────────────────────
-//
-// The peer's mirror corpse is host-authoritative playback, so the peer can't drag
-// it locally. Instead the peer relays its grab/release, and the host makes that
-// peer's PROXY PHCapture/PHRelease the authoritative ragdoll. The proxy drags it as
-// it follows the peer, and the motion streams back to everyone via CORPSE_POSE.
+// Corpse drag: the peer's corpse is playback, so the host drags it with the
+// peer's proxy and the motion streams back as CORPSE_POSE.
 
 // Who is dragging what. action 1 = grab, and element names the bone taken;
 // 0 = release, and element is unused.
@@ -426,7 +379,6 @@ struct XrrCorpseDragWire
     }
 };
 
-// Both edges take the same route to the host, so they share one sender.
 static void send_corpse_drag(XrrNetManager* mgr, u16 corpse_id, u8 action, u16 element)
 {
     XrrCorpseDragWire d;
@@ -449,7 +401,7 @@ bool xrr_corpse_drag_capture(CPhysicsShellHolder* obj, u16 element)
     const u16 cid = static_cast<u16>(obj->ID());
     if (!xrr_is_mirror_corpse(cid)) return false;      // not a corpse mirror → native capture
 
-    mgr->corpse_broadcast().set_peer_drag(cid);        // remember for the release toggle
+    mgr->corpse_broadcast().set_peer_drag(cid);
 
     send_corpse_drag(mgr, cid, 1, element);
     return true;                                        // caller skips the local capture
@@ -461,7 +413,7 @@ bool xrr_corpse_drag_release()
     if (!mgr || mgr->is_host() || !mgr->is_session_active()) return false;
 
     const u16 corpse_id = mgr->corpse_broadcast().peer_drag_id();
-    if (corpse_id == 0) return false;                   // wasn't drag-relaying a corpse
+    if (corpse_id == 0) return false;
 
     mgr->corpse_broadcast().clear_peer_drag();
 
@@ -469,8 +421,6 @@ bool xrr_corpse_drag_release()
     return true;
 }
 
-// Host: apply a peer's corpse-drag relay by capturing/releasing the authoritative
-// ragdoll with that peer's proxy movement control.
 void xrr_handle_corpse_drag(XrrReader& rd)
 {
     XrrCorpseDragWire d;
@@ -487,20 +437,19 @@ void xrr_handle_corpse_drag(XrrReader& rd)
     CPHMovementControl* mc = cps ? cps->movement() : nullptr;
     if (!mc || !mc->CharacterExist()) return;
 
-    if (d.action == 0)   // release
+    if (d.action == 0)
     {
         if (mc->PHCapture())
             mc->PHReleaseObject();
         return;
     }
 
-    // Grab — resolve the authoritative corpse and PHCapture it with the proxy.
     CEntityAlive* corpse = smart_cast<CEntityAlive*>(Level().Objects.net_Find(d.corpse));
     if (!corpse || corpse->g_Alive()) return;
     CPhysicsShellHolder* cpsh = corpse->cast_physics_shell_holder();
     if (!cpsh || !cpsh->PPhysicsShell() || !cpsh->PPhysicsShell()->isActive()) return;
 
     if (mc->PHCapture())
-        mc->PHReleaseObject();          // drop any prior capture first
+        mc->PHReleaseObject();
     mc->PHCaptureObject(cpsh, d.element);
 }
