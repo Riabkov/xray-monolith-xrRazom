@@ -6,12 +6,12 @@
 #include "xrr_pstor_essentials.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
-#include "../net/xrr_world_entry.h"   // SNAPSHOT_END clears the first-update wait
+#include "../net/xrr_world_entry.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_db.h"
 #include "../core/xrr_lua_call.h"
-#include "../ai/xrr_ai_broadcast.h"   // XRR_BULK_CHUNK_BYTES
-#include "xrr_pstor_types.h"          // PSTOR_* tags (field-set parsing)
+#include "../ai/xrr_ai_broadcast.h"
+#include "xrr_pstor_types.h"
 #include <map>
 #include <set>
 #include <cstring>
@@ -21,24 +21,20 @@ namespace
 
 constexpr u32 REPORT_PERIOD_MS = 5000;
 
-// Session state (file-static, reset by xrr_peer_pstor_reset). Baseline maps
-// key → last-reported PSTOR bytes; the reporter stays disarmed until the join
-// RESTORE seeds it (§5.6 — a fresh VM's first diff must never read as a mass
-// delete of the peer's own PeerDb keys).
+// The reporter stays disarmed until the join RESTORE seeds s_baseline: a fresh
+// VM's first diff would otherwise read as a mass delete.
 bool s_armed = false;
 u32  s_next_report_ms = 0;
 u32  s_restore_applied = 0;
 std::map<xr_string, xr_vector<u8>> s_baseline;
 
-// Host-provenance baseline (§5.3): key → the host's last-delivered PSTOR
-// bytes for dual-writer task-id keys. Fields present here are host-owned —
-// own-only capture excludes them, and the merge-apply removes ones the host
-// dropped since its last delivery.
+// The host's last delivery per task-id key. Its fields are host-owned: capture
+// skips them, and merge-apply removes the ones the host dropped since.
 std::map<xr_string, xr_vector<u8>> s_host_baseline;
 
 using ByteMap = XrrPstorByteMap;
 
-// ── PSTOR field-set parsing (top level of a serialized table value) ──────────
+// Top-level field set of a serialized table value
 
 struct FieldKey
 {
@@ -99,7 +95,6 @@ bool stack_field_key(lua_State* L, int idx, FieldKey& f)
     return false;
 }
 
-// Push the live pstor value for key (or nil). Stack +1.
 void push_live_pstor_value(lua_State* L, const char* key, size_t klen)
 {
     if (!xrr_lua_collect_table(L, "xrr_get_actor_pstor", "PeerPstor: live pstor"))
@@ -121,9 +116,8 @@ std::set<FieldKey> host_fields_for(const xr_string& key)
     return out;
 }
 
-// The live task-id set (task_manager.get_task_manager().task_info keys) — the
-// lifecycle-GC authority: a task-id bucket key whose task is gone stops being
-// captured, so the ordinary diff emits its DELETE and the host copy dies too.
+// A task-id key whose task is gone stops being captured, so the ordinary diff
+// DELETEs the host's copy too.
 std::set<xr_string> live_task_ids(lua_State* L)
 {
     std::set<xr_string> out;
@@ -155,11 +149,8 @@ std::set<xr_string> live_task_ids(lua_State* L)
     return out;
 }
 
-// Push a table holding only the value's OWN fields — the ones absent from the
-// host-provenance baseline for this key (§5.3: own-only by construction; a
-// peer overwrite of a host-named field needs no capture, the host wins on
-// redelivery). Value table expected at -1; pushes the own-table. Returns the
-// own-field count.
+// Pushes a table of only the own fields of the value at -1: a host-named field
+// needs no capture, the host wins on redelivery.
 u32 push_own_fields(lua_State* L, const xr_string& key)
 {
     const std::set<FieldKey> host = host_fields_for(key);
@@ -182,14 +173,7 @@ u32 push_own_fields(lua_State* L, const xr_string& key)
     return n;
 }
 
-// Serialize every capturable actor-pstor key: string-keyed, codec-
-// representable, within caps. Non-essential keys capture whole; task-id keys
-// capture their OWN table fields only (host baseline excluded) and are
-// GC'd against the live task registry — a finished task's key simply stops
-// being captured, so the diff emits its DELETE and the host copy dies too.
-// Other essentials never capture (host redelivers every join). A key over the
-// value cap keeps its previous baseline bytes (the host's stored copy stays
-// the last good value) instead of reading as a delete.
+// A key over the value cap keeps its previous baseline bytes, not a delete.
 bool snapshot_capturable(lua_State* L, ByteMap& out, u32& over_cap)
 {
     if (!xrr_lua_collect_table(L, "xrr_get_actor_pstor", "PeerPstor: xrr_get_actor_pstor()"))
@@ -197,9 +181,8 @@ bool snapshot_capturable(lua_State* L, ByteMap& out, u32& over_cap)
 
     const std::set<xr_string> live_tasks = live_task_ids(L);
 
-    // GC the host-provenance baseline against the same live-task registry: a
-    // repeatable task's completed instance must not poison the next one's
-    // merge with a stale "host-owned" field set (§5.3).
+    // A repeatable task's finished instance must not leave a stale host-owned
+    // field set for the next instance's merge.
     for (auto it = s_host_baseline.begin(); it != s_host_baseline.end(); )
     {
         const xr_string& k = it->first;
@@ -276,9 +259,6 @@ bool snapshot_capturable(lua_State* L, ByteMap& out, u32& over_cap)
     return true;
 }
 
-// Host side: flush one RESTORE chunk to a specific connection and re-arm the
-// writer for the next one. No-op when count == 0 — the terminator send at the
-// end of xrr_peer_pstor_send_restore is a separate, unconditional call.
 void flush_restore_chunk(HSteamNetConnection conn, XrrWriter& w, u16& count, u32& chunks)
 {
     if (count == 0) return;
@@ -336,8 +316,6 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     s_baseline = std::move(now);
 }
 
-// ── Host side: store a peer's delta ──────────────────────────────────────────
-
 void handle_delta(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
 {
     PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender);
@@ -352,11 +330,8 @@ void handle_delta(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
             pd->nickname.c_str(), st.stored, st.erased, static_cast<u32>(pd->pstor.size()));
 }
 
-// ── Peer side: own-bucket overlay for task-id keys (§6) ──────────────────────
-// The bucket value holds own-only fields; overlay them onto the already-
-// applied host value WITHOUT touching host-named fields (host wins). No live
-// table yet → the own value stands whole via the plain apply.
-
+// Overlays the peer's own task-id fields onto the already-applied host value,
+// leaving host-named fields alone.
 bool apply_own_overlay(lua_State* L, const char* key, size_t klen, XrrReader& rd)
 {
     push_live_pstor_value(L, key, klen);
@@ -391,8 +366,6 @@ bool apply_own_overlay(lua_State* L, const char* key, size_t klen, XrrReader& rd
     return true;
 }
 
-// ── Peer side: apply the RESTORE, seed the baseline, arm on terminator ───────
-
 void handle_restore(XrrReader& rd, lua_State* L)
 {
     const u16 count = rd.r_u16();
@@ -415,12 +388,8 @@ void handle_restore(XrrReader& rd, lua_State* L)
         rd.r_raw(value.data(), len);
         if (!rd.good()) return;
 
-        // Seed the baseline with the host's exact bytes — APPLIED keys only. A
-        // key that failed to apply (no actor yet) must not enter the baseline:
-        // absent from the live pstor, it would diff as a delete and erase the
-        // host's stored copy. Unseeded, it is simply retried next rejoin.
-        // (First re-serialize of a table value may differ in field order and
-        // emit one spurious idempotent delta; the baseline self-corrects.)
+        // Applied keys only: an unapplied one (no actor yet) would diff as a
+        // delete and erase the host's stored copy.
         XrrReader vr(value.data(), static_cast<u32>(value.size()));
         const bool task_key = XrrPstorEssentials::is_task_id_key(key.ptr, key.len);
         const bool applied = L && (task_key
@@ -436,7 +405,7 @@ void handle_restore(XrrReader& rd, lua_State* L)
 
 } // namespace
 
-// ── Public entry points ──────────────────────────────────────────────────────
+// Public entry points
 
 void xrr_pstor_send_delta_chunk(XrrNetManager* mgr, XrrWriter& w, u16& count, u8 sub)
 {
@@ -514,8 +483,6 @@ void xrr_peer_pstor_on_level_change(lua_State* L)
     if (!mgr || mgr->is_host()) return;
     xrr_peer_pstor_flush(mgr, L, "level change");
     xrr_peer_mdata_on_level_change(mgr, L);
-    // Disarmed until the rejoin's RESTORE re-seeds the baseline — the fresh
-    // VM's near-empty pstor must never diff as a mass delete.
     s_armed = false;
     s_baseline.clear();
     s_host_baseline.clear();
@@ -535,8 +502,6 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     push_live_pstor_value(L, key, klen);
     if (!lua_istable(L, -1))
     {
-        // No local table to merge into — plain replace, but still record the
-        // delivery as the provenance baseline.
         lua_pop(L, 1);
         const bool ok = pstor_apply_actor_var(L, key, klen, rd);
         if (ok)
@@ -565,8 +530,7 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
         }
         lua_pop(L, 1);
     }
-    // Host-deleted fields: in the previous delivery, absent from this one —
-    // host-owned and host-deleted, so they leave the local table too (§6).
+    // In the previous delivery but not this one: the host deleted them.
     for (const FieldKey& f : prev_fields)
     {
         if (incoming_fields.count(f)) continue;
@@ -576,7 +540,6 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
         lua_rawset(L, -4);              // live at -4 under k, nil
         ++dropped_n;
     }
-    // Own fields that survived the merge (gate G1/G4's log evidence).
     lua_pushnil(L);
     while (lua_next(L, -3) != 0)        // iterate live (under incoming)
     {

@@ -5,7 +5,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
-#include "../core/xrr_settings.h"   // xrr_settings_persist_player_name
+#include "../core/xrr_settings.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_db.h"
 #include "Level.h"
@@ -15,23 +15,14 @@
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
-#include "../../xrEngine/xr_object_list.h"  // Level().Objects.net_Find
+#include "../../xrEngine/xr_object_list.h"
 #include <algorithm>
-
-// ── PLAYER_NAME_CHANGE: mid-session player rename ─────────────────────────────
-// Nickname is the PRIMARY KEY of a peer's persisted identity (XrrPeerDb), so the
-// host validates every rename and applies it atomically on the dispatch tick:
-// identity re-key + routing + display + NOTIFY broadcast. Validation is stricter
-// than the HELLO join check — it also rejects offline peer_db entries, because
-// renaming INTO one would absorb someone else's persisted loadout/relations.
 
 namespace {
 
-// Trim, strip '%' (nicknames render through printf-style CGameFont::Out — see
-// xrr_nameplates.cpp) and '"' (a quote in a name is never wanted and every store
-// it passes through — user.ltx, the peer_db sidecar — treats it specially), cap
-// at 63 bytes (the HELLO snapshot buffer m_nickname_hello[64], which is also the
-// xrr_player_name buffer). Inner spaces survive. Returns "" when nothing does.
+// Strips '%' (nicknames render through printf-style CGameFont::Out) and '"'
+// (every store it passes through treats quotes specially); caps at 63 bytes
+// (the HELLO snapshot buffer m_nickname_hello[64]). Inner spaces survive.
 xr_string sanitize_player_name(pcstr raw)
 {
     if (!raw) return {};
@@ -47,9 +38,8 @@ xr_string sanitize_player_name(pcstr raw)
     return s;
 }
 
-// Refresh the display name on this machine's live copy of a player (host: the
-// proxy stalker; peer: the local clone) — live object for the nameplate / chat
-// author, CSE so future spawns, join bulks and the PDA ranking carry it too.
+// This machine's copy of a player: the live object for nameplate and chat, the
+// CSE so later spawns, join bulks and the PDA ranking carry the name too.
 void set_player_display_name(u16 client_id, pcstr name)
 {
     if (client_id == u16(-1) || client_id == 0 || !name || !name[0]) return;
@@ -63,19 +53,14 @@ void set_player_display_name(u16 client_id, pcstr name)
         CSE_Abstract* se = alife->objects().object(client_id, true);
         if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
         {
-            // Same fields xrr_proxy_spawn seeds (xrr_peer_proxy.cpp).
             trader->m_character_name_str = name;
             trader->m_character_name     = TranslateName(name);
         }
     }
 }
 
-// The renamed player's OWN actor on its own machine: live name (trade window,
-// dialog header, PDA) + the actor CSE character name (saves / ranking) — the
-// same pair actor_on_first_update seeds via se_actor:set_character_name
-// (xrr_callbacks.script). Direct CSE field writes, NOT the Lua binding — that
-// one triggers an ALife serialization that re-enters Lua (see the deferred
-// xrr_set_charname time event).
+// Direct CSE field writes, not se_actor:set_character_name: that binding
+// triggers an ALife serialization that re-enters Lua.
 void set_local_actor_display_name(pcstr name)
 {
     if (!name || !name[0] || !g_pGameLevel) return;
@@ -115,8 +100,6 @@ void fire_on_name_rejected(lua_State* L, u8 reason, pcstr attempted)
     xrr_lua_call_safe(L, "OnNameRejected", 2);
 }
 
-// Peer asks the host to validate + apply a rename. The host applies its own
-// rename directly (xrr_request_name_change routes it), never through this.
 void send_request(XrrNetManager* mgr, pcstr new_name)
 {
     if (mgr->is_host() || !mgr->is_connected_to_host()) return;
@@ -127,10 +110,8 @@ void send_request(XrrNetManager* mgr, pcstr new_name)
     mgr->send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
 }
 
-// Host broadcasts an accepted rename to every ready peer — including the renamed
-// one, which applies set_nickname + persists xrr_player_name off its own NOTIFY.
-// Not-yet-ready peers are skipped safely: their join bulk / avatar spawn is built
-// from the already re-keyed PeerDb + PeerInfo and carries the new name.
+// Every ready peer, the renamed one included. A joining peer is skipped safely:
+// its join bulk is built from the re-keyed PeerDb and carries the new name.
 void send_notify(XrrNetManager* mgr, u64 netid, pcstr old_name, pcstr new_name)
 {
     if (!mgr->is_host()) return;
@@ -143,8 +124,6 @@ void send_notify(XrrNetManager* mgr, u64 netid, pcstr old_name, pcstr new_name)
     mgr->send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
 }
 
-// Host rejects the requester's rename — targeted, carries the attempted name for
-// the localized notice (reason codes: XrrNameChangeReason).
 void send_reject(XrrNetManager* mgr, HSteamNetConnection conn, u8 reason, pcstr attempted)
 {
     if (!mgr->is_host()) return;
@@ -156,11 +135,8 @@ void send_reject(XrrNetManager* mgr, HSteamNetConnection conn, u8 reason, pcstr 
     mgr->send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
 }
 
-// Uniqueness check, host-side. Stricter than the HELLO join check
-// (xrr_net_handshake.cpp): the join check deliberately REUSES offline peer_db
-// entries (that's how reconnect restores an identity), but a rename must not be
-// able to take one over. The requester's own entry is excluded via the case-only
-// guard (its db key IS to_lower(current)).
+// Stricter than the HELLO check, which reuses offline peer_db entries so a
+// reconnect restores its identity; a rename must not take one over.
 u8 validate_name_collision(XrrNetManager* mgr, u64 requester_netid,
                            bool requester_is_host,
                            const xr_string& current, const xr_string& new_name)
@@ -186,8 +162,6 @@ u8 validate_name_collision(XrrNetManager* mgr, u64 requester_netid,
     return XRR_NAME_OK;
 }
 
-// Host-side validate + apply, shared by the peer REQUEST handler and the host's
-// own rename (reply_conn = Invalid → result fires as local Lua callbacks).
 // Single-threaded on the dispatch tick, so netid → nick → db stays consistent.
 void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
                             HSteamNetConnection reply_conn, pcstr requested)
@@ -206,8 +180,6 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
 
     if (verdict != XRR_NAME_OK)
     {
-        // Attempted name in the notice: the sanitized form when one survived,
-        // else the raw request capped to nickname length.
         xr_string attempted = new_name;
         if (attempted.empty())
         {
@@ -220,9 +192,8 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
             send_reject(mgr, reply_conn, verdict, attempted.c_str());
         else
         {
-            // Own request refused: put the name still in use back in
-            // xrr_player_name, or the Options box would keep offering a name the
-            // host will refuse again on every Apply.
+            // Roll xrr_player_name back to the name in use, or Options keeps
+            // offering one the host refuses on every Apply.
             xrr_settings_persist_player_name(mgr->get_nickname());
             fire_on_name_rejected(L, verdict, attempted.c_str());
         }
@@ -239,9 +210,7 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
     }
     else
     {
-        // Order matters: peer_db().rename keys off the OLD nick. The entry is
-        // guaranteed to exist (peer_db().ensure at HELLO accept) — a false here
-        // means the identity model broke somewhere upstream.
+        // HELLO accept ensures the entry exists, so a false means the identity model broke.
         if (!mgr->peer_db().rename(current.c_str(), new_name.c_str()))
             Msg("![xrRazom][rename] peer_db has no entry for '%s' — identity not re-keyed",
                 current.c_str());
@@ -287,8 +256,8 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
         const u64 netid = players.netid_by_conn(sender);
         if (netid == 0 || !players.is_ready(netid))
         {
-            // Not registered / still mid-join (Phase A) — the peer-side applier
-            // gates on is_join_complete(), so this is a race or a stale install.
+            // The peer-side applier gates on is_join_complete(), so this is a
+            // race or a stale install.
             Msg("[xrRazom][rename] REQUEST dropped: sender not ready (netid=%llu)", netid);
             return;
         }
@@ -310,10 +279,8 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
 
         if (is_self)
         {
-            // Own rename accepted: the next HELLO (reconnect / level transition)
-            // must carry the accepted name or the re-keyed sidecar entry is
-            // orphaned, so the sanitized name is persisted here and not left to
-            // the next options Apply.
+            // Persisted now: the next HELLO must carry the accepted name, or the
+            // re-keyed sidecar entry is orphaned.
             mgr->set_nickname(new_name.c_str());
             xrr_settings_persist_player_name(new_name.c_str());
             set_local_actor_display_name(new_name.c_str());
@@ -336,7 +303,7 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
         if (!rd.good() || mgr->is_host()) return;
 
         const xr_string attempted(att.ptr, att.len);
-        // See the host self-reject path: roll xrr_player_name back to the name in use.
+        // As on the host: roll xrr_player_name back to the name in use.
         xrr_settings_persist_player_name(mgr->get_nickname());
         fire_on_name_rejected(L, reason, attempted.c_str());
         return;

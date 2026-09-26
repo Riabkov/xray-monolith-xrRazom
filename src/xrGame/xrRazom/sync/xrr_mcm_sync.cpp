@@ -5,7 +5,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
-#include "Level.h"                  // g_pGameLevel — "is there a world to notify?"
+#include "Level.h"
 #include <cstdio>
 
 namespace
@@ -19,8 +19,7 @@ struct McmValue
     xr_string s;
 };
 
-// Host: the values this machine authors. Peer: the overlay it received. One
-// struct, two roles — a machine is only ever one of the two at a time.
+// Host: the values it authors. Peer: the overlay it received.
 xr_map<xr_string, McmValue> s_map;
 
 // Host only: keys touched since the last flush().
@@ -49,16 +48,10 @@ void mark_upsert(pcstr path)
     s_pending_remove.erase(xr_string(path));
 }
 
-// The host re-pushes its whole authored set on every world entry (on_game_start
-// runs per level load), so without a compare every level transition would ship a
-// full DELTA and make each peer re-run every affected mod's settings re-init for
-// nothing. Only a real change is worth a message.
-//
-// Tested against find(), never against operator[]'s default-constructed entry:
-// that default is a tag-STRING empty string, which would alias a genuinely new
-// key whose value happens to be "" and swallow its DELTA.
+// The host re-pushes its whole set on every level load; only a real change is sent.
 bool unchanged(pcstr path, const McmValue& v)
 {
+    // find(), not operator[]: its default entry (STRING "") would match a new "" value.
     const McmValue* e = find(path);
     if (!e || e->tag != v.tag) return false;
     switch (v.tag)
@@ -88,8 +81,7 @@ void write_entry(XrrWriter& w, const xr_string& path, const McmValue& v)
     }
 }
 
-// Returns false on a malformed entry — the caller stops parsing, since a short
-// read leaves the stream unaligned for everything after it.
+// False on a malformed entry; the caller stops, the stream being unaligned after it.
 bool read_entry(XrrReader& rd, xr_string& path, McmValue& v)
 {
     v = McmValue();   // callers reuse one value across the loop
@@ -116,12 +108,8 @@ bool read_entry(XrrReader& rd, xr_string& path, McmValue& v)
     return rd.good();
 }
 
-// Hand the changed paths to Lua so mods that cached a value re-read it through
-// the callbacks they already listen to. Gated on the peer's join gate, not just
-// on a world existing: a delta can land at any point during the world build
-// (join-flow messages drain throughout it), and firing mod settings callbacks
-// mid-Phase-A is the thing that gate exists to prevent. The map is already
-// correct by then — only the re-read waits.
+// Gated on the join gate, not just a world: a delta can land mid-Phase-A, when
+// mod settings callbacks must not fire yet.
 void notify(lua_State* L, const xr_vector<xr_string>& paths)
 {
     if (!L || paths.empty() || !g_pGameLevel) return;
@@ -140,7 +128,7 @@ void notify(lua_State* L, const xr_vector<xr_string>& paths)
 
 }   // namespace
 
-// ── Host: authoring ──────────────────────────────────────────────────────────
+// Host: authoring
 
 void XrrMcmSync::set_bool(pcstr path, bool v)
 {
@@ -193,11 +181,8 @@ void XrrMcmSync::flush()
             auto it = s_map.find(path);
             if (it != s_map.end()) write_entry(w, it->first, it->second);
         }
-        // incl_joining, not send_rpc_all: a peer only becomes "ready" after its
-        // 15-60 s world build, and a host Apply during that window is exactly
-        // the divergence this message exists to prevent. The peer-side handler
-        // tolerates arriving with no world — it fills a map, and the re-read
-        // callbacks wait for the join gate.
+        // incl_joining: a peer mid-world-build must get the change too, or it
+        // diverges; its handler fills the map without a world.
         mgr->send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
         Msg("[xrRazom] mcm authority: delta %u keys → peers", (u32)s_pending_upsert.size());
     }
@@ -209,17 +194,11 @@ void XrrMcmSync::flush()
         w.w_u16(u16(s_pending_remove.size()));
         for (const auto& path : s_pending_remove)
             w.w_str(path.c_str());
-        // incl_joining, not send_rpc_all: a peer only becomes "ready" after its
-        // 15-60 s world build, and a host Apply during that window is exactly
-        // the divergence this message exists to prevent. The peer-side handler
-        // tolerates arriving with no world — it fills a map, and the re-read
-        // callbacks wait for the join gate.
         mgr->send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
         Msg("[xrRazom] mcm authority: remove %u keys → peers", (u32)s_pending_remove.size());
     }
 
-    // Cleared either way: with no session there is nobody the pending set is
-    // pending FOR — a peer that joins later reads the map itself, not this.
+    // Cleared either way: a peer that joins later gets the map itself.
     s_pending_upsert.clear();
     s_pending_remove.clear();
 }
@@ -236,7 +215,7 @@ void XrrMcmSync::send_snapshot(HSteamNetConnection conn, u64 netid)
     Msg("[xrRazom] mcm authority: snapshot %u keys → peer %llu", (u32)s_map.size(), netid);
 }
 
-// ── Peer: inbound ────────────────────────────────────────────────────────────
+// Peer: inbound
 
 void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
 {
@@ -253,9 +232,8 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
 
     if (sub == XRR_MCM_SNAPSHOT)
     {
-        // Parsed aside and swapped in whole: a truncated snapshot applied in
-        // place would leave a PREFIX of the host's set live, which is worse
-        // than either keeping the old overlay or having none.
+        // Parsed aside and swapped in whole: a truncated snapshot must not
+        // leave a prefix of the host's set live.
         xr_map<xr_string, McmValue> fresh;
         xr_string path;
         McmValue  v;
@@ -270,8 +248,7 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
             fresh[path] = v;
         }
         s_map.swap(fresh);
-        // No callbacks: this arrives at the main menu, and the VM that will
-        // read these values does not exist yet.
+        // No callbacks: this arrives at the main menu, before the game VM exists.
         Msg("[xrRazom] mcm overlay: snapshot applied, %u keys", (u32)s_map.size());
         return;
     }
@@ -283,8 +260,7 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
         McmValue   v;
         for (u16 i = 0; i < n; ++i)
         {
-            // Upsert semantics, so a prefix is still a correct partial apply —
-            // but say so, or a short read reads as a smaller delta.
+            // Upserts, so a prefix is a correct partial apply; still logged.
             if (!read_entry(rd, path, v))
             {
                 Msg("![xrRazom] mcm overlay: delta truncated at %u/%u", u32(i), u32(n));
@@ -320,7 +296,7 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
     Msg("![xrRazom] mcm overlay: unknown MCM_AUTHORITY sub-action %u", u32(sub));
 }
 
-// ── Peer: overlay read path ──────────────────────────────────────────────────
+// Peer: overlay read path
 
 int XrrMcmSync::overlay_tag(pcstr path)
 {
@@ -354,8 +330,7 @@ double XrrMcmSync::overlay_number(pcstr path)
 
 pcstr XrrMcmSync::overlay_string(pcstr path)
 {
-    // luabind copies into a Lua string before returning, so one buffer that
-    // outlives the call is enough.
+    // luabind copies the result into a Lua string, so one static buffer suffices.
     static xr_string out;
     const McmValue* v = find(path);
     if (!v) { out.clear(); return out.c_str(); }

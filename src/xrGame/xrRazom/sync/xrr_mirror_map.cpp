@@ -6,23 +6,19 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife.h"
 #include "Level.h"
-#include "xrServer.h"                    // xrr_id_is_free probe
-#include "xrr_entity_release.h"          // xrr_server_entity (occupant diagnosis), xrr_destroy_client_object (stale-CObject guard)
-#include "../core/xrr_id_space.h"        // peer_pool_holds (occupant diagnosis)
-#include "../core/xrr_engine_bridge.h"  // xrr_is_peer_session
+#include "xrServer.h"
+#include "xrr_entity_release.h"
+#include "../core/xrr_id_space.h"
+#include "../core/xrr_engine_bridge.h"
 #include "../../xrEngine/xr_object_list.h"
 
-// ── XRR_DIAG — TEMPORARY ────────────────────────────────────────────────────
-// Ids the peer released this world entry. An ONLINE release frees the id
-// server-side NOW and destroys the client object a frame later, so the adopt
-// probe can succeed on an id whose destroy is still in flight.
+// Detects an adopt landing on an id this peer released during this world entry.
 namespace {
     struct DiagReleased { u32 when_ms; bool was_online; };
     xr_map<u16, DiagReleased> s_diag_released;
 
-    // The tap sits in xrr_release_entity, so it also sees bulk paths (container
-    // surplus, NPC-inventory clear) where an uncapped report would scale with
-    // the operation and stall the peer. The remainder is counted, never printed.
+    // Bulk releases (container surplus, NPC-inventory clear) would otherwise
+    // flood the log and stall the peer.
     constexpr u32 ADOPT_OVER_RELEASED_MAX_LINES = 4;
     u32 s_aor_logged = 0;
     u32 s_aor_total  = 0;
@@ -44,10 +40,8 @@ void xrr_diag_clear_released_ids()
     s_aor_total  = 0;
 }
 
-// ── Divergence alarm ─────────────────────────────────────────────────────────
-// Steady state is zero-to-a-handful fallbacks per world entry. A burst means
-// the identical-build precondition broke, which otherwise looks exactly like a
-// healthy session — just with every identity silently degraded.
+// A burst of adopt fallbacks means host and peer worlds diverged, which
+// otherwise looks like a healthy session with every identity degraded.
 namespace
 {
     u32  s_fallbacks_this_entry = 0;
@@ -84,26 +78,16 @@ u16 xrr_adopt_host_id(u32 host_id, const char* what)
     if (!srv->xrr_id_is_free(static_cast<u16>(host_id)))
     {
         note_adopt_fallback();
-        // Loud by design: the fresh mint is recorded nowhere else, so the entity
-        // ends up present and visible but identity-less and this is its only
-        // trace. An alife occupant and a bare generator reservation need
-        // different fixes, hence the two arms.
-        //
-        // xrr_server_entity, not the alife registry: a non-alife occupant (the
-        // engine NPC bolt class) would misreport as "reserved, NO entity".
+        // Loud: the only trace of the identity-less mint. Not the alife registry:
+        // a non-alife occupant (NPC bolt) would read as "reserved, NO entity".
         CSE_Abstract* occ = xrr_server_entity(static_cast<u16>(host_id));
         if (occ)
-            // parent discriminates when spawn_id is -1 — it names which
-            // world-creation path minted the squatter, which is what decides
-            // where the suppressing guard belongs.
             Msg("![xrRazom][idspace] host_id=%u taken locally (%s) — occupant %s spawn_id=%d parent=%u — minting identity-less",
                 host_id, what ? what : "?", occ->s_name.c_str(),
                 occ->m_tSpawnID == ALife::_SPAWN_ID(-1) ? -1 : int(occ->m_tSpawnID),
                 u32(occ->ID_Parent));
         else
-            // IN-POOL means the host re-leased this number to us yet some
-            // channel still names it; NOT-pool means mid-destroy or a foreign
-            // reservation.
+            // IN LEASE POOL: the host leased this id to us, yet a channel still names it.
             Msg("![xrRazom][idspace] host_id=%u taken locally (%s) — reserved, NO entity (%s) — minting identity-less",
                 host_id, what ? what : "?",
                 xrr::idspace::peer_pool_holds(static_cast<u16>(host_id))
@@ -111,9 +95,7 @@ u16 xrr_adopt_host_id(u32 host_id, const char* what)
         return u16(-1);
     }
 
-    // XRR_DIAG: adopting an id the peer released moments ago is a crash class,
-    // and the ordering constraint every reconcile's spawn-before-destroy pass
-    // depends on. Kept as a live detector.
+    // Adopting an id released moments ago is a crash class; reported, not refused.
     {
         auto it = s_diag_released.find(static_cast<u16>(host_id));
         if (it != s_diag_released.end())
@@ -122,8 +104,6 @@ u16 xrr_adopt_host_id(u32 host_id, const char* what)
             if (s_aor_logged < ADOPT_OVER_RELEASED_MAX_LINES)
             {
                 ++s_aor_logged;
-                // `(%s)` is the INCOMING section, never the occupant's — the
-                // occupant is gone by definition of "released".
                 Msg("![xrRazom][diag] ADOPT-OVER-RELEASED id=%u (%s) — released %u ms ago, "
                     "was_online=%d (#%u this world entry)", host_id, what ? what : "?",
                     Device.dwTimeGlobal - it->second.when_ms,
@@ -139,20 +119,13 @@ u16 xrr_adopt_host_id(u32 host_id, const char* what)
         }
     }
 
-    // An ONLINE release frees the id inside Level().Send but only queues the
-    // CObject's GE_DESTROY, which nothing applies until the next ClientReceive.
-    // The id being free above is proof any object still wearing it is that
-    // leftover, and while it stays exportable net_Export hands Process_update an
-    // update shaped like the old class to read as the adopted one — the "Beer
-    // from the creator" size-mismatch fatal. Tearing it down here makes the id
-    // free on the client half too, at the one place every adopt passes through.
-    // No-ops on an absent or already-doomed object.
+    // An ONLINE release frees the id but only queues the old CObject's GE_DESTROY;
+    // left exportable, it would be read as the adopted class (Process_update
+    // size-mismatch fatal).
     xrr_destroy_client_object(static_cast<u16>(host_id));
 
     return static_cast<u16>(host_id);
 }
-
-// ── ID resolution ────────────────────────────────────────────────────────
 
 CObject* xrr_resolve_host_id(u16 host_id)
 {

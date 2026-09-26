@@ -13,8 +13,6 @@
 #include <unordered_set>
 #include <unordered_map>
 
-// ── Position correction constants ────────────────────────────────────────────
-
 static constexpr u32   POS_TICK_MS        = 200;   // 5 Hz
 static constexpr float CORRECT_THRESHOLD  = 0.1f;  // ignore sub-decimetre jitter
 static constexpr float SNAP_THRESHOLD     = 0.5f;  // teleport if drift exceeds half a metre
@@ -22,13 +20,8 @@ static constexpr float IMPULSE_STRENGTH   = 20.f;  // correction impulse scalar 
 
 static u32 s_pos_accum = 0;
 
-// Live artifact ID registry — populated from CArtefact::net_Spawn, pruned from
-// net_Destroy. Picked-up artifacts stay in the set; the emit-time
-// H_Parent()/CanBeInvisible() filter in xrr_artifact_pos_host_tick handles
-// transient ineligibility, and stale IDs are lazy-GC'd when net_Find is null.
 static std::unordered_set<u16> s_known_artifacts;
 
-// Per-artifact last-sent state for the position delta gate (plan 81 W8).
 static constexpr float ART_SENT_DELTA_SQ = 0.05f * 0.05f;  // 5 cm — below the peer's CORRECT_THRESHOLD
 static constexpr u32   ART_KEEPALIVE_MS  = 2000;           // refresh vs lost unreliable packets + late arrivals
 struct ArtSentState { Fvector pos; u16 vertex; u32 last_ms; };
@@ -45,7 +38,7 @@ void xrr_artifact_unregister(u16 local_id)
     s_art_sent.erase(local_id);
 }
 
-// ── Reveal echo suppression ─────────────────────────────────────────────────
+// Reveal echo suppression
 
 struct RevealEntry { u16 id; u32 expire; };
 static xr_vector<RevealEntry> s_remote_reveals;
@@ -71,12 +64,8 @@ static void mark_remote_reveal(u16 local_id)
     s_remote_reveals.push_back({ local_id, Device.dwTimeGlobal + 6000 });
 }
 
-// ── Beep rate limiter ────────────────────────────────────────────────────────
-
 static u32 s_last_beep_send = 0;
 static constexpr u32 BEEP_MIN_INTERVAL_MS = 100;
-
-// ── Beep sound ───────────────────────────────────────────────────────────────
 
 static ref_sound s_beep_snd;
 static bool      s_beep_loaded = false;
@@ -84,18 +73,14 @@ static bool      s_beep_loaded = false;
 static void ensure_beep_sound()
 {
     if (s_beep_loaded) return;
-    // detectors\art_beep1 = the af_sound_* beep Anomaly's own detectors play
-    // (items_devices.ltx). The old "detectors\da-2_beep" is a CoP-only asset
-    // that does not exist in Anomaly's DBs ("Can't find sound" → silent T13).
+    // The af_sound_* beep Anomaly's own detectors play (items_devices.ltx).
     s_beep_snd.create("detectors\\art_beep1", st_Effect, sg_SourceType);
     if (!s_beep_snd._handle())
         Msg("![xrRazom] DETECTOR_BEEP: sound 'detectors\\art_beep1' failed to load — remote beeps will be silent");
     s_beep_loaded = true;
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// Phase C: host-side position broadcast
-// ══════════════════════════════════════════════════════════════════════════════
+// Position sync
 
 void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr)
 {
@@ -109,13 +94,9 @@ void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr)
     const u32 now = Device.dwTimeGlobal;
 
     XrrWriter w;
-    w.w_u8(0);          // count — patched below (single writer, plan 81 W8)
+    w.w_u8(0);          // count — patched below
     u8 count = 0;
 
-    // Walk the registry instead of Level().Objects.  Stale IDs (artifact
-    // destroyed mid-tick, or registered but never spawned a CObject) are
-    // dropped lazily via the to_erase pass below — net_Destroy's unregister
-    // handles the common path.
     xr_vector<u16> to_erase;
     for (u16 id : s_known_artifacts)
     {
@@ -131,12 +112,8 @@ void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr)
         const Fvector& p = af->Position();
         const u16 vertex = af->GetPatrolVertexId();
 
-        // Delta gate (plan 81 W8): anomaly-idle artifacts sit still — re-send
-        // only on real motion, plus a keepalive so a lost unreliable packet
-        // (or a peer that joined between moves) can't strand a stale position.
-        // The vertex is compared as well as the position: the peer runs its own
-        // FollowByPath, so a re-bind is a course change it must hear about even
-        // when the artefact has barely moved yet.
+        // Vertex too: the peer runs its own FollowByPath and must hear a re-bind
+        // even before the artefact has moved.
         ArtSentState& sent = s_art_sent[id];
         if (sent.last_ms != 0
             && sent.pos.distance_to_sqr(p) < ART_SENT_DELTA_SQ
@@ -167,10 +144,6 @@ void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr)
     mgr->send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, w.buf);
 }
 
-// ── ID resolution: identity, class-checked ──────────────────────────────────
-// Wave 4: the wire id names the same artefact here. The class check is what
-// keeps a stray id from moving something that is not an artefact.
-
 static u16 resolve_artifact_id(u32 host_id)
 {
     if (host_id > 0xFFFF) return u16(-1);
@@ -179,8 +152,6 @@ static u16 resolve_artifact_id(u32 host_id)
         return static_cast<u16>(host_id);
     return u16(-1);
 }
-
-// ── Peer-side: receive position corrections ──────────────────────────────────
 
 void xrr_handle_artifact_pos(XrrReader& rd)
 {
@@ -206,21 +177,17 @@ void xrr_handle_artifact_pos(XrrReader& rd)
         if (!af) continue;
         if (af->H_Parent()) continue;
 
-        // A parentless artefact can still be shell-less while a container move
-        // or release is in flight (the arena gear swap mass-produces these) —
-        // and ForceTransform derefs the shell with only a debug VERIFY. Skip
-        // the whole correction until the shell exists; the next tick catches up.
+        // A parentless artefact can be shell-less while a container move/release
+        // is in flight, and ForceTransform derefs the shell with only a debug VERIFY.
         CPhysicsShellHolder* psh = af->cast_physics_shell_holder();
         CPhysicsShell* shell = psh ? psh->PPhysicsShell() : nullptr;
         if (!shell || !shell->isActive()) continue;
 
-        // ── Waypoint sync: redirect to the same patrol vertex as host ─────────
         const bool vertex_changed =
             host_vertex != u16(-1) && af->GetPatrolVertexId() != host_vertex;
         if (vertex_changed)
             af->SyncPatrolVertex(host_vertex);
 
-        // ── Position correction ───────────────────────────────────────────────
         const Fvector& cur = af->Position();
         const float dx = tx - cur.x;
         const float dy = ty - cur.y;
@@ -247,9 +214,7 @@ void xrr_handle_artifact_pos(XrrReader& rd)
     }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// Phase D: artifact reveal sync
-// ══════════════════════════════════════════════════════════════════════════════
+// Artifact reveal sync
 
 void xrr_on_artifact_revealed(u16 local_id)
 {
@@ -258,10 +223,6 @@ void xrr_on_artifact_revealed(u16 local_id)
 
     if (xrr_is_remote_reveal(local_id)) return;
 
-    // Wave 4: identity on both sides. This widens the peer's reveal slightly —
-    // it used to bail on any artefact with no map row, which was every
-    // identity-linked all.spawn one, so a peer's reveal of those never left the
-    // machine. The host resolves the id or drops it; there is nothing to guess.
     XrrWriter w;
     w.w_u32(local_id);
 
@@ -297,8 +258,6 @@ void xrr_handle_artifact_reveal(XrrReader& rd)
     af->SwitchVisibility(true);
 }
 
-// ── Periodic reveal keepalive (called from UpdateOnFrame while visible) ──────
-
 static u32 s_last_reveal_ping = 0;
 static constexpr u32 REVEAL_PING_MS = 500;
 
@@ -312,7 +271,7 @@ void xrr_reveal_keepalive(u16 local_id)
     s_last_reveal_ping = now;
 
     XrrWriter w;
-    w.w_u32(local_id);   // Wave 4: identity on both sides
+    w.w_u32(local_id);
 
     if (mgr->is_host())
         mgr->send_rpc_all_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
@@ -320,9 +279,7 @@ void xrr_reveal_keepalive(u16 local_id)
         mgr->send_to_host_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// Phase E: detector beep sync
-// ══════════════════════════════════════════════════════════════════════════════
+// Detector beep sync
 
 void xrr_on_detector_beep()
 {
@@ -333,9 +290,7 @@ void xrr_on_detector_beep()
     if (now - s_last_beep_send < BEEP_MIN_INTERVAL_MS) return;
     s_last_beep_send = now;
 
-    // Sender netid in the payload: the receiver must resolve THIS player's
-    // proxy — "first online dummy" plays the beep at the wrong proxy with
-    // 2+ peers. Same identity convention as the PLAYER_* family.
+    // The receiver plays it at this sender's own proxy, not the first dummy.
     XrrWriter w;
     w.w_u64(mgr->get_my_snetid());
 
@@ -355,9 +310,6 @@ void xrr_handle_detector_beep(XrrReader& rd)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    // Host fan-out: relay to the other peers so they hear each other's
-    // detectors. Payload already carries the sender netid — same shape on
-    // every hop, no re-stamp needed.
     if (mgr->is_host())
     {
         XrrWriter relay;
@@ -369,8 +321,6 @@ void xrr_handle_detector_beep(XrrReader& rd)
         }
     }
 
-    // Resolve the sender's own proxy (host-side proxy id on the host, local
-    // dummy mirror id on a peer).
     const u16 cid = mgr->dummies().client_id(sender_netid);
     if (cid == u16(-1))
     {
@@ -395,10 +345,6 @@ void xrr_handle_detector_beep(XrrReader& rd)
     if (s_beep_snd._handle())
         s_beep_snd.play_at_pos(nullptr, proxy_pos, 0);
 }
-
-// ══════════════════════════════════════════════════════════════════════════════
-// JOIN_ARTIFACT_PATHS
-// ══════════════════════════════════════════════════════════════════════════════
 
 void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w)
 {
@@ -431,10 +377,6 @@ void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w)
     e.write(w);
     lua_pop(L, 1);   // the borrowed path
 }
-
-// ══════════════════════════════════════════════════════════════════════════════
-// Lifecycle
-// ══════════════════════════════════════════════════════════════════════════════
 
 void xrr_artifact_sync_clear()
 {
