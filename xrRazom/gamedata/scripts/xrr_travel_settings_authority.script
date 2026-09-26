@@ -1,15 +1,10 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  Host-authoritative fast-travel / backpack-travel options and the group-action
-  session rules: rides the MCM authority overlay (same C++ map, keys under
-  "options/" so the domains can't collide — modxml_xrr_mcm_authority serves the
-  peer reads). Static path list; travel modules re-read on the on_option_change
-  the delta handler already fires.
+  Host-authoritative fast-travel / backpack-travel options and group-action
+  session rules, riding the MCM authority overlay. Peers' travel modules
+  re-read on the on_option_change the delta handler already fires.
 ]]
 
-local PREFIX = "options/"
+local PREFIX = "options/"  -- keeps these keys clear of real MCM paths
 
 local DECLARED = {
     "gameplay/fast_travel/state",
@@ -40,9 +35,8 @@ local function push(path)
     return xrr_mcm_authority.push_authored(ui_options.get, path, PREFIX .. path)
 end
 
--- The xrRazom session rules are console-backed and their options page is
--- appended without re-running init_opt_coder, so ui_options.get cannot reach
--- them — push them by cvar name. Read back by xrr_group_action.
+-- ui_options.get can't reach these: their page is appended without re-running
+-- init_opt_coder, so they are read from their cvars.
 local function push_session_rules()
     local mcm = XrrMcm()
     local r = tonumber(get_console_cmd(0, "xrr_gather_radius"))
@@ -51,16 +45,14 @@ local function push_session_rules()
                          get_console_cmd(1, "xrr_party_fast_travel") and true or false)
 end
 
--- Cheap: 16 pushes, C++ no-ops unchanged values before flushing a delta.
+-- C++ drops unchanged values, so the flush carries only the delta.
 local function collect()
     for _, path in ipairs(DECLARED) do push(path) end
     push_session_rules()
     XrrMcm():AuthorityFlush()
 end
 
--- on_option_change carries no argument, so an unrelated Apply (video, sound,
--- keybinds) fires it just as often as a travel one. Defer like the sibling
--- authorities instead of sweeping all 16 keys inline every time.
+-- Carries no argument, so every unrelated Apply fires it too: defer the sweep.
 local function on_option_change()
     _dirty_at = time_global()
 end
@@ -77,7 +69,7 @@ local function should_lock(curr_tree)
     return curr_tree.id == "fast_travel" or curr_tree.id == "backpack_travel"
 end
 
--- Entry point (xrr_callbacks.on_game_start), after xrr_mcm_authority.
+-- Must run after xrr_mcm_authority installs.
 function apply()
     if _installed then return end
     if not XrrNet then return end

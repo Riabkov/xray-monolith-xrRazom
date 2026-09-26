@@ -1,29 +1,13 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  Module: Stealth Kill Detection Fix (374, Catspaw, GAMMA) — a peer's silent
-  kill credits that peer.
-
-  The host judges a peer's silent kill under the before-hit identity swap
-  (configs/xrr_rewrites/xrr_silent_kills.ltx), so trigger_stealth_kill_callback
-  runs with db.actor pointing at the avatar — but game_statistics is the host's
-  own table, and the kill is dealt by the weapon, so this +rank is the peer's
-  only credit for it. Route it to the peer (the heli-credit pattern,
-  xrr_patch_common) and keep the host's counter out of it. The callbacks stay
-  on the host, where the victim actually died. Catspaw's `pr` wrapper resolves
-  trigger_stealth_kill_callback through the module table at call time.
-
-  Catspaw creates its statistic entry only inside that trigger, which never runs
-  on a peer (xrr_patch_silent_kills), and increment_statistic silently skips a
-  missing key — so the peer seeds Catspaw's entry itself.
+  Stealth Kill Detection (Catspaw, GAMMA): the host judges a peer's silent kill
+  with db.actor swapped to the avatar; the stat goes to the peer, not the host.
 ]]
 
 local STAT_ID = "silent_kills"
 
 function on_game_start()
     local skd = stealth_kill_detection
-    if not skd then return end -- mod absent (plain Anomaly / different loadout)
+    if not skd then return end
 
     local orig = skd.trigger_stealth_kill_callback
     if type(orig) ~= "function" then
@@ -31,11 +15,14 @@ function on_game_start()
         return
     end
 
+    -- Catspaw creates this entry only in the trigger, which never runs on a peer,
+    -- and increment_statistic silently skips a missing key.
     if XrrSessionActive and not XrrHosting then
         local stats = game_statistics.actor_statistics
         stats[STAT_ID] = stats[STAT_ID] or { count = 0, rank = 5, rept = 0 }
     end
 
+    -- Catspaw's pr wrapper looks this field up at call time.
     skd.trigger_stealth_kill_callback = function(was_melee)
         local avatar_id = XrrPeerCount > 0 and db.actor and db.actor:id()
         if not (avatar_id and XrrPlayers():IsPlayerDummy(avatar_id)) then

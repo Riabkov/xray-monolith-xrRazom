@@ -1,13 +1,6 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  Module: Mines sync — host-authoritative planted explosives (mine_new_blow /
-  rpg_new_blow / ied_new_blow). plant_bomb is forwarded peer→host, only the host
-  runs the vanilla proximity/timer triggers, and peers replay the blast through
-  the world-item channel (MarkPlantedExplosive), which gives them the host id.
-
-  Self-applied: axr_main sweeps every script and calls on_game_start().
+  txr_mines: planted explosives are host-authoritative. A peer's plant_bomb
+  forwards to the host, and peers see the blast through the world-item channel.
 ]]
 
 local FUSE_TIME       = 5
@@ -30,7 +23,6 @@ local function tss()
     return game.get_game_time():diffSec(level.get_start_time())
 end
 
--- Shared by the host's own plant_bomb path and the peer-forwarded OnPeerMinePlant.
 local function host_create_planted_mine(section, mode, delay, pos, lvid, gvid)
     local planted_section = EXPLOSIVE_SECTION_LOOKUP[section]
     if not planted_section then
@@ -41,15 +33,14 @@ local function host_create_planted_mine(section, mode, delay, pos, lvid, gvid)
     local se = alife_create(planted_section, pos, lvid, gvid)
     if not se then return end
 
-    -- Tag for the world-item channel (dynamic explosives are excluded there by
-    -- default). Must run before the mine onlines.
+    -- The world-item channel skips dynamic explosives unless tagged before online.
     XrrWorld():MarkPlantedExplosive(se.id)
 
     local time_factor = level.get_time_factor()
     local now         = tss()
     local exp_time    = now + (delay or FUSE_TIME) * time_factor
 
-    -- Witnesses gate faction-relation attribution in vanilla's npc_on_before_hit.
+    -- Witnesses gate faction-relation attribution on the blast.
     local witnesses = {}
     for i in pairs(db.OnlineStalkers) do
         local id  = db.OnlineStalkers[i]
@@ -93,8 +84,7 @@ function on_game_start()
         end
     end
 
-    -- Host-only trigger authority; peers replay the blast via EXPLOSIVE_EXPLODE.
-    -- The vanilla loops resolve trigger_mine by name at call time, so this lands.
+    -- Vanilla looks trigger_mine up by name at call time, so a field wrap lands.
     local vanilla_trigger_mine = txr_mines.trigger_mine
     txr_mines.trigger_mine = function(mine_id)
         if not XrrIsHost() then return end

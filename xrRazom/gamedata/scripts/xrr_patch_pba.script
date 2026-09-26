@@ -1,18 +1,6 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  Perk-Based Artefacts (GAMMA Artefacts Reinvention) opt-outs from
-  xrr_patch_common's before-hit identity swap. Two player-personal surfaces:
-
-  1. npc_/monster_on_before_hit — process_artefacts iterates the LOCAL player's
-     equipped perks and passes the draftsman in as `actor`, so a peer's hit would
-     proc host perks and mutate the AVATAR's mirrored items.
-  2. af_moh invisibility — a peer's hit would break the HOST's invisibility. That
-     closure is minted inside the perk activator, out of reach of the registry,
-     so both activators are rebuilt here with one added early return.
-     ⚠ A rebuild is a copy of mod code: a PBA change to the perk's duration,
-     per-tick effect or teardown will NOT be picked up. Re-check when GAMMA moves.
+  Perk-Based Artefacts (GAMMA): a peer's hit would proc the host's equipped
+  perks and break the host's af_moh invisibility; both paths ignore peer hits.
 ]]
 
 local function is_peer_hit(shit)
@@ -20,8 +8,8 @@ local function is_peer_hit(shit)
     return drafts ~= nil and XrrPlayers():IsPlayerDummy(drafts:id())
 end
 
--- One af_moh invisibility perk, rebuilt guarded. `effect` is its per-tick body,
--- the sole difference between the krovosos and psysucker entries upstream.
+-- A copy of af_moh's invisibility activator plus the peer-hit return: its hit
+-- closure is out of the registry's reach. Re-check when GAMMA changes the perk.
 local function moh_invisibility(effect)
     return function(self, actor)
         local pba = perk_based_artefacts

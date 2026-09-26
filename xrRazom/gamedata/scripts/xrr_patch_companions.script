@@ -1,14 +1,6 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  Companion recruit / dismiss delegation (peer + host).
-
-  axr_companions is host-authoritative, so on a peer the recruit/dismiss dialog
-  actions forward to the host over the peer→host dialog-delegation channel
-  (pseudo-id via XrrAlife():SendQuestAccept -> xrr_story_quest_handlers in
-  xrr_patch_quests.script) instead of running locally. Recruited companions
-  always join the HOST's squad — there is no per-peer squad.
+  axr_companions is host-authoritative: a peer forwards recruit/dismiss to the
+  host, and every companion joins the host's squad.
 ]]
 
 local NOP = function() end
@@ -21,13 +13,10 @@ function apply()
         return
     end
 
-    -- Captured before the peer branch reassigns these fields, so the host
-    -- handlers below always close over vanilla.
+    -- Captured before the peer branch below reassigns these fields.
     local _orig_become = dialogs_axr_companion.become_actor_companion
     local _orig_remove = dialogs_axr_companion.remove_companions_from_squad
 
-    -- HOST: consumed by OnQuestAccept; npc_host_id is the host-local id of the
-    -- NPC the peer talked to.
     _G.xrr_story_quest_handlers["__companion_add"] = function(npc_host_id)
         local npc = npc_host_id and level.object_by_id(npc_host_id)
         if not npc then
@@ -47,7 +36,6 @@ function apply()
         _orig_remove(db.actor, npc)
     end
 
-    -- PEER: forward the dialog actions to the host; nothing runs locally.
     if XrrIsHost() then return end
 
     local function forward(pseudo_id)
@@ -63,8 +51,7 @@ function apply()
     dialogs_axr_companion.become_actor_companion       = function() forward("__companion_add") end
     dialogs_axr_companion.remove_companions_from_squad = function() forward("__companion_remove") end
 
-    -- Squad-mutation entry points + content-mod dialog aliases route through the
-    -- same forwarders; companion_squads is empty on the peer already.
+    -- companion_squads is always empty on a peer, so these forward too.
     axr_companions.add_to_actor_squad      = dialogs_axr_companion.become_actor_companion
     axr_companions.remove_from_actor_squad = dialogs_axr_companion.remove_companions_from_squad
     axr_companions.companion_add_waypoints    = NOP

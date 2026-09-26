@@ -1,19 +1,11 @@
--- ═══════════════════════════════════════════════════════════════
--- xrr_patch_logic_heal.script — heal xr_logic state poisoned by a save taken
--- before a binder's lazy first-update init, where active_section reads back as
--- the truthy STRING "nil" and activates verbatim, leaving the object logic-less.
---
--- Gen1 (no saved section_logic) is that never-initialized state, so re-derive
--- from custom_data. Gen2 is byte-identical to a legitimate deactivation, so it
--- re-derives only when the ini never mentions token "nil". Unconditional: every
--- condition here is unreachable in healthy state.
--- ═══════════════════════════════════════════════════════════════
+-- Heals xr_logic state saved before a binder's first update, where
+-- active_section reads back as the string "nil" and leaves the object
+-- logic-less. Not session-gated: no heal condition is reachable in a healthy save.
 
 local orig_initialize_obj = nil
 local orig_save_obj = nil
 
--- custom_data ini, following the [logic] cfg link: custom_data is capped
--- at 4096 bytes, so real logic often lives in a linked ltx.
+-- custom_data caps at 4096 bytes, so real logic often lives in the cfg-linked ltx.
 local function resolve_logic_ini(obj)
     local ini = obj:spawn_ini()
     if not ini or not ini:section_exist("logic") then return ini end
@@ -25,8 +17,8 @@ local function resolve_logic_ini(obj)
     return ini
 end
 
--- True if any value in the ini contains the whole-word token "nil" — some
--- condlist outcome can legitimately deactivate the scheme. Unreadable ini → true.
+-- A saved "nil" is a legitimate deactivation only if some condlist can produce
+-- it; an unreadable ini is given the benefit of the doubt.
 local function logic_can_reach_nil(ini)
     if not ini or not ini.section_for_each then return true end
     local reachable = false
@@ -69,9 +61,8 @@ end
 
 local function carried_save_obj(obj, packet)
     local st = obj and db.storage[obj:id()]
-    -- Save fired inside the pre-init window: load data still parked in loaded_*
-    -- (initialize_obj clears them). Surface it into the fields save_obj writes
-    -- so the previous save's logic state carries forward instead of blanking.
+    -- Saved before initialize_obj ran: the loaded state still sits in loaded_*,
+    -- so write that out instead of a blank logic state.
     if st and st.section_logic == nil and st.loaded_active_section ~= nil then
         st.ini_filename   = st.loaded_ini_filename
         st.section_logic  = st.loaded_section_logic

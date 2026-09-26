@@ -1,19 +1,12 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-
-  Module: mod-facing SCRIPT_EVENT envelope — a named event, delivered to one
-  player, the host, or every other player, that runs local code on the
-  receiving machine and nowhere else.
-
-  Same registry shape as xrr_use_intent, minus the request/resolve half: an
-  event has no answer channel (docs/modding_guide.md §7). Any machine may
-  receive one, so dispatch is not host-gated.
+  Mod-facing SCRIPT_EVENT: a named event sent to one player, the host, or every
+  other player, running local code on the receiver only. No answer channel, and
+  any machine may receive one, so dispatch is not host-gated.
 ]]
 
 local registry = {}
 
--- handler(args, sender): sender is "host" or a decimal netid string. Never
--- the event's own sender — the network never echoes it back.
+-- handler(args, sender): sender is "host" or a decimal netid string, never self.
 function register(name, handler)
     if registry[name] then
         printf("[xrRazom][evt] event '%s' re-registered (overwrite)", name)
@@ -21,9 +14,8 @@ function register(name, handler)
     registry[name] = handler
 end
 
--- No Lua caller: the engine calls this on an inbound event. The receiving
--- machine may lack the mod that would have registered `name` — that is a
--- drop, not an error, since HELLO's fingerprint covers configs, not scripts.
+-- Engine-called on an inbound event. An unregistered name is a drop, not an
+-- error: HELLO's fingerprint covers configs, not scripts.
 function dispatch(name, args, sender)
     local handler = registry[name]
     if not handler then
@@ -34,9 +26,8 @@ function dispatch(name, args, sender)
     handler(args, sender)
 end
 
--- target: nil / "" = every other player, "host", or a netid string.
--- Returns true when handed to the network; false solo, or when refused
--- (oversized name/args, bad target — logged C++-side).
+-- target: nil / "" = every other player, "host", or a netid string. Returns
+-- false solo or when refused (oversized name/args, bad target).
 function send(name, target, args)
     return XrrPlayers():SendScriptEvent(target or "", name, args or "")
 end

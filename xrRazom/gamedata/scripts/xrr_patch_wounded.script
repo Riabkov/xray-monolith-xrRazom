@@ -1,17 +1,11 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  Help-wounded dialog actions, delegated peer → host: the heal effects
-  (medkit unlock, item spawn, NPC relation) are host-authoritative, so a
-  peer forwards them via SendQuestAccept and only consumes its own item
-  locally.
+  Help-wounded dialogs: the heal's effects on the NPC are host-authoritative,
+  so a peer consumes its own item and forwards the rest to the host.
 ]]
 
-local MEDKITS = { "medkit", "medkit_army", "medkit_scientic" }
+local MEDKITS = { "medkit", "medkit_army", "medkit_scientic" }  -- vanilla's search order
 
--- HOST: the acting peer's proxy game object (nil when unresolved — then the
--- relation change is skipped rather than misattributed to the host actor).
+-- nil when unresolved, so the relation is skipped rather than given to the host.
 local function acting_peer_proxy()
     local conn = _G.xrr_quest_accept_conn
     if not conn then return nil end
@@ -20,8 +14,7 @@ local function acting_peer_proxy()
     return level.object_by_id(pid)
 end
 
--- HOST: vanilla dialogs.transfer_medkit body against the real NPC, relation
--- aimed at the acting peer's proxy (item consumption already happened on the peer).
+-- Vanilla dialogs.transfer_medkit minus the consumption, relation aimed at the peer.
 local function host_help_medkit(npc_host_id)
     local npc = npc_host_id and level.object_by_id(npc_host_id)
     if not npc or not npc:alive() then
@@ -44,8 +37,7 @@ local function host_help_medkit(npc_host_id)
     end
 end
 
--- HOST: vanilla dialogs.transfer_bandage equivalent (bandage into NPC +
--- friend relation; no wound-manager unlock in vanilla either).
+-- Likewise for transfer_bandage, which has no wound-manager unlock in vanilla either.
 local function host_help_bandage(npc_host_id)
     local npc = npc_host_id and level.object_by_id(npc_host_id)
     if not npc or not npc:alive() then
@@ -62,16 +54,12 @@ end
 function on_game_start()
     _G.xrr_story_quest_handlers = _G.xrr_story_quest_handlers or {}
 
-    -- HOST: delegation handlers (consumed by OnQuestAccept — host-only; on a
-    -- peer they are registered but never fired).
+    -- Registered on both machines but only ever fires on the host.
     _G.xrr_story_quest_handlers["__help_wounded"]         = host_help_medkit
     _G.xrr_story_quest_handlers["__help_wounded_bandage"] = host_help_bandage
 
-    -- PEER: forward the dialog actions to the host.
     if XrrIsHost() then return end
 
-    -- Consume one item of the first matching section from the peer's own
-    -- inventory; mirrors vanilla's search order.
     local function consume_own(sections)
         for i = 1, #sections do
             if db.actor:object(sections[i]) then
@@ -98,7 +86,7 @@ function on_game_start()
     end
 
     dialogs.transfer_medkit = peer_transfer_medkit
-    -- No statistic bump here, matching vanilla parity (medkit only, not hip-transfer).
+    -- Vanilla counts wounded_helped for transfer_medkit only.
     dialogs.transfer_medkit_to_hip = function(first_speaker, second_speaker)
         consume_own(MEDKITS)
         forward("__help_wounded")

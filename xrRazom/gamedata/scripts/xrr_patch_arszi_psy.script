@@ -1,26 +1,11 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-  Разом нас багато. (Together we are many.)
-
-  GAMMA Psy rework (arszi_psy) after a rescue.
-
-  arszi_psy calls set_health_ex(0) once per in-game second while its own psy
-  health is at or below 0.001, and has no reset for it anywhere — in single
-  player that state only ever ends the run. So without a floor here a rescued
-  player is re-downed the next second, and m_data persistence carries the lock
-  through a reload as well. That psy health is the mod's own bookkeeping, with
-  no lower clamp; the engine's psy health is a different value arszi never reads.
-
-  Clearing that lock is all this does. Psy that is merely low did not down the
-  player and nothing here pays for restoring it, so only psy already inside
-  arszi's lethal band is lifted — to the same fraction the HP revive floor
-  uses: up, still under heavy psy effects, and one more controller tube away
-  from going down again.
+  arszi_psy (GAMMA psy rework): its psy health has no reset once lethal, so a
+  revived player would be re-downed every second; revive lifts it off the floor.
 ]]
 
--- arszi's own threshold for the lethal write (actor_on_update).
+-- Must match arszi_psy's own lethal-write threshold.
 local PSY_LETHAL       = 0.001
-local PSY_REVIVE_FLOOR = 0.3
+local PSY_REVIVE_FLOOR = 0.3  -- same fraction as XRR_WND_REVIVE_HP
 
 local function on_revived()
     local psy = arszi_psy.get_psy_health()
