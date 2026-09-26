@@ -1,6 +1,4 @@
--- Simplified faction select for peers joining a co-op session: faction, name,
--- and inventory/loadout only. Layout: ui_mm_xrr_peer_faction.xml (our own
--- trimmed copy of vanilla ui_mm_faction_select.xml).
+-- Faction select for a peer joining a session: faction, loadout and co-op options only.
 
 local ini_itm = ini_file("items\\settings\\new_game_loadouts.ltx")
 
@@ -188,9 +186,7 @@ function UIPeerFaction:Update()
 end
 
 
-----------------------------------------------------------------------
 -- Faction popup
-----------------------------------------------------------------------
 function UIPeerFaction:PopupFaction_Controls()
     local xml = self.xml
     self.black_1        = xml:InitStatic("main_dialog:popup_faction:frame_black", self.dialog)
@@ -255,9 +251,7 @@ function UIPeerFaction:OnFaction_isg()      self:OnFactionSelect("isg")      end
 function UIPeerFaction:OnFaction_zombied()  self:OnFactionSelect("zombied")  end
 
 
-----------------------------------------------------------------------
 -- Data loading
-----------------------------------------------------------------------
 function UIPeerFaction:LoadFaction(faction)
     self.selected_faction = faction or "stalker"
     self.selected_money = utils_data.read_from_ini(
@@ -317,9 +311,7 @@ function UIPeerFaction:LoadLoadout()
 end
 
 
-----------------------------------------------------------------------
 -- Visual updates
-----------------------------------------------------------------------
 function UIPeerFaction:UpdateAll()
     self:LoadFaction(self.selected_faction)
     self:UpdateDescr()
@@ -377,9 +369,7 @@ function UIPeerFaction:GetAxis_Icon(main, element, all_row, all_col, row, col)
 end
 
 
-----------------------------------------------------------------------
 -- Interaction
-----------------------------------------------------------------------
 function UIPeerFaction:OnFactionClicked()
     if not self.access then return end
     self:PopupFaction_Show(true)
@@ -417,9 +407,7 @@ function UIPeerFaction:OnCheckResetList()
 end
 
 
-----------------------------------------------------------------------
 -- Navigation
-----------------------------------------------------------------------
 function UIPeerFaction:OnQuit()
     if not self.access then return end
 
@@ -431,7 +419,6 @@ function UIPeerFaction:OnQuit()
     self:CloseToMenu()
 end
 
--- Also called by the session-reset/lost path in xrr_net_client.
 function UIPeerFaction:CloseToMenu()
     self.submitted = nil
     self.owner:ShowDialog(true)
@@ -443,7 +430,7 @@ end
 -- Flat "section:count,..." list for PEER_CHARACTER_SELECT; stacks expanded and
 -- weapon ammo picked as vanilla ui_mm_faction_select.on_game_load does.
 function UIPeerFaction:BuildLoadoutItems()
-    local entries = {}          -- ordered list of "section:count" strings
+    local entries = {}
     local ammo_to_spawn = {}    -- ammo_section -> total rounds
 
     for idx, ci in pairs(self.CC["inventory"].cell) do

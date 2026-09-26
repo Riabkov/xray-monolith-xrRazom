@@ -2,14 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Zone FM channel clock (ui_pda_radio_tab) — host-authoritative.
-
-  The PDA tab's channel index also picks the _out twin ph_sound plays on the
-  world speakers, so steering that index syncs both. It lives in file-locals,
-  exposed by configs/unlocalizers/unlocalizer_xrr_radio.ltx.
-
-  Entry points: on_game_start() (self-applied); broadcast_all() from
-  xrr_net_server.OnClientReady; on_channel_state from xrr_net_client.
+  Zone FM (ui_pda_radio_tab): each machine runs its own channel clock, so the
+  host's drives the peers' PDA tab and world speakers (one index picks both).
 ]]
 
 local KIND_TRACK   = 0
@@ -19,15 +13,13 @@ local KIND_SESSION = 1
 -- the next transition (a delayed sound already reports playing()).
 local PEER_START_DELAY_S = 0.5
 
-local R      = nil  -- ui_pda_radio_tab, resolved in on_game_start()
+local R      = nil  -- ui_pda_radio_tab
 local _ready = false
 local _names = {}   -- [ch][kind] = { filename, ... }   index → name
 local _slots = {}   -- [ch][kind] = { [name] = index }
 local _sent  = {}   -- host: [ch] = last broadcast "kind:index"
 
--- ============================================================
--- CHANNEL TABLES
--- ============================================================
+-- Channel tables
 local function list_dir(path)
     local out = {}
     local fl = getFS():file_list_open("$game_sounds$", path,
@@ -71,9 +63,7 @@ local function cut_speakers(ch)
     for i = 1, #R.radio_session_out[ch] do R.radio_session_out[ch][i]:stop() end
 end
 
--- ============================================================
--- HOST: observe and broadcast
--- ============================================================
+-- Host: observe and broadcast
 local function send_state(ch)
     local kind, idx = current(ch)
     if not kind then return end
@@ -101,9 +91,7 @@ function broadcast_all()
     for ch in pairs(_names) do send_state(ch) end
 end
 
--- ============================================================
--- PEER: apply
--- ============================================================
+-- Peer: apply
 local function force(ch, kind, idx)
     -- Vanilla starts a track the tick it picks it: only these two can be live.
     R.radio_ch[ch][R.radio_now[ch]]:stop()
@@ -126,7 +114,7 @@ end
 
 function on_channel_state(ch, kind, name)
     if not _ready then return end
-    if XrrIsHost() then return end            -- the host owns the clock
+    if XrrIsHost() then return end
     if not db.actor then return end           -- join re-push can beat the actor
     local slots = _slots[ch]
     if not slots then return end
@@ -138,9 +126,6 @@ function on_channel_state(ch, kind, name)
     force(ch, kind, idx)
 end
 
--- ============================================================
--- APPLY
--- ============================================================
 local function on_update()
     if _ready and XrrIsHosted() then host_tick() end
 end

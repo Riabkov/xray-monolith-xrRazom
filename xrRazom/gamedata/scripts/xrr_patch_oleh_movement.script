@@ -1,40 +1,11 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-
-  Module: Oleh's Extended MovementSFX (footstep_sounds / eft_jump_sounds) — a
-  remote player's footsteps and exoskeleton servos.
-
-  The mod plays its step and servo layers flat on db.actor from
-  actor_on_footstep / actor_on_jump / actor_on_land, so nobody hears them on
-  another player. This plays the same clips positionally on the avatar from the
-  avatar_on_* counterparts, at this listener's own settings. Nothing goes on the
-  wire.
-
-  The step layer is not optional: 472- Dark Signal Amplified Footsteps Extended
-  silences the engine's own creatures\actor step samples
-  (sounds\material\actor\step\n_*) so the local player hears only the scripted
-  one — and every avatar is a creatures\actor, so without this its steps are
-  mute. Water is left to the engine, as the mod does: its water pair plays the
-  audible footstep\n_water_* clips. footstep_sounds itself relies on that mute
-  (without it the local player hears every step twice), so this layer assumes it
-  too rather than detecting it.
-
-  Copied from the mod (pinned; re-check on a mod update): the exo class rule of
-  oleh_sound_utils.get_outfit_params, footstep_sounds.get_move_state's volume
-  multiplier, the footstep\n_<material><1..6> clip names, the 2/1 servo walk
-  alternation and the servo clip paths.
-
-  The jump surface comes from the mod's own eft_jump_sounds.get_material, run
-  under XrrPlayerIdentityCall so its raycast starts from the avatar.
-
-  Deliberate differences: no ladder steps (the mod finds the ladder by raycasting
-  from db.actor); no cloth, gear rattle or landing surface sound (their clips are
-  stereo, which the engine forces to 2D — every player would hear them at full
-  volume, anywhere), so the land servo skips the surface raycast that only gates
-  that sound; and the gain is clamped to 1.0 — the mixer clamps after distance
-  attenuation, so a sprint's 2x would cancel the falloff.
+  xrRazom — Oleh's Extended MovementSFX plays only on db.actor: this gives each
+  avatar positional footsteps and servos. Needs 472 (Dark Signal footsteps) to
+  mute the engine's actor steps, or avatars step twice. Ladder steps and the
+  stereo-only cloth/gear/landing clips (every listener would hear them) are left out.
 ]]
 
+-- Copied from the mod.
 local SERVO_DIR = "exo-gear-walk-jump-land\\servo_exo_"
 local STEP_DIR  = "footstep\\n_"
 local STEP_VARIANTS = 6
@@ -84,6 +55,7 @@ local function play(avatar, path, gain)
     if gain <= 0 then return end
     local snd = sound_object(path)
     snd:play_at_pos(avatar, avatar:position(), 0, sound_object.s3d)
+    -- Clamped: the mod's sprint gain of 2 would cancel distance falloff.
     snd.volume = math.min(gain, 1)
 end
 
@@ -121,7 +93,8 @@ local function on_footstep(avatar, material, power, mstate)
     play_servo_walk(avatar, volume)
 end
 
--- As the mod: no surface under the avatar, no jump sound and no servo either.
+-- get_material raycasts from db.actor; the identity call starts it from this
+-- avatar. As in the mod, no surface means no jump sound and no servo.
 local function on_jump(avatar)
     if not jump_enabled then return end
     local ok, material = pcall(XrrPlayerIdentityCall, avatar, eft_jump_sounds.get_material)

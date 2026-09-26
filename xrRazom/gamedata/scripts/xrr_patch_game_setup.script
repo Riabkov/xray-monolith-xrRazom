@@ -2,28 +2,11 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: game_setup (base game; GAMMA's ZCP copies keep the shape) — scattered
-  world loot. game_setup seeds it at section defaults and parks the real roll
-  (condition / uses / ammo count) in the host's actor m_data, applying it and
-  releasing the loot spot only from actor_on_item_take.
-
-  Host half only: the peer's try_spawn_world_item is stubbed in xrr_patch_client.
-  Two jobs here:
-    - a peer's pickup never fires the host's actor_on_item_take, so the seam
-      releases the spot and reseeds (and bakes anything still pending);
-    - the roll is baked as soon as the item exists, so every machine's tooltip,
-      inventory and save agree without waiting for a pickup.
-
-  The tables are file-locals reached through unlocalizer_xrr_game_setup.ltx.
+  game_setup world loot: its roll applies only in actor_on_item_take, which a
+  peer's pickup never fires, so the host bakes it onto the entity instead.
 ]]
 
--- Where a roll has to be written for it to hold. The entity (CSE + live
--- object) is what an offline spawn and peers read; above it sit the vanilla
--- binder tables: bind_item restores item_condition / item_uses and
--- item_device restores device_condition on the binder's first update after
--- EVERY spawn, over both the entity and the save's client blob. Ammo count
--- has no table. Those restores are voiced to peers as ITEM_STATE, so a live
--- write here lands everywhere.
+-- bind_item's table outranks the entity and is restored on every spawn, so a bake writes it.
 local function bake(id, section, num)
     local gs  = game_setup
     local obj = level.object_by_id(id)
@@ -43,9 +26,8 @@ local function bake(id, section, num)
     return false
 end
 
--- ============================================================
--- PEER PICKUP SEAM (host)
--- ============================================================
+-- Peer pickup seam (host)
+
 -- Runs BEFORE the possession transfer, on the live free-standing item, so a
 -- still-pending roll rides the transfer to the taker.
 local function on_peer_item_take(avatar_id, item_id)
@@ -68,20 +50,15 @@ local function on_peer_item_take(avatar_id, item_id)
 
     local info = gs.world_itm_info[name]
     if info then gs.remove_marker(item_id, info.typ) end
-    -- Not replayed: itms_manager.send_itm_msg and item_weapon.ammo_aggregation are
-    -- the taker's — its own actor_on_item_take runs both.
+    -- send_itm_msg and ammo_aggregation run in the taker's own actor_on_item_take.
     printf("[xrRazom][world-loot] peer avatar %s took %s(%s): spot %s released%s",
            tostring(avatar_id), section, tostring(item_id), tostring(name),
            num and (", baked " .. tostring(num)) or "")
 end
 
--- ============================================================
--- HOST: eager bake
--- ============================================================
--- After each spawn, and once at first update for entries an older save
--- restored through load_state. Baked entries leave world_itm_num, so the
--- mod's own take hits its "normal" branch and Dot Marks falls back to the
--- entity's value.
+-- Host: eager bake
+
+-- Leaving world_itm_num sends the mod's own take down its normal branch.
 local function bake_pending()
     local gs = game_setup
     local id_of = {}

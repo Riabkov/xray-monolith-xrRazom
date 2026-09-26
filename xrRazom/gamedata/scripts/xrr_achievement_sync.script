@@ -1,15 +1,9 @@
 --[[
-  xrRazom — Achievement sync (host-authoritative mirror of actor_achievements)
-
-  Mirrors achievement unlocks across the session.  Mid-game earns replay the
-  per-actor reward path (news, rank/rep, one-shots) on every recipient; the
-  Phase A join bulk is a silent bit-flip — no news, no retroactive rewards.
+  xrRazom — Achievement sync. Mid-game earns replay the per-actor rewards on
+  every recipient; the Phase A join bulk only flips the unlocked bits.
 ]]
 
--- ─── Constants ───────────────────────────────────────────────────────────
-
--- Unlock messages vanilla hardcodes per-functor in game_achievements.script;
--- not derivable from achievements.ltx.
+-- Vanilla hardcodes these per functor; achievements.ltx does not carry them.
 local unlock_msg = {
     bookworm_food       = "st_achievement_15_unlock",
     completionist       = "st_achievement_10_unlock",
@@ -37,15 +31,12 @@ local unlock_msg = {
     invictus            = "st_achievement_24_unlock",
 }
 
--- ─── Apply primitives ────────────────────────────────────────────────────
-
 local function already_unlocked(name)
     local entry = game_statistics.actor_achievements[name]
     return entry and entry.unlocked == true
 end
 
--- Creates the entry if missing — the local mode-filtered list may omit some
--- (e.g. ironman) entries.
+-- The local list is mode-filtered (e.g. ironman), so the entry may be missing.
 local function set_unlocked_bit(name)
     local entry = game_statistics.actor_achievements[name]
     if entry then
@@ -55,16 +46,14 @@ local function set_unlocked_bit(name)
     end
 end
 
--- Per-actor rewards: news tip + rank/rep + one-shots.  Mirrors the vanilla
--- actor_on_achievement_earned listener WITHOUT SendScriptCallback — firing it
--- would re-enter our own outbound hook.
+-- Mirrors the vanilla actor_on_achievement_earned listener without
+-- SendScriptCallback — firing it would re-enter our own outbound hook.
 local function apply_local_rewards(name)
     if not db.actor then return end
 
     local msg = unlock_msg[name]
     if msg then
-        -- Suppress GAME_NEWS auto-broadcast: the originator's vanilla functor
-        -- already broadcast it; re-broadcasting echoes a duplicate news line.
+        -- The originator's vanilla functor already broadcast this news line.
         xrr_without_news_broadcast(news_manager.send_tip, db.actor, msg, nil, name, nil, nil)
     end
 
@@ -74,7 +63,6 @@ local function apply_local_rewards(name)
         if entry.rept then game_statistics.increment_reputation(entry.rept) end
     end
 
-    -- Per-actor one-shots mirrored from the vanilla reward functions.
     if name == "iron_curtain" then
         db.actor:give_money(40000)
     elseif name == "wishful_thinking" then
@@ -95,9 +83,7 @@ local function apply_local_rewards(name)
     end
 end
 
--- Host-only world-spawn rewards: a peer's treasure_manager call would target
--- its local alife stub, not the host's authoritative world; stash sync
--- replicates the host's spawns to peers.
+-- Host only: stash sync replicates the host's spawns to peers.
 local function apply_host_rewards(name)
     if name == "tourist" then
         for i = 1, 3 do
@@ -109,9 +95,9 @@ local function apply_host_rewards(name)
     end
 end
 
--- ─── Engine → Lua handlers ───────────────────────────────────────────────
+-- Engine → Lua handlers
 
--- Mid-game earn, peer side (host broadcast): full per-actor reward replay.
+-- Mid-game earn, peer side (host broadcast).
 function OnAchievementEarned(name)
     if not name or name == "" then return end
     if already_unlocked(name) then return end
@@ -120,7 +106,7 @@ function OnAchievementEarned(name)
     log("[xrRazom][achv] OnAchievementEarned applied: " .. tostring(name))
 end
 
--- Mid-game earn, host side (peer originator).  The engine fans out to the
+-- Mid-game earn, host side (peer originator); the engine fans out to the
 -- other peers AFTER this handler returns.
 function OnPeerAchievementEarned(name)
     if not name or name == "" then return end
@@ -131,8 +117,7 @@ function OnPeerAchievementEarned(name)
     log("[xrRazom][achv] OnPeerAchievementEarned applied: " .. tostring(name))
 end
 
--- Phase A join bulk, peer side.  Silent bit-flip only — no news cascade or
--- retroactive rewards for prior earns.
+-- Phase A join bulk, peer side (silent bit-flip only).
 function OnAchievementBulk(names)
     if not names then return end
     local applied = 0
@@ -146,22 +131,19 @@ function OnAchievementBulk(names)
         .. tostring(applied) .. "/" .. tostring(#names) .. " names")
 end
 
--- ─── Lua → C++ outbound (locally-earned) ─────────────────────────────────
+-- Lua → C++ outbound (locally-earned)
 
 -- Fires after vanilla game_statistics.actor_on_achievement_earned (dispatch is
 -- registration order), so the local table already says unlocked=true here.
 local function on_actor_achievement_earned(achievement, _)
     if not achievement then return end
     if not (XrrIsHosted() or XrrIsConnected()) then return end
-    -- Don't echo a remote apply back onto the wire.
     if XrrPda() and XrrPda():IsApplyingRemoteAchievement() then return end
     XrrPda():SendAchievementEarned(tostring(achievement))
     log("[xrRazom][achv] forwarded local earn → wire: " .. tostring(achievement))
 end
 
--- ─── Host-side collector for JOIN_ACHIEVEMENTS bulk ──────────────────────
-
--- No Lua caller: the engine collects this for the join bulk.
+-- No Lua caller: the engine calls this to build the join bulk.
 function xrr_collect_achievements_unlocked()
     local out = {}
     for name, entry in pairs(game_statistics.actor_achievements) do
@@ -170,13 +152,12 @@ function xrr_collect_achievements_unlocked()
     return out
 end
 
--- ─── Lifecycle ───────────────────────────────────────────────────────────
+-- Lifecycle
 
 function on_game_start()
     RegisterScriptCallback("actor_on_achievement_earned", on_actor_achievement_earned)
 end
 
--- Export the engine entry points to _G (xray scripts run in a module env).
 _G.OnAchievementEarned              = OnAchievementEarned
 _G.OnAchievementBulk                = OnAchievementBulk
 _G.OnPeerAchievementEarned          = OnPeerAchievementEarned

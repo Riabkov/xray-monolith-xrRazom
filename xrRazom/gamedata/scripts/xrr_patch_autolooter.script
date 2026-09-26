@@ -2,25 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Autolooter (GAMMA mod 294, iTheon) — delete-leftovers on a peer.
-
-  After looting, Autolooter releases the corpse (delete_body) or the leftovers it
-  would not loot (delete_weapon / _armor / _misc). On a peer every one of those
-  releases is refused — the corpse and its contents are the host's — so the
-  feature silently did nothing. The four keys are host-authored
-  (xrr_mcm_authority), so the peer already holds the values the host runs with;
-  here it hands the host one request per container and the host runs the delete.
-
-  One request, keyed on the container: no item list crosses the wire, and the
-  host classifies with its own config. Fire-and-forget — the result arrives as
-  ordinary releases.
-
-  It is sent only once the steps before it have landed: the host mints the
-  unload's ammo and the disassembly's parts into the corpse and the strip's
-  parts into the peer's avatar, and the mod's own loot pass runs ~60 ms after
-  it asked, before any of that is back. So the request waits for the container
-  to go quiet and the strips to resolve, loots again, then asks. TAKE intents
-  and the request share one reliable lane, so the loot leaves before the delete.
+  Autolooter (GAMMA mod 294): the host refuses a peer's delete-leftovers
+  releases, so the peer asks the host to run the delete per container.
 ]]
 
 local VERB = "autolooter:delete"
@@ -29,10 +12,9 @@ local orig_handle_delete
 
 local function looter() return z_auto_looter end
 
--- ── Host ─────────────────────────────────────────────────────────────────────
+-- Host
 
--- The host's loot window is on this body, or FDDA's body search is running on
--- it (its steps would run on a freed object and leave the host's hands busy).
+-- FDDA's body search would run its steps on a freed object.
 local function host_is_looting(id)
     local gui = ui_inventory.GUI
     if gui and gui:IsShown() and gui.npc_id == id then return true end
@@ -50,8 +32,6 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
     local cont = level.object_by_id(obj_id)
     if not (al and orig_handle_delete and cont) then return end
 
-    -- Only what Autolooter itself targets: a corpse or a box, never a placed
-    -- stash, a live NPC or anyone's inventory.
     local corpse = IsStalker(cont) and not cont:alive()
     if not (corpse or IsInvbox(cont)) or al.is_placable_stash(cont) then
         printf("![xrRazom][autolooter] delete of %s from %s refused: not a corpse or box",
@@ -65,6 +45,7 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
         return
     end
 
+    -- Not via the mod: its body branch closes the host's own loot window.
     if corpse and al.config.delete_body then
         local sim = alife()
         local se  = sim:object(obj_id)
@@ -72,11 +53,10 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
         return
     end
 
-    -- The leftovers branch touches no UI: the mod's own, with its own config.
     orig_handle_delete(cont)
 end)
 
--- ── Peer ─────────────────────────────────────────────────────────────────────
+-- Peer
 
 local SETTLE_POLL_S   = 0.25
 local SETTLE_MIN_MS   = 1000   -- the unload has no resolve of its own: a round trip for its rounds
@@ -100,6 +80,8 @@ local function strips_inflight(items)
     return false
 end
 
+-- The mod looted before the host's unload, disassembly and strip mints came
+-- back; wait for the container to settle, loot again, then ask.
 local function request_delete_when_settled(al, cont)
     local cont_id = cont:id()
     if pending_delete[cont_id] then return end
@@ -129,11 +111,8 @@ local function request_delete_when_settled(al, cont)
             return false
         end
 
-        -- What the routed steps produced is here now: loot it as the mod's own
-        -- pass would have. The delete goes out on the NEXT poll: these takes are
-        -- frame-coalesced and flushed from XrrNetManager::update, while the
-        -- request sends inline, so asked here it would reach the host first and
-        -- the corpse would go with the loot still inside.
+        -- Takes flush from XrrNetManager::update but the request sends inline,
+        -- so the delete waits one poll to reach the host after the loot.
         al.handle_loot(c)
         looted = true
         ResetTimeEvent("xrr_autolooter", "delete_" .. cont_id, SETTLE_POLL_S)
@@ -158,8 +137,7 @@ local function install()
             return
         end
 
-        -- Vanilla closes the looting window before the body goes. This one is
-        -- the peer's own, and the host decides from the same values.
+        -- As the mod does; the host decides from the same host-authored config.
         if cfg.delete_body and IsStalker(cont) and not cont:alive()
            and ui_inventory.GUI and ui_inventory.GUI:IsShown() then
             ui_inventory.GUI:Close()
@@ -169,7 +147,5 @@ local function install()
     end
 end
 
--- File scope, i.e. pass 1, like xrr_patch_wpo and for its reason: pass 1 stays
--- ahead of any mod that captures handle_delete in its own on_game_start. None
--- does today — dot-marks replaces get_actor and handle_loot only.
+-- File scope, ahead of any mod's on_game_start that could capture handle_delete.
 install()

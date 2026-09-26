@@ -1,22 +1,7 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-
-  Module: Glowsticks (zz_glowstick_mcm) — host-authoritative throw/drop/pickup.
-
-  The mod never grounds the item: it alife_creates a lights_glowstick (SO_HLAMP),
-  rewrites the CSE via utils_stpk.set_lamp_data and releases the source. On a peer
-  the create hit the client-create gate while the release fired anyway, so the
-  world half moved here. The lamp replicates on the runtime world-seed delta.
-
-  Wrapped (pinned; re-check on a mod update):
-    zz_glowstick_mcm.spawn_glowstick         (peer: routed as "gs:throw")
-    zz_glowstick_mcm.glowstick_binder.update (peer: prompt only)
-
-  ⚠ host_create_lamp COPIES spawn_glowstick's world half — its actor reads are
-  the requester's, so the split falls inside the body, not on its boundary.
-
-  Known: a burnt-out lamp keeps glowing on peers until the host despawns it
-  (~2 min). turn_off has no voice; burning down locally would be a 2nd simulation.
+  xrRazom — Glowsticks (zz_glowstick_mcm): a peer may not alife_create the
+  lamp, so the host creates it, burns it down and hands it back on pickup.
+  Known: a burnt-out lamp keeps glowing on peers until the host despawns it.
 ]]
 
 local THROW_VERB   = "gs:throw"
@@ -26,16 +11,14 @@ local LAMP_SECTION = "lights_glowstick"
 local _applied = false
 local _orig_spawn, _orig_binder_update
 
--- Made module-visible by configs/unlocalizers/unlocalizer_xrr_glowstick.ltx.
--- load_state REASSIGNS it, so never cache the table.
+-- load_state reassigns the table, so never cache it.
 local function mod_glowsticks()
     return zz_glowstick_mcm and zz_glowstick_mcm.glowsticks
 end
 
--- ══ PEER ═════════════════════════════════════════════════════════════════════
+-- Peer
 
--- World half only. The actor half stays vanilla: a throw releases its own item
--- from actor_on_hud_animation_end, a drop's is released host-side.
+-- World half only: the mod releases a thrown item itself; the host releases a dropped one.
 local function peer_spawn_glowstick(id, throw)
     local itm = id and level.object_by_id(id)
     if not itm then return true end
@@ -59,8 +42,7 @@ local function peer_spawn_glowstick(id, throw)
     return true
 end
 
--- Fire-and-forget: the answer arrives as ENTITY_RELEASED + the gift leg, so
--- there is nothing local to resolve. A repeat finds the lamp gone host-side.
+-- Fire-and-forget: the answer arrives as the lamp's release plus the gift.
 local function peer_on_key_press(key)
     if not XrrIsClient() then return end
     if not db.actor then return end
@@ -69,8 +51,7 @@ local function peer_on_key_press(key)
     if not game.hud_motion_allowed() then return end
     if game.only_movekeys_allowed() then return end
 
-    -- The mod's own reach and window, minus its glowsticks gate: that table
-    -- only ever holds the thrower's own lamps.
+    -- The mod's reach and screen window, minus its table gate: that holds only the thrower's lamps.
     level.iterate_nearest(db.actor:position(), 2, function(obj)
         if not (obj and obj:section() == LAMP_SECTION) then return false end
         local p = game.world2ui(obj:position())
@@ -90,7 +71,7 @@ local function peer_binder_update(self)
     end
 end
 
--- ══ HOST ═════════════════════════════════════════════════════════════════════
+-- Host
 
 local function decode_throw(args)
     local f = str_explode(args or "", "|", true)
@@ -108,8 +89,8 @@ local function throw_force()
     return ((ui_mcm and ui_mcm.get("glowsticks/throw_force")) or 8) * 1000
 end
 
--- Registers into the mod's own table so the host's binder burns a peer's
--- glowstick down like its own — one simulation, the mod's.
+-- spawn_glowstick's world half, fed the requester's pose instead of db.actor's; the
+-- entry in the mod's table lets the host's binder burn a peer's lamp down too.
 local function host_create_lamp(section, pos, dir, lvid, gvid, con_d, throw)
     local obj = alife_create(LAMP_SECTION, pos, lvid, gvid)
     if not obj then
@@ -153,8 +134,8 @@ local function host_create_lamp(section, pos, dir, lvid, gvid, con_d, throw)
     mod_glowsticks()[obj.id] = { section, con_d }
     utils_stpk.set_lamp_data(data, obj)
 
-    -- Keyed per lamp so two quick throws cannot drop each other's force, and
-    -- bounded: a lamp thrown on a level we are not on never onlines here.
+    -- Per lamp, so quick throws keep their own force; bounded, since a lamp on
+    -- another level never comes online here.
     local f = throw and throw_force() or 100
     local deadline = time_global() + 2000
     CreateTimeEvent("xrr_gs", "throw_" .. obj.id, 0, function(id, fx, fy, fz)
@@ -168,8 +149,7 @@ local function host_create_lamp(section, pos, dir, lvid, gvid, con_d, throw)
     return obj.id
 end
 
--- A drop's source item is verified present BEFORE the lamp is minted and
--- released after: neither a failed create nor a missing item can dupe or lose it.
+-- A drop's item is checked before the lamp is minted and released after, so no failure dupes or loses it.
 local function host_throw(item_id, state, args, sender_netid)
     local section, pos, dir, lvid, gvid, con_d = decode_throw(args)
     if not section then
@@ -199,7 +179,7 @@ end
 
 -- Charge comes from the mod's own table; the item returns on the gift leg.
 local function host_pickup(lamp_id, state, args, sender_netid)
-    -- Never loss-favoring: no gift target would strand the glowstick.
+    -- Without a gift target the release would lose the glowstick.
     if not sender_netid or sender_netid == "0" then
         printe("![xrRazom][gs] pickup %s: sender netid unresolved — refused", tostring(lamp_id))
         return
@@ -228,10 +208,9 @@ local function host_pickup(lamp_id, state, args, sender_netid)
         tostring(lamp_id), section, tostring(sender_netid))
 end
 
--- ══ WIRING ═══════════════════════════════════════════════════════════════════
+-- Wiring
 
--- Self-applied: axr_main sweeps every script and calls this. No xrr_callbacks
--- entry — nothing here is order-dependent; each wrap picks its role at call time.
+-- Not order-dependent: each wrap picks its role at call time.
 function on_game_start()
     if _applied then return end
     if not (zz_glowstick_mcm and zz_glowstick_mcm.spawn_glowstick) then return end

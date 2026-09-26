@@ -1,9 +1,6 @@
 --[[
-  xrRazom — party HUD (connected players).
-
-  Slots reuse the vanilla ui_hud.xml "companion_list:slot" template so the
-  party panel matches the companion column (incl. any HUD-mod restyle), plus a
-  nameplate overlay and outfit/faction portraits. Source: XrrPlayers().
+  xrRazom — party HUD. Slots clone vanilla's companion_list slot template, so
+  the panel matches the companion column under any HUD-mod restyle.
 ]]
 
 local MAX_SLOTS   = 4   -- matches xrrazom/max_players MCM cap
@@ -11,8 +8,7 @@ local REFRESH_MS  = 500
 local EDGE_GAP_PX = 10  -- panel right margin, physical pixels
 local COMP_GAP_PX = 8   -- gap between companion column and party panel
 
--- Faction → vanilla actor_<faction> profile portrait; fallback when the peer
--- has no outfit or the outfit section lacks character_portrait.
+-- Fallback when the peer's outfit has no character_portrait.
 local FACTION_ICON = {
     stalker  = "ui_inGame2_neutral_0",
     bandit   = "ui_inGame2_bandit_a",
@@ -56,10 +52,8 @@ function on_console_execute(name)
     end
 end
 
--- Column width: the widest right edge among the cloned slot pieces. Vanilla's
--- `background` spans the whole slot, but a HUD restyle is free to shrink it and
--- push the visible pieces past the slot bounds (GAMMA's Minimalist companion
--- UI does), so no single piece can stand in for the column.
+-- The widest piece: a HUD restyle (GAMMA's Minimalist companion UI) can shrink
+-- `background` inside the slot bounds.
 local function slot_width(s)
     local w = 0
     for _, ele in pairs(s) do
@@ -69,14 +63,12 @@ local function slot_width(s)
     return w
 end
 
----------------------------------------
 class "UIPeerList" (CUIScriptWnd)
 
 function UIPeerList:__init() super()
     self.slots = {}
     self._tmr  = time_global()
-    -- Faction → marker colour (mirrors axr_companions.clr_list); built here,
-    -- not at module scope, so GetARGB is bound by call time.
+    -- Mirrors axr_companions.clr_list; built here so GetARGB is bound by call time.
     self.clr_list = {
         def      = GetARGB(255, 255, 255, 255),
         stalker  = GetARGB(255, 255, 255, 100),
@@ -99,8 +91,6 @@ function UIPeerList:InitControls()
     xml:ParseFile("ui_xrrazom_hud.xml")
     local hud_xml = utils_xml.get_hud_xml()
 
-    -- Cloned from the vanilla companion_list node so both columns share the
-    -- same vertical origin and row grid.
     self.dialog = hud_xml:InitStatic("companion_list", self)
 
     for i = 1, MAX_SLOTS do
@@ -112,8 +102,7 @@ function UIPeerList:InitControls()
         s.hp         = hud_xml:InitProgressBar("companion_list:slot:health",     s.base)
         s.name_bg = xml:InitStatic ("peer_list:nameplate_bg", s.base)
         s.name    = xml:InitTextWnd("peer_list:nameplate",    s.base)
-        -- Faction marker over a black drop-shadow: the shadow is created first
-        -- so it draws behind.
+        -- The shadow is created first so it draws behind the marker.
         s.role_shadow = hud_xml:InitStatic("companion_list:slot:team_role", s.base)
         s.role        = hud_xml:InitStatic("companion_list:slot:team_role", s.base)
 
@@ -122,22 +111,17 @@ function UIPeerList:InitControls()
         end
 
         s.distance:SetFont(GetFontSmall())
-        -- Distance hidden: the nameplate occupies its strip. Update() still fills it.
+        -- The nameplate occupies the distance strip.
         s.distance:Show(false)
-        -- Device-independent font override: the XML letterica font is
-        -- atlas-scaled and drifts with resolution.
+        -- The XML letterica font is atlas-scaled and drifts with resolution.
         s.name:SetFont(GetFontSmall())
-        -- Names (MCM cap 24 chars) can exceed the caption width.
         s.name:SetEllipsis(true)
 
-        -- Marker texture and colour are set per-peer in Update; only the
-        -- shadow offset is fixed here.
         local rp = s.role:GetWndPos()
         s.role_shadow:SetWndPos(vector2():set(rp.x + 1, rp.y + 2))
         s.role_shadow:SetTextureColor(GetARGB(255, 0, 0, 0))
 
-        -- Same bottom-up stacking as the companion column, so adjacent columns
-        -- align row-for-row.
+        -- The companion column's bottom-up stacking, so the rows line up.
         local h = s.background:GetHeight()
         s.base:SetWndPos(vector2():set(0, (8 - i) * (h + 10)))
         s.base:Show(false)
@@ -153,16 +137,13 @@ function UIPeerList:InitControls()
     self.dialog:SetWndPos(vector2():set(1024 - self.col_w - EDGE_GAP_PX * ratio_w, pos.y))
 end
 
--- Peer faction as a bare community key (strips the actor_ profile prefix).
--- Index-based GetPeerFactionAt works on both sides; nick-keyed GetPeerFaction
--- is host-only.
+-- By index: the nick-keyed GetPeerFaction is host-only.
 function UIPeerList:ResolveFaction(i)
     local fac = XrrPlayers():GetPeerFactionAt(i) or ""
     return (string.gsub(fac, "^actor_", ""))
 end
 
--- Portrait: equipped outfit's character_portrait (vanilla outfit_portrait
--- mechanism) → faction profile portrait → neutral.
+-- Mirrors vanilla's outfit_portrait mechanism: outfit → faction → neutral.
 function UIPeerList:ResolvePortrait(i)
     local outfit = XrrPlayers():GetPeerOutfitAt(i)
     if outfit ~= "" and ini_sys:section_exist(outfit) then
@@ -172,8 +153,6 @@ function UIPeerList:ResolvePortrait(i)
     return FACTION_ICON[self:ResolveFaction(i)] or DEFAULT_ICON
 end
 
--- Shift the vanilla companion column left of the party panel while a session
--- is active; only its dialog position is moved, axr_companions is untouched.
 function UIPeerList:PlaceCompanionList(in_session)
     local chud = axr_companions and axr_companions.HUD
     if not (chud and chud.dialog) then return end
@@ -226,8 +205,7 @@ function UIPeerList:Update(force)
                 s.icon:InitTexture(icon)
                 s._icon = icon
             end
-            -- hp == 0 means dead (or no avatar resolved yet): grey out.
-            -- Wounded (needs rescue): red tint on portrait + name.
+            -- hp 0 is also reported before the avatar resolves.
             local dead    = hp <= 0
             local wounded = (not dead) and XrrPlayers():IsPeerWoundedAt(i)
             local icon_clr = dead    and GetARGB(255, 110, 110, 110)
@@ -249,8 +227,6 @@ function UIPeerList:Update(force)
             end
             s.role:SetTextureColor(self.clr_list[self:ResolveFaction(i)] or self.clr_list.def)
 
-            -- Distance to the peer's avatar; blank when it isn't online on
-            -- this level (other level / mid-transition).
             local id  = XrrPlayers():GetPeerLocalIdAt(i)
             local obj = (id and id > 0 and id < 65535) and level.object_by_id(id) or nil
             if obj and db.actor then

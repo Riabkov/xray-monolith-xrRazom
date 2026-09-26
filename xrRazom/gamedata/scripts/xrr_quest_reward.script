@@ -2,17 +2,11 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Quest reward extraction + broadcast helpers, driven by xrr_patch_quests from
-  its task_callback. One QUEST_REWARD per completed task merges four sources:
-  the reward_money/reward_item task fields, the deferred fetch payment, the
-  on_complete effect accumulator below, and rewards a dialog paid inline.
-  Goodwill is not part of it: the engine setter hook shares it in C++.
+  Quest rewards: one QUEST_REWARD per completed task merges the task's reward
+  fields, the fetch payment, on_complete effects and rewards a dialog paid.
 ]]
 
--- ═══════════════════════════════════════════════════════════════
--- CAPTURE ACCUMULATOR (armed during the host's on_complete replay)
--- ═══════════════════════════════════════════════════════════════
-
+-- Filled during the host's on_complete replay.
 local accum = { money = 0, items = {} }
 
 function accum_reset()
@@ -25,12 +19,8 @@ function accum_add(money, items_blob)
     if items_blob and items_blob ~= "" then accum.items[#accum.items + 1] = items_blob end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- PENDING (rewards paid from a dialog action, not an on_complete effect)
--- ═══════════════════════════════════════════════════════════════
--- Parked here rather than in the accumulator: task_callback runs accum_reset()
--- a tick or more after such a dialog paid. Filled by xrr_patch_task_guards.
-
+-- Rewards a dialog paid, parked apart: task_callback's accum_reset() runs a tick
+-- or more after the dialog.
 local pending = {}
 
 function add_pending(task_id, money, items)
@@ -47,11 +37,7 @@ function take_pending(task_id)
     return p
 end
 
--- ═══════════════════════════════════════════════════════════════
--- FETCH REWARD MATH
--- ═══════════════════════════════════════════════════════════════
--- Rolls math.random per call — the peers' share and the host's own credit
--- deliberately differ.
+-- Rolls per call: the peers' share and the host's own credit deliberately differ.
 function calc_fetch_money(task_id)
     local raw_oc = task_manager.task_ini:r_string_ex(task_id, "on_complete")
     if not raw_oc then return 0 end
@@ -63,17 +49,14 @@ function calc_fetch_money(task_id)
     if not (sec and ini_sys:section_exist(sec)) then return 0 end
     local multi = game_difficulties.get_eco_factor("rewards") or 1
     local cost = ini_sys:r_float_ex(sec, "cost") or 500
-    -- Mirrors the vanilla timer's cost * count * mult (±10%). Condition² and the
-    -- artefact progression factor are deliberately unmodeled — fetch sections are
-    -- patches/parts, so condition ≈ 1.
+    -- Vanilla's cost * count * mult ±10%, without its condition factor: fetch
+    -- sections are patches and parts at condition ≈ 1.
     local total = cost * count * multi * (tonumber(fetch_mult) or 1)
     local delta_r = math.floor(total * 0.1)
     return math.random(math.floor(total - delta_r), math.floor(total + delta_r))
 end
 
--- ═══════════════════════════════════════════════════════════════
--- REWARD EXTRACTION
--- ═══════════════════════════════════════════════════════════════
+-- Reward extraction
 
 function extract(tsk)
     local money = 0
@@ -107,13 +90,10 @@ function extract(tsk)
     return money, items
 end
 
--- ═══════════════════════════════════════════════════════════════
--- BROADCAST
--- ═══════════════════════════════════════════════════════════════
+-- Broadcast
 
--- Call AFTER _orig_task_callback; drains the accumulator. fetch_money must be
--- rolled by the caller BEFORE the replay — on_complete pstor_resets the fetch
--- var, so a later roll reads nil.
+-- Call after _orig_task_callback. Roll fetch_money before it: on_complete
+-- resets the fetch var, so a later roll reads nil.
 function broadcast(tsk, fetch_money)
     -- Cleared before the solo early-out so a solo completion leaves no stale entry.
     local pend = take_pending(tsk.id)
@@ -141,8 +121,7 @@ function broadcast(tsk, fetch_money)
     XrrAlife():SendQuestReward(tsk.id, money, items_blob)
 end
 
--- On-fail penalties: only the effect captures from the host's on_fail replay —
--- no reward fields, no fetch.
+-- On-fail penalties: only the on_fail effect captures, no reward fields or fetch.
 function broadcast_fail(task_id)
     local money, item_parts = accum.money, accum.items
     accum_reset()

@@ -1,25 +1,7 @@
 --[[
-  xrRazom — STALKER Anomaly Co-op
-
-  Module: Items Model Drop After Usage (model_dropper_mcm) — a peer's debris,
-  host-owned.
-
-  After a use the mod drops a physics model (needle, cig butt, empty pack) where
-  the actor stands. On a peer the create lands on the client alife_create stub,
-  so nothing drops for anyone. The peer now sends what the mod would drop and
-  where; the host creates it there and it replicates on the runtime world-seed
-  delta.
-
-  Wrapped (pinned; re-check on a mod update):
-    model_dropper_mcm.spawn_object (peer: routed as "dropper:spawn")
-
-  ⚠ Both halves copy spawn_object: the peer its choice of sections, the host its
-  world half, because every actor read in it must be the requester's.
-  getActorPos, randomf and apply_force stay the mod's own.
-
-  The mod releases its own drops once the host is 65 m away, which would take a
-  peer's within 5 s, so a peer's drop goes once no player is within 65 m. The
-  mod's load-time sweep releases every dropper either way.
+  xrRazom — Items Model Drop After Usage (model_dropper_mcm): a peer's
+  alife_create drops nothing, so the host creates a peer's debris and releases
+  it once no player is within 65 m.
 ]]
 
 local VERB       = "dropper:spawn"
@@ -31,10 +13,10 @@ local _orig_spawn
 local _dropped    = {}   -- host: [id] = where a peer's drop was made
 local _next_clean = 0
 
--- ══ PEER ═════════════════════════════════════════════════════════════════════
+-- Peer
 
--- spawn_object's own expansion: the numbered variants unless alted, then the
--- base, each only if it has a model.
+-- spawn_object's own section expansion, copied: the host cannot run the
+-- original, which reads its own actor.
 local function dropper_sections(item_sec, alted, out)
     if haruka_fill and item_sec == "flask" then return out end
     if not alted then
@@ -46,9 +28,7 @@ local function dropper_sections(item_sec, alted, out)
     return out
 end
 
--- Fire-and-forget: the drop arrives on the world-seed delta. A use-intent verb,
--- beside the other peer-requested world spawns (gs:throw, hf:place); there is no
--- fixture, so obj_id is unused.
+-- Fire-and-forget: the drop replicates back like any host world spawn.
 local function peer_spawn(item_sec, alted)
     local sections = dropper_sections(item_sec, alted, {})
     if #sections == 0 then return true end
@@ -61,7 +41,7 @@ local function peer_spawn(item_sec, alted)
     return true
 end
 
--- ══ HOST ═════════════════════════════════════════════════════════════════════
+-- Host
 
 local function host_spawn_one(section, pos, lvid, gvid)
     local se_obj = alife_create(section, pos, lvid, gvid)
@@ -131,10 +111,9 @@ local function host_clean()
     end
 end
 
--- ══ WIRING ═══════════════════════════════════════════════════════════════════
+-- Wiring
 
--- Self-applied. The mod calls spawn_object through its module env, recursion
--- included, so the wrap sees every call and picks its role at call time.
+-- The mod calls spawn_object through its module env, recursion included, so the wrap sees every call.
 function on_game_start()
     if _applied then return end
     local M = model_dropper_mcm

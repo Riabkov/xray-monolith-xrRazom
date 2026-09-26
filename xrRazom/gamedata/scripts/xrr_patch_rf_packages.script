@@ -2,12 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: RF Receiver Hidden Packages (Tweaki_Breeki + Cookbook/GAMMA edits, all
-  shipping the same TB_RF_Receiver_Packages.script). One package, spawned by the
-  host, hunted by everyone: the host runs the mod untouched, the peer runs only
-  the consumer half — the producer half CTDs a peer on an alife_create result
-  dereferenced outside its own guard. No wire of its own: the peer re-derives
-  tb_* state from the RF_BIND target and GAME_NEWS.
+  RF Receiver Hidden Packages: the spawning half CTDs on a peer, so the host
+  spawns the package and a peer runs only the hunting half.
 ]]
 
 local PACKAGE_PREFIX = "quest_tb_package_"
@@ -15,9 +11,7 @@ local POLL_MS        = 2000
 
 local _poll_tg = 0
 
--- Lowercase, never the on-disk TB_RF_Receiver_Packages spelling: axr_main
--- lowercases namespaces, so this is the live copy — naming the mixed-case one
--- loads a second copy that re-wraps itms_manager.use_package_random.
+-- Lowercase: the mixed-case on-disk name would load a second copy of the module.
 local function TB() return tb_rf_receiver_packages end
 
 local function is_package(se)
@@ -25,13 +19,10 @@ local function is_package(se)
        and string.find(se:section_name(), PACKAGE_PREFIX, 1, true) ~= nil
 end
 
--- ============================================================
--- PEER
--- ============================================================
--- _examined caches the verdict per target id: an id the peer cannot resolve
--- makes alife_object log, and this polls every couple of seconds.
+-- Peer
+
 local _tracked  = nil
-local _examined = {}
+local _examined = {}   -- [target id] = is a package; alife_object logs on an unresolved id
 
 local function clear_local_package()
     local tb = TB()
@@ -46,9 +37,7 @@ local function clear_local_package()
     item_radio.tb_flash_time   = 0
 end
 
--- Mirror the host's package into the mod's own variables so its untouched
--- consumer path hunts it. tb_badguy_spawned starts true: the ambush is a
--- host-side spawn, and the flag also keeps actor_on_update off an unguarded deref.
+-- Mirrors the host's package into the mod's own variables so its untouched hunting path runs.
 local function peer_sync_package()
     local tb      = TB()
     local targets = item_radio.RF_targets
@@ -74,6 +63,7 @@ local function peer_sync_package()
                 tb.tb_package_in_level = alife():level_name(
                     game_graph():vertex(se.m_game_vertex_id):level_id())
                 tb.tb_package_active   = true
+                -- The ambush is the host's; this also keeps the mod's actor_on_update off an unguarded deref.
                 tb.tb_badguy_spawned   = true
                 tb.tb_scan_time        = 4000
                 printf("[xrRazom][rf-pkg] tracking host package id=%s freq=%s level=%s",
@@ -84,9 +74,8 @@ local function peer_sync_package()
     end
 end
 
--- Reimplemented rather than wrapped: the mod's reward branch reads invobj.id
--- straight off alife_create_item, which only yields a server object here. It is
--- registered by function value, so the swap happens at the callback registry.
+-- Reimplemented, not wrapped: the mod's reward branch reads invobj.id off
+-- alife_create_item, which yields only a server object on a peer.
 local function peer_on_item_take(item)
     local tb  = TB()
     local sec = item:section()
@@ -117,9 +106,7 @@ local function apply_peer()
     local tb  = TB()
     local NOP = function() end
 
-    -- Producer half — world spawns and the goodwill watcher driving them. All
-    -- four are called by name from inside the module, so replacing the field
-    -- suffices.
+    -- Spawning half: called by name inside the module, so replacing the field suffices.
     tb.tb_radio_thing       = function() return false end
     tb.failsafepackagespawn = function() return false end
     tb.spawn_some_badguys   = NOP
@@ -144,12 +131,9 @@ local function apply_peer()
     end)
 end
 
--- ============================================================
--- HOST
--- ============================================================
--- A peer's pickup never fires the host's actor_on_item_take; the mod's own
--- handler closes the package for the host's own take, xrr_on_peer_item_take
--- for a peer's. Host-only in effect: nothing emits the seam on a peer.
+-- Host
+
+-- A peer's pickup never fires the host's actor_on_item_take.
 local function host_on_peer_item_take(avatar_id, item_id)
     local tb = TB()
     if not (tb.tb_package_active and item_id == tb.tb_target_item) then return end
