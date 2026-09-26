@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   Host-authoritative fast-travel / backpack-travel options and group-action
   session rules, riding the MCM authority overlay. Peers' travel modules
   re-read on the on_option_change the delta handler already fires.

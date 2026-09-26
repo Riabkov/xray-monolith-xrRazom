@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   Help-wounded dialogs: the heal's effects on the NPC are host-authoritative,
   so a peer consumes its own item and forwards the rest to the host.
 ]]

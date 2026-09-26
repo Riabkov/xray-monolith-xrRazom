@@ -1,5 +1,7 @@
 --[[
-  xrRazom — Items Model Drop After Usage (model_dropper_mcm): a peer's
+  xrRazom — STALKER Anomaly Co-op
+
+  Items Model Drop After Usage (model_dropper_mcm): a peer's
   alife_create drops nothing, so the host creates a peer's debris and releases
   it once no player is within 65 m.
 ]]

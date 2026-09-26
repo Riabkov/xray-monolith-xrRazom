@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   Stealth Kill Detection (Catspaw, GAMMA): the host judges a peer's silent kill
   with db.actor swapped to the avatar; the stat goes to the peer, not the host.
 ]]

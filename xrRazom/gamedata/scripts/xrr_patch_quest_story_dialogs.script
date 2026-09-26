@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   Yantar + MLR story-quest dialogs: a peer delegates their host-side effects
   through the __yan_* / __mlr_* pseudo quest ids.
 ]]

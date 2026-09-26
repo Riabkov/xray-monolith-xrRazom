@@ -1,4 +1,6 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+
   Mod-facing SCRIPT_EVENT: a named event sent to one player, the host, or every
   other player, running local code on the receiver only. No answer channel, and
   any machine may receive one, so dispatch is not host-gated.

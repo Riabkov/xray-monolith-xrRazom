@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   arszi_psy (GAMMA psy rework): its psy health has no reset once lethal, so a
   revived player would be re-downed every second; revive lifts it off the floor.
 ]]

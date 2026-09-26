@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   txr_mines: planted explosives are host-authoritative. A peer's plant_bomb
   forwards to the host, and peers see the blast through the world-item channel.
 ]]

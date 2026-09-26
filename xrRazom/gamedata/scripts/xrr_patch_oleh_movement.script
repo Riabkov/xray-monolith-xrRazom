@@ -1,5 +1,7 @@
 --[[
-  xrRazom — Oleh's Extended MovementSFX plays only on db.actor: this gives each
+  xrRazom — STALKER Anomaly Co-op
+
+  Oleh's Extended MovementSFX plays only on db.actor: this gives each
   avatar positional footsteps and servos. Needs 472 (Dark Signal footsteps) to
   mute the engine's actor steps, or avatars step twice. Ladder steps and the
   stereo-only cloth/gear/landing clips (every listener would hear them) are left out.

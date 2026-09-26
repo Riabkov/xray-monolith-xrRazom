@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   Difficulty (game/eco factors, trader condition) is host-owned: the host
   re-pushes it on any change, and a peer's setters and options panels are locked.
 ]]

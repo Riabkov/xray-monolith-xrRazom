@@ -1,5 +1,7 @@
 --[[
-  xrRazom — Glowsticks (zz_glowstick_mcm): a peer may not alife_create the
+  xrRazom — STALKER Anomaly Co-op
+
+  Glowsticks (zz_glowstick_mcm): a peer may not alife_create the
   lamp, so the host creates it, burns it down and hands it back on pickup.
   Known: a burnt-out lamp keeps glowing on peers until the host despawns it.
 ]]

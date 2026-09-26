@@ -1,4 +1,7 @@
 --[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
   Workshop, cooking, repair and melter dialogs: a peer runs the same chain inside
   the peer-chain window, so its item creates, releases and writes act as on the host.
 ]]
