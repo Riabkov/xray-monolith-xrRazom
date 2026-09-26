@@ -8,33 +8,27 @@
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
 
-#include "ai_space.h"               // ai().script_engine().lua()
+#include "ai_space.h"
 #include "script_engine.h"
-#include "../../xrSound/Sound.h"    // ref_sound
+#include "../../xrSound/Sound.h"
 
 namespace {
 
-// Ring-buffer cap — far more than the overlay ever shows, but a returning peer
-// scrolling back through a long session shouldn't grow this unbounded.
+// Well above what the overlay shows; it only bounds memory.
 constexpr size_t MAX_LINES = 50;
 
-// Outbound text clamp (chars).  w_str already caps at u16, but a sane chat line
-// is short; this also bounds the local buffer below.
+// Must cover chatbox.xml's max_symb_count: xr_strcpy faults on overflow, it never truncates.
 constexpr size_t MAX_TEXT = 200;
 
 xr_vector<XrrChatLine> s_lines;
 bool                   s_input_open = false;
 
-// ── Incoming-message blip ────────────────────────────────────────────────────
-// A short PDA beep on the effects bus (auto-obeys the game's sound-volume
-// slider).  Only plays on the inbound path (never the sender's own echo), and
-// is debounced so a burst of lines doesn't machine-gun.
 constexpr pcstr CHAT_SND_PATH   = "device\\pda\\pda_beep_1";
 constexpr u32   SND_DEBOUNCE_MS = 150;
 
 ref_sound s_snd;
 bool      s_snd_loaded = false;
-bool      s_sound_on   = true;     // MCM chat_sound (cached; default on)
+bool      s_sound_on   = true;     // xrr_chat_sound console var
 u32       s_last_snd   = 0;
 
 void play_recv_blip()
@@ -48,10 +42,9 @@ void play_recv_blip()
         s_snd.create(CHAT_SND_PATH, st_Effect, sg_SourceType);
         s_snd_loaded = true;       // create once; missing path leaves a null handle
     }
-    if (!s_snd._handle()) return;   // missing sound — silent no-op
+    if (!s_snd._handle()) return;
 
-    // 2D UI blip — no positional attenuation, full volume on the effects bus.
-    // (play_at_pos was 3D and a close-range world sound went inaudible.)
+    // 2D on purpose: the 3D play_at_pos variant came out inaudible at close range.
     s_last_snd = now;
     s_snd.play(nullptr, sm_2D);
 }
@@ -79,13 +72,12 @@ void xrr_chat_send(const char* text)
     if (!mgr || !mgr->is_session_active()) return;
 
     char clamped[MAX_TEXT + 1];
-    xr_strcpy(clamped, sizeof(clamped), text);   // truncates safely at MAX_TEXT
+    xr_strcpy(clamped, sizeof(clamped), text);
     if (!clamped[0]) return;
 
     const char* nick = mgr->get_nickname();
 
-    // Local echo first — the host relay excludes the originator, so the sender
-    // never receives its own line back and would otherwise not see it.
+    // Local echo first: the host relay excludes the originator.
     push_line(nick, clamped);
 
     XrrWriter w;
@@ -105,7 +97,7 @@ bool xrr_chat_apply_wire(XrrReader& rd)
     const xr_string nick_s(nick.ptr, nick.len);
     const xr_string text_s(text.ptr, text.len);
     push_line(nick_s.c_str(), text_s.c_str());
-    play_recv_blip();   // inbound only — the sender's own echo never reaches here
+    play_recv_blip();
     return true;
 }
 
@@ -124,9 +116,7 @@ void xrr_chat_toggle_input()
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_session_active()) return;   // vanilla key path unchanged
 
-    // Opening the box is UI work — defer to Lua (the CUIScriptWnd lives there).
-    // One-way open, not a DLL→Lua→DLL loop: the box's own SendChat is later and
-    // user-initiated.
+    // Not a DLL->Lua->DLL loop: the box's SendChat comes later, user-initiated.
     lua_State* L = ai().script_engine().lua();
     if (L) xrr_lua_call_safe(L, "xrr_open_chat", 0);
 }

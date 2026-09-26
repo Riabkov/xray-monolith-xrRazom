@@ -7,10 +7,7 @@
 #include "../core/xrr_lua_call.h"
 #include "xrr_lua_string_list.h"
 
-// Reflexive-broadcast guard, mirroring xrr_rpc_join.cpp's. Set around the Lua
-// apply so the actor_on_achievement_earned hook fired from inside the apply
-// path doesn't re-send back onto the wire. Entered and left inside one
-// main-tick dispatch, so a plain file-static bool suffices.
+// Set during a remote apply, so the earn hook it fires doesn't re-send.
 static bool s_applying_remote_achievement = false;
 
 namespace XrrAchievementSync
@@ -41,7 +38,6 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid, lua_State* L)
 
 void handle_join_bulk(XrrReader& rd, lua_State* L)
 {
-    // Apply silently — bit-flip only, no news / rank / Bucket 2.
     const u16 count = xrr_apply_lua_string_list(rd, L, "OnAchievementBulk",
                                                 /*skip_when_empty=*/true);
     if (count)
@@ -50,7 +46,7 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
 
 void send_earned(XrrNetManager* mgr, pcstr name, HSteamNetConnection originator)
 {
-    if (s_applying_remote_achievement) return;  // reflexive guard
+    if (s_applying_remote_achievement) return;
     if (!name || !*name) return;
     XrrWriter w;
     w.w_u16(1);
@@ -64,9 +60,7 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
     const u16 count = rd.r_u16();
     if (count == 0) return;
 
-    // Collect names up front so we can re-broadcast on host after the apply
-    // scope ends.  XrrStrView points into the inbound packet buffer; valid
-    // for the lifetime of this dispatch frame.
+    // Re-broadcast waits until the apply scope ends: send_earned is muted inside it.
     xr_vector<XrrStrView> names;
     names.reserve(count);
 
@@ -77,8 +71,6 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
             XrrStrView name = rd.r_str();
             names.push_back(name);
 
-            // Pick the Lua handler by recipient role.  Host applies its own
-            // local rewards (incl. Bucket 3 world-spawn) inside the helper.
             const char* fn = (mgr && mgr->is_host()) ? "OnPeerAchievementEarned"
                                                      : "OnAchievementEarned";
             lua_pushlstring(L, name.ptr, name.len);
@@ -87,8 +79,6 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         }
     }
 
-    // Host fan-out: re-broadcast each name to every peer except the
-    // originator.  Peer side has no fan-out (only one connection — host).
     if (mgr && mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
     {
         for (const auto& n : names)

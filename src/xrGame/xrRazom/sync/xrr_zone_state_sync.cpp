@@ -6,8 +6,8 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../../CustomZone.h"
 #include "Level.h"
-#include "../../../xrEngine/xr_object_list.h"   // Level().Objects.net_Find
-#include "xrMessages.h"                         // GE_ZONE_STATE_CHANGE
+#include "../../../xrEngine/xr_object_list.h"
+#include "xrMessages.h"
 #include <cstring>
 
 namespace
@@ -19,15 +19,12 @@ struct PendingState
     u32 crc;
 };
 
-// States that arrived before the peer's copy of the zone existed. Last writer
-// wins: an id has exactly one current state, and the reliable stream delivers
-// them in the host's order. No TTL — the entry dies with the spawn that
-// consumes it, the release that invalidates it, or the level.
+// Last writer wins: the reliable stream keeps the host's order. No TTL; the
+// spawn, release or level change retires every entry.
 xr_map<u16, PendingState> s_pending;
 
-// The vanilla MP client door: OnEvent → OnStateSwitch → Enable()/Disable() →
-// subclass virtuals (torrid animator, mincer telekinesis, ...). Re-applying the
-// same state is harmless — Enable/Disable self-check IsEnabled().
+// The vanilla MP client door, so subclass virtuals run too. Re-applying the
+// same state is harmless: Enable/Disable check IsEnabled().
 void apply_state(CCustomZone* zone, u8 state)
 {
     NET_Packet P;
@@ -73,9 +70,7 @@ void XrrZoneStateSync::handle(XrrReader& rd)
         }
         if (section_crc(zone->cNameSect().c_str()) != crc)
         {
-            // Local id wears a different section than the host named: this
-            // object is not the one the state describes. Cache it — the peer's
-            // copy may still be on its way in behind a release.
+            // Not the zone the host meant; ours may still arrive behind a release.
             s_pending[id] = { state, crc };
             Msg("![xrRazom][zonestate] id=%u section crc mismatch (local=%s) — queued",
                 u32(id), zone->cNameSect().c_str());
@@ -94,9 +89,8 @@ void XrrZoneStateSync::apply_pending(CGameObject* obj)
     auto it = s_pending.find(id);
     if (it == s_pending.end()) return;
 
-    // One shot either way: the id now has an object, so a state that does not
-    // fit it never will — a re-mint of the id is preceded by a release, and
-    // that forgets the entry.
+    // One shot either way: re-minting this id goes through a release, which
+    // forgets the entry, so a state that doesn't fit this object never will.
     const PendingState entry = it->second;
     s_pending.erase(it);
 
@@ -122,7 +116,7 @@ void XrrZoneStateSync::reset()
     s_pending.clear();
 }
 
-// ── Engine bridge ────────────────────────────────────────────────────────────
+// Engine bridge
 
 bool xrr_zone_state_is_remote()
 {

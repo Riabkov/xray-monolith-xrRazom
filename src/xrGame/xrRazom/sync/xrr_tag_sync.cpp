@@ -16,16 +16,13 @@
 
 namespace {
 
-// Same-spot radius: a press at a point this close to an existing spot tag is a
-// re-tag (own tag → toggle off, someone else's → replace).
 constexpr float SPOT_RETAG_RADIUS = 2.0f;
 
-// Crosshair pick sanity window.  Below the floor the pick is degenerate (no
-// hit yet this frame); above the cap a tag would be an unreadable speck.
+// Below the floor the pick has no hit yet this frame; beyond the cap a tag
+// would be an unreadable speck.
 constexpr float MIN_TAG_RANGE = 0.5f;
 constexpr float MAX_TAG_RANGE = 400.0f;
 
-// Repeat-press debounce (reliable channel — don't let a key-bounce double-send).
 constexpr u32 PRESS_DEBOUNCE_MS = 300;
 
 xr_vector<XrrTag> s_tags;
@@ -48,8 +45,6 @@ void apply_remove(u64 owner)
         }
 }
 
-// One tag per owner + one tag per target (entity id, or spot within radius):
-// drop both before inserting the new tag.
 void apply_place(XrrTag& tag)
 {
     auto same_target = [&tag](const XrrTag& t) {
@@ -113,14 +108,11 @@ void xrr_tag_keypress()
     if (Device.dwTimeGlobal - s_last_press < PRESS_DEBOUNCE_MS) return;
     s_last_press = Device.dwTimeGlobal;
 
-    // Per-frame camera pick — the same source level.get_target_obj() reads.
     SPickParam& pp = HUD().GetPick();
     collide::rq_result& RQ = pp.result;
     if (RQ.range < MIN_TAG_RANGE || RQ.range > MAX_TAG_RANGE) return;
 
-    // Entity target: a live NPC/monster that resolves to a host-space id.
-    // Anything else (geometry, items, corpses, player proxies, unmapped
-    // locals) degrades to a spot tag at the ray hit point.
+    // Anything but a live, host-addressable creature degrades to a spot tag.
     u8  kind     = 0;
     u8  hostile  = 0;
     u16 host_id  = 0;
@@ -131,14 +123,11 @@ void xrr_tag_keypress()
     CEntityAlive* alive = go ? smart_cast<CEntityAlive*>(go) : nullptr;
     if (alive && alive->g_Alive() && alive != actor && !xrr_is_player_dummy(alive->ID()))
     {
-        // On a peer only a live mirror is host-addressable; its id IS the host's
-        // (wave 5). A peer-local entity has no id the host would recognise.
+        // On a peer only a mirror is host-addressable: its id is the host's.
         if (mgr->is_host() || mgr->mirrors().is_mirror(alive->ID()))
         {
             host_id = alive->ID();
             kind = 1;
-            // Stalkers: red only when actually our enemy.  Everything that
-            // isn't a stalker (mutants) is hostile by definition.
             CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(alive);
             hostile = (!stalker ||
                        stalker->tfGetRelationType(actor) == ALife::eRelationTypeEnemy)
@@ -148,7 +137,6 @@ void xrr_tag_keypress()
 
     const u64 owner = mgr->is_host() ? 0 : mgr->get_my_snetid();
 
-    // Toggle: pressing on your own current target removes the tag.
     if (XrrTag* own = find_own(owner))
     {
         const bool same = (own->kind == kind) &&
@@ -208,8 +196,7 @@ bool xrr_tag_apply_wire(XrrReader& rd)
         XrrStrView lvl = rd.r_str();
         tag.pos = rd.r_vec3();
         if (!rd.good()) return false;
-        // Spot tags are world coordinates of the tagger's level — drop the
-        // local apply when we're elsewhere (host still relays; see dispatch).
+        // Spot coords belong to the tagger's level.
         xr_string lvl_s(lvl.ptr, lvl.len);
         on_this_level = g_pGameLevel && 0 == xr_strcmp(Level().name().c_str(), lvl_s.c_str());
     }
@@ -217,8 +204,7 @@ bool xrr_tag_apply_wire(XrrReader& rd)
 
     if (on_this_level)
     {
-        // Expiry restarts from local receive time — host/peer clocks never
-        // compare; the ±RTT drift is invisible at tag lifetimes.
+        // From local receive time: host and peer clocks are not comparable.
         tag.expire_at = duration ? Device.dwTimeGlobal + u32(duration) * 1000 : 0;
         apply_place(tag);
     }

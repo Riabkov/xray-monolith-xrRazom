@@ -7,15 +7,6 @@
 #include "../core/xrr_lua_call.h"
 #include "xrr_lua_string_list.h"
 
-// State (unlocked_notes/unlocked_articles) lives entirely in Lua as
-// ui_pda_encyclopedia_tab module-locals, so this module is a thin transport:
-// a Lua collector feeds the join bulk and Lua callbacks apply incoming
-// sections through the saved vanilla unlock fns.  Loop-freedom is structural
-// — the Lua apply callbacks call the SAVED originals, never the wrapped
-// ones, so an applied section never re-enters the outbound wrapper.  Host
-// fan-out for peer-originated unlocks is done explicitly below
-// (send_unlocked with sender).
-
 namespace XrrEncyclopediaSync
 {
 
@@ -58,10 +49,6 @@ void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         if (!xrr_lua_call_safe(L, "OnEncyclopediaUnlocked", 1))
             Msg("![xrRazom] OnEncyclopediaUnlocked: Lua call failed (handler missing?)");
 
-        // Host fan-out: re-broadcast to every peer except the originator.
-        // Peer side has no fan-out (only one connection — host).
-        // XrrStrView points into the inbound packet buffer — copy to a
-        // NUL-terminated local before re-sending.
         if (mgr && mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
         {
             char sec[128];
