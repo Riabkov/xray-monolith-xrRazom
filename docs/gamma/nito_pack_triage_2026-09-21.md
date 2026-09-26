@@ -243,8 +243,7 @@ registration commented out, and Useful Idiots stubs it anyway.
 
 Hearing branch **effectively dead**: `xr_danger.script:149` gates on
 `s_type == "WPN_hit"`, and `SOUND_TYPE_WEAPON_BULLET_HIT` has only readers in the
-engine, no play site. Gunfire is `WPN_shoot`, which the branch does not list. Our
-`xrr_patch_ai_rework.script:14-16` already records this.
+engine, no play site. Gunfire is `WPN_shoot`, which the branch does not list.
 
 Stealth memory/mark keying **correct**: `visual_memory_manager.script:121` wipes
 the observer's whole per-target table per sighting; `:257`/`:263` mark by observer
