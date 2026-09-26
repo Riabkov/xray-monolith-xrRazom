@@ -2,18 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Fast travel as a group action: while the "require whole party" session rule
-  is on, the party must be gathered (veto tip otherwise); the initiator's move
-  drags everyone via TELEPORT_ALL, and the time cost lands once on the host
-  (peer forwards via ArmTimeForward; cross-level rides the level-change
-  interceptor untouched).
-
-  Wrap point is pda.property_box_clicked — the engine resolves it by name per
-  click, and it covers vanilla AND FFT (vanilla's own click handlers are
-  file-locals, unreachable directly). FFT's veto uses its on_try_fast_travel
-  seam and its arm wraps advance_trip_time (covers guide travel too); vanilla
-  needs a prop match here — prefix-based, so the longnames option and
-  unrelated PDA properties (treasure, warfare) can't misfire.
+  Fast travel as a group action: gathered party required, the initiator's move
+  drags everyone, and the time cost lands once on the host.
 ]]
 
 local _installed = false
@@ -21,7 +11,7 @@ local _orig_property_box_clicked = nil
 local _orig_advance = nil
 local _fft = false
 
-local TP_NO_DIR = 1.0e10  -- heading sentinel, mirrors xrr_patch_teleport
+local TP_NO_DIR = 1.0e10  -- "keep heading"; must stay >= XRR_TP_NO_DIR engine-side
 local MOVE_EPS  = 0.5
 
 local REASON_FAST_TRAVEL = 1  -- must match XRR_TIME_ADV_FAST_TRAVEL engine-side
@@ -52,10 +42,8 @@ local function selected_prop(property_ui)
     return ok and prop or nil
 end
 
--- The arm is a C++ latch that only self-clears when the jump it is waiting for
--- actually arrives, and SendScriptCallback runs its listeners unprotected — so
--- an error raised by any of them would strand the latch and hijack this peer's
--- next unrelated clock jump. Disarm has to survive the throw.
+-- The arm is a C++ latch cleared only by the jump it awaits, and listeners run
+-- unprotected: disarm must survive a throw or the latch eats the next jump.
 local function call_armed(arm, fn, ...)
     if not arm then return fn(...) end
     XrrWorld():ArmTimeForward(REASON_FAST_TRAVEL)
@@ -68,9 +56,8 @@ local function call_armed(arm, fn, ...)
     return r
 end
 
--- Group-follow: if the click actually moved us within the level, broadcast so
--- gathered teammates self-gate in via the wire origin. Recipients dedup, so
--- the initiator's own echo is at worst a small jitter.
+-- The origin rides the wire so gathered teammates self-gate; recipients dedup,
+-- so the initiator's own echo is at worst a small jitter.
 local function property_box_clicked_wrapper(property_ui)
     if not (in_session() and db.actor) then
         return _orig_property_box_clicked(property_ui)
@@ -103,7 +90,6 @@ local function property_box_clicked_wrapper(property_ui)
     return r
 end
 
--- FFT: abort pre-charge/pre-move via its own seam when ungathered.
 local function on_try_fast_travel(trip)
     if not in_session() then return end
     if veto_travel() then
@@ -111,13 +97,12 @@ local function on_try_fast_travel(trip)
     end
 end
 
--- FFT: single time chokepoint for ft/bp/guide travel.
+-- FFT's single time chokepoint, guide travel included.
 local function advance_trip_time_wrapper(tt, dist, mapchange, pause_survival)
     return call_armed(in_session() and XrrIsClient(),
                       _orig_advance, tt, dist, mapchange, pause_survival)
 end
 
--- Self-applied via on_game_start; pda + travel modules load first.
 function on_game_start()
     if _installed then return end
     if not (pda and type(pda.property_box_clicked) == "function") then
@@ -134,6 +119,7 @@ function on_game_start()
         RegisterScriptCallback("on_try_fast_travel", on_try_fast_travel)
     end
 
+    -- Resolved by name per click; vanilla's own click handlers are file-locals.
     _orig_property_box_clicked = pda.property_box_clicked
     pda.property_box_clicked = property_box_clicked_wrapper
     log(string.format("[xrRazom] fast-travel: group travel armed (%s)",

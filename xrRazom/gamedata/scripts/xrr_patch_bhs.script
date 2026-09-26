@@ -2,32 +2,19 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Body Health System (zzz_player_injuries) after a rescue.
-
-  BHS writes actor health = -1 from actor_on_update while the head or torso
-  part sits at 0, and restores those parts only in actor_on_before_death. A
-  rescue is not a death, so without a floor here the revived player is re-downed
-  on the next tick — and part HP is actor pstor, so that lock survives a reload.
-
-  The rescue medkit is applied here too: BHS heals parts from actor_on_item_use,
-  which never fires on the rescued machine (C++ applies the engine influence).
-  The floor is permanent while the medkit heal is timed on purpose — BHS decays
-  a medkit's part HP back to the base over its timeregen, and a base of 0 would
-  re-arm the lethal write minutes later with no hit to explain it.
+  Body Health System (zzz_player_injuries): without this a rescued player is re-downed next tick.
 ]]
 
 local PARTS = { "head", "torso", "leftarm", "rightarm", "leftleg", "rightleg" }
 
--- Every table this patch reads or writes. BHS exports all four as module
--- globals, but a copy of the mod that kept one local would fail mid-write
--- instead of mid-check, and axr_main's callback dispatch has no pcall to
--- contain that — the error takes the rest of the revive chain with it.
+-- Checked up front: axr_main's dispatch has no pcall, so failing mid-write would
+-- take the rest of the revive chain with it.
 local function tables_ok(bhs)
     return bhs and bhs.health and bhs.maxhp and bhs.timedhp and bhs.medkits
 end
 
--- The healing branch of zzz_player_injuries.MedicineUsed (local there).
--- Rescue medkits are neither `harming` nor in `healhelp`.
+-- The healing branch of zzz_player_injuries.MedicineUsed (local there); BHS's own
+-- item-use heal never fires on the rescued machine.
 local function apply_medkit(bhs, section)
     local kit = section and bhs.medkits[section]
     if not kit then return end
@@ -48,7 +35,8 @@ local function on_revived(reason, section)
     local bhs = zzz_player_injuries
     if not tables_ok(bhs) then return end
 
-    -- Same floor BHS's own sleep heal applies to a head or torso at 0.
+    -- BHS writes health -1 while head or torso is 0 until a death. Unlike the medkit
+    -- this floor is not timedhp: decay back to a 0 base would re-arm that write.
     if bhs.health.head <= 0 then bhs.health.head = 1 end
     if bhs.health.torso <= 0 then bhs.health.torso = 1 end
     apply_medkit(bhs, section)

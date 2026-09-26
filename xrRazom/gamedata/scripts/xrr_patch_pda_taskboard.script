@@ -1,14 +1,8 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: Custom iTheon's PDA Taskboard (lizzardman) — co-op patch. GAMMA-only,
-  inert when the mod is absent.
-
-  The board captures offer text by faking a conversation with each nearby NPC.
-  That capture is not local on a peer, so rows come from the host over
-  QUEST_LIST_REQUEST — except fetch offers, rendered here for own item counts.
-  Patched by table entry, not by callback: the board's window is built lazily,
-  after on_game_start().
+  Custom iTheon's PDA Taskboard (lizzardman): its offer capture fakes a conversation
+  with each NPC, which a peer cannot run, so a peer's rows come from the host.
 ]]
 
 local _applied = false
@@ -20,15 +14,15 @@ local _orig_get_details     = nil
 -- Mirrors pda_taskboard's own actually_is_sim, a module local the host cannot
 -- read and must match to generate these NPCs' tasks as sim.
 local ACTUALLY_IS_SIM = {
-    "bar_visitors_garik_stalker_guard",                 -- Garik
-    "bar_visitors_zhorik_stalker_guard2",               -- Zhorik
-    "bar_arena_guard",                                  -- Liolik
-    "bar_dolg_general_zoneguard_stalker",               -- Duty zone-guard general
-    "mil_smart_terrain_7_7_freedom_bodyguard_stalker",  -- Lukash's bodyguards
+    "bar_visitors_garik_stalker_guard",
+    "bar_visitors_zhorik_stalker_guard2",
+    "bar_arena_guard",
+    "bar_dolg_general_zoneguard_stalker",
+    "mil_smart_terrain_7_7_freedom_bodyguard_stalker",
     "mil_smart_terrain_7_7_freedom_bodyguard2_stalker",
 }
 
--- ── Refresh: availability comes off the wire, not off local generation ───────
+-- Refresh: availability comes off the wire, not local generation
 
 local function on_refresh_clicked(self)
     if not XrrIsClient() then return _orig_refresh_clicked(self) end
@@ -48,13 +42,12 @@ local function on_refresh_clicked(self)
     end)
 end
 
--- ── Row text: the host's capture, not a local re-run ─────────────────────────
+-- Row text: the host's capture, not a local re-run
 
 local function prepare_task(task_data)
     if not XrrIsClient() then return _orig_prepare_task(task_data) end
-    -- on_job_descr is skipped: it fires real world side effects for every task of
-    -- every scanned NPC. Do not stand in for get_currently_processed_npc_id to
-    -- complete the render — it is read game-wide and empties the peer's PDA.
+    -- on_job_descr is skipped: world side effects per task of every scanned NPC. Never
+    -- fake get_currently_processed_npc_id to finish the render: it is read game-wide.
     xrr_peer_render_fetch_preview(task_data.task_id)
     task_data.task_description = xrr_peer_task_long_description(task_data.task_id)
 end
@@ -78,7 +71,7 @@ local function get_details(task_info)
     return _orig_get_details(task_info)
 end
 
--- ── Wiring ───────────────────────────────────────────────────────────────────
+-- Wiring
 
 function on_game_start()
     if _applied then return end
@@ -87,6 +80,7 @@ function on_game_start()
     end
     _applied = true
 
+    -- By table entry, not callback: the board's window is built lazily, after on_game_start.
     _orig_refresh_clicked = ui_pda_taskboard_tab.pda_taskboard_tab.OnBtnRefreshClicked
     ui_pda_taskboard_tab.pda_taskboard_tab.OnBtnRefreshClicked = on_refresh_clicked
 

@@ -2,18 +2,12 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: main-menu seams. Injects the Connect button into the shniaga button
-  lists and hands each freshly built menu to xrr_menu, which owns the behaviour.
-  Injection rather than a whole-file copy of ui_mm_main_16.xml: at top mod
-  priority in GAMMA a copy silently discards another mod's menu skin.
-
-  The file name is load-bearing: dxml_core globs modxml_*.script at the
-  $game_scripts$ root and calls on_xml_read on each.
+  Main-menu seams: injects the Connect button, hands the built menu to xrr_menu.
+  Injected, not a whole-file XML copy, so another mod's menu skin survives.
+  The modxml_ prefix is load-bearing: dxml_core loads modxml_*.script by glob.
 ]]
 
--- The callback fires once per file under the ASPECT-RESOLVED outer name, with
--- every #include expanded: 16:9 asks for ui_mm_main_16.xml, 4:3 and 21:9 for
--- ui_mm_main.xml, so matching only the _16 name would silently skip them.
+-- on_xml_read keys on the aspect-resolved outer name: _16 for 16:9, bare for 4:3/21:9.
 local FILES = {
     [ [[ui\ui_mm_main_16.xml]] ] = true,
     [ [[ui\ui_mm_main.xml]]    ] = true,
@@ -26,10 +20,8 @@ local LISTS = { "menu_main", "menu_main_last_save" }
 local BTN = { name = "btn",
               attr = { name = "btn_multiplayer", caption = "ui_xrr_connect" } }
 
--- Anchored on btn_quit rather than an index, so another mod inserting its own
--- button does not move ours. dxml's insertElementBefore cannot be used: it
--- appends to the parent element table instead of its .kids list, so the node
--- never reaches the serializer.
+-- Anchored on btn_quit so another mod's insertions don't shift ours.
+-- insertElementBefore is broken (never reaches .kids), hence insertElement + pos.
 local function inject_list(xml_obj, list_name)
     local list = xml_obj:query(list_name)[1]
     if not list then return false end
@@ -44,15 +36,14 @@ local function inject_list(xml_obj, list_name)
         end
         if name == "btn_quit" then pos = i end
     end)
-    -- A stale deployed copy of the old whole-file XML still carries the button.
+    -- A stale deployed whole-file XML copy may still carry the button.
     if already_there then return false end
 
     xml_obj:insertElement(BTN, list, pos)
     return true
 end
 
--- A module function, not a closure: the callback registry keys on the function
--- object.
+-- A module function, not a closure — the callback registry keys on the function object.
 function inject_button(xml_file_name, xml_obj)
     if not FILES[xml_file_name] then return end
 

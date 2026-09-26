@@ -3,25 +3,19 @@
   Разом нас багато. (Together we are many.)
 
   Group-action gate: actions that move the party or the shared clock (fast
-  travel, book time-skips, sleep) require everyone gathered first. Sleep keeps
-  its own tighter radius and tip; everything else takes the session setting.
+  travel, book time-skips, sleep) require everyone gathered first.
 ]]
 
--- Session-consistent rules: a connected peer reads the values the host pushed
--- through the options/ authority overlay (xrr_travel_settings_authority);
--- host and solo read the local console variable.
 local OVERLAY_PREFIX = "options/xrrazom/xrr_session/"
 
--- The manager when the host has pushed `key`, else nil — solo play and an older
--- host both fall back to the local console variable.
+-- nil when solo or when an older host never pushed `key`.
 local function overlay(key)
+    -- The options page calls in from the main menu, before xrr_core defines this.
     if not (XrrIsConnected and XrrIsConnected()) then return nil end
     local mcm = XrrMcm()
     return (mcm and mcm:OverlayTag(key) >= 0) and mcm or nil
 end
 
--- Also the options page's curr functors, which render from the main menu —
--- where xrr_core may not have loaded its predicates yet.
 function gather_radius()
     local key = OVERLAY_PREFIX .. "gather_radius"
     local mcm = overlay(key)
@@ -38,10 +32,8 @@ function party_fast_travel()
     return get_console_cmd(1, "xrr_party_fast_travel") and true or false
 end
 
--- True = blocked (tip shown). Works on both roles: each machine measures its
--- own actor against every avatar proxy it can see. Travel and book skips take
--- the session radius and tip; sleep passes its own tighter pair, so every
--- group action gates through this one check.
+-- True = blocked (tip shown). Runs on both roles, against every avatar proxy present;
+-- sleep passes its own tighter radius and tip.
 function veto_if_ungathered(radius, msg_key)
     if not (XrrIsHosted() or XrrIsConnected()) then return false end
     local r = radius or gather_radius()

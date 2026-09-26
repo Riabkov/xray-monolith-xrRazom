@@ -1,13 +1,9 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: Hideout Furniture Expansion (Maid & HarukaSai) — the stove's
-  integrated storage on the use-intent seam.
-
-  Stove and hidden box replicate on their own, but their link lives in the
-  mod-private m_data.stove_stashes, which no channel carries: the host bridges it
-  into se_object[stove_id]; the peer resolves from there or asks via
-  "hf:stove_stash".
+  Hideout Furniture Expansion patch: the stove's box link lives in the
+  mod-private m_data.stove_stashes, which no channel carries, so the host
+  bridges it to peers over the use-intent seam.
 ]]
 
 -- se_object[stove_id] key carrying the box's shared id.
@@ -18,11 +14,7 @@ local OPEN_KEY = "container"
 
 local _applied = false
 
--- Assigned in on_game_start; declared up here so the wraps below capture the
--- locals themselves.
 local _orig_access_inventory, _orig_start_dialog, _orig_use_cook
-
--- ══ PEER ═════════════════════════════════════════════════════════════════════
 
 -- Resolve from the replicated carrier into the mod's own m_data: its read paths
 -- (GetStashObj, the cook flow) look the link up there.
@@ -57,11 +49,8 @@ local function peer_use_cook(dlg)
     actor_menu.set_msg(1, "The stove's storage is still syncing — try again.", 4)
 end
 
--- ══ HOST ═════════════════════════════════════════════════════════════════════
-
--- access_inventory both creates-or-gets the box and queues its open: run the
--- mod's own code and drop the queued open, rather than copying creation logic
--- that would drift on a mod update.
+-- access_inventory both creates-or-gets the box and queues its open: reuse the
+-- mod's creation and drop the queued open.
 local function host_stove_stash(stove_id)
     local obj = level.object_by_id(stove_id)
     if not obj then
@@ -82,18 +71,14 @@ local function host_stove_stash(stove_id)
     xrr_use_intent.host_bridge(stove_id, KEY, stash_id)
 end
 
--- ══ WIRING ═══════════════════════════════════════════════════════════════════
-
 function on_game_start()
     if _applied then return end
     if not (ui_stove_furniture and ui_stove_furniture.access_inventory) then return end
     _applied = true
 
-    -- ── host verbs ───────────────────────────────────────────────────────────
     _orig_access_inventory = ui_stove_furniture.access_inventory
     xrr_use_intent.register("hf:stove_stash", host_stove_stash)
 
-    -- ── peer wraps ───────────────────────────────────────────────────────────
     function ui_stove_furniture.access_inventory(obj)
         if not XrrIsClient() then return _orig_access_inventory(obj) end
         peer_access_inventory(obj:id())

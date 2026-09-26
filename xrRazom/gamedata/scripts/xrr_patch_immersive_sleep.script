@@ -2,16 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Immersive Sleep (tkcrits; GAMMA's winning copy ships inside "G.A.M.M.A.
-  Sleep Balance") vetoes sleeping while the local actor's sleepiness is under
-  its threshold. Sleep is a party action in co-op, so the veto judges the
-  party instead: every machine's sleepiness rides the PEER_VAR store (peer
-  reports up, host pushes the party max down) and the mod's own check runs
-  against the party max — its threshold and messages stay untouched.
-  Coordinated follows (SLEEP_BEGIN, peer SLEEP_REQUEST on the host) bypass
-  the veto outright: the initiator already passed it, and a follower vetoing
-  locally would drop the shared fade while the clock still jumps.
-  No-op when the mod is absent.
+  Immersive Sleep patch: sleep is a party action, so the mod's sleepiness veto
+  judges the party's most tired member instead of the local actor.
 ]]
 
 local KEY_SELF  = "xrr_imsleep"        -- peer → host: own sleepiness
@@ -52,17 +44,15 @@ local function host_party_max()
     return m
 end
 
--- The most tired party member as this machine knows it. Own value is folded
--- in on the peer too, so a fresh local rise counts before the host's push
--- comes back around.
+-- The peer folds in its own value so a fresh local rise counts before the
+-- host's push comes back around.
 local function party_view()
     if XrrIsHost() then return host_party_max() end
     local v = tonumber(XrrPlayers():GetPeerVar(KEY_PARTY))
     return math.max(own_sleepiness(), v or 0)
 end
 
--- Run fn with the mod's veto source reading `value`. Scoped swap: other
--- get_last_sleep consumers (inventory stat bars) never see it.
+-- Scoped swap so other get_last_sleep consumers (stat bars) never see `value`.
 local function with_sleepiness(value, fn, ...)
     local orig = actor_status_sleep.get_last_sleep
     actor_status_sleep.get_last_sleep = function() return value end
@@ -73,8 +63,6 @@ local function with_sleepiness(value, fn, ...)
     end
 end
 
--- Ledger tick: peer reports its own value up; host pushes the party max down
--- (re-pushed when the value or the peer roster changes).
 local function on_update()
     if not in_session() then return end
     local tg = time_global()
@@ -102,8 +90,8 @@ local function on_update()
     end
 end
 
--- Installed from xrr_callbacks.on_game_start, after xrr_patch_weather so the
--- OnButtonSleep wrap layers over the co-op sleep coordination.
+-- Must install after xrr_patch_weather so this OnButtonSleep wrap layers over
+-- the co-op sleep coordination.
 function apply()
     if _installed then return end
     if not (ui_sleep_dialog
@@ -120,7 +108,6 @@ function apply()
     local orig_begin = _G.OnSleepBegin
     local orig_req   = _G.OnPeerSleepRequest
 
-    -- Initiation: the mod's veto judges the party's most tired member.
     function ui_sleep_dialog.UISleep:TestAndShow(force)
         if not in_session() then return orig_test(self, force) end
         with_sleepiness(party_view(), orig_test, self, force)
@@ -131,8 +118,8 @@ function apply()
         with_sleepiness(party_view(), orig_btn, self)
     end
 
-    -- Follows: force-pass. The requester gated on its own party view; a
-    -- host-side re-veto would land after BroadcastSleepBegin already went out.
+    -- Follows force-pass: the requester already gated, and a host-side re-veto
+    -- would land after BroadcastSleepBegin went out.
     if orig_begin then
         _G.OnSleepBegin = function(hours)
             if not in_session() then return orig_begin(hours) end

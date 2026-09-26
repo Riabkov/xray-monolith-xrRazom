@@ -2,12 +2,10 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Activatable Objects — campfire, instruments, button, door.
-  Called once from xrr_callbacks.on_game_start via apply().
+  Activatables: replicates campfire, instrument, button and door use across players.
 ]]
 
--- Join-time door sections whose binder hadn't bound yet on arrival; doors are
--- alife-streamed. Drained by door_replay_poll.
+-- Join-time door sections that arrived before the door's binder bound (doors stream in).
 local pending_door_states = {}
 
 local function try_apply_door_state(obj_id, section)
@@ -15,10 +13,8 @@ local function try_apply_door_state(obj_id, section)
     local to = db.storage[obj_id]
     if not to or not to.ph_door or not to.ini then return false end
     if to.active_section == section then return true end
-    -- The wire section is the SENDER's condlist result. Two values must never
-    -- reach switch_to_section: "nil", read as "deactivate scheme" and baked in
-    -- by the next save, and a section our ini lacks, which activate_by_section
-    -- writes into active_section with default-value schemes.
+    -- Never pass switch_to_section "nil" (a save bakes it in as deactivation) or a
+    -- section our ini lacks (activate_by_section would store it with default schemes).
     if section == "nil" or not to.ini:section_exist(section) then
         printf("![xrRazom] door_state REJECTED: id=%s section=%s (deactivation or unknown section)",
             obj_id, section)
@@ -43,9 +39,7 @@ function apply()
     if _applied then return end
     _applied = true
 
-    -- ---- CAMPFIRE SYNC ----
-    -- Host-side broadcasting is engine-side; Lua keeps only the peer→host toggle.
-
+    -- Campfire: the host broadcasts engine-side; Lua sends only the peer→host toggle.
     bind_campfire.campfire_go_off = function(cf, obj)
         cf = cf or bind_campfire.get_nearby_campfire(2, true)
         if cf and cf:is_on() then
@@ -96,7 +90,7 @@ function apply()
         end
     end
 
-    -- ---- DOOR JOIN-STATE REPLAY ----
+    -- Door join-state replay
     local function door_replay_poll()
         for id, state in pairs(pending_door_states) do
             if try_apply_door_state(id, state) then
@@ -110,7 +104,7 @@ function apply()
         pending_door_states = {}
     end)
 
-    -- ---- INSTRUMENTS ----
+    -- Instruments
     itms_manager.use_guitar = function(obj)
         local n   = math.random(28)
         local snd = sound_object("music\\guitar_" .. n)
@@ -131,7 +125,7 @@ function apply()
         XrrPlayers():SendPeerAnimLoopItem("harmonica_0", period / 1000, "music\\harmonica_" .. n, obj:section())
     end
 
-    -- ---- BUTTON ----
+    -- Button
     function ph_button.ph_button:__init(obj, storage)
         self.object = obj
         self.st     = storage
@@ -144,9 +138,8 @@ function apply()
         self:try_switch()
     end
 
-    -- ---- DOOR ----
-    -- Sync the xr_logic active section, not a bool: zone-driven section switches
-    -- (on_actor_in_zone) would re-close the door on the next update tick.
+    -- Door: sync the xr_logic active section, not a bool — zone-driven section
+    -- switches (on_actor_in_zone) would re-close the door on the next tick.
     function ph_door.action_door:use_callback(door, actor)
         if not self.object then return end
         if self.st.locked and self.st.snd_open_start then
@@ -190,8 +183,7 @@ function apply()
     end
 end
 
--- No Lua caller: the engine calls this during join. Returns a flat array of
--- {id, type, state} triples.
+-- Engine-called during join: a flat array of {id, type, state} triples.
 function xrr_collect_interactable_states()
     local result = {}
     local n = 0

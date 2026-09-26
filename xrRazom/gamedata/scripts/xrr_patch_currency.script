@@ -1,11 +1,6 @@
 --[[ xrRazom: currency-unit patch (RU -> st_xrr_currency)
-
-  Money is a plain engine integer; the " RU" unit is a literal string
-  concatenated at each display site, with no engine-side formatting choke point
-  to intercept — so every site is monkey-patched here.
-
-  rebrand()/restamp() let the vanilla function run, then rewrite the " RU" it
-  produced. Idempotent, so a per-frame Update re-applies safely.
+  " RU" is a literal concatenated at each display site with no engine choke
+  point, so each site is wrapped and its output rewritten (idempotently).
 ]]
 
 local function rebrand(s)
@@ -24,9 +19,7 @@ local function rebrand_amount(s)
 	return (s:gsub("(%d) RU%f[%A]", "%1 " .. xrr_currency.suffix()))
 end
 
-----------------------------------------------------------------------------
--- In-game screens (applied on game start)
-----------------------------------------------------------------------------
+-- In-game screens
 local _applied = false
 
 function on_game_start()
@@ -44,7 +37,6 @@ function on_game_start()
 			restamp(self.npc_money)
 		end
 
-		-- The disassemble total cost.
 		local _TMode_UpdatePrice = UIInv.TMode_UpdatePrice
 		function UIInv:TMode_UpdatePrice(ele_txt, ele_btn, bag)
 			_TMode_UpdatePrice(self, ele_txt, ele_btn, bag)
@@ -52,7 +44,6 @@ function on_game_start()
 		end
 	end
 
-	-- The PDA stats "money" row is index 18.
 	if pda and pda.get_stat then
 		local _get_stat = pda.get_stat
 		pda.get_stat = function(index) return rebrand(_get_stat(index)) end
@@ -100,14 +91,10 @@ function on_game_start()
 	end
 end
 
-----------------------------------------------------------------------------
--- Sites that must wrap outside every on_game_start patch
-----------------------------------------------------------------------------
 local _applied_late = false
 
--- ui_item.build_desc_header is a wrap chain: rebranding what the whole chain
--- produced means wrapping outermost, and on_game_start dispatches in filename
--- order, which puts xrr_* ahead of the zz_* mods that wrap it.
+-- Must wrap outermost over the zz_* mods' build_desc_header chain, which
+-- on_game_start (filename order) would install after xrr_*.
 function apply_late()
 	if _applied_late then return end
 	_applied_late = true
@@ -120,9 +107,7 @@ function apply_late()
 	end
 end
 
-----------------------------------------------------------------------------
--- Main-menu screens (applied at menu init, before any game loads)
-----------------------------------------------------------------------------
+-- Main-menu screens
 local _applied_menu = false
 
 function apply_menu()

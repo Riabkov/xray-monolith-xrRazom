@@ -2,22 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: G.A.M.M.A. AI Rework — camper / cover selectors.
-
-  Both selectors ask `db.storage[npc:id()].enemy_id == db.actor:id()` (cover
-  also `npc:see(db.actor)`). xrr_patch_common already writes an avatar's id into
-  that enemy_id, so the selector only needs the matching identity.
-
-  Scope: the selectors only, and only where they are live — Useful Idiots stubs
-  scheme_cover out, leaving camper as the only one wrapped on GAMMA. The pack's
-  other two claims were investigated and are NOT addressed here — the hearing
-  one is unreachable (xr_danger gates that branch on a WPN_hit sound type
-  nothing in this engine emits), and NPC danger from a peer dies on a literal
-  `dangerObject:id() == 0` in Useful Idiots' replacement of is_danger
-  (illish/patches/xr_danger.lua:122), which no identity swap can reach.
-
-  Diagnosis by Nito (GAMMA AI multiplayer compatibility pack).
-  No-ops when the mod is absent (this file deploys to vanilla installs too).
+  G.A.M.M.A. AI Rework: its camper/cover selectors only recognise db.actor as the
+  enemy, so for a peer avatar they run under that avatar's identity.
 ]]
 
 local function wrap_selector(name)
@@ -28,22 +14,18 @@ local function wrap_selector(name)
         return
     end
 
-    -- Useful Idiots overwrites scheme_cover with a zero-argument `return false`
-    -- stub; wrapping that would buy an identity swap per condlist evaluation to
-    -- reach a constant. The real selectors take (enemy, npc, actor).
+    -- A zero-arg stub (Useful Idiots' scheme_cover) returns a constant: no swap worth buying.
     if debug.getinfo(orig, "u").nparams == 0 then
         log("[xrRazom][ai_rework] " .. name .. " is a stub (disabled by another mod) — not wrapping")
         return
     end
 
-    -- xr_conditions reaches both through the module table, so one wrap covers
-    -- every condlist that names them.
+    -- xr_conditions looks both up through the module table, so this reaches every condlist.
     schemes_ai_gamma[name] = function(enemy, npc, actor)
         if XrrPeerCount == 0 or not (enemy and XrrPlayers():IsPlayerDummy(enemy:id())) then
             return orig(enemy, npc, actor)
         end
-        -- A throw here would land inside a condlist evaluation; the mod's own
-        -- answer for "not the player" is false, so fail that way.
+        -- Fail as "not the player" (false): a throw would land inside a condlist evaluation.
         local ok, result = pcall(XrrPlayerIdentityCall, enemy, orig, enemy, npc, actor)
         if not ok then
             log("[xrRazom][ai_rework] " .. name .. " crashed: " .. tostring(result))
@@ -54,7 +36,7 @@ local function wrap_selector(name)
 end
 
 function on_game_start()
-    if not schemes_ai_gamma then return end  -- mod absent (plain Anomaly / different loadout)
+    if not schemes_ai_gamma then return end  -- mod absent
     wrap_selector("scheme_camper")
     wrap_selector("scheme_cover")
 end

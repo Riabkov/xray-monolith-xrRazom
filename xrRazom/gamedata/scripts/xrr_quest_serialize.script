@@ -2,14 +2,10 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Pstor / quest-variable serialization helpers.
-  Pure data-transformation utilities — no monkeypatching, no apply().
-  Owned by xrr_patch_quests.script (QUEST_LIST_REQUEST/RESPONSE wire format).
+  Quest-state (de)serialization for the QUEST_LIST_REQUEST/RESPONSE payload.
 ]]
 
--- ═══════════════════════════════════════════════════════════════
--- PSTOR VARIABLE COLLECTION
--- ═══════════════════════════════════════════════════════════════
+-- Pstor variable collection
 
 function collect_task_variables(task_id, out)
     if not (task_id and db.actor) then return end
@@ -41,9 +37,7 @@ function collect_task_variables(task_id, out)
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- VAR BLOB (line-oriented TSV)
--- ═══════════════════════════════════════════════════════════════
+-- Var blob (line-oriented TSV)
 
 function serialize_quest_vars(vars)
     if not vars or not next(vars) then return "" end
@@ -88,9 +82,7 @@ function deserialize_quest_vars(blob)
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- OFFER-MESSAGE BLOB (host-rendered iconed task previews)
--- ═══════════════════════════════════════════════════════════════
+-- Offer-message blob (host-rendered iconed task previews)
 -- Tab/newline-separated: translated UI strings carry a literal "\n", never a real one.
 
 function serialize_quest_msgs(msgs)
@@ -122,10 +114,7 @@ function deserialize_quest_msgs(blob)
     return out
 end
 
--- ═══════════════════════════════════════════════════════════════
--- COMBINED QUEST DATA BLOB
--- ═══════════════════════════════════════════════════════════════
-
+-- Combined quest data blob
 -- \3 (ETX) separates sections since var/message text may contain "|".
 function serialize_quest_data(available, ongoing, vars, msgs)
     return table.concat({

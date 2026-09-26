@@ -2,17 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Wait.script (GAMMA "Books Pass Time") as a group action: gathered-party
-  veto, then the host's advance broadcasts itself and a peer forwards its
-  cost (ArmTimeForward reason 2); only the reader's own book is consumed
-  (vanilla behavior — a peer's own item passes the release gates).
-  The reader's fade (Wait's fade_nine_sec.ppe) is mirrored party-wide over
-  WORLD_EFFECTOR so nobody experiences a raw clock jump: a host reader
-  broadcasts it directly, a peer reader's fade rides the host's
-  xrr_on_time_advanced callback — one fade per player, all from the same
-  broadcast.
-  GAMMA-only: no-op when the mod is absent. Module global is lowercase
-  `wait` (the FS lowercases script stems).
+  Wait.script (GAMMA "Books Pass Time"): a book's time-skip becomes a gathered-party
+  action, its fade played party-wide so nobody sees a raw clock jump.
 ]]
 
 local _orig_wait = nil
@@ -30,10 +21,10 @@ local function broadcast_party_fade()
     end
 end
 
--- Peer reader: run the original with Wait's own fade filtered out — the fade
--- comes back via the host's broadcast instead, so the whole party (reader
--- included) fades once, from one source, in sync with the actual jump.
+-- Peer reader: Wait's own fade is filtered out; the host's broadcast brings it back,
+-- so the whole party fades once, in step with the jump.
 local function orig_wait_fade_suppressed(obj)
+    -- Captured per call, so xrr_patch_effects' apply-time wrap stays underneath.
     local add_pp = level.add_pp_effector
     level.add_pp_effector = function(name, id, ...)
         if not (name == FADE_PPE and id == FADE_ID) then
@@ -70,8 +61,7 @@ local function wrapped_wait(obj)
     return _orig_wait(obj)
 end
 
--- Host: a peer's forwarded wait skip just applied — fade the host and
--- broadcast to every peer.
+-- Host: a peer's forwarded wait skip just applied.
 local function on_time_advanced(minutes, reason)
     if reason ~= REASON_WAIT_ITEM then return end
     if db.actor then
@@ -80,10 +70,8 @@ local function on_time_advanced(minutes, reason)
     broadcast_party_fade()
 end
 
--- Self-applied via on_game_start. The add_pp_effector swap below is a scoped
--- runtime save/restore, not an apply-time wrap, so it cannot race xrr_patch_effects.
 function on_game_start()
-    local w = _G["wait"]
+    local w = _G["wait"]   -- the FS lowercases script stems
     if not (w and type(w.wait) == "function") then
         log("[xrRazom] wait: Wait.script absent — skipped")
         return

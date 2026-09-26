@@ -2,9 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Level-transition route accessibility sync: the opened_routes flag and
-  per-route discovery are host-only state, so a joining peer hits
-  "Unknown path".  Synced via a JOIN_ROUTES bulk at join + any↔any deltas.
+  Level-transition routes: the opened_routes flag and per-route discovery are
+  host-only state, so without this a peer hits "Unknown path".
 ]]
 
 local _orig_open_route = nil
@@ -16,10 +15,9 @@ local function open_route_wrapper(map1, map2, no_msg)
     end
 end
 
--- ── C++ → Lua handlers ───────────────────────────────────────────────────
+-- C++ → Lua handlers
 
--- Mid-game delta receive.  Applies via the SAVED original — never the
--- wrapper — so inbound routes never re-announce (loop-free without a guard).
+-- The saved original, not the wrapper: an inbound route must not re-announce.
 function OnRouteOpened(map1, map2)
     if not (_orig_open_route and map1 and map2) then return end
     _orig_open_route(map1, map2, false)
@@ -27,8 +25,7 @@ function OnRouteOpened(map1, map2)
         .. tostring(map1) .. " <-> " .. tostring(map2))
 end
 
--- Open every connected route locally + silently.  Route topology is static
--- and identical on both machines, so the peer derives the set itself.
+-- Route topology is static and identical on every machine: the peer derives the full set.
 local function open_all_routes_local()
     if not (_orig_open_route and txr_routes) then return 0 end
     local couples = txr_routes.list_map(false, true, true) or {}
@@ -43,9 +40,8 @@ local function open_all_routes_local()
     return n
 end
 
--- Join bulk receive, peer side.  For opened==true the flag alone adds no PDA
--- spots (se_restrictor:on_register already ran with the flag unset), so open
--- every route as well.  All applies are silent (late joiner).
+-- The flag alone adds no PDA spots (se_restrictor:on_register already ran without
+-- it), so every route is opened too.
 function OnRouteBulk(opened, route_pairs)
     if opened then
         alife_storage_manager.get_state().opened_routes = true
@@ -69,10 +65,8 @@ function OnRouteBulk(opened, route_pairs)
         .. tostring(applied) .. " discovered route(s)")
 end
 
--- ── Host-side collector for the JOIN_ROUTES bulk ─────────────────────────
+-- Host-side collector for the JOIN_ROUTES bulk
 
--- Returns { opened_routes = <bool>, routes = { {map1,map2}, ... } } for
--- XrrRouteSync::emit_join_bulk.  When the flag is true the list stays empty.
 function xrr_collect_open_routes()
     local st  = alife_storage_manager.get_state()
     local out = { opened_routes = (st.opened_routes == true), routes = {} }
@@ -93,9 +87,8 @@ function xrr_collect_open_routes()
     return out
 end
 
--- ── Lifecycle ─────────────────────────────────────────────────────────────
+-- Lifecycle
 
--- Self-applied via on_game_start.
 function on_game_start()
     if not (txr_routes and type(txr_routes.open_route) == "function") then
         log("[xrRazom] route sync: txr_routes.open_route missing — skipped")
@@ -106,7 +99,7 @@ function on_game_start()
     log("[xrRazom] route sync: wrapped txr_routes.open_route")
 end
 
--- Export C++ callbacks + collector to _G (xray scripts run in a module env, not _G).
+-- Engine-called: a script's module env is not _G.
 _G.OnRouteOpened          = OnRouteOpened
 _G.OnRouteBulk            = OnRouteBulk
 _G.xrr_collect_open_routes = xrr_collect_open_routes

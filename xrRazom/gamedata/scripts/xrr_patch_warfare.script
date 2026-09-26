@@ -2,16 +2,13 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Warfare Patches — multi-actor auto-capture.
-
-  Host-side override of smart_terrain_warfare.process_manual_capture: vanilla
-  keys auto-capture on the single local actor; here the host actor AND every
-  peer proxy can start/sustain a capture. With no peers it falls back to vanilla.
+  Warfare patch: vanilla keys auto-capture on the single local actor; on the
+  host, the host actor and every peer avatar can start or sustain a capture.
 ]]
 
 local _orig = nil
 
--- Nearest player (host actor or peer proxy) within max_dist (XZ): nil / "host" / "<netid>".
+-- Nearest player within max_dist (XZ): nil, "host" or the peer's netid.
 local function trigger_near(pos, max_dist)
     local players = XrrPlayers()
     if not players then return nil end
@@ -47,7 +44,6 @@ local function process_manual_capture_mp(smart)
     local stw     = smart_terrain_warfare
     local players = XrrPlayers()
 
-    -- Diverge only on a host with peers; host-solo / SP stays vanilla.
     if not (XrrIsHost and XrrIsHost() and players and players:GetPeerCount() > 0) then
         return _orig(smart)
     end
@@ -55,8 +51,6 @@ local function process_manual_capture_mp(smart)
     local opts     = warfare_options.options
     local max_dist = opts.auto_capture_max_distance
 
-    -- Phase 1 — no capture in progress: any player, host or peer, standing on
-    -- an unowned base/resource smart starts one.
     if (stw.manual_point == nil) and opts.enable_auto_capture then
         local lvl = game_graph():vertex(smart.m_game_vertex_id):level_id()
         if (lvl == get_player_level_id() and warfare_levels.level_information[lvl]) then
@@ -76,7 +70,6 @@ local function process_manual_capture_mp(smart)
         end
     end
 
-    -- Phase 2 — capture in progress on this smart: tick the timer / cancel.
     local mp = stw.manual_point
     if (mp and mp[1] and mp[2]) then
         if (mp[1] == smart.id) then
@@ -111,13 +104,9 @@ local function process_manual_capture_mp(smart)
     end
 end
 
--- ── Squad-registry warfare bridge (read by C++ XrrSquadSync) ─────────────────
--- Warfare's registered_with_warfare flag (whole-map display, no PDA gate) is
--- Lua-only state; the host reads the registered set here per scan and tags
--- those squads on the wire so peers render them with warfare rules.
-
--- Host → C++: registered warfare squad server-ids as a count-first array
--- ({ n, id1, ..., idn }) — the xrr_lua_collect_table read convention.
+-- Warfare registration is Lua-only state, so the host tags these squads on the
+-- wire for peers to render with warfare rules. Returns { n, id1, ..., idn },
+-- the count-first shape xrr_lua_collect_table reads.
 function xrr_collect_warfare_squads()
     local out = { 0 }
     if _G.WARFARE and warfare and warfare.registered_squads then
@@ -133,9 +122,8 @@ function xrr_collect_warfare_squads()
     return out
 end
 
--- Peer → C++: this install's own warfare map-display options (not synced).
--- { fog_of_war 0/1, fog_of_war_distance, hide_unfriendly 0/1 } or nil (C++
--- then defaults to whole-map + show-all).
+-- This install's own, unsynced map-display options; nil makes C++ default to
+-- whole-map, show-all.
 function xrr_get_warfare_display_opts()
     local o = warfare_options and warfare_options.options
     if not (o) then return nil end

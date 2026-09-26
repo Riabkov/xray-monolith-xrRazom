@@ -1,15 +1,9 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: peer→host use-intent seam — Lua glue for the WORLD_USE_INTENT
-  envelope.
-
-  Host side: a registry of namespaced string verbs ("hf:workshop_stash") →
-  handler, each registered by its own patch; an unknown verb drops loudly.
-
-  Peer side: resolve-or-request. The host never answers on a dedicated channel —
-  consequences land in replicated state, and request() polls the caller's own
-  resolve() until it sees them.
+  Peer→host use-intent seam (WORLD_USE_INTENT): the host dispatches namespaced
+  verbs ("hf:workshop_stash") to registered handlers. It never replies on a
+  channel of its own, so a peer's request() polls its resolve() until it lands.
 ]]
 
 local registry = {}
@@ -24,8 +18,7 @@ function register(verb, handler)
     registry[verb] = handler
 end
 
--- No Lua caller: the engine calls this on an inbound intent. Whether the fixture
--- must be online is the handler's per-verb concern.
+-- Whether the fixture must be online is each handler's concern.
 function dispatch(verb, obj_id, state, args, sender_netid)
     if not XrrIsHost() then return end
     local handler = registry[verb]
@@ -37,8 +30,7 @@ function dispatch(verb, obj_id, state, args, sender_netid)
     handler(obj_id, state, args, sender_netid)
 end
 
--- Write half of a se_object bridge key; the change guard keeps the se_object
--- mutation voice quiet on repeated reads.
+-- Write half of a se_object bridge key; an unchanged value is not re-sent.
 function host_bridge(owner_id, key, value)
     if not XrrIsHosted() then return end
     if value == se_load_var(owner_id, nil, key) then return end
@@ -87,8 +79,6 @@ function request(opts)
     end)
 end
 
--- A poll is live for this (verb, obj_id): the request went out and its
--- consequences have not landed yet.
 function is_inflight(verb, obj_id)
     return inflight[verb .. ":" .. obj_id] == true
 end
@@ -115,9 +105,8 @@ function open_box_when_online(stash_id, timeout_ms)
     end)
 end
 
--- Carrier's candidate id → validated inventory_box id, as a resolve() for
--- request(). Optional mirror_fn(owner_id, stash_id) mirrors the hit into the
--- mod's own table — omit it where that table feeds a teardown sweep.
+-- A resolve() for request(). mirror_fn copies the hit into the mod's own table;
+-- omit it where that table feeds a teardown sweep.
 local function box_resolver(lookup, mirror_fn)
     return function(owner_id)
         local stash_id = lookup(owner_id)

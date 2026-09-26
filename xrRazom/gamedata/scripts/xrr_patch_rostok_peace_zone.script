@@ -2,30 +2,9 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: 160 - Military not attacked by Duty at Rostok (GhenTuong).
-
-  The mod keeps one actor-crime bit. xrr_patch_common's before-hit identity swap
-  makes a peer's hit pass its `shit.draftsman:id() == AC_ID` test, so a peer's
-  crime sets that single bit — the host actor takes the punishment and the
-  offender keeps its protection. Track the crime per peer instead.
-
-  The source keeps both registry slots, and with them its place among the other
-  on_enemy_eval subscribers, whose flags.override verdicts are last-writer-wins:
-
-  - Its crime path reaches the shared bit through one module field,
-    npcs_friendly_to_community. Wrapped to answer false for a peer, so a peer's
-    hit never sets the bit, while our own npc_on_before_hit handler records it
-    under the peer's netid.
-  - Its on_enemy_eval stops at IsStalker(ene), false for an avatar (clsid
-    XRRAVATR), so it is inert for a peer enemy — that branch is ours alone, and
-    our handler returns at once for every other enemy.
-
-  Host-side only: Duty is host-simulated, so the host is the machine whose world
-  has to react, and the crime is stored with the host's save. peer_key() is that
-  gate — with no peer avatar in hand, nothing here does anything.
-
-  Diagnosis by Nito (GAMMA AI multiplayer compatibility pack).
-  No-ops when the mod is absent (this file deploys to vanilla installs too).
+  160 - Military not attacked by Duty at Rostok patch: the mod keeps one
+  actor-crime bit, which a peer's identity-swapped hit would set for the host;
+  the host tracks crime per peer instead. Diagnosis by Nito.
 ]]
 
 -- netid string keyed: stable across a rejoin, unlike the avatar's object id.
@@ -78,7 +57,7 @@ local function clear_peer_crime() peer_crime = {}; logged = {} end
 function on_game_start()
     if orig_friendly then return end  -- a VM that outlives a load must not re-wrap
     local m = gameplay_peace_zone
-    if not m then return end          -- mod absent (plain Anomaly / different loadout)
+    if not m then return end
     if not (type(m.npcs_friendly_to_community) == "function"
         and type(m.level_is_bar) == "function") then
         printe("![xrRazom][rostok] gameplay_peace_zone changed shape — peace-zone crimes stay shared")
@@ -86,7 +65,8 @@ function on_game_start()
     end
 
     mod, orig_friendly = m, m.npcs_friendly_to_community
-    -- Both of the source's call sites pass the player second.
+    -- False for a peer keeps the mod's own crime bit and on_enemy_eval off peers;
+    -- both of its call sites pass the player second.
     m.npcs_friendly_to_community = function(npc_1, npc_2, com)
         if peer_key(npc_2) then return false end
         return orig_friendly(npc_1, npc_2, com)

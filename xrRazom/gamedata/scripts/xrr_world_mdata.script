@@ -1,28 +1,17 @@
 --[[
   xrRazom — the host→peer world m_data mirror.
 
-  A peer never saves, so vanilla's load_state never populates its m_data and
-  every mod that keeps a WORLD registry there reads an empty table — the player
-  stash registry first among them, which is why crafting from a nearby stash
-  contributes nothing on a peer. C++ re-encodes one manifest key at a time
-  straight out of the host's live m_data and broadcasts it when the bytes
-  change; the peer assigns it in. The host copy is authoritative: a peer-local
-  write re-converges on the next rotation.
-
-  The mirror image of xrr_peer_mdata.script, and it shares that file's codec —
-  adding a mod is one manifest line here.
+  A peer never saves, so load_state leaves its m_data WORLD registries empty.
+  C++ broadcasts each manifest key out of the host's live m_data on change; the
+  host copy is authoritative.
 ]]
 
--- WORLD-class m_data keys the host owns and peers only read. Default is
--- EXCLUSION: a key absent here keeps today's behaviour.
+-- WORLD-class m_data keys the host owns and peers only read.
 manifest = {
-	-- Player-deployed stashes — id → item section. Read by GetStashesInRange
-	-- (Craft From Stashes) and ~13 other GAMMA registry readers.
+	-- Player-deployed stashes, id → item section (Craft From Stashes et al.).
 	"player_created_stashes",
 
-	-- Hideout Furniture workbench → its hidden box. Four GAMMA mods walk the
-	-- whole table, so a peer filling it one resolved workbench at a time read
-	-- short. The HF patch touches this key on create — an open waits on it.
+	-- Hideout Furniture workbench → its hidden box; mods walk the whole table.
 	"workshop_stashes",
 }
 
@@ -35,8 +24,7 @@ function xrr_world_mdata_manifest()
 	return manifest
 end
 
--- Host: one manifest key's current value. A direct m_data read, so nothing
--- fires the save_state registry at any cadence. Returns nil for an absent key,
+-- Host: a direct m_data read, so save_state never fires. nil for an absent key,
 -- which the mirror ships as a delete.
 function xrr_world_mdata_live_key(key)
 	local v = alife_storage_manager.get_state()[key]
@@ -46,8 +34,7 @@ function xrr_world_mdata_live_key(key)
 	return xrr_mdata_encode(v, MAX_DEPTH)
 end
 
--- Peer: replace the key wholesale. No SendScriptCallback fire and no per-entry
--- merge — the host is the only writer that counts, and a peer-local edit is
+-- Peer: replaced wholesale with no callback or merge; a peer-local edit is
 -- meant to be overwritten on the next rotation.
 function xrr_world_mdata_apply(key, value)
 	local m = alife_storage_manager.get_state()

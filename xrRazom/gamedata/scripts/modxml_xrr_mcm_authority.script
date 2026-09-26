@@ -2,22 +2,16 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Peer-side MCM overlay: while a session is live, reads of host-authored MCM
-  keys answer with the host's values and writes to them are dropped. The
-  authored set arrives over MCM_AUTHORITY and lives engine-side in XrrMcmSync.
-
-  The file name is load-bearing — dxml_core globs modxml_*.script at the
-  $game_scripts$ root and indexing _G[name] there is what loads this module, the
-  earliest a script can run — so nothing here may reference ui_mcm, xrr_core or
-  any _G xrRazom global; only axr_main and XrrNet exist at that moment.
+  Peer-side MCM overlay: while connected, reads of host-authored keys answer
+  with the host's values; writes to them are dropped.
+  The modxml_ name makes dxml_core load this before ui_mcm or xrr_core exist:
+  reference only axr_main and the engine's Xrr* accessors.
 ]]
 
--- The net accessor when this key is host-authored right now, else nil. The
--- IsConnected test is load-bearing: the same map holds the HOST's own authored
--- values, so without it a host would read its settings back through the overlay.
 local function authored(k)
     if not (k and XrrNet) then return nil end
     local net = XrrNet()
+    -- The map also holds the host's own authored values; only a peer may read them here.
     if not (net and net:IsConnected()) then return nil end
     local mcm = XrrMcm()
     if mcm:OverlayTag(k) < 0 then return nil end
@@ -26,20 +20,17 @@ end
 
 local announced = {}
 
--- The seam is axr_main.config, the single ini_file_ex every MCM consumer ends at
--- — and above its per-instance read cache, so a host value never enters the
--- cache or the ltx. Wrapped on the INSTANCE: the class backs every ini in the game.
+-- Wraps the axr_main.config instance above its read cache, so a host value never
+-- reaches the cache or the ltx; the class would hit every ini in the game.
 local function install()
-    if not XrrNet then return end                    -- vanilla exe: no overlay to consult
+    if not XrrNet then return end                    -- vanilla exe
     local cfg = axr_main and axr_main.config
     if not (cfg and cfg.r_value and cfg.w_value) then return end
 
     local orig_r = cfg.r_value
     local orig_w = cfg.w_value
 
-    -- MCM keys sit in the map bare; ui_options keys under an "options/" prefix.
-    -- The options branch tests the session before building its key: it is on the
-    -- path of every axr_option read in the game.
+    -- Session test before the concat: every axr_option read in the game passes here.
     local function overlay_key(s, k)
         if s == "mcm" then return k end
         if s == "options" and XrrNet and XrrNet():IsConnected() then
@@ -57,8 +48,6 @@ local function install()
                     announced[ok] = true
                     log("[xrRazom] mcm overlay: " .. ok .. " → host")
                 end
-                -- typ codes are ini_file_ex's own: 1 boolean, 2 number,
-                -- anything else the raw string.
                 if typ == 1 then return mcm:OverlayBool(ok) end
                 if typ == 2 then return mcm:OverlayNumber(ok) end
                 return mcm:OverlayString(ok)

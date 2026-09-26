@@ -1,18 +1,13 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
-  Module: Inventory Patch — a "Send to <Nickname>" RMB context entry per nearby
-          peer, and a send-money button beside the money counter. Wire side is
-          ITEM_INTENT GIVE / MONEY_TRANSFER.
-
-  Anomaly's Lua inventory (ui_inventory) builds the context menu from
-  `self.properties`, bypassing C++ CUIActorMenu entirely — hence the
-  UIInventory:InitProperties monkey-patch.
+  Inventory patch: a "Send to <Nickname>" RMB entry per nearby peer and a
+  send-money button. ui_inventory builds its context menu from self.properties,
+  bypassing C++ CUIActorMenu, hence the InitProperties wrap.
 ]]
 
 local MAX_SEND_TO_SLOTS = 8
 local SEND_TO_RADIUS_M  = 5.0
 
--- Refreshed at the start of every InitProperties call.
 local _slot_cache = {}
 
 local function refresh_slot_cache()
@@ -48,7 +43,7 @@ local function refresh_slot_cache()
     end
 end
 
--- ── Money transfer ────────────────────────────────────────────────────────
+-- Money transfer
 
 local MAX_MONEY_SLOTS = 8
 
@@ -87,12 +82,10 @@ function on_game_start()
 
     local UIInv = ui_inventory.UIInventory
 
-    -- Cached once here since Name_SendTo runs per candidate per menu open.
     local _send_to_prefix = game.translate_string("st_send_to") .. " "
 
-    -- ── Methods used by the property entries ──────────────────────────────
-    -- Invoked by vanilla InitProperties's iterator, which hands precondition1 the
-    -- game object but name_func/action the item id.
+    -- Vanilla's property iterator hands precondition1 the game object but
+    -- name_func/action the item id.
 
     function UIInv:xrr_Cond_SendTo(obj, bag, fn_name, i)
         return _slot_cache[i] ~= nil
@@ -111,10 +104,6 @@ function on_game_start()
         XrrPlayers():SendGiveItem(slot.netid, id)
     end
 
-    -- Deliberately no IsInvOwner wrap: looting a peer corpse fresh-mints most of
-    -- its contents onto the ground at new ids instead of re-parenting them.
-
-    -- ── InitProperties wrapper ────────────────────────────────────────────
     local _orig_InitProperties = UIInv.InitProperties
     function UIInv:InitProperties(obj, bag)
         refresh_slot_cache()
@@ -135,8 +124,6 @@ function on_game_start()
 
         return _orig_InitProperties(self, obj, bag)
     end
-
-    -- ── Money transfer: button + dropdown + amount dialog ─────────────────
 
     -- Lazy one-shot: the anchors only exist once vanilla InitControls has run.
     function UIInv:xrr_EnsureMoneyUI()
@@ -223,7 +210,7 @@ function on_game_start()
             money_tip(game.translate_string("st_xrr_money_none"))
             return
         end
-        if amount > have then amount = have end   -- overdraft sends everything
+        if amount > have then amount = have end
 
         local sent = XrrPlayers():SendMoneyTransfer(slot.netid, amount)
         if sent and sent > 0 then
@@ -236,7 +223,7 @@ function on_game_start()
         end
     end
 
-    -- Reset runs on every open in every mode — create lazily, gate on session.
+    -- Reset runs on every open in every mode.
     local _orig_Reset = UIInv.Reset
     function UIInv:Reset(obj)
         _orig_Reset(self, obj)

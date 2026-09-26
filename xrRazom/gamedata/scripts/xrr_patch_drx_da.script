@@ -1,21 +1,12 @@
 --[[
   xrRazom — STALKER Anomaly Co-op
 
-  Module: Dynamic Anomalies Overhaul (Demonized) — co-op patch. GAMMA-only,
-  inert when the mod is absent.
-
-  Two halves. The flash mine's clock jump: the peer sends its rolled jump as a
-  use-intent verb and the host applies it once for everyone. The world-mutating
-  lifecycle (PEER_NOP below): host-only.
-
-  Patched by table entry, not by callback: DAO's registered callbacks are
-  captured at on_game_start, but their bodies reach these by name at call time.
+  Dynamic Anomalies Overhaul patch: the flash mine's clock jump is applied once
+  by the host, and the world-mutating lifecycle runs on the host only.
 ]]
 
 local _applied    = false
 local _orig_flash = nil
-
--- ── Flash mine — time travel ─────────────────────────────────────────────────
 
 -- One blast hits every actor on its own machine, so the same mine reports twice;
 -- a second jump inside the window is that double count, not a second mine.
@@ -99,8 +90,6 @@ local function flash_time_travel(s_hit, bone_id, flags, actor)
     end)
 end
 
--- ── Peer half — the world-mutating lifecycle ─────────────────────────────────
-
 -- Each of these spawns or deletes entities off this machine's own tables and
 -- clock, so on a peer it would delete the host's world locally.
 local PEER_NOP = {
@@ -115,6 +104,8 @@ local PEER_NOP = {
     "remove_anomaly_obj",
 }
 
+-- DAO's callbacks are captured at on_game_start, but their bodies call these
+-- by name, so the table swap still reaches them.
 local function gate_peer_lifecycle()
     for i = 1, #PEER_NOP do
         local name = PEER_NOP[i]
@@ -130,12 +121,8 @@ local function gate_peer_lifecycle()
     end
 end
 
--- ── Host: a peer took a DAO artefact ─────────────────────────────────────────
--- The mod forgets a spawned artefact only in its own actor_on_item_take, which a
--- peer's pickup never fires on the host. Left in its table, the next
--- clean_artefacts_on_level (surge update, level change) releases the id — out
--- of the peer's inventory. Both handlers are pure table cleanup (the mod routes
--- NPC takes through the same functions), so they are called as they are.
+-- The mod forgets an artefact only in its own actor_on_item_take, which a peer's
+-- pickup never fires here; else clean_artefacts_on_level releases it later.
 local function on_peer_item_take(avatar_id, item_id)
     local obj = level.object_by_id(item_id)
     if not (obj and IsArtefact(obj)) then return end
@@ -144,8 +131,6 @@ local function on_peer_item_take(avatar_id, item_id)
         drx_da_main_artefacts_movement.actor_on_item_take(obj)
     end
 end
-
--- ── Wiring ───────────────────────────────────────────────────────────────────
 
 function on_game_start()
     if _applied then return end

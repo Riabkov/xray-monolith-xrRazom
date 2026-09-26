@@ -2,31 +2,16 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Ishmaeel's Kill Tracker (Milspec PDA, GAMMA) — avatar kill attribution.
-
-  safename() names a body and its killer through vanilla IsStalker, which never
-  recognizes the avatar clsid, so a peer read as "The Zone". Run it under the
-  scoped avatar-aware swap (XrrAvatarAwareCall) for a peer avatar. It resolves
-  through the module table at call time, so the wrap alone is enough.
-
-  new_kill is deliberately NOT swapped. Its IsStalker killer branch is the one
-  place that names the killer off the killer's SERVER object — `kname =
-  kse_obj:character_name()`, which the avatar's CSE does not answer — so
-  swapping IsStalker around new_kill was itself what drove it into that branch
-  and lost the kill to an error. Unswapped, an avatar killer falls through both
-  branches and keeps the kname safename already produced: the peer's nickname.
-  The two fields the branch would have set, ktyp and k_comm, are write-only in
-  this mod (and k_comm stays "The Zone" for every stalker killer regardless).
-
-  The record is local presentation — map spots and body tooltips, never
-  game_statistics — so a host tracking a peer's kill does not double-count
-  against the peer's own, peer-authored counters.
+  Ishmaeel's Kill Tracker (Milspec PDA): vanilla IsStalker misses the avatar clsid,
+  so a peer's kills and body read as "The Zone".
 ]]
 
 function on_game_start()
     local ikt = ish_kill_tracker
-    if not ikt then return end -- mod absent (plain Anomaly / different loadout)
+    if not ikt then return end -- mod absent
 
+    -- safename only: swapping IsStalker around new_kill sends an avatar killer into
+    -- its kse_obj:character_name() branch, which the avatar's CSE errors on.
     local orig_safename = ikt.safename
     if type(orig_safename) ~= "function" then
         log("[xrRazom][killtracker] INSTALL FAILED: ish_kill_tracker.safename missing")

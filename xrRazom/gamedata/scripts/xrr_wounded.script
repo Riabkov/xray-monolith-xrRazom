@@ -2,14 +2,11 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Wounded / rescue teammate. Heavy state lives in C++; this file only
-  swallows input while the LOCAL player is down, closes open UIs on entry,
-  intercepts kUSE for the rescue hold, consumes the medkit on a granted
-  rescue, and prints the news lines for remote state edges.
+  Wounded / rescue: the state lives in C++; this file blocks input while the
+  local player is down and handles the rescue's Lua-side edges.
 ]]
 
--- Binds swallowed while wounded. Movement + mouse-look stay live; torch/NV
--- deliberately not blocked.
+-- Movement, mouse-look, torch and NV deliberately stay live while wounded.
 local BLOCKED = {}
 
 local function build_blocklist()
@@ -25,13 +22,10 @@ local function build_blocklist()
     end
 end
 
--- C++ is the single source of truth for the wounded flag (survives Lua
--- reloads); key events are rare enough for a facade call each.
+-- C++ owns the flag; key events are rare enough for a facade call each.
 local function is_wounded()
     return XrrNet and XrrPlayers():IsLocalWounded()
 end
-
--- ── Input ────────────────────────────────────────────────────────────────────
 
 local function on_before_key_press(dik, bind, dis, flags)
     if is_wounded() then
@@ -57,14 +51,12 @@ local function on_before_key_release(dik, bind, dis, flags)
     end
 end
 
--- The local player is back on their feet inside the session — args
--- (reason, medkit_section): reason 0 = rescued by a teammate (section = the
--- medkit the rescuer spent; its engine influence is already applied), 1 =
--- self-recovery (section ""). Mods that keep their own lethal health state and
--- reset it only on vanilla death register here: a rescue never dies.
+-- Fired when the local player is back up: (reason, medkit_section) — 0 = rescued
+-- (medkit_section names what was spent), 1 = self-recovery (section ""). Mods
+-- with their own lethal-health state should hook here: a rescue never dies.
 AddScriptCallback("xrr_on_actor_revived")
 
--- ── DLL callbacks (no Lua caller: the engine calls these by name) ────────────
+-- The engine calls these by name.
 
 -- Local player went down: close anything the input blocks would strand open.
 function on_wounded_enter(cause)
@@ -75,8 +67,7 @@ function on_wounded_enter(cause)
     end
 end
 
--- reason: 0 rescued, 1 self-recovered, 2 died, 3 session gate (out of session,
--- vanilla rules again — no revive).
+-- reason: 0 rescued, 1 self-recovered, 2 died, 3 state dropped without a revive.
 function on_wounded_exit(reason, medkit_section)
     if reason == 0 or reason == 1 then
         SendScriptCallback("xrr_on_actor_revived", reason, medkit_section or "")
@@ -92,11 +83,11 @@ end
 function on_peer_recovered(nick, rescuer_nick, reason)
     if not db.actor then return end
     local msg
-    if reason == 0 and rescuer_nick ~= "" then      -- rescued by a teammate
+    if reason == 0 and rescuer_nick ~= "" then
         msg = string.format(game.translate_string("st_xrr_news_rescued"), nick, rescuer_nick)
-    elseif reason == 2 then                          -- died — the death news flow covers it
+    elseif reason == 2 then                          -- the death news flow covers it
         return
-    else                                             -- self-recovery / session gate
+    else
         msg = string.format(game.translate_string("st_xrr_news_recovered"), nick)
     end
     news_manager.send_tip(db.actor, msg, nil, nil, 8000)

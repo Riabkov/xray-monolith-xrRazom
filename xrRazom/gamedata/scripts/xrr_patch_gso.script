@@ -2,20 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Stash Overhaul corpse stashes (grok_stashes_on_corpses; in GAMMA the
-  copy that wins is G.A.M.M.A. Rare Stashes Balance's) — peer-side.
-
-  Checking a body can reveal a random stash. On a peer the roll's last step,
-  treasure_manager.create_random_stash, is NOPed by xrr_patch_client, and it has
-  to be: the stash is picked by math.random against the local caches table and
-  filled by a local content roll. So a peer never found one.
-
-  The host runs the mod instead. The peer hands it the body, and the host calls
-  the mod's own npc_on_use on its copy of it: the once-per-corpse check (now
-  shared, so whoever checks a body first uses its roll, as in single-player), the
-  chance, the stash pick from the host's caches, the content and the marker. The
-  marker and the "coordinates received" news reach every player through the
-  existing stash and news broadcasts.
+  Stash Overhaul corpse stashes (grok_stashes_on_corpses): a peer's stash roll is
+  NOPed, so the peer hands the body to the host, which runs the mod's npc_on_use.
 ]]
 
 local VERB = "gso:corpse_stash"
@@ -24,7 +12,7 @@ local orig_npc_on_use
 
 local function gso() return grok_stashes_on_corpses end
 
--- ── Host ─────────────────────────────────────────────────────────────────────
+-- Host
 
 xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
     local npc = level.object_by_id(obj_id)
@@ -32,7 +20,7 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
     orig_npc_on_use(npc)
 end)
 
--- ── Peer ─────────────────────────────────────────────────────────────────────
+-- Peer
 
 local function install()
     local mod = gso()
@@ -52,7 +40,6 @@ local function install()
     end
 end
 
--- File scope, i.e. pass 1. The mod registers npc_on_use by name in its own
--- on_game_start, in pass 2, and by then that name is ours: nothing to
--- unregister, and no mod gets to hold the original first.
+-- File scope (pass 1): the mod registers npc_on_use by name in its on_game_start,
+-- so by then the name is already ours.
 install()
