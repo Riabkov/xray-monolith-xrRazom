@@ -3,11 +3,11 @@
 #include "xrr_container_sync.h"
 #include "xrr_entity_release.h"
 #include "xrr_item_snapshot.h"
-#include "xrr_item_se_data.h"   // xrr_mint_parts_on_look (the served look)
-#include "xrr_mirror_map.h"     // adopt-by-id + fallback record
-#include "xrr_trade_sync.h"     // Npc-kind snapshot hand-off + stock-recipient registry
-#include "xrr_item_facts.h"     // xrr_item_snapshot_of_se (offline box contents)
-#include "../ai/xrr_ai_broadcast.h"   // XRR_BULK_CHUNK_BYTES
+#include "xrr_item_se_data.h"
+#include "xrr_mirror_map.h"
+#include "xrr_trade_sync.h"
+#include "xrr_item_facts.h"
+#include "../ai/xrr_ai_broadcast.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
@@ -27,7 +27,7 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Items.h"
 
-// ── Deferred UI refresh ─────────────────────────────────────────────────────
+// Deferred UI refresh
 // One entry per id: another holder's fact must not steal the open panel's refresh.
 
 struct PendingRefresh { u16 id; u32 deadline; };
@@ -62,7 +62,7 @@ void xrr_tick_container_refresh()
         fn(box_id);
 }
 
-// ── Deferred box send (host-side) ───────────────────────────────────────────
+// Deferred box send (host-side)
 static constexpr u32 BOX_SPAWN_DELAY_MS  = 100;
 static constexpr u32 CORPSE_SEND_DELAY_MS = 250;
 static constexpr u32 BOX_POLL_DEADLINE_MS = 1000;  // poll-send hard cap for treasure boxes
@@ -130,7 +130,7 @@ void xrr_tick_deferred_box_send()
     }
 }
 
-// ── Deferred item property queue ────────────────────────────────────────────
+// Deferred item property queue
 
 struct PendingItemProps
 {
@@ -200,8 +200,6 @@ void xrr_tick_pending_item_props()
     s_pending_props.erase(write, s_pending_props.end());
 }
 
-// ── Container item release ──────────────────────────────────────────────────
-
 static void container_release_item(u16 item_id)
 {
     xrr_release_entity(item_id);
@@ -216,7 +214,7 @@ static bool cse_child_of(u16 item_id, u16 cont_id)
     return se && se->ID_Parent == cont_id;
 }
 
-// ── CONTAINER_SNAPSHOT reassembly + dispatch (peer-side) ────────────────────
+// CONTAINER_SNAPSHOT reassembly + dispatch (peer-side)
 // The reconcile is destructive, so chunks accumulate until the FINAL flag.
 
 namespace {
@@ -282,7 +280,6 @@ void xrr_receive_container_snapshot(lua_State* L, XrrReader& rd)
     }
     case XrrSnapKind::Corpse:
     {
-        // A corpse mirror wears the host's id — no resolve needed.
         xrr_reconcile_set(XrrSnapKind::Corpse, static_cast<u16>(cont_id), items, money);
         if (solicited)
             xrr_mark_container_synced(static_cast<u16>(cont_id));
@@ -297,16 +294,13 @@ void xrr_receive_container_snapshot(lua_State* L, XrrReader& rd)
     }
 }
 
-// ── The unified set reconcile ───────────────────────────────────────────────
-
 namespace {
 
 // A join sweep reconciles a stash from empty and must not log a line per item.
 constexpr u32 XRR_DIAG_MAX_LINES = 24;
 
-// The census trusts the item's CSE parent: the client list keeps an entry for a
-// frame after a transfer. Npc takes m_all, so matching sees slotted items;
-// ruck_out collects its release scope.
+// The census trusts the item's CSE parent, not the client list, which keeps an
+// entry for a frame after a transfer. ruck_out collects the Npc release scope.
 void collect_peer_item_ids(CObject* cont_obj, XrrSnapKind kind, u16 cont_id,
                            xr_vector<u16>& out, xr_set<u16>& ruck_out)
 {
@@ -400,8 +394,7 @@ static void reconcile_box_cse(u16 local_id, const xr_vector<XrrItemSnapshot>& ho
         // Host-authoritative content — never into the peer's save.
         if (CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se))
             ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
-        // No xrr_defer_item_props: no client object is coming for an offline
-        // child, so the entry would only sit until its deadline.
+        // No xrr_defer_item_props: no client object is coming for an offline child.
         s.apply_se_data_to_cse(static_cast<u16>(se->ID));
         ++spawned;
     }
@@ -457,7 +450,6 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
         }
     }
 
-    // Local id → section, so an id match can be section-verified.
     xr_map<u16, xr_string> peer_sec;
     for (u16 id : peer_ids)
     {
@@ -507,15 +499,13 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
         ++kept;
         if (pending_ids.count(want))
         {
-            // Not online yet: refresh the queued snapshot instead.
             for (PendingItemProps& p : s_pending_props)
                 if (p.item_id == want) { p.snap = s; break; }
             continue;
         }
         if (kind == XrrSnapKind::Npc && !ruck_ids.count(want))
         {
-            // Outside the release scope the mirror-weapon stream owns the slots;
-            // leave the item alone (it is not listed for sale).
+            // Outside the release scope the mirror-weapon stream owns the slots.
             ++slotted;
             continue;
         }
@@ -553,7 +543,7 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
     // local ghost is permanent.
     for (XrrItemSnapshot* s : unmatched_host)
     {
-        if (s->item_id != u16(-1)) continue;   // named → pass 3, never fuzzy
+        if (s->item_id != u16(-1)) continue;
         u16 want = u16(-1);
         for (u16 id : peer_ids)
         {
@@ -595,7 +585,7 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
     constexpr u32 RECONCILE_ITEM_PROPS_DEADLINE_MS = 120000;
     for (XrrItemSnapshot* s : unmatched_host)
     {
-        if (s->section.empty()) continue;                    // consumed by pass 2
+        if (s->section.empty()) continue;                    // consumed by the fuzzy pass
         CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
         const u16 adopt = xrr_adopt_host_id(s->item_id, s->section.c_str());
         if (adopt == u16(-1) && s->item_id != u16(-1)) ++adopt_fail;
@@ -681,7 +671,7 @@ void xrr_reconcile_set(XrrSnapKind kind, u16 local_id,
         kind == XrrSnapKind::Box ? 0 : money);
 }
 
-// ── Deferred corpse broadcast (host-side) ───────────────────────────────────
+// Deferred corpse broadcast (host-side)
 
 struct DeferredCorpseBroadcast
 {
@@ -715,9 +705,9 @@ void xrr_tick_deferred_corpse_broadcast()
     }
 }
 
-// ── Deferred runtime-NPC inventory broadcast (host-side) ────────────────────
-// A settle window, not a count: a fresh sim mint grows its loadout over its first
-// seconds. The deadline caps a loadout that keeps trickling.
+// Deferred runtime-NPC inventory broadcast (host-side)
+// A settle window, not a count: a fresh sim mint grows its loadout over its
+// first seconds. The deadline caps a loadout that keeps trickling.
 static constexpr u32 NPC_SNAPSHOT_SETTLE_MS   = 600;
 static constexpr u32 NPC_SNAPSHOT_DEADLINE_MS = 3000;
 
@@ -765,7 +755,7 @@ void xrr_tick_deferred_npc_snapshots()
     }
 }
 
-// ── Synced-container tracking (peer-side) ───────────────────────────────────
+// Synced-container tracking (peer-side)
 // A TTL, not a latch: the open-time re-request is a missed update's only self-heal.
 static constexpr u32 CONTAINER_SYNC_TTL_MS = 5000;
 static xr_map<u16, u32> s_synced_containers;   // wire id → solicited-reply time
@@ -781,9 +771,7 @@ bool xrr_is_container_synced(u16 box_id)
 }
 void xrr_clear_synced_containers()            { s_synced_containers.clear(); s_deferred_box_sends.clear(); s_deferred_corpse_broadcasts.clear(); s_deferred_npc_snapshots.clear(); s_snapshot_chunks.clear(); s_pending_refresh.clear(); }
 
-// ── Outbound sends ──────────────────────────────────────────────────────────
-
-// From CUIGameSP::StartCarBody; self-gating, so the UI file carries no session logic.
+// Self-gating, so the UI caller carries no session logic.
 void xrr_request_container_open(u16 container_local_id, bool is_corpse)
 {
     XrrNetManager* mgr = XrrNetManager::get();

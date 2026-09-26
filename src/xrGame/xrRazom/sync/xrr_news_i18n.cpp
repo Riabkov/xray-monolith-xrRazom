@@ -3,7 +3,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "string_table.h"
-#include "InventoryOwner.h"  // TranslateName (name-key rebuild)
+#include "InventoryOwner.h"
 #include <algorithm>
 #include <utility>
 #include <string>
@@ -11,19 +11,13 @@
 
 namespace
 {
-// ── Translation journal ──────────────────────────────────────────────────────
-// Ring of the most recent (id → raw translated template) pairs. News text is
-// decompiled synchronously with composition (xrr_queue_game_news runs inside
-// the same give_game_news call stack), so the relevant entries are always
-// near the head; the ring only needs to survive unrelated UI translations
-// that happen in the same frame.
+// News decompiles synchronously with composition, so the ring only has to
+// outlast unrelated UI translations in the same frame.
 
 constexpr size_t JOURNAL_SIZE      = 512;
-constexpr size_t MIN_FIXED_LEN     = 6;    // min anchored chars, placeholder templates
-constexpr size_t MIN_PLAIN_LEN     = 3;    // min length, placeholder-FREE templates —
-                                           // exact + word-boundary matches are safe
-                                           // short ("Duty", "Loner" faction suffixes)
-constexpr size_t MIN_ARG_REF_LEN   = 3;    // min length for arg → ref promotion
+constexpr size_t MIN_FIXED_LEN     = 6;
+constexpr size_t MIN_PLAIN_LEN     = 3;    // word-boundary matching keeps "Duty" safe
+constexpr size_t MIN_ARG_REF_LEN   = 3;
 constexpr size_t MAX_PARTS         = 24;
 constexpr size_t MAX_ARGS          = 12;
 constexpr size_t MAX_ARG_SPAN      = 512;  // sanity cap on an extracted arg
@@ -39,35 +33,23 @@ JournalEntry      s_journal[JOURNAL_SIZE];
 size_t            s_journal_head = 0;   // next write slot
 xrCriticalSection s_journal_lock;
 
-// ── Name journal ─────────────────────────────────────────────────────────────
-// translated display name → raw name key (string ID or "first:lname" pair).
-// PERSISTENT, unlike the ring: NPC names translate at load time, long before
-// any news composes. Bounded by NPC count; capped for safety.
+// Translated display name -> raw name key. Persistent, unlike the ring: NPC
+// names translate at load, long before any news composes.
 
 constexpr size_t NAME_MAP_MAX      = 8192;
-constexpr size_t MIN_NAME_LEN      = 4;    // min translated length for matching
+constexpr size_t MIN_NAME_LEN      = 4;
 
 std::unordered_map<std::string, std::string> s_name_map;
 xrCriticalSection                            s_name_lock;
 
-// decompile()'s sorted-by-length view of s_name_map, rebuilt only when
-// s_name_gen (bumped under s_name_lock at the s_name_map insert site) moves
-// past s_name_gen_cached. decompile() itself runs main-thread only, so once
-// the lock releases below the cache is read without one — the insert path
-// never touches it, only s_name_map and the generation counter do.
+// Read without the lock: decompile() is main-thread only, and the insert path
+// touches just the map and s_name_gen.
 xr_vector<std::pair<xr_string, xr_string>>   s_name_cache;
 size_t                                       s_name_gen        = 0;
 size_t                                       s_name_gen_cached = 0;
 
-// ── Reverse string-table index ───────────────────────────────────────────────
-// translated text → id over the ENTIRE string table, for the exact-segment
-// pass: hints composed before the journal existed (pre-session stashes from a
-// loaded save, load-time-cached templates) can't be recovered by recency, but
-// their segments between color codes / line breaks are whole table entries —
-// exact-equality lookups, zero substring risk. Built lazily on the host while
-// decompiling; rebuilt if the table changes (language reload). Main-thread
-// only (decompile runs on the dispatch tick).
-
+// Translated text -> id over the whole string table, for text composed before
+// the journal existed.
 std::unordered_map<std::string, std::string> s_reverse;
 shared_str s_reverse_lang;
 size_t     s_reverse_size = 0;
@@ -85,17 +67,15 @@ void ensure_reverse_index()
     for (const auto& kv : d->m_StringTable)
     {
         if (kv.second.size() < MIN_PLAIN_LEN) continue;
-        // Duplicated translations: first id wins (map iteration is id-sorted,
-        // so the pick is deterministic); any of them renders the same text.
+        // Duplicate translations: first id wins; any of them renders the same text.
         s_reverse.emplace(kv.second.c_str(), kv.first.c_str());
     }
     s_reverse_lang = d->m_sLanguage;
     s_reverse_size = d->m_StringTable.size();
 }
 
-// ── Template tokenizing ──────────────────────────────────────────────────────
 // chunks = n+1 fixed strings around n placeholders; names[i] = "" for %s
-// (positional, _g.strformat) or the key for $key (utils_data.parse_string_keys).
+// (_g.strformat) or the key for $key (utils_data.parse_string_keys).
 
 struct TplTokens
 {
@@ -142,8 +122,8 @@ void tokenize_template(pcstr t, TplTokens& out)
         out.fixed_len += c.size();
 }
 
-// Word-boundary test so short templates can't match inside longer words
-// ("Base" inside "Database"). Bytes >= 0x80 count as letters (cp1251).
+// Stops short templates matching inside words ("Base" in "Database").
+// Bytes >= 0x80 count as letters (cp1251).
 bool is_wordish(unsigned char c)
 {
     return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
@@ -164,18 +144,14 @@ bool boundary_ok(const xr_string& S, size_t mb, size_t me,
     return true;
 }
 
-// ── Matching ─────────────────────────────────────────────────────────────────
-// Match a tokenized template against S within [b, e). Fixed chunks must appear
-// in order; the gaps between them are the extracted args. A leading/trailing
-// placeholder captures up to the region boundary. Middle empty chunks
-// (adjacent placeholders, "%s%s") are unmatchable — rejected at candidate prep.
-
 struct MatchArg
 {
     xr_string name;
     xr_string value;
 };
 
+// The gaps between in-order fixed chunks are the args. Adjacent placeholders
+// ("%s%s") are unmatchable and rejected at candidate prep.
 bool match_template(const xr_string& S, size_t b, size_t e, const TplTokens& t,
                     size_t& mb, size_t& me, xr_vector<MatchArg>& args)
 {
@@ -219,10 +195,8 @@ bool match_template(const xr_string& S, size_t b, size_t e, const TplTokens& t,
     return boundary_ok(S, mb, me, !t.chunks[0].empty(), !t.chunks.back().empty());
 }
 
-// ── Glue/segment splitting (exact-segment reverse-index pass) ────────────────
-// Glue = color codes "%c[...]", the literal 2-char "\n" Lua composers embed,
-// real newlines, and edge spaces. Content between glues is looked up verbatim.
-
+// Glue: "%c[...]" color codes, the literal 2-char "\n" Lua composers embed,
+// real newlines and edge spaces.
 struct Seg { bool glue; xr_string text; };
 
 bool is_glue_at(const xr_string& s, size_t i, size_t& glue_len)
@@ -282,7 +256,6 @@ struct Candidate
     TplTokens  tokens;
 };
 
-// Snapshot the journal (newest first, deduped by id) and prepare candidates.
 void collect_candidates(xr_vector<Candidate>& out)
 {
     xr_vector<JournalEntry> snap;
@@ -321,8 +294,7 @@ void collect_candidates(xr_vector<Candidate>& out)
         out.push_back(std::move(c));
     }
 
-    // Placeholder-free templates first (exact, safest), then by anchored
-    // length descending so long templates win over short ones.
+    // Placeholder-free first (exact, safest), then longest-anchored first.
     std::sort(out.begin(), out.end(), [](const Candidate& a, const Candidate& b) {
         const bool a_plain = a.tokens.names.empty();
         const bool b_plain = b.tokens.names.empty();
@@ -333,14 +305,10 @@ void collect_candidates(xr_vector<Candidate>& out)
 
 } // namespace
 
-// ── Engine bridge ────────────────────────────────────────────────────────────
-
 void xrr_note_translation(const shared_str& str_id, const shared_str& value)
 {
-    // Record while HOSTING, peers or not: spots/news composed before the first
-    // peer joins still need their pieces journaled for the join-bulk capture.
-    // (No suppress-scope gate either — that only silences the broadcast, and
-    // recording is side-effect free.)
+    // Records while hosting regardless of peer count: news composed before the
+    // first peer joins still needs journaling for the join-bulk capture.
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || !mgr->is_host() || !mgr->is_session_active())
         return;
@@ -366,9 +334,8 @@ void xrr_note_translation(const shared_str& str_id, const shared_str& value)
 
 void xrr_note_name_translation(const char* raw_key, const char* translated)
 {
-    // No peers-active gate: names translate at NPC LOAD — often before the
-    // session starts — so the map must fill regardless. Cost is one bounded
-    // insert per NPC name resolution; content is inert outside broadcasts.
+    // No peers-active gate: names translate at NPC load, often before the
+    // session starts, so the map must fill regardless.
     if (!XrrNetManager::get()) return;
     if (!raw_key || !translated || !*raw_key || !*translated) return;
     if (0 == std::strcmp(raw_key, translated)) return;  // untranslated (nicknames etc.)
@@ -382,8 +349,6 @@ void xrr_note_name_translation(const char* raw_key, const char* translated)
     }
     s_name_lock.Leave();
 }
-
-// ── Decompile (host) ─────────────────────────────────────────────────────────
 
 namespace XrrNewsI18n
 {
@@ -435,7 +400,6 @@ void decompile(pcstr s, xr_vector<XrrNewsPart>& out)
             const xr_string pre  = p.text.substr(0, mb);
             const xr_string post = p.text.substr(me);
 
-            // Replace p with [pre][ref][post], dropping empty literals.
             xr_vector<XrrNewsPart> repl;
             if (!pre.empty())  { XrrNewsPart q; q.kind = 0; q.text = pre;  repl.push_back(std::move(q)); }
             repl.push_back(std::move(ref));
@@ -443,18 +407,13 @@ void decompile(pcstr s, xr_vector<XrrNewsPart>& out)
 
             out.erase(out.begin() + pi);
             out.insert(out.begin() + pi, repl.begin(), repl.end());
-            // Don't advance: the pre-literal at pi may contain another
-            // occurrence; each match strictly shrinks literal spans, so this
-            // terminates.
+            // Don't advance: the pre-literal may hold another occurrence. Each
+            // match strictly shrinks literal spans, so this terminates.
         }
     }
 
-    // Name pass: split NPC display names (persistent journal) out of literal
-    // parts as kind-2 refs. Runs after the template passes so string-table
-    // refs win overlapping spans.
-    // Cache hit is the common case (s_name_map mutates only at NPC load);
-    // rebuild+resort just replays what a fresh copy+sort would have produced
-    // for this generation, so the scan order stays identical to before.
+    // Name pass: split NPC display names out as kind-2 refs, after the
+    // template passes so string-table refs win overlapping spans.
     s_name_lock.Enter();
     if (s_name_gen_cached != s_name_gen)
     {
@@ -503,11 +462,8 @@ void decompile(pcstr s, xr_vector<XrrNewsPart>& out)
         }
     }
 
-    // Segment pass: exact reverse-table lookups on the remaining literals.
-    // Catches text whose pieces were translated before the journal existed
-    // (pre-session stash hints from a loaded save, load-time-cached
-    // templates): split on color codes / line breaks, look each segment up
-    // verbatim — exact equality only, so no substring false positives.
+    // Segment pass: exact reverse-table lookups on the remaining literals,
+    // catching text translated before the journal existed.
     ensure_reverse_index();
     if (!s_reverse.empty())
     {
@@ -588,8 +544,6 @@ void decompile(pcstr s, xr_vector<XrrNewsPart>& out)
         }
     }
 }
-
-// ── Rebuild (receiver) ───────────────────────────────────────────────────────
 
 // TranslateName's pair path R_ASSERTs on the ':' item count — never feed it
 // unvalidated wire data.
@@ -679,8 +633,6 @@ xr_string rebuild(const xr_vector<XrrNewsPart>& parts)
     }
     return out;
 }
-
-// ── Wire ─────────────────────────────────────────────────────────────────────
 
 void write_parts(XrrWriter& w, const xr_vector<XrrNewsPart>& parts)
 {

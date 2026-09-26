@@ -5,63 +5,39 @@
 class XrrReader;
 struct PeerPlayerData;
 
-// Relations and goodwill between host NPCs and a peer's proxy: the host-side
-// snapshot/restore across a proxy's lifetime, the RELATION_SYNC push that gives the
-// peer a matching crosshair, the community-relations matrix and mid-session NPC
-// faction swaps. Disguise overlays the same community field: sync/xrr_disguise_sync.h.
+// Relations and goodwill between host NPCs and a peer's proxy.
 
-// Host-side: send the avatar's goodwill to the owning peer — every community
-// (0 where unset) plus NPCs' personal goodwill. The avatar holds the peer's
-// canonical value; the peer's actor is a display copy.
+// Every community (0 where unset) plus NPCs' personal goodwill. The avatar
+// holds the peer's canonical value; the peer's actor is a display copy.
 void xrr_send_relation_sync(u16 proxy_id);
 
-// Coalesced wrapper for the per-hit path (the send is an O(Level().Objects)
-// sweep — full-auto fire must not pay it per bullet). Leading edge sends
-// immediately; hits inside the 250 ms window collapse into one deferred send
-// flushed by xrr_relation_sync_flush_tick (XrrNetManager::update, host side).
+// For the per-hit path: each send sweeps Level().Objects, so the leading edge
+// sends and hits inside the 250 ms window collapse into one flush.
 void xrr_request_relation_sync(u16 proxy_id);
 void xrr_relation_sync_flush_tick();
 
-// Peer-side: apply community goodwill to local actor. No longer carries rank/rep.
 void xrr_handle_relation_sync(XrrReader& rd);
 
-// Host-side: push one late-online stalker's effective personal goodwill toward
-// every connected peer's proxy (RELATION_SYNC wire, empty community section).
-// The proxy-spawn RELATION_SYNC covers only NPCs online at that moment; without
-// this edge an NPC coming online later never reaches the peer's crosshair.
+// Push one late-online stalker's effective personal goodwill to every peer's
+// proxy: the proxy-spawn RELATION_SYNC only covers NPCs already online.
 void xrr_send_npc_goodwill_on_online(u16 npc_id);
 
-// COMMUNITY_RELATIONS: host → peer c2c-matrix sync (see xrr_net_rpc.h).
-// Snapshot is sent per peer at proxy spawn; deltas ride the
-// xrr_on_community_relation_set bridge hook on every host-side change.
+// COMMUNITY_RELATIONS: host -> peer c2c-matrix sync. Snapshot per peer at
+// proxy spawn; deltas ride xrr_on_community_relation_set on every host change.
 void xrr_send_community_relations_snapshot(u64 peer_netid);
 void xrr_handle_community_relations(XrrReader& rd);
 
-// NPC_COMMUNITY_CHANGE (peer-side): apply a host NPC's mid-session community
-// swap onto the local mirror + its CSE (see xrr_net_rpc.h).
 void xrr_handle_npc_community_change(XrrReader& rd);
 
-// Host-side: capture a proxy's per-actor community-goodwill overlay + NPCs' personal
-// goodwill toward it into PeerPlayerData (on release / save), and re-apply it onto a
-// freshly-spawned proxy id (on spawn). Rank/rep are NOT snapshotted here — PEER_PROGRESS
-// owns those in PeerDb. Both are host-only relation-registry operations.
+// Host: carries a proxy's goodwill through PeerPlayerData from release/save to
+// the next spawned proxy id.
 void xrr_snapshot_proxy_relations(u16 proxy_id, PeerPlayerData& pd);
 void xrr_restore_proxy_relations(u16 new_proxy_id, const PeerPlayerData& pd);
 
-// ── PEER_GOODWILL (host-side) ────────────────────────────────────────────────
-// A peer's community-goodwill write toward its own actor, sent up by the
-// xrr_on_community_goodwill_written hook through XrrNetManager::send_peer_goodwill.
-// Shared goes onto the host actor (and from there to every peer); own goes to the
-// sender alone — its avatar, or its saved row while the avatar is absent.
+// A peer's community-goodwill write toward its own actor. Shared goes onto the
+// host actor (and from there to every peer); own goes to the sender alone.
 void xrr_handle_peer_goodwill(XrrReader& rd, HSteamNetConnection sender);
 
-// ── [rel-dbg] host-side relation diagnostics ─────────────────────────────────
-// The peer's crosshair colour is computed on the PEER from mirror→actor data,
-// while the attack decision is the HOST's npc→proxy attitude — when they
-// disagree, this log exposes the host half.
-
-// Log the npc→proxy attitude breakdown (personal / community-goodwill / c2c /
-// rank+rep residual) — the exact sum the engine's enemy evaluation uses. Throttled
-// per (npc, proxy) pair; called on NPC-hits-proxy — a permanent canary since NPCs
-// shooting a proxy the sum says they shouldn't is exactly the bug class this subsystem keeps growing.
+// The peer's crosshair colour comes from mirror->actor data on the PEER, while
+// the attack decision is the HOST's npc->proxy attitude; this logs the host half.
 void xrr_debug_log_npc_attitude(u16 npc_id, u16 proxy_id);
