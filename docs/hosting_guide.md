@@ -95,3 +95,6 @@ Confirm the chat key in MCM. Default is Right Alt. The chat box must be focused 
 
 **Player markers not visible**
 Enable *Show Player Markers* in the host's MCM. Both the host and client setting must be on.
+
+**Reading a `[xrRazom][nethealth]` warning or STALL dump in the host log**
+A warning line naming one peer usually means that peer's link; every named line lit at once points at the host's own uplink. In a STALL dump, a reliable backlog (`pend_rel` / `unacked_rel`) that keeps climbing while `qual_local` stays near 1.0 typically means an MTU blackhole; a route that keeps flapping in the detailed status means the NAT/ICE path died; a ping in the thousands means a saturated uplink.

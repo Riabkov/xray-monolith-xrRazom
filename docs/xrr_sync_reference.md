@@ -101,6 +101,17 @@ to EVERY peer, the originator included, so the thrower is just another receiver.
 
 ---
 
+## Trade has no message slots
+
+A trader's stock rides `CONTAINER_OPEN` / `CONTAINER_SNAPSHOT` with
+kind=`Npc`; buying and selling are `ITEM_INTENT` ops (`XRR_INTENT_BUY` /
+`XRR_INTENT_SELL`); the host's resulting transfer goes out as an ordinary
+`ITEM_MOVE` from the ownership seam. A mirror NPC's inventory likewise arrives
+as `CONTAINER_SNAPSHOT` kind=`Npc`. Looking for a `TRADE_*` row in
+`xrr_msg_table.h` finds nothing because there is nothing to find.
+
+---
+
 ## xrr_spike_move console command
 
 Peer-side exercise of `xrr_move_item`'s detach-to-world arm
