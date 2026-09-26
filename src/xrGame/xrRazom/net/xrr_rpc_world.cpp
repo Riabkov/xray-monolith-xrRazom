@@ -20,21 +20,15 @@
 #include "../player/xrr_player_manager.h"
 #include <steam/isteamnetworkingsockets.h>
 
-// ── Deferred GAME_NEWS broadcast ─────────────────────────────────────────────
-// (moved out of script_game_object_inventory_owner.cpp — engine file keeps one
-// bridge call, xrr_queue_game_news). Vanilla Lua calls set_sound_play and
-// give_game_news in inconsistent order (send_tip: sound first; send_treasure:
-// news first). We queue the broadcast and flush once per tick
-// (xrr_tick_pending_news ← XrrNetManager::update) so the sound is always
-// attached regardless of order.
+// Deferred GAME_NEWS broadcast
+// Vanilla Lua calls set_sound_play and give_game_news in either order, so the
+// broadcast is flushed once per tick with whichever sound arrived.
 
 static xr_string s_pending_news_sound;
 void xrr_set_news_sound(LPCSTR sound) { s_pending_news_sound = sound ? sound : ""; }
 
 struct PendingNewsBroadcast {
-    // Caption/text are decompiled into string-table parts at QUEUE time —
-    // synchronously with the Lua composition, while the translation journal
-    // is fresh (see sync/xrr_news_i18n.h). Peers rebuild in their own locale.
+    // Decompiled at queue time, while the translation journal is fresh.
     xr_vector<XrrNewsPart> caption_parts, text_parts;
     xr_string texture;
     u32 delay, show_time;
@@ -42,7 +36,6 @@ struct PendingNewsBroadcast {
 };
 static xr_vector<PendingNewsBroadcast> s_pending_news;
 
-// File-local: the flush below is the only sender of GAME_NEWS.
 static void send_game_news(XrrNetManager* mgr,
                            const xr_vector<XrrNewsPart>& caption_parts,
                            const xr_vector<XrrNewsPart>& text_parts,
@@ -77,14 +70,9 @@ void xrr_tick_pending_news()
     s_pending_news.clear();
 }
 
-// ── Campfire toggle seam ─────────────────────────────────────────────────────
-// Engine-bridge — called from CZoneCampfire::turn_on_script/turn_off_script,
-// the single choke point every campfire toggle funnels through (player
-// matches, NPC schemes, smart_terrain mass turn-off, bind_campfire's internal
-// state machine). Replaces the old 1s Lua poller in xrr_patch_activatables.
-// Peers apply idempotently in OnPlayerInteracted, so the extra copy an
-// originating peer gets back (dispatch relay + this seam) is harmless.
-
+// Campfire toggle seam
+// A peer can receive one toggle twice (dispatch relay and this seam);
+// OnPlayerInteracted is idempotent.
 void xrr_on_campfire_toggle(u16 campfire_id, bool turned_on)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -95,20 +83,13 @@ void xrr_on_campfire_toggle(u16 campfire_id, bool turned_on)
     xrr_world_send_interact(mgr, campfire_id, /*type=*/0, turned_on);
 }
 
-// Reflexive-broadcast guard, third of the family (see xrr_rpc_join.cpp and
-// xrr_achievement_sync.cpp). Suppressed while a Lua path generates news the
-// receiving side already showed for itself, so the host does not echo it back.
+// A depth count, not a bool: the scope wraps arbitrary Lua that may re-enter a
+// wrapped news_manager function.
 static int s_news_suppress_depth = 0;
 
-// A DEPTH COUNT, not a bool, and that is the one place this differs from its two
-// siblings: they wrap a single main-tick dispatch, this wraps arbitrary Lua that
-// may re-enter a wrapped news_manager function. A bool's inner scope would
-// re-enable broadcast while the outer one is still live.
 XrrNewsBroadcastSuppress::XrrNewsBroadcastSuppress()  { ++s_news_suppress_depth; }
 XrrNewsBroadcastSuppress::~XrrNewsBroadcastSuppress() { --s_news_suppress_depth; }
 
-// Engine-bridge (_give_news): queue a host→peers GAME_NEWS broadcast.
-// No-op on peer / solo / inside a suppress scope.
 void xrr_queue_game_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name,
                          int delay, int show_time, int type)
 {
@@ -154,10 +135,9 @@ void xrr_receive_game_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name,
     }
 }
 
-// ── World / gameplay message handlers ────────────────────────────────────────
+// World / gameplay message handlers
 
-// INTERACT carries campfire (type 0) and button (type 2) bools. Doors moved to the
-// dedicated DOOR_STATE message (section-string, applied via switch_to_section).
+// type 0 = campfire, 2 = button.
 void xrr_world_send_interact(XrrNetManager* mgr, u16 obj_id, u8 type, bool state)
 {
     XrrWriter w;
@@ -190,10 +170,6 @@ static void handle_interact(lua_State* L, XrrReader& rd)
     }
 }
 
-// WORLD_USE_INTENT — peer → host use-verb envelope, never relayed. The host
-// gate is defensive (routing is already peer→host only). Verb resolution — and
-// the fixture-online question — belongs to the Lua registry: see
-// xrr_use_intent.script and docs/plans/xrr_peer_use_intent_seam.md.
 void xrr_world_send_use_intent(XrrNetManager* mgr, pcstr verb, u16 obj_id, u8 state, pcstr args)
 {
     XrrWriter w;
@@ -232,7 +208,6 @@ static void handle_use_intent(lua_State* L, XrrReader& rd, HSteamNetConnection s
     xrr_lua_call_safe(L, "OnWorldUseIntent", 5);
 }
 
-// Runtime door state — section-string apply, mirroring the join-time door path.
 void xrr_world_send_door_state(XrrNetManager* mgr, u16 obj_id, pcstr section)
 {
     XrrWriter w;
@@ -308,7 +283,7 @@ void xrr_world_send_emission_psy(XrrNetManager* mgr, bool is_psy, bool active,
     mgr->send_rpc_all(XrrMsgType::EMISSION, w.buf);
 }
 
-// Fifteen values in one fixed order — the tail both emission handlers hand Lua.
+// Pushes 15 values.
 static void push_emission(lua_State* L, const XrrEmissionWire& e)
 {
     lua_pushboolean(L, e.is_psy);
@@ -329,8 +304,6 @@ static void handle_emission(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnEmissionPsy", 15);
 }
 
-// Peer → host: drop a server entity the peer cannot release itself. Host-side
-// calls are a no-op — the host releases directly rather than asking itself.
 void xrr_world_request_entity_despawn(XrrNetManager* mgr, u16 se_id)
 {
     if (mgr->is_host()) return;
@@ -363,33 +336,24 @@ static void handle_time_sync(lua_State* L, XrrReader& rd)
     {
         u64   host_time_ms  = rd.r_u64();
         float host_tf       = rd.r_f32();
-        // Optional trailing flag set only by the join-phase time_sync (see
-        // xrr_join_sync.cpp). The post-sleep broadcast omits it.
+        // Optional trailing flag, present only on the join-phase sync.
         bool  is_join       = (rd.end - rd.p >= 1) ? (rd.r_u8() != 0) : false;
-        // As of now, not of frame start: this dispatch runs inside the frame
-        // that applies the join bulk, seconds long on GAMMA, and the stale
-        // sample would read the peer that far behind (xrr_game_time_now_ms).
+        // As of now, not of frame start: the join-bulk frame can last seconds.
         u64   local_time_ms = xrr_game_time_now_ms();
 
-        // host_time_ms was stamped when the host wrote the message, but both
-        // clocks kept running while it sat in the inbound queue — seconds of it
-        // during a join bulk. Comparing a stale host stamp against a live local
-        // clock under-reads the gap by exactly the host's advance over that
-        // wait, and the peer settles that far behind for good. Transit is not
-        // measured, so the estimate errs low: the peer can end up slightly
-        // behind, never ahead of, the host.
+        // The host clock kept running while the message sat in the inbound queue.
+        // Transit is not measured, so the peer can land slightly behind, never ahead.
         const u32 queue_wait_ms = xrr_msg_queue_wait_ms();
         const u64 host_now_ms   = host_time_ms +
             static_cast<u64>(double(host_tf) * double(queue_wait_ms));
 
         const s64 delta_ms = static_cast<s64>(host_now_ms) - static_cast<s64>(local_time_ms);
+        // Applied here, not in Lua: level.change_game_time cannot carry seconds.
         if (delta_ms > 0)
             xrr_apply_clock_delta_ms(static_cast<u64>(delta_ms));
         Msg("[xrRazom][time] TIME_SYNC %+.3f game-sec (queue wait %u ms, tf=%.1f, join=%d)",
             double(delta_ms) / 1000.0, queue_wait_ms, host_tf, int(is_join));
 
-        // Lua no longer performs the jump — level.change_game_time cannot carry
-        // seconds. It still owns the sleep-drain latches and the time factor.
         lua_pushnumber(L, static_cast<lua_Number>(delta_ms) / 1000.0);
         lua_pushnumber(L, host_tf);
         {
@@ -397,11 +361,8 @@ static void handle_time_sync(lua_State* L, XrrReader& rd)
             xrr_lua_call_safe(L, "OnTimeChanged", 2);
         }
 
-        // On join the clock just fast-forwarded by the host's elapsed playtime.
-        // Rebaseline the local actor's condition clock so the next condition tick
-        // computes ~0 game-time delta instead of one giant satiety/health/power step
-        // (the "hunger kills the peer on join" bug). Scoped to join only: the
-        // post-sleep sync keeps vanilla hunger drain.
+        // Otherwise the join's clock jump lands as one giant condition step
+        // (starvation). After a sleep that drain is vanilla, so join only.
         if (is_join)
         {
             if (CActor* actor = Actor())
@@ -414,12 +375,9 @@ static void handle_time_sync(lua_State* L, XrrReader& rd)
     }
 }
 
-// Apply + debounce + broadcast live in xrr_time_authority.cpp; the Lua call
-// sets the time_forwarded latches and lets per-reason patches react
-// (e.g. xrr_patch_wait's party-wide fade).
 void xrr_world_send_time_advance_request(XrrNetManager* mgr, u16 minutes, u8 reason)
 {
-    if (mgr->is_host()) return;   // peer-only request to the host authority
+    if (mgr->is_host()) return;
     XrrWriter w;
     w.w_u16(minutes);
     w.w_u8(reason);
@@ -477,7 +435,7 @@ static void handle_emission_sync_with(lua_State* L, XrrReader& rd)
     XrrEmissionWire e;
     e.read(rd);
 
-    xrr_lua_push_u64_str(L, netid);   // steam64 → string (precision)
+    xrr_lua_push_u64_str(L, netid);
     push_emission(L, e);
     xrr_lua_call_safe(L, "OnEmissionPsyTarget", 16);
 }
@@ -494,8 +452,7 @@ static void handle_game_news(XrrReader& rd)
     XrrStrView sound     = rd.good() ? rd.r_str() : XrrStrView{};
     if (!rd.good()) return;
 
-    // Rebuild in THIS machine's locale; unmatched parts carry the
-    // host-rendered text, so the worst case equals the old literal payload.
+    // Rebuilt in this machine's locale; unmatched parts carry the host's text.
     const xr_string s_caption = XrrNewsI18n::rebuild(caption_parts);
     const xr_string s_text    = XrrNewsI18n::rebuild(text_parts);
     xr_string s_texture(texture.ptr, texture.len);
@@ -585,15 +542,12 @@ static void handle_peer_screen_msg(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnPeerScreenMsg", 2);
 }
 
-// SCRIPT_EVENT — the mod-facing named-event channel; xrRazom never reads name or
-// args. See docs/plans/xrr_script_event_channel.md.
-// An oversized event is refused, never truncated: a truncated payload hands the
-// receiver garbage under a name it thinks it understands.
+// SCRIPT_EVENT: xrRazom never reads name or args. An oversized event is refused,
+// never truncated.
 static const size_t XRR_EVT_NAME_MAX = 64;
 static const size_t XRR_EVT_ARGS_MAX = 4096;
 
-// The targeted leg, host-side. send_rpc_to is not used: it has no readiness
-// filter, and a joining peer has no world to run a handler in.
+// Not send_rpc_to: a joining peer has no world to run a handler in.
 static bool send_to_ready_peer(XrrNetManager* mgr, u64 target, const xr_vector<u8>& buf)
 {
     XrrPlayerManager* pm = mgr->get_player_manager();
@@ -622,7 +576,7 @@ bool xrr_script_event_send(XrrNetManager* mgr, u8 scope, u64 target, pcstr name,
     XrrWriter w;
     w.w_u8(scope);
     w.w_u64(scope == 2 ? target : 0);
-    w.w_u64(0);  // sender — the host stamps it on receive; a peer cannot forge one
+    w.w_u64(0);  // sender: the host stamps it
     w.w_str(name);
     w.w_str(args ? args : "");
 
@@ -692,16 +646,14 @@ static void handle_script_event(lua_State* L, XrrReader& rd, HSteamNetConnection
         Msg("![xrRazom][evt] dropped: unknown sender connection");
         return;
     }
-    // The caps are the wire contract, and a peer's client is not trusted to
-    // have enforced them before every ready peer receives the fan-out.
+    // The sender's client is not trusted to have enforced the caps.
     if (name.len == 0 || name.len > XRR_EVT_NAME_MAX || args.len > XRR_EVT_ARGS_MAX)
     {
         Msg("![xrRazom][evt] dropped: peer %llu sent name=%u args=%u bytes", from, (u32)name.len, (u32)args.len);
         return;
     }
 
-    // Every relayed leg is re-serialized with the stamped sender; the inbound
-    // packet is never forwarded.
+    // Re-serialized with the stamped sender; the inbound packet is never forwarded.
     XrrWriter w;
     w.w_u8(scope);
     w.w_u64(target);
@@ -784,12 +736,8 @@ static void handle_anomaly_zones_sync(lua_State* L, XrrReader& rd)
     }
 }
 
-// ── Pulse anomaly ("The Pulse") ──────────────────────────────────────────────
+// Pulse anomaly
 
-// Replay a remote sky-thunderbolt strike, then (on host) re-broadcast it to the
-// other peers — the any↔any fan-out shared with ROUTE_OPENED.  The Lua handler
-// gates on the recipient's current level + per-hit distance, so an off-level or
-// distant peer simply ignores it.
 void xrr_world_send_pulse_anomaly(XrrNetManager* mgr, pcstr level, float x, float y, float z,
                                   HSteamNetConnection originator)
 {
@@ -824,14 +772,12 @@ static void handle_pulse_anomaly(lua_State* L, XrrReader& rd, HSteamNetConnectio
     }
 }
 
-// ── Mines sync ───────────────────────────────────────────────────────────────
+// Mines sync
 
-// Peer → host: forward plant_bomb action. Host's Lua handler alife_creates the
-// _blow entity and registers it in txr_mines._mines (trigger runs host-only).
 void xrr_world_send_mine_plant(XrrNetManager* mgr, pcstr section, u8 mode, u8 delay,
                                float x, float y, float z, u32 lvid, u16 gvid)
 {
-    if (mgr->is_host()) return;   // peer-only forward to the host authority
+    if (mgr->is_host()) return;
     XrrWriter w;
     w.w_str(section ? section : "");
     w.w_u8(mode);
@@ -863,13 +809,8 @@ static void handle_peer_mine_plant(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnPeerMinePlant", 8);
 }
 
-// Host → peer: end this peer's session. Reasons: 0 = host ended/quit,
-// 1 = host loaded a save that doesn't contain this peer.
-//
-// Order matters: clear level mirrors first, then surface the message to Lua
-// (so the user-facing dialog populates while alife is still valid), then
-// schedule the GNS teardown for the next tick. Running end_session() inline
-// would leave the rest of this dispatch batch operating on half-torn state.
+// reason 0 = host ended/quit, 1 = host loaded a save without this peer.
+// Teardown is scheduled, not inline: the rest of this dispatch batch still runs.
 static void handle_session_reset(lua_State* L, XrrReader& rd)
 {
     const u8 reason = rd.good() ? rd.r_u8() : 0;
@@ -890,7 +831,7 @@ static void handle_session_reset(lua_State* L, XrrReader& rd)
         mgr->request_session_reset();
 }
 
-// ── Dispatcher ───────────────────────────────────────────────────────────────
+// Dispatcher
 
 bool xrr_dispatch_world_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                             HSteamNetConnection sender, const xr_vector<u8>& raw)
