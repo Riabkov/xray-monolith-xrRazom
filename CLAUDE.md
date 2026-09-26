@@ -219,7 +219,7 @@ There is no `_G.GameManager` global — scripts call `XrrNet()` (and the other a
 
 - `XrrNetManager::instance()` — singleton; Lua sees it as `XrrNet()` (session/config only).
 - `XrrNetManager::is_host()` — true on the server-side process. `IsGameTypeSingle()` is always true in Anomaly; ignore it entirely.
-- The GNS poll thread calls `enqueue()` on the inbound queue. `dispatch_pending()` drains it on the main game tick (`XrrNetManager::update`).
+- `pull_inbound_messages()` reads the GNS sockets and calls `enqueue()` on the inbound queue from the main thread (`XrrNetManager::update` / `pump_join_flow`); `dispatch_pending()` drains it on the same tick. The GNS poll thread only runs callbacks; it never enqueues.
 - Join is two-phase: Phase A = host sends bulk snapshots; `JOIN_PRE_COMPLETE` closes Phase A and opens the peer's first-update gate. Phase B = real-time delta stream begins.
 - Peer avatars: host spawns a `CXrrPeerAvatar` per peer — `CActorMP` → `CActor`, section `[xrr_avatar]`, clsid `XRRAVATR`. Actor-derived, **not** a stalker: it rides the engine's own remote-player machinery, and the spawn force-strips `M_SPAWN_OBJECT_ASPLAYER` so it is an actor-shaped entity that is never THE player. Its script clsid is distinct from `clsid.actor`, so vanilla `IsStalker` / `character_community` don't recognise it — `xrr_patch_common` handles that per site. Peer sees a local copy. `XrrNetManager::register_player_dummy` / `release_player_dummy` track the `netid ↔ host_id ↔ client_id` mapping.
 - Mirror NPCs: peer spawns local `CAI_Stalker` clones of host's online entities. `MirrorRegistry` tracks them. State delivered via `ALIFE_NPC_STATE_BULK` (unreliable, per-tick delta-encoded).
