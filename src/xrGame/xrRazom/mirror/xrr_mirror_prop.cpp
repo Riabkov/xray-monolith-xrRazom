@@ -6,25 +6,12 @@
 #include "script_attachment_manager.h"
 #include "../Include/xrRender/Kinematics.h"
 
-// ── Mirror cosmetic prop (peer-side) ─────────────────────────────────────────
-// Mirrors host's state_mgr_animation {a="<section>"}/{d="<section>"} directive
-// (campfire guitar/harmonica, vodka bottle, hand radio) so the visual prop
-// appears on the mirror NPC's hand bone during the synced animation.  Single
-// tracked slot per mirror — re-attaching a different section replaces it.
-//
-// Attached as a pure-visual script_attachment (an OGF parented to a bone), NOT
-// a real alife item.  This matches xrr_mirror_detector's "xrr_detector" and the
-// proxy's "xrr_item_prop" (xrr_peer_anim.cpp).  A script_attachment is not a
-// CObject/CSE: it never enters CAttachmentOwner::m_attached_objects, isn't
-// serialized into saves, needs no reconciliation, and dies with the host NPC's
-// CGameObject.  The previous spawn_item + CAttachmentOwner::enable() approach
-// produced a real ruck item bone-attached with no slot — which the engine's
-// teardown reject pass (DropItem detaches slot items only) never detached,
-// tripping CAttachmentOwner::net_Destroy's R_ASSERT(attached_objects().empty())
-// on level transition / quit.
+// Peer-side cosmetic prop for the host's state_mgr_animation a=/d= directive
+// (guitar, bottle, radio) on a mirror's hand bone; one slot per mirror.
+// A pure-visual script_attachment, never a real item: the teardown reject pass
+// never detaches a slotless bone-attached ruck item, which trips
+// CAttachmentOwner::net_Destroy's attached_objects().empty() assert.
 
-// Verbose per-call trace.  Flip to true when debugging missed attach/detach
-// events end-to-end (host bridge → wire → peer apply → script_attachment).
 bool g_xrr_trace_prop_sync = false;
 
 static constexpr pcstr PROP_ATTACH_NAME = "xrr_mirror_prop";
@@ -45,10 +32,8 @@ void MirrorRegistry::ensure_prop(u16 client_id, pcstr section, bool attached)
     auto it = m_props.find(client_id);
     const xr_string cur_sec = (it != m_props.end()) ? it->second.section : xr_string();
 
-    // Idempotent: same prop already shown (or both empty) → nothing to do.
     if (new_sec == cur_sec) return;
 
-    // Drop the previous prop visual, if any.
     if (!cur_sec.empty())
         go->remove_child(PROP_ATTACH_NAME, true);
 
@@ -58,8 +43,6 @@ void MirrorRegistry::ensure_prop(u16 client_id, pcstr section, bool attached)
         return;
     }
 
-    // Build the new prop as a pure-visual bone attachment (mirrors
-    // xrr_mirror_detector::ensure_detector's item-prop attach).
     pcstr sec = new_sec.c_str();
     if (!pSettings->line_exist(sec, "visual"))
     {

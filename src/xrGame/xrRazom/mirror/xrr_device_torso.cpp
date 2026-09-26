@@ -7,12 +7,9 @@
 
 using namespace MonsterSpace;
 
-// ── helpers ──────────────────────────────────────────────────────────────────
-
 MotionID XrrDeviceTorso::resolve_detector(IKinematicsAnimated* KA, pcstr action, int variant, u32 anim_slot, bool crouched, bool cr_strict) const
 {
     char buf[96];
-    // norm_torso_ uses weapon-name prefix; cr_torso_ uses slot number — different naming scheme
     pcstr prefix = (anim_slot == 1) ? "pistol" : (anim_slot == 5) ? "knife" : "6";
     pcstr cr_num  = (anim_slot == 1) ? "1"      : (anim_slot == 5) ? "5"     : "6";
 
@@ -21,8 +18,7 @@ MotionID XrrDeviceTorso::resolve_detector(IKinematicsAnimated* KA, pcstr action,
         xr_sprintf(buf, sizeof(buf), "cr_torso_%s+detector_%s_%d", cr_num, action, variant);
         MotionID m = KA->ID_Cycle_Safe(buf);
         if (m) return m;
-        // cr_strict: bail rather than fall through to norm_torso — a standing pose on a crouched
-        // skeleton breaks the rig (e.g. pistol+detector attack tilts the gun down).
+        // A standing norm_torso pose on a crouched skeleton breaks the rig.
         if (cr_strict) return MotionID();
     }
 
@@ -44,8 +40,6 @@ MotionID XrrDeviceTorso::resolve_detector(IKinematicsAnimated* KA, pcstr action,
     xr_sprintf(buf, sizeof(buf), "norm_torso_detector_%s_%d", action, variant);
     return KA->ID_Cycle_Safe(buf);
 }
-
-// ── phase transitions ─────────────────────────────────────────────────────────
 
 void XrrDeviceTorso::activate(EType t, IKinematicsAnimated* KA)
 {
@@ -95,8 +89,6 @@ void XrrDeviceTorso::deactivate(IKinematicsAnimated* KA)
     }
 }
 
-// ── per-frame selection ───────────────────────────────────────────────────────
-
 MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
     EBodyState body, EMovementType move, EMentalState mental,
     const CWeapon* weapon, const CMissile* missile,
@@ -106,7 +98,6 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
     {
         bool crouched = (body == eBodyStateCrouch);
 
-        // weapon draw / holster while detector stays active
         if (weapon)
         {
             if (weapon->IsShowing())
@@ -121,13 +112,12 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
             }
         }
 
-        // weapon firing / reloading
         if (weapon)
         {
             u32 ws = weapon->GetState();
             if (ws == CWeapon::eFire || ws == CWeapon::eFire2)
             {
-                // Pistol has no valid crouched attack — stay in crouched aim instead.
+                // Pistol has no crouched attack anim; stay in crouched aim.
                 if (!crouched || anim_slot != 1)
                 {
                     int variant = (mental == eMentalStateDanger && anim_slot == 1) ? 1 : 0;
@@ -142,7 +132,6 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
             }
         }
 
-        // bolt throw phases
         if (missile)
         {
             u32 ms = missile->GetState();
@@ -169,8 +158,6 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
             if (m) return m;
         }
 
-        // danger mode locomotion: zoomed → aim_0 (stand) / aim_2 (walk) / aim_3 (run)
-        //                        unzoomed → aim_1 (stand) / aim_2 (walk) / aim_3 (run)
         if (mental == eMentalStateDanger)
         {
             if (move == eMovementTypeRun || move == eMovementTypeWalk)
@@ -181,11 +168,8 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
             }
             else if (zoomed)
             {
-                // Standing + zoomed: prefer aim_0, but cr_strict when crouched so we
-                // never fall through to the standing norm_torso pose on a crouched skeleton.
                 MotionID m = resolve_detector(KA, "aim", 0, anim_slot, crouched, crouched);
                 if (m) return m;
-                // No crouched aim_0 → fall back to aim_1 (danger standing).
                 m = resolve_detector(KA, "aim", 1, anim_slot, crouched);
                 if (m) return m;
             }
@@ -194,7 +178,6 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
                 MotionID m = resolve_detector(KA, "aim", 1, anim_slot, crouched);
                 if (m) return m;
             }
-            // no aim variant found — fall through to safe locomotion
         }
 
         pcstr action = (move == eMovementTypeRun)  ? "run"  :
@@ -204,10 +187,7 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
 
     if (type == eBinoculars)
     {
-        // Binoculars are slot-13 anims with no weapon-prefix variants and no crouch
-        // pose (xrMPE didn't ship cr_torso_13_*). Crouched body falls through to
-        // standing motions — acceptable MVP gap.
-
+        // No cr_torso_13_* anims exist: a crouched body gets the standing motions.
         if (mental == eMentalStatePanic)
         {
             MotionID m = KA->ID_Cycle_Safe("norm_torso_13_escape_0");
@@ -222,7 +202,6 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
             else                                name = "norm_torso_13_aim_0";
             MotionID m = KA->ID_Cycle_Safe(name);
             if (m) return m;
-            // Stand-zoomed fallback if aim_0 missing.
             m = KA->ID_Cycle_Safe("norm_torso_13_aim_1");
             if (m) return m;
         }
@@ -233,7 +212,6 @@ MotionID XrrDeviceTorso::select_active(IKinematicsAnimated* KA,
         return KA->ID_Cycle_Safe(name);
     }
 
-    // PDA path
     char buf[80];
 
     if (mental == eMentalStatePanic)
@@ -264,7 +242,6 @@ MotionID XrrDeviceTorso::select(IKinematicsAnimated* KA,
         {
             if (type == eDetector)
             {
-                // weapon also holstering → holsterall
                 if (weapon && weapon->IsHiding())
                 {
                     MotionID m = resolve_detector(KA, "holsterall", 0, anim_slot, body == eBodyStateCrouch);
@@ -288,7 +265,6 @@ MotionID XrrDeviceTorso::select(IKinematicsAnimated* KA,
         {
             if (type == eDetector)
             {
-                // weapon also being drawn → drawall
                 if (weapon && weapon->IsShowing())
                 {
                     MotionID m = resolve_detector(KA, "drawall", 0, anim_slot, body == eBodyStateCrouch);

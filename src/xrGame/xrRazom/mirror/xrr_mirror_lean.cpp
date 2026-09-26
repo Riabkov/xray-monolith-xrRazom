@@ -9,17 +9,13 @@
 #include "../xrEngine/bone.h"
 #include <unordered_set>
 
-// IDs whose spine callbacks are already attached. Hot RPC paths consult
-// this before doing the smart_cast + LL_BoneID work. Invalidated by lifecycle
-// hooks (mirror remove, player-dummy release) and visual-swap sites.
 static std::unordered_set<u16> s_installed_ids;
 
-// Roll (Q/E lean) factors mirror the actor's r_*_factor in ActorAnimation.cpp.
+// Match the actor's r_*_factor in ActorAnimation.cpp.
 static const float r_spin0_factor    = 0.3f;
 static const float r_spin1_factor    = 0.3f;
 static const float r_shoulder_factor = 0.2f;
 
-// NPC-mirror spine lean: roll only (Q/E lean, from NET_Last.o_torso.roll).
 static void _BCL XrrMirrorLeanBoneCallback(CBoneInstance* B, float r_factor)
 {
     CCustomMonster* M = static_cast<CCustomMonster*>(B->callback_param());
@@ -39,24 +35,16 @@ static void _BCL Spin0Cb   (CBoneInstance* B) { XrrMirrorLeanBoneCallback(B, r_s
 static void _BCL Spin1Cb   (CBoneInstance* B) { XrrMirrorLeanBoneCallback(B, r_spin1_factor);    }
 static void _BCL ShoulderCb(CBoneInstance* B) { XrrMirrorLeanBoneCallback(B, r_shoulder_factor); }
 
-// mon: an NPC mirror (CCustomMonster-derived); harmless no-op for anything
-// else.
 void xrr_install_mirror_lean(CObject* mon)
 {
     if (!mon) return;
 
-    // Hot-path short-circuit: skip the smart_cast + LL_BoneID work when we
-    // know the callbacks are already attached for this entity. Invalidated
-    // by xrr_invalidate_mirror_lean on visual swap / destruction.
     if (s_installed_ids.count(mon->ID())) return;
 
     CCustomMonster* M = smart_cast<CCustomMonster*>(mon);
     if (!M) return;
 
-    // Visual may not be loaded yet — the mirror spawn returns before the
-    // alife brings it online, so the first install hits a null Visual() and
-    // silently bails. The NPC state-bulk apply retries every packet until
-    // the kinematics is ready.
+    // Null until the mirror comes online; the caller retries every state bulk.
     IKinematics* K = smart_cast<IKinematics*>(mon->Visual());
     if (!K) return;
 
@@ -65,9 +53,6 @@ void xrr_install_mirror_lean(CObject* mon)
     const u16 shoulder = K->LL_BoneID("bip01_spine2");
     if (spine0 == BI_NONE || spine1 == BI_NONE || shoulder == BI_NONE) return;
 
-    // Safety net: even when the static set is bypassed (e.g. a missed
-    // invalidate after an unexpected kinematics rebuild), the callback
-    // pointer compare keeps the call idempotent.
     if (K->LL_GetBoneInstance(spine0).callback() == Spin0Cb)
     {
         s_installed_ids.insert(mon->ID());

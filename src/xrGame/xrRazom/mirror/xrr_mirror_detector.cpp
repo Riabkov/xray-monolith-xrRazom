@@ -14,10 +14,8 @@
 
 namespace
 {
-    // A script_attachment frees no light of its own — one attached from Lua
-    // belongs to Lua. This one owns what it is given, so the light dies with
-    // the attachment on every path, CGameObject's teardown included, instead
-    // of staying lit where the hand was.
+    // A plain script_attachment never frees its light (a Lua-attached one
+    // belongs to Lua); this one owns it, so it dies with the attachment.
     class XrrLitAttachment : public script_attachment
     {
     public:
@@ -29,12 +27,8 @@ namespace
         }
     };
 
-    // The held item's own light, read the way CFlashlight reads light_section,
-    // r2 values first: a point for a glowstick, a spot beam for the hand
-    // flashlight, aimed along the in-hand model's forward axis. ScriptLight
-    // defaults to a shadowless point. Shadows go on the spot only: a 30 m beam
-    // lighting through walls reads as broken, a glowstick's short glow does not,
-    // and an omni shadow is the expensive kind.
+    // Read the way CFlashlight reads light_section. Only the spot casts shadows:
+    // a long beam lighting through walls reads as broken, and omni shadows are costly.
     AttachmentScriptLight* make_item_light(pcstr sec)
     {
         if (!pSettings->line_exist(sec, "light_section")) return nullptr;
@@ -75,15 +69,10 @@ void MirrorRegistry::ensure_detector(u16 client_id, pcstr section)
     CGameObject* proxy_go = smart_cast<CGameObject*>(obj);
     CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(obj);
 
-    // Section-change channel (~human toggle rate) — log the transition so a
-    // missing in-hand mesh is attributable (no CObject / no visual line /
-    // bone miss) instead of silent.
     Msg("[xrRazom][detector] client=%u '%s' -> '%s' obj=%d",
         (unsigned)client_id, cur_sec.c_str(), new_sec.c_str(), obj ? 1 : 0);
 
-    // Binoculars come through the weapon-equipment channel (ensure_weapon) which
-    // already spawns the OGF; we only drive the torso FSM here. Detector/PDA have
-    // no weapon-channel mirror and need this attachment.
+    // Binoculars' model comes through the weapon channel; only their torso anims are driven here.
     const bool is_binoc = (new_sec.find("binoc") != xr_string::npos);
 
     if (!cur_sec.empty() && proxy_go)
