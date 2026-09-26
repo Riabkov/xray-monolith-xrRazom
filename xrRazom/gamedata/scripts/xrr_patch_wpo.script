@@ -2,37 +2,13 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Weapon Parts Overhaul (GAMMA mod 140) — peer-side ownership.
-
-  WPO mutates a weapon's parts blob and mints the removed parts into db.actor.
-  On a peer that is a dupe against a host-owned weapon: the create lands (parent
-  id 0 is the peer's own inventory, exempt by design in both alife gates) while
-  the host's weapon keeps every part. Container disassembly is already routed by
-  xrr_patch_client, and the unload sub-step by xrr_route_weapon_unload; neither
-  touches this.
-
-  Field strip and drag-replace are routed to the owner through xrr_use_intent
-  (a weapon lying on the ground included): the host performs the part
-  mutation, and what the peer spends for it — the
-  dragged part object — is only consumed once the host's answer has landed, so a
-  refusal costs nothing. A dragged part the peer does not own is taken into its
-  inventory first (the ordinary TAKE route), since only its owner can spend it. Maintain/Clean needs no arm, on reachability alone: it
-  registers with override_bags = false, which wires it to Cont_Custom and never
-  offers itself on a corpse or box panel. Were it reachable it would route the
-  same way, against its own verb — it shares no leaf with drag-replace.
-
-  act_fieldstrip is called once per part in a loop (Autolooter, Dot Marks); a
-  frame's calls go out as one request naming every part, since request() keys
-  its in-flight guard on (verb, obj_id) and would swallow the rest.
+  Weapon Parts Overhaul: a peer's field strip / part swap dupes parts of a host-owned weapon.
 ]]
 
 local VERB         = "wpo:fieldstrip"
 local VERB_REPLACE = "wpo:replace_part"
 local NOOP = function() end
 
--- Captured in install(), read by both halves. File-scope locals, not module
--- globals: the script VM is rebuilt per game start, and a nil global read costs
--- an auto_load filesystem probe.
 local orig_fieldstrip
 local orig_try_replace_part
 local routed_replace        -- our drag-replace; take_then_replace re-enters it
@@ -40,8 +16,6 @@ local pending_strips = {}   -- weapon id → { names = {...}, all = bool }, this
 
 local function wpo()      return zzzz_arti_jamming_repairs end
 local function jamming()  return arti_jamming end
-
--- ── Shared: which parts a strip would still take off ────────────────────────
 
 local function strippable(parts, part_name)
     if part_name then
@@ -56,11 +30,8 @@ local function strippable(parts, part_name)
     return false
 end
 
--- ── Host: run the strip as the requester ────────────────────────────────────
-
--- remove_part mints into db.actor; under the identity swap that is the
--- requester's avatar, so the parts are host-authored into it and the creation
--- fact reaches everyone, the requester addressed to its own actor.
+-- remove_part mints into db.actor, which under the identity swap is the
+-- requester's avatar: the parts are host-authored straight into it.
 xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
     local avatar_id = XrrPlayers():PeerAvatarId(sender)
     local avatar = avatar_id ~= -1 and level.object_by_id(avatar_id)
@@ -84,9 +55,8 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
         return
     end
 
-    -- args names the parts, comma-separated; empty = every part. A name the
-    -- host's blob no longer holds is stale and dropped, never read as a
-    -- strip-all: act_fieldstrip falls through to every part when a name misses.
+    -- Empty args = every part. A stale name is dropped here: act_fieldstrip
+    -- strips every part when a name misses.
     local names = (args ~= "") and str_explode(args, ",") or nil
     if names then
         local parts = item_parts.get_parts_con(wpn)
@@ -98,8 +68,7 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
         names = held
     end
 
-    -- Under the swap send_tip would address the avatar; the requester gets its
-    -- own tip on resolve.
+    -- Under the swap send_tip would address the avatar; the requester tips on resolve.
     local orig_tip = news_manager.send_tip
     news_manager.send_tip = NOOP
 
@@ -120,9 +89,8 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
     end
 end)
 
--- Drag-replace's host half. The peer refunds itself the slot condition it read
--- (finish_replace), so the swap applies only while this blob still says the
--- same; a slot changed in between would refund a condition that is gone.
+-- The peer refunds itself the slot condition it read, so the swap applies only
+-- while this blob still holds that value.
 xrr_use_intent.register(VERB_REPLACE, function(obj_id, state, args, sender)
     local field = str_explode(args, "|")
     local sec, pcon, prev = field[1], tonumber(field[2]), tonumber(field[4])
@@ -161,14 +129,10 @@ xrr_use_intent.register(VERB_REPLACE, function(obj_id, state, args, sender)
     end
 end)
 
--- ── Peer: ask the owner, then wait for the parts blob to come back ──────────
-
 local NOTICE_COOLDOWN_MS = 1500
 local next_notice = 0
 
--- Rate-limited: a strip-all names every part, and Autolooter sweeps a whole
--- corpse. Vanilla's own messages are suppressed on the host, so these are the
--- only feedback the acting player gets.
+-- Rate-limited: a strip-all names every part, and Autolooter sweeps a whole corpse.
 local function tip(text, suffix)
     if not db.actor then return end
     local now = time_global()
@@ -180,9 +144,8 @@ local function tip(text, suffix)
     news_manager.send_tip(db.actor, msg, nil, "swiss_knife", 6000)
 end
 
--- A pure read of replicated state, as request() requires: the host's
--- set_parts_con writes se_data on a container-held or free-standing item,
--- which the host broadcasts as ITEM_STATE | INV_F_SE_DATA on its own.
+-- A pure read of replicated state, as request() requires: the host broadcasts
+-- set_parts_con's se_data write as ITEM_STATE on its own.
 local function strip_landed(names)
     return function(wpn_id)
         local wpn = level.object_by_id(wpn_id)
@@ -200,10 +163,8 @@ local function strip_landed(names)
     end
 end
 
--- Keyed on the slot CHANGING, not on it reaching the value we asked for: a part
--- whose condition already equals the slot's would otherwise resolve before the
--- request is even sent, and the peer would pay for a swap the host never made.
--- Dragging in an identical part instead times out quietly and costs nothing.
+-- Keyed on the slot CHANGING: a part whose condition already equals the slot's
+-- would resolve before the request is sent, paying for a swap never made.
 local function replace_landed(sec, prev)
     return function(wpn_id)
         local wpn = level.object_by_id(wpn_id)
@@ -214,9 +175,8 @@ local function replace_landed(sec, prev)
     end
 end
 
--- The peer's own half, run only once the host's mutation is visible here. An
--- empty slot consumes the dragged part; an occupied one hands its old condition
--- back through the same object, which is vanilla's swap.
+-- Runs only once the host's mutation is visible here, so a refusal costs nothing.
+-- An occupied slot hands its old condition back through the same object, as vanilla.
 local function finish_replace(part_id, prev, sec)
     local part = level.object_by_id(part_id)
     if not part then return end
@@ -232,11 +192,8 @@ end
 local TAKE_POLL_S     = 0.1
 local TAKE_TIMEOUT_MS = 5000
 
--- The dragged part is someone else's, and only its owner can consume it. Move it
--- into our inventory through the ordinary TAKE route first, then run the drag
--- again: the part is ours by then, so it continues as vanilla (our weapon) or
--- as the routed replace (theirs). If the take never lands — someone else got
--- the part — the drag is dropped with nothing spent.
+-- Only its owner can consume the dragged part: take it via the ordinary TAKE
+-- route, then re-run the drag. A lost race costs nothing.
 local function take_then_replace(wpn, part, using_tool)
     local from = part:parent()
     if not (from and db.actor) then return end
@@ -271,12 +228,11 @@ local function install()
         return
     end
 
-    -- Never restored: both wrappers fall through off-session (xrr_is_host_owned
-    -- is false there, and the ground arm asks the session flags), so there is
-    -- nothing to undo.
+    -- Never restored: both wrappers fall through off-session.
     orig_fieldstrip = w.act_fieldstrip
 
-    -- One request per weapon per frame.
+    -- act_fieldstrip runs once per part in a loop, and request()'s in-flight guard
+    -- keys on (verb, obj_id): a frame's calls go out as one request naming every part.
     local function flush_strip(id)
         local p = pending_strips[id]
         pending_strips[id] = nil
@@ -309,9 +265,8 @@ local function install()
         if part_name then p.names[#p.names + 1] = part_name else p.all = true end
     end
 
-    -- Both sides of the drag are checked: the drop handler fires for an item
-    -- dropped on an item in ANY pair of bags, so the part can be the host's
-    -- just as well as the weapon.
+    -- The drop handler fires for ANY pair of bags, so the part can be the host's
+    -- as well as the weapon.
     orig_try_replace_part = j.try_replace_part
     routed_replace = function(wpn, parts, part, using_tool)
         local part_theirs = part and xrr_is_host_owned(part:id())
@@ -331,9 +286,8 @@ local function install()
             return
         end
 
-        -- prev is read here, before the host is asked, because it is what the
-        -- peer owes itself afterwards: -1 means the slot was empty and the
-        -- dragged part is spent, anything else is the condition it gets back.
+        -- Read before the host is asked: -1 = empty slot, the dragged part is spent;
+        -- otherwise the condition the peer gets back.
         local prev     = parts[sec]
         local part_id  = part:id()
         local pcon     = math.floor(part:condition() * 100)
@@ -349,14 +303,6 @@ local function install()
     j.try_replace_part = routed_replace
 end
 
--- At FILE SCOPE, i.e. pass 1 — the reverse of the usual capture-late rule,
--- because here other mods must capture US. tpa_patch_repairs (Trabopap's Field
--- Strip Shows Parts Health; Lizzardman's Field Strip Colors is the same file)
--- replaces WPO's field-strip menu and binds it to a copy of act_fieldstrip taken
--- in its own on_game_start. tpa_ sorts before xrr_ in pass 2, so a pass-2
--- install is never on the RMB path. Pass 1 finishes before pass 2 starts, which
--- puts this ahead of every on_game_start capture; whether WPO's own _snd wrapper
--- lands inside or outside ours does not matter. Naming the modules here
--- auto_loads them. A mod that sorts before xrr_ and captures at ITS file scope
--- would still get the original — none does today.
+-- At FILE SCOPE (pass 1), the reverse of the usual capture-late rule:
+-- tpa_patch_repairs copies act_fieldstrip in its on_game_start, which runs before ours.
 install()

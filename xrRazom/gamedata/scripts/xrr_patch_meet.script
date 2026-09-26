@@ -2,13 +2,10 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  NPC meet reactions for peer proxies (host-side). Vanilla xr_meet hardwires every
-  check (greet/bye lines, threat_na, gtfo, commander_threat) to db.actor; this overlay
-  extends them to peer proxies. Self-gates to host-with-peers; otherwise every entry
-  point falls back to the saved vanilla original.
+  Host-side: extends xr_meet's db.actor-only reactions (greet/bye, threat_na, gtfo,
+  commander_threat) and the peer talk gate to peer proxies.
 ]]
 
--- Saved vanilla originals, captured in on_game_start().
 local _orig_mm_update         = nil
 local _orig_mm_update_state   = nil
 local _orig_mm_set_start_dist = nil
@@ -21,15 +18,12 @@ local _orig_process_npc_usability = nil
 -- Same set the vanilla evaluator uses to suppress gtfo during animpoints.
 local good_acts = { [xr_actions_id.animpoint_action + 1] = true }
 
--- ── Helpers ────────────────────────────────────────────────────────────────
-
 -- Plain-global reads: this runs per NPC per motivator update.
 local function meet_sync_active()
     return XrrHosting and XrrPeerCount > 0
 end
 
--- Alive peer proxy game objects on this level (host-side ids): the per-frame
--- cache xrr_patch_common owns. Callers hold the table only within the frame.
+-- A per-frame cache: never hold its table past the frame.
 local alive_proxies = xrr_patch_common.alive_proxies
 
 local function nearest_player(pos)
@@ -43,7 +37,6 @@ local function nearest_player(pos)
     return best
 end
 
--- True when npc sees any player or any player is within sqrt(dist_sqr) m.
 local function any_player_seen_or_near(npc, dist_sqr)
     local npc_pos = npc:position()
     if db.actor and db.actor:alive()
@@ -78,8 +71,6 @@ local function pick_num(who, npc, condlist, def)
     return tonumber(xr_logic.pick_section_from_condlist(who, npc, condlist)) or def
 end
 
--- ── Cmeet_manager:update — vanilla pass + peer overlay ─────────────────────
-
 local function mm_update(self)
     if not meet_sync_active() then
         self.xrr_focus_id = nil
@@ -90,14 +81,13 @@ local function mm_update(self)
     local tg = time_global()
     if self.__stimer and tg < self.__stimer then return end
 
-    -- Vanilla pass (db.actor-only by design — peer dialog goes through NPC_LOCK).
+    -- db.actor-only by design: peer dialog goes through NPC_LOCK.
     _orig_mm_update(self)
 
     local npc = self.npc
     local npc_pos = npc:position()
     local proxies = alive_proxies()
 
-    -- Focus candidate from the vanilla pass (host actor / is_talking).
     local focus_id, focus_state = nil, self.current_distance
     local focus_dist = math.huge
     if focus_state then
@@ -121,7 +111,6 @@ local function mm_update(self)
         local fl = self.xrr_flags[pid]
         if not fl then fl = {}; self.xrr_flags[pid] = fl end
 
-        -- Hello / bye, vanilla shape, condlists evaluated with the PEER as actor.
         if visible then
             if dist <= pick_num(p, npc, self.a.close_snd_distance, 0) then
                 if not fl.hello then
@@ -148,7 +137,6 @@ local function mm_update(self)
             end
         end
 
-        -- Meet-range candidate ("close" beats "far"; nearest wins within a tier).
         local is_close = visible and dist <= pick_num(p, npc, self.a.close_distance, 3)
         local is_far   = visible and dist <= pick_num(p, npc, self.a.far_distance, 5)
 
@@ -169,8 +157,6 @@ local function mm_update(self)
     self.current_distance = focus_state
     self.xrr_focus_id = focus_id
 end
-
--- ── Cmeet_manager:update_state — peer-focused anim/victim/far_snd ──────────
 
 local function mm_update_state(self)
     local fid = self.xrr_focus_id
@@ -208,8 +194,6 @@ local function mm_update_state(self)
     end
 end
 
--- ── Cmeet_manager:set_start_distance — per-peer flag seeding ───────────────
-
 local function mm_set_start_distance(self)
     _orig_mm_set_start_dist(self)
     if not meet_sync_active() then return end
@@ -242,8 +226,6 @@ local function mm_set_start_distance(self)
     end
 end
 
--- ── evaluator_contact:evaluate — gtfo + commander_threat for any player ────
-
 local function eva_evaluate(self)
     if not meet_sync_active() then
         return _orig_eva_evaluate(self)
@@ -271,7 +253,6 @@ local function eva_evaluate(self)
         if self.a.gtfo == true then
             return true
         end
-        -- xrRazom: any player (host actor OR peer proxy) bumping into the NPC.
         if xrr_patch_common.nearest_player_dist_sqr(self.object:position()) < 1.5
             and not good_acts[utils_obj.get_current_action_id(self.object)] then
             self.a.dtimer = not self.a.dtimer and time_global() + 4000 or self.a.dtimer
@@ -288,7 +269,6 @@ local function eva_evaluate(self)
         and level.object_by_id(squad:commander_id())
     if commander and state_mgr.get_state(commander) == "threat_na"
         and utils_obj.get_current_action_id(commander) == xr_actions_id.stohe_meet_base + 1 then
-        -- xrRazom: join the commander's stance if ANY player is seen / within 15m.
         if any_player_seen_or_near(self.object, 225) then
             self.a.commander_threat = true
             return true
@@ -300,8 +280,6 @@ local function eva_evaluate(self)
     return self.a.meet_manager.current_distance ~= nil
 end
 
--- ── action_meet_wait:execute — gtfo exit + commander_threat target ─────────
-
 local function act_execute(self)
     if not meet_sync_active() then
         return _orig_act_execute(self)
@@ -311,7 +289,6 @@ local function act_execute(self)
     local npc = self.object
 
     if self.a.gtfo and self.a.can_gtfo == 'true' then
-        -- xrRazom: release when the NEAREST player backed off (vanilla: db.actor).
         if npc:is_talking() or xrr_patch_common.nearest_player_dist_sqr(npc:position()) > 4 then
             utils_obj.send_to_nearest_accessible_vertex(npc, npc:level_vertex_id())
             self.a.gtfo = nil
@@ -338,7 +315,6 @@ local function act_execute(self)
         end
         return
     elseif self.a.commander_threat then
-        -- xrRazom: face / check LOS against the nearest player, not db.actor.
         local target = nearest_player(npc:position()) or db.actor
         if self.a.stage == 0 then
             if utils_obj.squad_in_los(npc, target) then
@@ -352,7 +328,6 @@ local function act_execute(self)
         elseif self.a.stage == 1 then
             state_mgr.set_state(npc, "rush")
 
-            -- Squad can dissolve between ticks; fall back to the NPC's own vertex.
             local squad = get_object_squad(npc)
             local commander = squad and squad:commander_id()
                 and level.object_by_id(squad:commander_id())
@@ -381,8 +356,6 @@ local function act_execute(self)
     self.a.meet_manager:update_state()
 end
 
--- ── xr_conditions posture overrides for proxies ────────────────────────────
-
 local function patched_actor_is_safemode(actor, npc)
     if XrrPeerCount > 0 and actor and XrrHosting then
         local id = actor:id()
@@ -405,33 +378,28 @@ local function patched_actor_has_weapon(actor, npc)
     return _orig_actor_has_weapon(actor, npc)
 end
 
--- ── Per-player meet profile (multifaction) ─────────────────────────────────
--- init_meet bakes the enemy-vs-normal profile against db.actor once, so it is wrong
--- for a peer in another faction. These helpers re-derive the two talk-relevant fields
--- per evaluated player; greeting/anim fields keep the host-baked profile.
+-- init_meet bakes the enemy-vs-normal profile against db.actor once; the two
+-- talk-relevant fields are re-derived per player, greeting/anim keep the baked one.
 
 -- Non-enemy default strings, verbatim from xr_meet.init_meet.
 local DEF_USE        = "{=is_wounded} false, {!is_squad_commander} false, {=actor_enemy} false, {=has_enemy} false, {=dist_to_actor_le(3)} true, false"
 local DEF_SND_ON_USE = "{=is_wounded} nil, {!is_squad_commander} meet_use_no_talk_leader, {=actor_enemy} nil, {=has_enemy} meet_use_no_fight, {!dist_to_actor_le(3)} nil"
 
--- Avatar faction for the profile choice. NEVER use the character_community() global on
--- an avatar: it keys on IsStalker, whose clsid list excludes XRRAVATR, and answers
--- "monster" — enemy to every faction. The actor_ strip only covers an unseeded default.
+-- NEVER the character_community() global on an avatar: its IsStalker test excludes
+-- XRRAVATR and answers "monster", enemy to every faction.
 local function player_faction(who)
     local c = who:character_community() or ""
     if c:sub(1, 6) == "actor_" then c = c:sub(7) end
     return c ~= "" and c or "stalker"
 end
 
--- Would init_meet pick the enemy profile for THIS player? Same two inputs as vanilla.
 local function is_enemy_for(npc, who)
     return game_relations.is_factions_enemies(player_faction(who), character_community(npc))
         or game_relations.get_npcs_relation(npc, who) == game_object.enemy
 end
 
--- use / snd_on_use condlists as init_meet would build them for a NON-enemy player.
--- Keyed on the ini object + section so id recycling and profile switches rebuild;
--- nil for no_meet / ini-less NPCs (callers fall back to the baked condlists).
+-- init_meet's NON-enemy use / snd_on_use condlists. Keyed on the ini object +
+-- section so id recycling and profile switches rebuild.
 local peer_meet_cache = {}
 
 local function peer_meet_condlists(npc, meet)
@@ -457,10 +425,7 @@ local function peer_meet_condlists(npc, meet)
     return c
 end
 
--- ── C++ → Lua: peer dialog counts as first meet ────────────────────────────
-
--- Called from handle_npc_lock when a peer is granted the NPC dialog lock;
--- mirrors xr_meet.notify_on_use so the threat reaction clears.
+-- Mirrors xr_meet.notify_on_use so the threat reaction clears.
 function xrr_on_peer_npc_talk(npc_id)
     local st = db.storage[npc_id]
     if st then
@@ -468,9 +433,8 @@ function xrr_on_peer_npc_talk(npc_id)
     end
 end
 
--- Called from handle_npc_lock when the host REFUSES a peer's talk request; mirrors
--- xr_meet.notify_on_use with the proxy as the actor, so the NPC answers with its
--- vanilla refusal line. The abuse accounting stays host-actor-only on purpose.
+-- Mirrors xr_meet.notify_on_use with the proxy as the actor, so the NPC answers
+-- its vanilla refusal line. Abuse accounting stays host-actor-only on purpose.
 function xrr_on_peer_npc_talk_refused(npc_id, who_id)
     local npc = level.object_by_id(npc_id)
     local who = level.object_by_id(who_id)
@@ -500,14 +464,9 @@ function xrr_on_peer_npc_talk_refused(npc_id, who_id)
     end
 end
 
--- ── Peer NPC capability bits (NPC_FLAGS) ───────────────────────────────────
--- process_npc_usability never runs on a peer's mirror, so this repeats its decision
--- with a PLAYER object substituted for db.actor (xr_conditions predicates take the
--- actor first, so dist_to_actor_le measures the proxy). Known hole: re-evaluating
--- `use` here double-fires any %effect% a modded condlist carries.
-
--- Second return: a refusal reason for the host-gate log, formatted only when
--- want_reason is set — the twice-a-second broadcast cadence must not churn strings.
+-- process_npc_usability's decision with a PLAYER in place of db.actor. Known hole:
+-- re-evaluating `use` double-fires any %effect% a modded condlist carries.
+-- The reason string is built only with want_reason: the broadcast runs twice a second.
 local function can_peer_talk_eval(npc, who, want_reason)
     if character_community(npc) == "zombied" then return false, "zombied" end
 
@@ -550,7 +509,6 @@ local function can_peer_talk_eval(npc, who, want_reason)
     end
     if use == "self" then return true end
 
-    -- Task giver / delivery target force-enable (vanilla parity).
     local id = npc:id()
     local task_info = task_manager.get_task_manager().task_info
     for k, v in pairs(task_info) do
@@ -566,10 +524,8 @@ local function can_peer_talk_eval(npc, who, want_reason)
 
     if use ~= "false" then return true end
 
-    -- Gate-relaxing mod mirror (e.g. GAMMA Modular Tweaks): vanilla answers a "false"
-    -- verdict with disable_talk, so a talk-enabled NPC under a cached "false" host
-    -- verdict means the installed gate is more permissive — defer to it. mm.use is nil
-    -- before the manager's first update, so a fresh NPC can't false-fire.
+    -- Vanilla answers "false" with disable_talk, so a talk-enabled NPC under a cached
+    -- "false" means a more permissive mod gate (GAMMA Modular Tweaks) is installed.
     if mm.use == "false" and npc:is_talk_enabled() then return true end
 
     if not want_reason then return false end
@@ -595,8 +551,7 @@ function xrr_can_peer_talk(npc_id, who_id)
     return ok == true
 end
 
--- Vanilla's trader test, path 4 of utils_obj.is_trader (an explicit `trade` line in the
--- logic section) — the only path a peer mirror cannot evaluate itself.
+-- utils_obj.is_trader's explicit `trade`-line path, the only one a mirror can't evaluate.
 local function declares_trade(npc)
     local st = db.storage[npc:id()]
     local ini, logic = st and st.ini, st and st.section_logic
@@ -604,8 +559,7 @@ local function declares_trade(npc)
             and ini:line_exist(logic, "trade")) and true or false
 end
 
--- Broadcast capability bits on the vanilla usability cadence, throttled per NPC; C++
--- dedupes and broadcasts flips (NPC_FLAGS).
+-- C++ dedupes these and broadcasts only flips.
 local flags_next = {}
 
 local function eval_peer_flags(npc, who)
@@ -627,17 +581,16 @@ local function push_peer_npc_flags(npc)
         local d = proxies[i]:position():distance_to_sqr(npc_pos)
         if d < best then who, best = proxies[i], d end
     end
-    -- Runs inside motivator_binder:update: a modded condlist choking on a proxy actor
-    -- must not abort the host's NPC binder tick. On error keep the last pushed byte.
+    -- A modded condlist choking on a proxy actor must not abort the host's NPC binder
+    -- tick; on error the last pushed flags stand.
     local ok, talk, trader = pcall(eval_peer_flags, npc, who)
     if ok then
         XrrAlife():SetNpcFlags(id, talk == true, trader == true)
     end
 end
 
--- ── Defensive: NPC usability during a co-op level transition ───────────────
--- A peer-requested level change tears down db.storage[id] while the NPC binder gets one
--- more update; the vanilla function then indexes nil storage and CTDs.
+-- A peer-requested level change tears down db.storage[id] while the NPC binder gets
+-- one more update, where vanilla indexes the nil storage and CTDs.
 local function process_npc_usability(npc)
     if XrrSessionActive and not db.storage[npc:id()] then
         return
@@ -648,8 +601,6 @@ local function process_npc_usability(npc)
         push_peer_npc_flags(npc)
     end
 end
-
--- ── Lifecycle ───────────────────────────────────────────────────────────────
 
 function on_game_start()
     if not (xr_meet and xr_meet.Cmeet_manager and xr_meet.evaluator_contact
@@ -685,7 +636,6 @@ function on_game_start()
     log("[xrRazom] meet sync: NPC greet/threat reactions extended to peer proxies")
 end
 
--- Export the C++ callbacks to _G (xray scripts run in a module env, not _G).
 _G.xrr_on_peer_npc_talk         = xrr_on_peer_npc_talk
 _G.xrr_on_peer_npc_talk_refused = xrr_on_peer_npc_talk_refused
 _G.xrr_can_peer_talk            = xrr_can_peer_talk

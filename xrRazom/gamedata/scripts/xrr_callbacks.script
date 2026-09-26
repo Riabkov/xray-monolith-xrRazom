@@ -2,13 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  on_game_start() applies the patches whose ORDER matters and registers all
-  Anomaly callbacks. Nothing is patched at module load time.
-
-  That list is the ONLY statement of the order — axr_main sweeps scripts in
-  FS-registry order and never sorts. A patch belongs in it when it wraps a
-  symbol another patch also wraps, or reads state another patch's apply() set;
-  everything else defines its own on_game_start().
+  on_game_start() applies the patches whose relative order matters (axr_main runs
+  scripts in unsorted FS-registry order) and registers the Anomaly callbacks.
 ]]
 
 local function on_game_load()
@@ -26,9 +21,8 @@ local function on_game_load()
             .. " money=" .. tostring(m))
     end
 
-    -- axr_main.config writes don't survive the new_game() Lua VM restart, so apply
-    -- the C++ pending_join faction instead. Connected-only: a solo new game must
-    -- never inherit it.
+    -- axr_main.config writes don't survive new_game()'s VM restart, so the faction
+    -- comes from C++. Connected-only: a solo new game must never inherit it.
     if comm == "actor" and XrrIsConnected and XrrIsConnected() then
         local pf = XrrNet():PendingJoinFaction()
         if pf and pf ~= "" then
@@ -41,16 +35,13 @@ local function on_game_load()
 end
 
 local function actor_on_first_update()
-    -- Idempotent: called both by the guard and from the callback chain; first one wins.
     if _G.GameLoaded then return end
     -- The dispatch-gate flip must FOLLOW the actor binder's first update — flipping
     -- earlier runs the peer's Phase-B work during the load window.
-    -- _G prefix required: a bare write lands in this module's env, not xrr_core's global.
     _G.GameLoaded = true
     XrrNet():SetGameLoaded(true)
     xrr_peer_hud.activate_hud()
 
-    -- The currency sites that have to wrap outside every on_game_start monkey-patch.
     xrr_patch_currency.apply_late()
 
     -- Deferred: set_character_name triggers ALife serialization which re-enters Lua.
@@ -75,9 +66,8 @@ local function actor_on_interaction(temp, _, section)
     end
 end
 
--- Peer box-open contents request: ui_inventory opens boxes straight from this
--- callback, so CUIGameSP::StartCarBody — which carries the engine-side request
--- hook — never runs for them. Same who-guard as ui_inventory.
+-- ui_inventory opens boxes straight from this callback, so CUIGameSP::StartCarBody
+-- and its engine-side contents request never run for them.
 local function physic_object_on_use(obj, who)
     if not XrrIsConnected() then return end
     if who and who:id() == AC_ID and IsInvbox(obj) then
@@ -94,9 +84,8 @@ local function npc_on_use(obj, who)
     end
 end
 
--- Actor-menu mode edges (2 = trade, 0 = closed). Close is keyed on the menu
--- closing, not on leaving trade mode — a mechanic's window can go trade →
--- repair without passing through 0.
+-- 2 = trade, 0 = closed. Close keys on the menu closing, not on leaving trade:
+-- a mechanic's window can go trade → repair without passing through 0.
 local function on_actor_menu_mode(mode)
     if not (XrrIsHosted() or XrrIsConnected()) then return end
     if mode == 2 then
@@ -116,18 +105,12 @@ local function on_item_before_move(flags, npc_id, obj, mode, bag_from)
     end
 end
 
--- Peer proxies are absent from db.storage / db.heli_enemies (the avatar's
--- script_binding is a no-op), which is where heli combat resolves its targets.
---
--- ⚠ A second consumer now depends on the db.storage half: GAMMA's corpse-danger
--- path resolves a kill's killer as db.storage[death_by_id].object, so the
--- xrr_rewrites/xrr_gamma_ai.ltx rows for xr_danger go inert without it. If the
--- heli channel ever stops needing this, the registration still has to stay.
+-- Peer proxies are absent from db.storage / db.heli_enemies (their
+-- script_binding is a no-op); heli combat needs it, but so does GAMMA's
+-- corpse-danger path (db.storage[id].object) — keep even if heli stops needing it.
 local _heli_proxy_ids = {}
 local _heli_proxy_t   = 0
 
--- Drop tracked proxies not in `seen`: heli_combat.find_valid_target calls
--- :alive() on db.storage[id].object.
 local function heli_drop_stale(seen)
     for cid in pairs(_heli_proxy_ids) do
         if not seen[cid] then
@@ -179,10 +162,8 @@ function heli_purge_proxy_targets()
     heli_drop_stale(seen)
 end
 
--- Per-callback isolation for the actor_on_first_update chain: axr_main runs
--- registrants in order with no pcall, so one that throws starves every
--- later-registered mod's one-shot init. Its intercepts table is local, so
--- registration is what gets wrapped. Userdata registrants pass through unwrapped.
+-- axr_main runs actor_on_first_update registrants with no pcall, so one throw starves
+-- every later mod's init; its intercepts table is local, so the wrap goes on at registration.
 local _fu_wrap = setmetatable({}, { __mode = "kv" })  -- raw fn -> pcall wrapper
 
 if axr_main and not axr_main.__xrr_fu_isolated then
@@ -218,14 +199,8 @@ if axr_main and not axr_main.__xrr_fu_isolated then
     end
 end
 
--- avatar_on_*: the actor_on_* callbacks for a remote player's body, raised by
--- the engine for every player avatar on this machine (xrr_peer_avatar.cpp), never
--- for the local player. The actor_on_* arguments with the avatar prepended:
---   avatar_on_footstep(avatar, material, power, mstate) — no hud_view/flags; the
---     engine has already played the step. mstate is the avatar's movement word,
---     for IsMoveState(state, mstate).
---   avatar_on_jump(avatar)
---   avatar_on_land(avatar, speed) — the last airborne body speed, not a contact speed.
+-- actor_on_* for a remote player's body. footstep carries mstate (for IsMoveState) in
+-- place of hud_view/flags; land's speed is the last airborne speed, not a contact speed.
 AddScriptCallback("avatar_on_footstep")
 AddScriptCallback("avatar_on_jump")
 AddScriptCallback("avatar_on_land")
@@ -246,9 +221,8 @@ _G.xrr_avatar_on_footstep = xrr_avatar_on_footstep
 _G.xrr_avatar_on_jump     = xrr_avatar_on_jump
 _G.xrr_avatar_on_land     = xrr_avatar_on_land
 
--- Backstop for what the per-registrant isolation above cannot cover: userdata
--- registrants, and errors in bind_stalker_ext's own body. The gate flip runs
--- FIRST — a third-party callback can abort the chain in a way pcall cannot catch.
+-- Backstop for userdata registrants and bind_stalker_ext's own body. The gate flip
+-- runs FIRST: a third-party callback can abort the chain in a way pcall cannot catch.
 local _orig_first_update = nil
 
 local function xrr_first_update_guard(binder, delta)
@@ -286,37 +260,26 @@ function on_game_start()
 
     xrr_patch_weather.apply()
 
-    -- Peer-side host-guards for vanilla task functor tables; must run before
-    -- xrr_patch_quests.apply().
+    -- Before xrr_patch_quests.
     xrr_patch_task_guards.apply()
 
     xrr_patch_quests.apply()
 
     xrr_patch_quest_spawns.apply()
 
-    -- Peer guard: suppress condlist-fired actor rewards / task state / relations
-    -- (story restrictors fast-forward host info on join).
     xrr_patch_quest_story_effects.apply()
 
     xrr_patch_quest_drx.apply()
 
-    -- Peer forwards companion recruit/dismiss dialog actions to the host over the
-    -- SendQuestAccept pseudo-id channel.
     xrr_patch_companions.apply()
 
-    -- Immersive Sleep (GAMMA): the tiredness veto judges the party, not each
-    -- machine alone; must run after xrr_patch_weather.
+    -- After xrr_patch_weather.
     xrr_patch_immersive_sleep.apply()
 
-    -- Host-authored MCM configuration. The peer-side value substitution is
-    -- installed far earlier, at dxml gather (modxml_xrr_mcm_authority).
     xrr_mcm_authority.apply()
 
-    -- Host-authoritative fast-travel/backpack options — same overlay as MCM,
-    -- keyed under "options/".
     xrr_travel_settings_authority.apply()
 
-    -- _orig_first_update prevents a double-wrap on a repeated on_game_start.
     if bind_stalker_ext and bind_stalker_ext.actor_on_first_update and not _orig_first_update then
         _orig_first_update                      = bind_stalker_ext.actor_on_first_update
         bind_stalker_ext.actor_on_first_update  = xrr_first_update_guard
@@ -325,7 +288,6 @@ function on_game_start()
         printe("![xrRazom] actor_on_first_update chain guard FAILED — bind_stalker_ext.actor_on_first_update missing")
     end
 
-    -- Core Anomaly callbacks.
     RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
     RegisterScriptCallback("on_game_load",          on_game_load)
     RegisterScriptCallback("actor_on_interaction",  actor_on_interaction)
@@ -336,26 +298,18 @@ function on_game_start()
     RegisterScriptCallback("ActorMenu_on_mode_changed",     on_actor_menu_mode)
 
     RegisterScriptCallback("actor_on_update",       heli_sync_proxy_targets)
-    -- Peer PDA statistics persistence: throttled push (PEER_STATS) + a final flush
-    -- before each level transition so the last increment survives teardown.
     RegisterScriptCallback("actor_on_update",       xrr_stats_report_update)
     RegisterScriptCallback("on_level_changing",     xrr_stats_report_flush)
-    -- Peer survival-condition persistence (hunger/thirst/sleep): same shape as stats —
-    -- throttled push (values decay slowly) + pre-transition flush (PEER_CONDITION).
     RegisterScriptCallback("actor_on_update",       xrr_condition_report_update)
     RegisterScriptCallback("on_level_changing",     xrr_condition_report_flush)
-    -- Disguise sync (community → proxy + host-authoritative suspicion); vanilla
-    -- gameplay_disguise still runs locally for the equip gate/HUD, and its own
-    -- suspicion spike is file-local, hence the peer re-tracks it.
     RegisterScriptCallback("actor_on_update",        xrr_disguise_report_update)
     RegisterScriptCallback("actor_on_item_drop",     xrr_disguise_on_item_drop)
     RegisterScriptCallback("actor_on_weapon_zoom_in", xrr_disguise_on_weapon_zoom)
     RegisterScriptCallback("on_option_change",       xrr_disguise_on_option_change)
 
-    -- Peer load delegation — F9/quickload here, death-screen "load_last_save"
-    -- engine-side. Saves are deliberately NOT delegated from a callback: a handler
-    -- in the on_before_save_input chain cannot observe the chain's verdict, so it
-    -- would overrule every save-gating mod; the peer's `save` console command does it.
+    -- Peer load delegation (F9/quickload here, death-screen engine-side). Saves
+    -- are deliberately not delegated from a callback: a handler in that chain
+    -- can't observe its own verdict, so it would overrule every save-gating mod.
     RegisterScriptCallback("on_before_load_input", function(dik, bind, flags)
         if XrrIsClient() then
             flags.ret = true

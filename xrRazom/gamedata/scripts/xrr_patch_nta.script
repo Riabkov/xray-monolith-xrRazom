@@ -2,25 +2,13 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: New Tasks - iTheon (GAMMA quest mod) — party-aware task triggers.
-
-  The mod's task_status_functor stage machines gate every "player reached X"
-  transition on db.actor — the host's actor. Substitute nearest-of-{host actor,
-  alive peer avatars}, through the mod's shared range helpers where they cover
-  the task and a per-task overlay or hosted reimplementation where they don't.
-
-  Also host-gates the two death effects that spawn — a peer reaches those
-  through its mirrors' [death] logic, where alife_create is nil.
-
-  Gap: positional particles/sounds the mod plays stay host-side.
-  No-ops when the mod is absent (this file deploys to vanilla installs too).
+  New Tasks - iTheon: task triggers test db.actor alone; spawning [death] effects crash peers.
 ]]
 
 local _applied = false
 
--- Live handle to a task module's file-local state: save_state stores the table
--- itself, so a scratch table hands back the reference. Fetched per use —
--- load_state swaps the table on save load.
+-- save_state stores the table itself, so a scratch table hands back the live
+-- reference. Fetched per use: load_state swaps the table on save load.
 local function live_state(mod, key)
     local t = {}
     mod.save_state(t)
@@ -39,8 +27,7 @@ local function upvalue(fn, name)
     end
 end
 
--- Sentinel for "no look direction"; must stay >= XRR_TP_NO_DIR engine-side,
--- same as xrr_patch_teleport.
+-- "No look direction"; must stay >= the engine's XRR_TP_NO_DIR.
 local TP_NO_DIR = 1.0e10
 
 -- TELEPORT_ALL's C++ gate picks recipients within xrr_teleport_radius of
@@ -78,11 +65,6 @@ local function make_area_anchor()
     }
 end
 
--- ═══════════════════════════════════════════════════════════════
--- SHARED RANGE HELPERS
--- ═══════════════════════════════════════════════════════════════
--- These back most of the mod's triggers wholesale (living fire, mystery of the
--- swamps, dead night, skyfall, urgent orders).
 local function install_party_range_helpers()
     local orig_air = nta_utils.actor_in_range
     if type(orig_air) == "function" then
@@ -109,12 +91,8 @@ local function install_party_range_helpers()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- HOUSE OF HORRORS
--- ═══════════════════════════════════════════════════════════════
--- Both proximity transitions are inlined over db.actor, out of reach of the
--- helper override. Overlay after the original: if it moved the stage this tick
--- nothing more is needed, otherwise re-run the transition with party proximity.
+-- Both transitions test db.actor inline, out of reach of the range helpers; when
+-- the original did not move the stage, re-run them with party proximity.
 local function install_house_of_horrors()
     local hoh = tasks_house_of_horrors
     local configs = house_of_horrors_configs
@@ -156,12 +134,8 @@ local function install_house_of_horrors()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- NO STEP BACK / HOLD THE GROUND (defense twins)
--- ═══════════════════════════════════════════════════════════════
--- Both are: proximity spawns the attack waves, then the task fails when the
--- actor leaves the battleground. Hosted: any player arms the trigger, and it
--- holds while any player is still inside.
+-- No Step Back / Hold the Ground: any player arms the wave trigger, and the
+-- defense holds while any player is still on the battleground.
 local function install_defense(s)
     local mod = s.mod
     local orig = task_status_functor and task_status_functor[s.fname]
@@ -246,11 +220,7 @@ local function install_defense_twins()
     })
 end
 
--- ═══════════════════════════════════════════════════════════════
--- BIG GAME
--- ═══════════════════════════════════════════════════════════════
--- One inlined trigger (the tunnel smart spawns the small giants); the kill
--- tracking around it is already host-correct.
+-- Only the tunnel trigger tests db.actor; the kill tracking is host-correct.
 local function install_big_game()
     local mod = tasks_big_game
     local fname = "big_game_task_status_functor"
@@ -283,12 +253,8 @@ local function install_big_game()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- BABA YAGA
--- ═══════════════════════════════════════════════════════════════
--- Vanilla's teleports act on db.actor, so a peer tripping a trigger would yank
--- the host across the map. Hosted: the kidnap targets the player holding the
--- artifact, seen via parent_id since actor_on_item_take only fires locally.
+-- The mod teleports db.actor, so a peer's trigger would yank the host. The kidnap
+-- targets the artifact's holder by parent_id: actor_on_item_take fires only locally.
 local function install_baba_yaga()
     local mod = tasks_baba_yaga
     local cfg = baba_yaga_configs
@@ -358,12 +324,8 @@ local function install_baba_yaga()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- MIRAGE
--- ═══════════════════════════════════════════════════════════════
--- Hosted for the same db.actor reason as Baba Yaga; the explosion loop is
--- re-targeted at the player nearest the arena. The mod's own loop and its
--- registered actor_on_update stay inert — their explosion_planned is never set.
+-- Same db.actor teleports as Baba Yaga. The mod's own explosion loop stays inert
+-- (its explosion_planned is never set); ours targets the player nearest the arena.
 local function install_mirage()
     local mod = tasks_mirage
     local cfg = mirage_configs
@@ -386,8 +348,7 @@ local function install_mirage()
     end
 
     local anchor = make_area_anchor()
-    -- Not persisted, so the loop restarts after a save reload — same as the
-    -- mod's own explosion_loop_started.
+    -- Not persisted, like the mod's explosion_loop_started: a reload restarts the loop.
     local expl_started = false
     local expl_particles, expl_sound
     local expl_i = 0
@@ -478,12 +439,8 @@ local function install_mirage()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- STASH TASKS
--- ═══════════════════════════════════════════════════════════════
--- The shared stash functor advances only when db.actor holds the quest item, so
--- a peer carrying it never reaches the turn-in stage. Post-correct: after the
--- original, any player holding the item raises stage 0 -> 1.
+-- The stash functor advances only when db.actor holds the quest item; any
+-- player holding it counts here.
 local function install_stash_tasks()
     local mod = tasks_nta_stash
     local fname = "nta_stash_task_status_functor"
@@ -506,19 +463,11 @@ local function install_stash_tasks()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- DEATH EFFECTS THAT SPAWN
--- ═══════════════════════════════════════════════════════════════
--- The mod hangs [death] logic on the mutants and NPCs it spawns, and a peer
--- runs that scheme on its mirror: CEntityAlive::Die fires the binder's death
--- callback outside the shedule_Update gate that otherwise keeps mirrors inert.
--- Both effects reachable from there spawn, and alife_create hands a peer nil,
--- which the mod's spawn_at_position dereferences — a CTD on the first kill.
--- Host-only: the host runs the same scheme on its own copy and the spawn
--- replicates from there.
+-- A peer's mirror runs [death] logic too (CEntityAlive::Die bypasses the
+-- shedule_Update gate), and alife_create's nil there crashes spawn_at_position.
 local SPAWNING_DEATH_EFFECTS = {
-    "tlf_on_endgame_poltergeist_death",  -- tlf_poltergeist_beh, outskirts_tlf_endgame_greh_beh
-    "destroy_with_explosion",            -- the four *_tlf_greh_beh files
+    "tlf_on_endgame_poltergeist_death",
+    "destroy_with_explosion",
 }
 
 local function install_death_effect_guards()

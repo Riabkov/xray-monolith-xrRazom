@@ -2,48 +2,37 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Host-authoritative storyline rewards + quest-item attribution. Wraps xr_effects
-  fired from restrictor condlists: suppress reward/economy effects on the peer,
-  broadcast host rewards to all peers, and route quest-mechanic items to the single
-  player who triggered the stage.
+  Condlist-fired reward/economy effects run on the host only and are broadcast
+  to every peer; quest-mechanic items go to the player who triggered the stage.
 ]]
 
--- xr_effects suppressed on the peer. remove_item / remove_quest_item are deliberately
--- absent so the crate-take's internal remove_item runs on the originator.
+-- remove_item / remove_quest_item are deliberately absent so the crate-take's
+-- internal remove_item runs on the originator.
 local SUPPRESS_ON_PEER = {
-    -- money ----------------------------------------------------------------
     "reward_money", "reward_random_money", "reward_random_money_by_dist",
     "reward_item_cost_mult_and_remove", "drx_sl_money_task_payment",
-    -- 451- Ashot and Yar mints this one; every reward tier in its aysd.ltx is a
-    -- condlist firing it beside reward_random_item, which was already covered.
-    "reward_exact_money",
+    "reward_exact_money",  -- 451- Ashot and Yar's own effect
 
-    -- faction goodwill / rank ---------------------------------------------
     "inc_faction_goodwill_to_actor", "dec_faction_goodwill_to_actor",
     "complete_task_inc_goodwill", "fail_task_dec_goodwill",
     "inc_goodwill_by_tasker_comm", "inc_goodwill_by_tasker_id", "dec_goodwill_by_tasker_id",
 
-    -- npc / squad relations (host-authoritative behaviour + RELATION_SYNC) --
     "actor_friend", "actor_neutral", "actor_enemy", "set_speaker_as_enemy",
     "set_squad_neutral_to_actor", "set_squad_friend_to_actor", "set_squad_enemy_to_actor",
     "set_squad_goodwill", "set_squad_goodwill_to_npc", "set_npc_sympathy",
     "set_squad_community_goodwill", "reset_faction_goodwill",
 
-    -- task give / complete / fail / stage ----------------------------------
     "give_task", "set_task_completed", "set_task_failed",
     "inc_task_stage", "dec_task_stage", "set_task_stage",
 
-    -- reward items (broadcast to ALL peers via REWARD_CAPTURE) -------------
     "reward_item", "reward_random_item", "reward_stash", "give_item", "give_items",
     "give_letter", "give_actor", "relocate_item", "give_treasure",
     "drx_sl_reward_random_rifle", "drx_sl_reward_random_artefact",
 
-    -- relayed-call rewards (peer re-runs the vanilla effect; see relay_call) --
     "increase_rank", "decrease_rep", "devushka_quest_one_reward",
 }
 
--- Quest-MECHANIC item give/take (delivery cases, key items, pendrives): fired only on
--- the client that originated the gating info, not broadcast like a reward.
+-- Quest-mechanic items fire only on the client that originated the gating info.
 local CRATE_FAMILY = {
     "lttz_ll_give_wpn_gauss_quest", "lttz_ll_give_gauss_ammo", "lttz_ll_give_strelok_pendrive",
     "lttz_ll_give_doctor_artefact", "lttz_oa_give_decryption_radio",
@@ -68,9 +57,8 @@ local function relay_call(name)
     end
 end
 
--- Per-effect host→peer reward capture → (money, items_blob) for SendQuestReward.
--- RANDOM money/item re-roll independently per player (intentional). Goodwill is not
--- captured: the engine setter hook shares the host's actual write in C++.
+-- → (money, items_blob). Random money/items re-roll per player, by design. Goodwill
+-- has no capture: the C++ goodwill setter hook shares the host's actual write.
 local REWARD_CAPTURE = {
     reward_money = function(p)
         return math.floor((tonumber(p[1]) or 500) * eco_rewards()), ""
@@ -96,8 +84,7 @@ local REWARD_CAPTURE = {
         local sweets = math.ceil(n * money * (tonumber(p[4]) or 0.2))
         return money + sweets, ""
     end,
-    -- No eco_rewards() here, unlike reward_money: paying the exact figure is the
-    -- whole reason the mod declares its own effect.
+    -- No eco_rewards(): the exact figure is why the mod declares its own effect.
     reward_exact_money = function(p) return tonumber(p[1]) or 1, "" end,
     reward_item        = function(p) return 0, tostring(p[1] or "") end,
     reward_random_item = function(p)
@@ -130,8 +117,7 @@ local function on_actor_info(obj, info_id)
     _G.xrr_local_origin_info[key] = true            -- this client's dialog/action
 end
 
--- Does a quest-mechanic give/take fire on THIS client? Reads the +info gates of the
--- condlist stashed by the pick_section wrap.
+-- Reads the +info gates of the condlist stashed by the pick_section wrap.
 local function crate_should_fire()
     local cl = _G.xrr_current_condlist
     if not cl then return true end                  -- direct dialog action, not a condlist
@@ -154,9 +140,8 @@ local function crate_should_fire()
     return false
 end
 
--- Host fetch-pay mute: vanilla fetch_reward_and_remove pays a second time through
--- reward_random_money after task_callback's full-value grant. Armed by the frar wrap,
--- consumed by the reward_random_money wrap; expires because frar can return early.
+-- Vanilla fetch_reward_and_remove pays again through reward_random_money after
+-- task_callback's full-value grant. Expires because frar can return early.
 local _fetch_mute = { count = 0, expires = 0 }
 local _frar_wrapped = false
 local function arm_fetch_pay_mute()
@@ -174,8 +159,7 @@ local function consume_fetch_pay_mute()
     return false
 end
 
--- Throttled logger for the pcall shields below: a throw inside a wrapped effect would
--- abort the whole condlist eval, divergently host vs peer — so fail open.
+-- The pcall shields fail open: a throw would abort the condlist eval on one machine only.
 local _next_err_tg = 0
 local function log_effect_err(name, err)
     local tg = time_global()
@@ -196,12 +180,7 @@ function apply()
         _G.xrr_qse_info_hook = true
     end
 
-    -- (1) Mark condlist-effect context + stash the live condlist; crate effects resolve
-    --     their gating info's originator from it.
-    -- Seeded to false, never left nil: a read of an undefined global goes through
-    -- the script engine's auto_load, which probes the file system for a script of
-    -- that name — four probes per condlist evaluation while a session is up.
-    -- Every reader tests truthiness, so false and nil mean the same thing.
+    -- Seeded false, never nil: a nil global read is an auto_load file probe.
     _G.xrr_in_condlist_effects        = _G.xrr_in_condlist_effects or false
     _G.xrr_current_condlist           = _G.xrr_current_condlist or false
     _G.xrr_condlist_proximity         = _G.xrr_condlist_proximity or false
@@ -209,7 +188,6 @@ function apply()
 
     local _orig_pick = xr_logic.pick_section_from_condlist
     xr_logic.pick_section_from_condlist = function(obj, npc, condlist)
-        -- Every condlist evaluation lands here; the gate is a plain global read.
         if not XrrSessionActive then
             return _orig_pick(obj, npc, condlist)
         end
@@ -232,8 +210,7 @@ function apply()
     end
 
     -- The peer's create_squad section still sets its self-latch +info; syncing that
-    -- peer→host would close the host's `-info` gate before the host spawns. The flag is
-    -- read C++-side in rpc_info_portion.
+    -- peer→host would close the host's `-info` gate before the host spawns. C++ reads the flag.
     local _of_create_squad = xr_effects.create_squad
     if _of_create_squad then
         xr_effects.create_squad = function(actor, npc, p)
@@ -244,8 +221,8 @@ function apply()
         end
     end
 
-    -- (1b) Story PDA news: a fresh peer's restrictors replay their chain (join =
-    --      new_game), so drop replayed beats unless a spatial trigger was reached.
+    -- A joining peer's restrictors replay the story chain (join = new_game); drop
+    -- replayed news unless a spatial trigger was reached.
     local STORY_NEWS = {
         "intercepted_transmission", "yanov_invitation", "yanov_invitation2",
         "gen_stitch_message",
@@ -258,16 +235,15 @@ function apply()
             xr_effects[ename] = function(actor, npc, p)
                 if XrrIsClient() and _G.xrr_in_condlist_effects
                    and not _G.xrr_condlist_proximity then
-                    return  -- replayed past-beat notification on a fresh peer; drop
+                    return
                 end
                 return of_news(actor, npc, p)
             end
         end
     end
 
-    -- An actor-position gate passing inside a condlist eval is the only sign a give_task
-    -- was physically reached rather than replayed. Flag set on the FINAL result so it
-    -- composes with patch_actor_in_zone_team regardless of wrap order.
+    -- A passing position gate is the only sign a stage was reached, not replayed. Set on
+    -- the FINAL result so it composes with patch_actor_in_zone_team in either wrap order.
     for _, fname in ipairs({ "actor_near_smart", "actor_in_zone", "actor_inside_zone" }) do
         local of = xr_conditions[fname]
         if of then
@@ -279,8 +255,6 @@ function apply()
         end
     end
 
-    -- (2) Reward/economy effects: suppress on peer; on host, pay locally then broadcast
-    --     the capture subset to every peer.
     local wrapped, with_broadcast = 0, 0
     for _, name in ipairs(SUPPRESS_ON_PEER) do
         local orig = xr_effects[name]
@@ -291,10 +265,8 @@ function apply()
                     return orig(actor, npc, p)  -- solo: vanilla verbatim (incl. throw semantics)
                 end
                 if XrrIsClient() and _G.xrr_in_condlist_effects then
-                    -- Forward a proximity-reached give_task: the peer's restrictor fires
-                    -- first and its +info closes the host's gate, so the host never
-                    -- gives it. 65535 = no giver NPC. Info-gated gives are join-replay
-                    -- and must NOT be forwarded.
+                    -- The peer's restrictor fires first and its +info closes the host's
+                    -- gate, so a proximity-reached give is forwarded. 65535 = no giver NPC.
                     if name == "give_task" and p and p[1] and _G.xrr_condlist_proximity then
                         printf("[xrRazom][quest] give_task(proximity) PEER -> forward SendQuestAccept task=%s",
                             tostring(p[1]))
@@ -302,16 +274,14 @@ function apply()
                     end
                     return
                 end
-                -- A condlist-fired reward (a real on_complete / restrictor one) never
-                -- consumes the arm.
+                -- A condlist-fired reward is a real one and never consumes the mute.
                 if name == "reward_random_money" and not _G.xrr_in_condlist_effects
                    and consume_fetch_pay_mute() then
                     printf("[xrRazom][quest] fetch vanilla pay muted (task_callback grant is the payment)")
                     return
                 end
-                -- Nested-wrap guard: reward effects call other wrapped effects
-                -- internally, and only the outermost may capture or the reward
-                -- counts twice.
+                -- Reward effects call other wrapped effects; only the outermost may
+                -- capture, or the reward counts twice.
                 local nested = _G.xrr_in_reward_effect
                 _G.xrr_in_reward_effect = true
                 local ok, err = pcall(orig, actor, npc, p)
@@ -325,8 +295,7 @@ function apply()
                     if not cok then
                         log_effect_err(name .. ":capture", money)
                     elseif _G.xrr_completing_task_id then
-                        -- on_complete replay: accumulate; xrr_patch_quests sends ONE
-                        -- combined QUEST_REWARD afterwards.
+                        -- on_complete replay: sent afterwards as ONE combined QUEST_REWARD.
                         xrr_quest_reward.accum_add(money, items)
                     elseif (money and money > 0) or (items and items ~= "") then
                         XrrAlife():SendQuestReward("restrictor", money or 0, items or "")
@@ -338,8 +307,7 @@ function apply()
         end
     end
 
-    -- (2b) Arm the fetch-pay mute inside a hosted completion replay. Once-guarded: a
-    --      re-apply() double-wrap would double-arm the mute count.
+    -- Once-guarded: a double wrap would double-arm the mute count.
     if not _frar_wrapped then
         local _orig_frar = xr_effects.fetch_reward_and_remove
         if _orig_frar then
@@ -353,8 +321,7 @@ function apply()
         end
     end
 
-    -- (3) Quest-mechanic give/take: in condlist context, fire only on the originating
-    --     client; outside it, whoever is in the dialog.
+    -- Outside a condlist (a dialog action) it fires for whoever is in the dialog.
     local crate_wrapped = 0
     for _, name in ipairs(CRATE_FAMILY) do
         local orig = xr_effects[name]

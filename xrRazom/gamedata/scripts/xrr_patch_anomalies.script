@@ -1,16 +1,12 @@
--- Anomaly sync between host and peer: zone layers, artifact patrol paths, pulse
--- strikes. Host-authoritative, sent at join and after each emission. Dyn-anomaly
--- zone on/off state belongs to ZONE_STATE, not here.
+-- Anomaly sync: zone layers, artifact patrol paths, pulse strikes. Host-authoritative,
+-- sent at join and after each emission.
 
--- ============================================================
--- HOST: collector — builds flat table for C++ writer
--- ============================================================
 local function collect_anomaly_zone_states()
     local result = {}
     local n = 0
 
     local zone_count = 0
-    n = n + 1; result[n] = 0  -- placeholder for zone_count
+    n = n + 1; result[n] = 0
 
     local anomalies = db.anomaly_by_name
     if anomalies then
@@ -33,10 +29,6 @@ local function collect_anomaly_zone_states()
 
     return result
 end
-
--- ============================================================
--- PEER: handlers — called per-entry from C++ RPC reader
--- ============================================================
 
 -- Returns false when the binder isn't in db.anomaly_by_name yet — the join
 -- bulk arrives while the peer is still loading, so binders can spawn after us.
@@ -70,7 +62,6 @@ local function try_zone_layer(zone_id, layer_num)
     return false
 end
 
--- ---- pending-retry shared bits ----
 local function arm_retry(name, fn)
     ResetTimeEvent(0, name, 2)
     CreateTimeEvent(0, name, 2, fn)
@@ -102,9 +93,9 @@ local function apply_zl_pending()
     zl_pending = remaining
     if count > 0 then
         printf("[xrRazom][AnomalySync] PEER zone layers pending: %s waiting for binder", count)
-        return false  -- retry next tick
+        return false
     end
-    return true  -- done
+    return true
 end
 
 local function on_anomaly_zone_layer(zone_id, layer_num)
@@ -116,15 +107,12 @@ local function on_anomaly_zone_layer(zone_id, layer_num)
     arm_retry("xrr_zone_layer_apply", apply_zl_pending)
 end
 
--- ============================================================
--- HOST: collector — artifact patrol path data for C++ writer
--- ============================================================
 local function collect_artifact_paths()
     local result = {}
     local n = 0
     local count = 0
 
-    n = n + 1; result[n] = 0  -- placeholder for count
+    n = n + 1; result[n] = 0
 
     local ways = bind_anomaly_zone.artefact_ways_by_id
     local points = bind_anomaly_zone.artefact_points_by_id
@@ -150,9 +138,6 @@ local function collect_artifact_paths()
     return result
 end
 
--- ============================================================
--- PEER: handler — called per-entry from C++ RPC reader
--- ============================================================
 local af_path_pending = {}
 
 local function make_zone_stub(force_xz, force_y)
@@ -221,9 +206,6 @@ local function on_artifact_path(local_id, path_name, waypoint_idx, force_xz, for
     arm_retry("xrr_af_path_apply", apply_af_path_pending)
 end
 
--- ============================================================
--- HOST: dyn_anomalies_update — peer-aware safety distance
--- ============================================================
 -- Vanilla measures its "don't switch a zone on top of the player" window from
 -- db.actor alone; only that distance test changes here, so a skipped zone still
 -- waits for the next emission.
@@ -261,9 +243,6 @@ local function dyn_update_peer_aware()
     return true
 end
 
--- ============================================================
--- HOST: emission hook — broadcast updated state after shuffle
--- ============================================================
 local function on_emission_end_sync(typ, _, name)
     if not XrrIsHost() then return end
     if typ ~= "anomalies" then return end
@@ -289,12 +268,8 @@ local function on_emission_end_sync(typ, _, name)
     end)
 end
 
--- ============================================================
--- RETROACTIVE PATH ASSIGNMENT AFTER LOAD
--- ============================================================
 -- Artifacts (low id) spawn before their zone, so item_artefact:net_spawn() finds
--- artefact_ways_by_id still empty.
-
+-- artefact_ways_by_id still empty; the zone assigns the paths once it spawns.
 local orig_az_net_spawn = bind_anomaly_zone.anomaly_zone_binder.net_spawn
 
 local function patched_az_net_spawn(self, se_abstract)
@@ -318,9 +293,6 @@ local function patched_az_net_spawn(self, se_abstract)
     return true
 end
 
--- ============================================================
--- PULSE ANOMALY ("The Pulse") — sky-thunderbolt strike sync
--- ============================================================
 -- Vanilla rolls and plays the thunderbolt locally with no alife entity, so each
 -- machine rolls and broadcasts its strike position. Tuning and playback below
 -- are copied from bind_anomaly_field's file-locals — keep them in sync.
@@ -349,7 +321,6 @@ local PA_maps = {
     ["l10_radar"] = 1, ["y04_pole"] = 0.7,
 }
 
--- Our own playback assets/state (never touch vanilla's file-locals).
 local pa_light     = nil
 local pa_pfx       = nil
 local pa_snd_close = nil
@@ -398,12 +369,10 @@ local function pa_hit(particle_pos)
     local hit_power = 0
     local distance = distance_2d(db.actor:position(), particle_pos)
 
-    -- Article
     if distance < PA_article_distance then
         SendScriptCallback("actor_on_interaction", "anomalies", nil, "pulse")
     end
 
-    -- Psi hit
     if distance < PA_p_hit_distance then
         hit_power = math.cos(distance * math.pi / PA_p_hit_distance) + 1
         local h = hit()
@@ -422,7 +391,6 @@ local function pa_hit(particle_pos)
         level.set_pp_effector_factor(666, h.power)
     end
 
-    -- Electric hit
     if distance < PA_e_hit_distance then
         hit_power = math.cos(distance * math.pi / PA_e_hit_distance) + 1
         local h = hit()
@@ -452,7 +420,6 @@ local function pa_light_dim()
     return true
 end
 
--- Shared playback for local + remote strikes.
 local function do_pulse(particle_pos)
     pa_ensure_assets()
     pa_pfx:play_at_pos(particle_pos)
@@ -464,7 +431,6 @@ local function do_pulse(particle_pos)
     CreateTimeEvent(0, "xrr_pulse_lgt_" .. s, PA_hit_delay + 0.5, pa_light_dim)
 end
 
--- Play a strike locally AND announce it on the wire so peers replay it.
 local function emit_pulse(particle_pos)
     do_pulse(particle_pos)
     if XrrWorld then
@@ -477,8 +443,7 @@ end
 local pa_first = true
 local pa_tg    = 0
 
--- Reimplements the vanilla pulse update so the chosen strike position can be
--- broadcast; outside a session it delegates to the saved vanilla function.
+-- Reimplements vanilla's pulse update so the chosen strike position can be broadcast.
 local function pulse_update_wrapper()
     if not (XrrNet() and (XrrIsHosted() or XrrIsConnected())) then
         if _orig_pulse_update then return _orig_pulse_update() end
@@ -521,22 +486,15 @@ local function pulse_update_wrapper()
     emit_pulse(particle_pos)
 end
 
--- Remote strike: replay only on the same level (position is level-local).
--- Proximity / immunity gating happens inside pa_hit.
 local function on_pulse_anomaly(level_name, x, y, z)
     if not db.actor then return end
     if level.name() ~= level_name then return end
     do_pulse(vector():set(x, y, z))
 end
 
--- ============================================================
--- HOST: a peer took an artefact out of a zone
--- ============================================================
 -- The zone forgets an artefact only through game_statistics.actor_on_item_take,
--- which a peer's pickup never fires on the host. Left listed in
--- artefact_ways_by_id, the path stays occupied and turn_off releases the id —
--- out of the peer's inventory. This is that handler's world half; the rank and
--- statistics half is the taker's, and its own callback runs it.
+-- which a peer's pickup never fires on the host — left listed, the path stays
+-- occupied and turn_off would release the id out of the peer's inventory.
 local function on_peer_artefact_take(avatar_id, item_id)
     local obj = level.object_by_id(item_id)
     if not (obj and IsArtefact(obj)) then return end
@@ -552,9 +510,6 @@ local function on_peer_artefact_take(avatar_id, item_id)
            tostring(avatar_id), obj:section(), tostring(item_id), zone and "released" or "none")
 end
 
--- ============================================================
--- LIFECYCLE
--- ============================================================
 function apply()
     RegisterScriptCallback("xrr_on_peer_item_take", on_peer_artefact_take)
     _G.xrr_collect_anomaly_zone_states = collect_anomaly_zone_states
@@ -575,7 +530,6 @@ function apply()
         printf("[xrRazom][AnomalySync] pulse: bind_anomaly_field.pulse_anomaly_update missing — pulse sync skipped")
     end
 
-    -- Host-gated inside the wrapper; xrr_patch_client NOPs this on the peer.
     if bind_anomaly_field and type(bind_anomaly_field.dyn_anomalies_update) == "function" then
         _orig_dyn_update = bind_anomaly_field.dyn_anomalies_update
         bind_anomaly_field.dyn_anomalies_update = dyn_update_peer_aware
@@ -586,7 +540,6 @@ function apply()
     xrr_register_cleanup(function()
         af_path_pending = {}
         zl_pending = {}
-        -- Re-arm the pulse throttle so the next session waits a fresh interval.
         pa_first = true
         pa_tg    = 0
         if pa_light then pa_light.enabled = false end

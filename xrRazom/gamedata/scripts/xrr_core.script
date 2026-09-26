@@ -2,29 +2,15 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Module: Core — globals, DLL handles, alife wrappers, type helpers.
-  Configuration lives in engine console variables, edited through
-  Options → xrRazom; nothing is mirrored into Lua.
+  Core: session globals and predicates, accessor facades, alife wrappers.
 ]]
 
--- ============================================================
--- CONSTANTS
--- ============================================================
 local INVALID_ID = 65535
 
--- ============================================================
--- DLL HANDLE
--- ============================================================
 printf("[xrRazom] xrr_core loaded; XrrNet=%s", tostring(XrrNet()))
 
--- ============================================================
--- STATE
--- ============================================================
 _G.GameLoaded     = false
 
--- ============================================================
--- SESSION CLEANUP REGISTRY
--- ============================================================
 local cleanup_hooks = {}
 
 _G.xrr_register_cleanup = function(fn)
@@ -36,8 +22,7 @@ _G.xrr_session_cleanup = function()
     local gm = XrrNet and XrrNet()
     if gm then gm:SetGameLoaded(false) end
     _G.GameLoaded     = false
-    -- Emptied, never nil'd: a nil global is a file-system probe on every read
-    -- (auto_load), and these are read from per-task and per-frame paths.
+    -- Emptied, never nil'd: a nil global read is an auto_load file-system probe.
     _G.xrr_synced_task_targets = {}
     _G.xrr_synced_task_text = {}
     _G.xrr_shadow_dedup = {}
@@ -51,13 +36,8 @@ _G.xrr_session_cleanup = function()
     end
 end
 
--- ============================================================
--- HOST / CLIENT PREDICATES
--- ============================================================
--- Each accessor is a luabind def returning a process-stable pointer, and
--- luabind mints a fresh userdata per call. Rebind each global to a Lua
--- closure over one userdata: every call site is covered, and a Lua call
--- stays JIT-compiled where a C function would abort the trace.
+-- luabind mints a fresh userdata per call; a Lua closure over one userdata also
+-- stays JIT-compiled, where a C function call would abort the trace.
 for _, name in ipairs({ "XrrNet", "XrrPlayers", "XrrMirrors", "XrrAlife",
                         "XrrWorld", "XrrMcm", "XrrPda" }) do
     local facade = _G[name]()
@@ -71,10 +51,8 @@ _G.XrrIsHost      = function()
 end
 _G.XrrIsClient    = function() return not XrrIsHost() end
 
--- Plain-global mirrors of the session state for per-frame / per-NPC-think
--- wrappers, which must not pay a luabind crossing to find out there is no
--- session. C++ rewrites them whenever they change
--- (XrrNetManager::sync_lua_session_flags); this seeds them when the VM loads.
+-- Plain globals so per-frame code learns "no session" without a luabind crossing.
+-- C++ rewrites them on change; this only seeds them when the VM loads.
 do
     local n = XrrNet()
     _G.XrrHosting       = n and n:IsListening() or false
@@ -82,11 +60,8 @@ do
     _G.XrrPeerCount     = n and XrrPlayers():GetPeerCount() or 0
 end
 
--- Session-scoped context globals, seeded so no reader ever meets nil: the
--- script engine resolves a nil global through auto_load, a file-system probe
--- for <name>.script, cached one name deep — two nil names read in turn probe
--- on every read. Every reader tests truthiness; false and {} are equivalent
--- to nil for them. Writers assign false / {} too, never nil.
+-- Seeded so no reader ever meets nil. Readers test truthiness; writers assign
+-- false / {}, never nil.
 _G.xrr_synced_task_targets     = _G.xrr_synced_task_targets or {}
 _G.xrr_synced_task_text        = _G.xrr_synced_task_text or {}
 _G.xrr_shadow_dedup            = _G.xrr_shadow_dedup or {}
@@ -97,25 +72,17 @@ _G.xrr_host_driven_task_effect = _G.xrr_host_driven_task_effect or false
 _G.xrr_completing_task_id      = _G.xrr_completing_task_id or false
 _G.XrrDebugTasks               = _G.XrrDebugTasks or false
 
--- Install-time host predicate. XrrIsHosted() reads a socket the engine opens
--- only once the actor is live, so it is false through on_game_start and true on
--- every world entry after. Prefer a call-time gate where the shape allows one.
+-- Install-time host predicate: XrrIsHosted() stays false through on_game_start,
+-- as the engine opens its socket only once the actor is live.
 _G.XrrWillHost    = function() return XrrNet():WillHost() end
 
--- ============================================================
--- TYPE HELPERS
--- ============================================================
 _G.IsSquad = function(o, c)
     c = c or (o and o:clsid())
     return c == clsid.online_offline_group or c == clsid.online_offline_group_s
 end
 
--- ============================================================
--- ALIFE HELPERS
--- ============================================================
 _G.alife_object = function(id)
     if not id or id >= INVALID_ID then return end
-    -- alife() is nil at the main menu / between levels; degrade to nil.
     local sim = alife()
     if not sim then return end
     return sim:object(id)
@@ -200,10 +167,8 @@ _G.alife_release = function(se_obj, msg)
         -- Peer: a release the ownership gate will refuse must not first
         -- unregister a live entity from the script-side registry.
         if XrrIsConnected() and xrr_is_host_owned(se_obj.id) then
-            -- Inside the peer-chain window (opened by xrr_patch_workshop around a
-            -- dialog click) a host-owned release forwards instead of being
-            -- refused. Refusal stays the default — corpse loot and mod sweeps
-            -- depend on it.
+            -- Inside the peer-chain window (around a dialog click) a host-owned release
+            -- forwards; everywhere else it is refused, which corpse loot and mod sweeps rely on.
             if XrrNet():PeerChainWindow() then
                 XrrAlife():RequestEntityDespawn(se_obj.id)
                 return true
@@ -242,11 +207,8 @@ end
 _G.alife_release_id          = function(id, msg) return alife_release(alife_object(id), msg) end
 _G.alife_release_client_id   = function(id, msg) return alife_release_client(alife_object(id), msg) end
 
--- Actor's persistent script storage. No Lua caller: the engine reads it for the
--- join snapshot and for peer pstor persistence. Before the actor's binder has
--- loaded — the host's alife-load seam, where a save load's WORLD_CREATE and
--- its snapshot group are sent — the loaded .scoc still holds it under
--- game_object[0].pstor_all (the binder moves it into db.storage on load).
+-- No Lua caller: the engine reads it for join/pstor. Until the actor binder
+-- loads, the actor's pstor is still at game_object[0].pstor_all.
 _G.xrr_get_actor_pstor = function()
     if db.actor then
         local st = db.storage and db.storage[db.actor:id()]
@@ -263,8 +225,7 @@ _G.xrr_get_npc_pstor = function(id)
     return st and st.pstor
 end
 
--- PEER: install one snapshot var into a mirror's pstor. No Lua caller: the
--- engine calls it when an NPC lock result arrives.
+-- PEER: no Lua caller; the engine calls it when an NPC lock result arrives.
 _G.xrr_install_npc_pstor_var = function(id, key, value)
     local obj = level and level.object_by_id(id)
     if obj then save_var(obj, key, value) end
@@ -275,7 +236,4 @@ end
 function bind_avatar(obj)
 end
 
--- ============================================================
--- BOOT
--- ============================================================
 db.actors = {}

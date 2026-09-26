@@ -2,17 +2,11 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Peer-side host-guards over the vanilla task functor tables (xr_conditions,
-  xr_effects, task_status_functor, task_functor), plus the barrier_defense
-  party fixes.
-
-  apply() runs from xrr_callbacks on_game_start BEFORE xrr_patch_quests.apply().
+  Peer-side host guards over the vanilla task functor tables, plus party-aware
+  barrier_defense.
 ]]
 
--- ═══════════════════════════════════════════════════════════════
--- ALLOWLIST
--- ═══════════════════════════════════════════════════════════════
--- Sentinel for "return nil" — distinguishes from "no entry in table".
+-- "Return nil", as distinct from "no entry".
 local NIL = {}
 
 -- Per table: functor name -> peer return value (a literal, or the NIL sentinel).
@@ -22,10 +16,8 @@ local HOST_ONLY = {
         validate_smart_control_task      = false,
         mutants_in_map_ge                = false,
         recover_mutant_data_precondition = false,
-        -- Reads MDATA[tid].attackers, which only the host-side *_start dialog
-        -- populates; on the peer that is a stub, so `pairs(nil)` is fatal. false,
-        -- not true: an empty attacker set reads as "all dead" and would latch
-        -- +*_finished while the host is still fighting.
+        -- MDATA[tid].attackers is host-only, so `pairs(nil)` is fatal on the peer. false,
+        -- not true: an empty set reads as "all dead" and latches +*_finished mid-fight.
         all_attackers_dead               = false,
     },
     xr_effects = {
@@ -39,10 +31,8 @@ local HOST_ONLY = {
         multifetch_remove             = NIL,
         recover_mutant_data_location  = NIL,
         recover_mutant_data_unset     = NIL,
-        -- Peer CTD: SIMBOARD:create_squad_at_named_location is nil on the peer,
-        -- so tasks_defense faults indexing `sq.id`.
+        -- create_squad_at_named_location is nil on the peer: CTD indexing `sq.id`.
         barrier_defense_first_spawn      = NIL,
-        -- setup_bounty_task handled by install_host_after_hooks() below.
     },
     task_status_functor = {
         assault_task_status_functor             = NIL,
@@ -53,7 +43,6 @@ local HOST_ONLY = {
         recover_item_on_corpse_status_functor   = NIL,
         recover_mutant_data_status              = NIL,
     },
-    -- task_functor is handled by wrap_task_functors() — universal coverage.
 }
 
 local function apply_host_only_guards()
@@ -74,11 +63,7 @@ local function apply_host_only_guards()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- UNIVERSAL TARGET FUNCTOR WRAP
--- ═══════════════════════════════════════════════════════════════
 -- Vanilla target functors read host-side caches that are empty on the peer.
-
 local _functors_wrapped = false
 
 local function wrap_task_functors()
@@ -89,7 +74,6 @@ local function wrap_task_functors()
         if type(v) == "function" then originals[k] = v end
     end
     for k, orig in pairs(originals) do
-        -- Some functors take extra positional params beyond (task_id, field, p, tsk).
         task_functor[k] = function(task_id, field, p, tsk, ...)
             if not XrrIsHost() then
                 if field == "target" then
@@ -101,13 +85,11 @@ local function wrap_task_functors()
                     if resolved and resolved > 0 then
                         return resolved
                     end
-                    -- Last known target, so the map spot doesn't flicker off
-                    -- during a transient resolution gap.
+                    -- Last known target: the map spot must not flicker off in a resolution gap.
                     if tsk then return tsk.current_target or tsk.task_giver_id end
                     return nil
                 elseif field == "title" or field == "descr" then
-                    -- The giving machine's resolved text wins: the local functor
-                    -- reads state only that machine has. Stashed before give_task.
+                    -- The giving machine's text wins: only it has the state the functor reads.
                     local synced = xrr_net_client and
                                    xrr_net_client.xrr_get_synced_task_text and
                                    xrr_net_client.xrr_get_synced_task_text(task_id, field)
@@ -129,9 +111,8 @@ local function wrap_task_functors()
                         if field == "descr" and tsk.current_descr then return tsk.current_descr end
                     end
 
-                    -- Never nil or false: luabind hands either to an LPCSTR as a
-                    -- NULL pcstr, and set_title(NULL) leaves a null shared_str
-                    -- that later dereferences.
+                    -- Never nil or false: luabind passes either as a NULL pcstr, and
+                    -- set_title(NULL) leaves a null shared_str that later dereferences.
                     if field == "title" then return "st_xrr_task_untitled" end
                     return "st_xrr_task_no_descr"
                 end
@@ -141,14 +122,9 @@ local function wrap_task_functors()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- HOST-SIDE AFTER-HOOKS
--- ═══════════════════════════════════════════════════════════════
 -- Runs AFTER apply_host_only_guards: the onion is peer-guard(host-hook(orig)).
-
 local function install_host_after_hooks()
-    -- Copy target_id onto current_target so the peer fallback above can return
-    -- the host-selected target.
+    -- current_target is what the peer's target fallback returns.
     local _orig_bounty = xr_effects.setup_bounty_task
     if type(_orig_bounty) == "function" then
         xr_effects.setup_bounty_task = function(actor, npc, p)
@@ -164,23 +140,16 @@ local function install_host_after_hooks()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- ASSAULT "UNKNOWN ENEMY" RED SPOT → PEERS
--- ═══════════════════════════════════════════════════════════════
--- Relays the vanilla red_location "Unknown enemy" spot to peers: edge sends plus
--- a 5 s keepalive while shown, peers expiring 15 s after the last.
--- smart_control_task_target_functor has the same body, but its cache_info.smart_id
--- read is broken in vanilla — not hooked.
-
+-- Assault "Unknown enemy" spot: edge sends plus a 5 s keepalive (peers expire it at 15 s).
+-- smart_control's target functor is not hooked: its cache_info.smart_id read is broken in vanilla.
 local _enemy_spot_sent = {}   -- task_id -> { squad_id, t } (last show sent)
 
 local function enemy_spot_tick(task_id)
     local actor = db.actor
     local var = actor and load_var(actor, task_id)
     local sent = _enemy_spot_sent[task_id]
-    -- The assault status functor blanks var.squad_id during its ~3 s re-scan
-    -- while the spot persists — fall back to the last sent squad or the peer
-    -- flickers. The spot is the visibility source of truth.
+    -- The status functor blanks var.squad_id during its ~3 s re-scan while the spot
+    -- persists; the spot, not var, is the visibility source of truth.
     local squad_id = (var and var.squad_id) or (sent and sent.squad_id)
     local shown = squad_id and alife_object(squad_id) ~= nil
         and level.map_has_object_spot(squad_id, "red_location") == 1
@@ -221,13 +190,7 @@ local function install_enemy_spot_relay()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- BARRIER DEFENSE — PARTY-AWARE PROXIMITY
--- ═══════════════════════════════════════════════════════════════
--- Vanilla distance_to_barrier measures alife object id 0 — the evaluating
--- machine's own actor. Measure the nearest of {host actor, alive peer avatars}
--- instead; one minimum serves all three barrier_defense condlists.
-
+-- Vanilla distance_to_barrier measures object id 0, the evaluating machine's own actor.
 local BARRIER_SMART = "mil_smart_terrain_3_8"
 
 -- XZ only, matching vanilla dist2d_sqr — the 80/90 m thresholds were tuned flat.
@@ -263,7 +226,7 @@ local function install_barrier_party_distance()
             printf("![xrRazom] distance_to_barrier: bad args, expected (le|ge:number)")
             return false
         end
-        -- SIMBOARD is nil between levels (sim_board clears it on unload).
+        -- SIMBOARD is nil between levels.
         local sm = SIMBOARD and SIMBOARD.smarts_by_names[BARRIER_SMART]
         if not sm then return false end
         local dist = min_party_dist2d_sqr(sm.position)
@@ -276,14 +239,8 @@ local function install_barrier_party_distance()
     end
 end
 
--- ═══════════════════════════════════════════════════════════════
--- BARRIER DEFENSE — PEER HAND-IN + PARTY REWARD
--- ═══════════════════════════════════════════════════════════════
--- Hand-copied from the barrier_defense_*_complete dialog, which pays db.actor
--- directly and declares no reward_money/reward_item for the reward pipeline to
--- find. Its weapon-matched ammo is deliberately not shared: vanilla derives
--- that from the receiving player's own slot 2/3 weapons.
-
+-- Hand-copied from barrier_defense_*_complete, which pays db.actor directly. Its
+-- weapon-matched ammo is not shared: vanilla derives it from the receiver's weapons.
 local BARRIER_REWARD = {
     zombie   = { money = 25000, items = { "vodka", "drug_psy_blockade", "drug_psy_blockade" } },
     monolith = { money = 40000, items = { "joint" } },
@@ -304,8 +261,7 @@ local function install_barrier_completion_share()
         if type(orig) == "function" then
             tasks_defense[fname] = function(a, b)
                 if XrrIsClient() then
-                    -- Take nothing locally; the reward comes back through
-                    -- OnQuestReward like any other quest.
+                    -- Nothing locally: the reward comes back through OnQuestReward.
                     local host_id = xrr_pending_npc_lock_host_id()
                     if host_id and host_id > 0 then
                         XrrAlife():SendQuestAccept(pseudo_id, host_id)
@@ -328,10 +284,6 @@ local function install_barrier_completion_share()
         end
     end
 end
-
--- ═══════════════════════════════════════════════════════════════
--- MAIN PATCH — apply()
--- ═══════════════════════════════════════════════════════════════
 
 function apply()
     log("[xrRazom] Patching task functors with peer-side host-guards")
