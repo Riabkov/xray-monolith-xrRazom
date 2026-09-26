@@ -14,7 +14,7 @@
 #include "UIStaticItem.h"
 
 #include "../Include/xrRender/Kinematics.h"
-#include "../xrEngine/vis_common.h"     // vis_data (bbox anchor fallback)
+#include "../xrEngine/vis_common.h"
 
 #include <unordered_map>
 
@@ -23,25 +23,21 @@ namespace {
 constexpr u32 NICK_COLOR = 0xffe6e6e6;
 constexpr u32 DIST_COLOR = 0xff909090;
 
-// Placeholder icons shipped under gamedata/textures/ui — colour is baked into
-// the DDS (yellow eye / red marker), so the quad renders untinted and real art
-// is a straight file swap.
+// Colour is baked into the DDS, so the quad renders untinted.
 constexpr pcstr TEX_NEUTRAL = "ui\\ui_xrr_tag_neutral";
 constexpr pcstr TEX_HOSTILE = "ui\\ui_xrr_tag_hostile";
-constexpr float TEX_DIM = 64.f;       // placeholder texture dimensions
+constexpr float TEX_DIM = 64.f;
 
-constexpr float ICON_SIZE_UI = 26.f;  // icon quad size in UI units (1024×768 space)
+constexpr float ICON_SIZE_UI = 26.f;  // UI units
 
-// World-space anchor lifts.
-constexpr float HEAD_OFFSET_Y = 0.45f;  // above the head bone
-constexpr float BBOX_OFFSET_Y = 0.30f;  // above the visual bbox top (no head bone)
-constexpr float SPOT_OFFSET_Y = 0.30f;  // above the tagged surface point
+constexpr float HEAD_OFFSET_Y = 0.45f;
+constexpr float BBOX_OFFSET_Y = 0.30f;
+constexpr float SPOT_OFFSET_Y = 0.30f;
 
 CUIStaticItem* s_icon_neutral = nullptr;
 CUIStaticItem* s_icon_hostile = nullptr;
 
-// Head-bone-id cache keyed by object local id. BI_NONE means resolved-and-missing
-// (monsters without a bip01_head fall back to the bbox top).
+// BI_NONE = resolved, no head bone (the anchor falls back to the bbox top).
 std::unordered_map<u16, u16> s_head_bone_cache;
 
 CUIStaticItem* get_icon(bool hostile)
@@ -72,9 +68,7 @@ u16 resolve_head_bone(CObject* obj)
     return head;
 }
 
-// World-space point the tag floats over: head bone for humanoids, visual bbox
-// top for everything else (mutants without bip01_head).  Caller guarantees
-// obj->Visual() is non-null.
+// Requires obj->Visual().
 Fvector entity_anchor(CObject* obj)
 {
     IKinematics* K = smart_cast<IKinematics*>(obj->Visual());
@@ -93,18 +87,11 @@ Fvector entity_anchor(CObject* obj)
     return anchor;
 }
 
-// host_id → local CObject.  This used to be the strict counterpart to
-// xrr_resolve_aim_target's identity fallback, back when a host id could name a
-// different entity here.  Wave 5 removed the divergence: peer-local mints draw
-// from the leased band, which the host's generator reserves and never mints
-// from, so nothing unrelated can wear a host-owned id.  Null when the entity is
-// not present on this machine — the tag simply doesn't render this frame.
 CObject* resolve_tag_entity(u16 host_id)
 {
     return Level().Objects.net_Find(host_id);
 }
 
-// World → screen pixels.  False when behind the camera or off-screen.
 bool project_point(const Fvector& world, float& out_x, float& out_y)
 {
     Fvector4 v_res;
@@ -128,7 +115,7 @@ void xrr_render_tags()
     if (!mgr || !mgr->is_session_active()) return;
     if (!g_pGameLevel) return;
 
-    // Same mixed-case font the nameplates use (pFontArial14 is uppercase-only).
+    // pFontArial14's atlas is uppercase-only.
     CGameFont* pFont = UI().Font().pFontLetterica16Russian;
     if (!pFont) return;
     const float line_h = pFont->GetHeight();
@@ -137,11 +124,8 @@ void xrr_render_tags()
 
     for (auto it = tags.begin(); it != tags.end();)
     {
-        // Prune: expiry, and entity tags whose target died.  An entity that
-        // merely doesn't resolve right now (mirror not yet spawned during the
-        // join race, NPC switched offline) keeps its tag but skips rendering —
-        // it reappears when the entity comes back.  Render and the registry
-        // mutations all run on the main thread, so erasing here is safe.
+        // An entity that does not resolve right now (mirror not spawned yet, NPC
+        // offline) keeps its tag and only skips drawing; expiry or death drops it.
         bool drop = it->expire_at && now >= it->expire_at;
 
         Fvector anchor{};
@@ -155,7 +139,7 @@ void xrr_render_tags()
                 {
                     CEntityAlive* alive = smart_cast<CEntityAlive*>(obj);
                     if (alive && !alive->g_Alive())
-                        drop = true;            // died — the tag dies with it
+                        drop = true;
                     else if (alive && obj->Visual())
                     {
                         anchor = entity_anchor(obj);
@@ -179,7 +163,6 @@ void xrr_render_tags()
         float px = 0.f, py = 0.f;
         if (have_anchor && project_point(anchor, px, py))
         {
-            // Icon sits with its bottom edge on the anchor (UI-space coords).
             const float ui_x = px * (UI_BASE_WIDTH / float(Device.dwWidth));
             const float ui_y = py * (UI_BASE_HEIGHT / float(Device.dwHeight));
             CUIStaticItem* icon = get_icon(it->hostile != 0);
@@ -190,8 +173,7 @@ void xrr_render_tags()
             const int dist = int(Device.vCameraPosition.distance_to(anchor));
             xr_sprintf(dist_buf, "%dm", dist);
 
-            // CGameFont::Out is printf-style varargs — nicknames go through
-            // an explicit "%s" (see the nameplate crash note).
+            // CGameFont::Out is printf-style: nicknames go through "%s".
             pFont->SetAligment(CGameFont::alCenter);
             pFont->SetColor(NICK_COLOR);
             pFont->Out(px, py + 2.f, "%s", it->nick.c_str());

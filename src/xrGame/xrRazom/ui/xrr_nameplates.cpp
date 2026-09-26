@@ -18,27 +18,20 @@
 
 namespace {
 
-// White-ish for the name, darker grey for the distance.
 constexpr u32 NAME_COLOR = 0xffe6e6e6;
 constexpr u32 DIST_COLOR = 0xff909090;
 
-// Lift the name above the head bone (world-space metres).
 constexpr float HEAD_OFFSET_Y = 0.30f;
 
-// Distance-size constants lifted verbatim from CActor::RenderText.
+// Distance-size constants from CActor::RenderText.
 constexpr float MID_SIZE = 0.097f;
 constexpr float UP_SIZE  = 0.33f;
 
-// Head-bone-id cache keyed by object local id. BI_NONE means resolved-and-missing.
+// BI_NONE = resolved, no head bone.
 std::unordered_map<u16, u16> s_head_bone_cache;
 
-// MCM toggle cached at C++ side. NEVER read Lua from the render path: OnRender
-// runs concurrently with the secondary thread (device.cpp releases mt_csEnter
-// just before rendering, and mt_Thread then runs CALifeUpdateManager::update
-// → luabind call_member → Lua). Touching the same lua_State from both threads
-// is a torn-read race that surfaces as "attempt to call a nil value" in
-// random sim_squad / AXR scripts. Lua side pushes the value into this atomic
-// via xrr_nameplates_set_show; render-time reads are wait-free.
+// Pushed from Lua: render runs concurrently with mt_Thread's a-life update, which
+// calls into Lua, so the render path must never touch the lua_State.
 std::atomic<bool> s_show_names{ false };
 
 u16 resolve_head_bone(CObject* obj)
@@ -55,11 +48,6 @@ u16 resolve_head_bone(CObject* obj)
     return head;
 }
 
-// Project the head bone to screen space using the same distance-scaling
-// math as CActor::RenderText.  Returns false when the result would land
-// off-screen or behind the camera.  pdup outputs the world-space lift the
-// distance-scale added — currently unused (single-line layout draws name
-// + distance as two separate Out() calls below the projected anchor).
 bool project_head(CObject* obj, IKinematics* K, u16 head_bone,
                   float& out_x, float& out_y)
 {
@@ -99,9 +87,7 @@ void xrr_render_nameplates()
 
     if (!s_show_names.load(std::memory_order_relaxed)) return;
 
-    // pFontArial14's atlas is uppercase-only in vanilla x-ray, which mangles
-    // peer nicknames (e.g. "Killya" → "KILLYA"). Letterica16 has lowercase
-    // glyphs — same font Actor_Feel uses for the pickup-info HUD text.
+    // pFontArial14's atlas is uppercase-only.
     CGameFont* pFont = UI().Font().pFontLetterica16Russian;
     if (!pFont) return;
 
@@ -118,15 +104,11 @@ void xrr_render_nameplates()
         if (!alive || !alive->g_Alive()) continue;
         if (!obj->Visual()) continue;
 
-        // Camera-direction cull: skip proxies behind the camera.
         Fvector to_proxy;
         to_proxy.sub(obj->Position(), Device.vCameraPosition);
         if (to_proxy.dotproduct(Device.vCameraDirection) < 0.f) continue;
 
-        // Nickname source: the proxy entity itself carries the name in
-        // CInventoryOwner::m_game_name (populated during spawn from the peer's
-        // nickname).  Works on both host AND peer perspectives — unlike
-        // XrrPlayerManager::peer_nickname() which only the host populates.
+        // The proxy's own name, not peer_nickname(): only the host populates that.
         CInventoryOwner* inv = smart_cast<CInventoryOwner*>(obj);
         if (!inv) continue;
         LPCSTR nick = inv->Name();
@@ -146,9 +128,7 @@ void xrr_render_nameplates()
         const int dist = int(Device.vCameraPosition.distance_to(obj->Position()));
         xr_sprintf(dist_buf, "%dm", dist);
 
-        // CGameFont::Out is printf-style varargs. NEVER pass a user-controlled
-        // string as the format argument — a stray '%' in a nickname turns into
-        // a varargs read of garbage memory and crashes hard.
+        // CGameFont::Out is printf-style: a '%' in a nickname used as the format crashes.
         pFont->SetAligment(CGameFont::alCenter);
         pFont->SetColor(NAME_COLOR);
         pFont->Out(x, y, "%s", nick);

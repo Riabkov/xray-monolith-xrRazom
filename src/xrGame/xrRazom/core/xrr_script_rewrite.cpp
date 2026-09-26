@@ -1,15 +1,7 @@
-// Exact-string source rewrites applied as a script is loaded, driven by
-// $game_config$\xrr_rewrites\*.ltx: one section per script namespace or
-// require module name, `from_N` / `to_N` pairs (quoted). The class it exists
-// for is a mod's literal `id() == 0` player test, which no scoped identity
-// swap can rebind — rewritten to XrrIsPlayerId(...) it becomes one.
-//
-// Two entry points, same table: CScriptStorage::do_file for *.script, and a
-// package.loaders searcher for packages pulled in through stock `require`
-// (Useful Idiots' illish/ tree). A miss or an ambiguous match is logged and the
-// file runs untouched. Replacements may not add lines, so line numbers hold.
-// With no config folder nothing is registered and neither path is touched.
-// docs/plans/xrr_literal_zero_player_test.md §3e.
+// Exact-string source rewrites applied as a script or require module loads,
+// driven by $game_config$\xrr_rewrites\*.ltx: one section per script namespace or
+// module name, quoted from_N / to_N pairs. Built for a mod's literal `id() == 0`
+// player test, which no identity swap can rebind.
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_engine_bridge.h"
@@ -70,6 +62,7 @@ void load_rewrites()
             std::vector<Rewrite> sites;
             for (auto& p : pairs)
             {
+                // A `to` may not add lines, so script error line numbers still match the file.
                 if (p.second.from.empty() || p.second.to.empty() || p.second.to.find('\n') != std::string::npos)
                 {
                     Msg("[xrRazom][rewrite] INSTALL FAILED: %s pair %d is empty or multi-line; section dropped",
@@ -95,8 +88,7 @@ const std::vector<Rewrite>* sites_for(const char* name)
     return it == g_rewrites.end() ? nullptr : &it->second;
 }
 
-// All-or-nothing: every string must occur exactly once, else `out` is not
-// trusted and the caller loads the original.
+// All-or-nothing: on false `out` is partial and the caller loads the original.
 bool apply_rewrites(const std::vector<Rewrite>& sites, const char* label, const char* src, size_t len, std::string& out)
 {
     out.assign(src, len);
@@ -119,8 +111,7 @@ bool apply_rewrites(const std::vector<Rewrite>& sites, const char* label, const 
     return true;
 }
 
-// The stock Lua searcher's path walk: package.path templates, `?` → module
-// name with dots as directory separators, first file that opens wins.
+// The stock Lua searcher's package.path walk.
 bool read_module_source(lua_State* L, const char* modname, std::string& path_out, std::string& src_out)
 {
     lua_getglobal(L, "package");

@@ -2,10 +2,8 @@
 #include <cstring>
 
 // Minimal little-endian binary writer/reader for xrRazom wire messages.
-// All message schemas are fixed — a general serializer adds no value here.
 
-// A borrowed slice of wire string: what r_str hands back, pointing into the
-// message buffer. Declared ahead of XrrWriter so the writer can take one.
+// A borrowed wire string slice, not NUL-terminated.
 struct XrrStrView { const char* ptr; u16 len; };
 
 struct XrrWriter
@@ -25,13 +23,7 @@ struct XrrWriter
         const auto* b = reinterpret_cast<const u8*>(s);
         buf.insert(buf.end(), b, b + len);
     }
-    // Same bytes as w_str, for a slice that is not NUL-terminated — a view read
-    // off the wire, or a Lua string with its own length.
-    //
-    // Guards the pointer for the same reason the pcstr overload does: these two
-    // share a name, so they must share a null contract, or the one that happens
-    // to be picked decides whether a NULL from an unset shared_str (see
-    // xrr_wire_str below) is absorbed or memcpy'd from address zero.
+    // Same null contract as the pcstr overload: a null ptr writes an empty string.
     void w_str (const XrrStrView& s) {
         const u16 len = s.ptr ? s.len : u16(0);
         w_u16(len);
@@ -56,17 +48,12 @@ struct XrrWriter
     }
     void w_vec3(const Fvector& v) { w_f32(v.x); w_f32(v.y); w_f32(v.z); }
     void w_quat(const Fquaternion& q) { w_f32(q.x); w_f32(q.y); w_f32(q.z); w_f32(q.w); }
-    // A unit quaternion's components are bounded by construction, so the pose
-    // streams quantise all four to a byte apiece.
     void w_quat_q8(const Fquaternion& q) {
         w_float_q8(q.x, -1.f, 1.f); w_float_q8(q.y, -1.f, 1.f);
         w_float_q8(q.z, -1.f, 1.f); w_float_q8(q.w, -1.f, 1.f);
     }
 };
 
-// Copy a wire string view into a fixed stack buffer, truncating to the buffer
-// capacity and always NUL-terminating. Replaces the hand-rolled
-// min(len, N-1) + memcpy + '\0' idiom in the RPC handlers.
 template <size_t N>
 inline void xrr_copy_strview(char (&dst)[N], const XrrStrView& sv)
 {
@@ -76,20 +63,17 @@ inline void xrr_copy_strview(char (&dst)[N], const XrrStrView& sv)
     dst[n] = '\0';
 }
 
-// pcstr → xr_string for wire records that hold their strings. shared_str::c_str()
-// yields NULL when the value was never set — an NPC with no character name, a
-// missing visual — which w_str() absorbs but std::string assignment does not.
+// shared_str::c_str() is NULL for a never-set value, which std::string construction does not absorb.
 inline xr_string xrr_wire_str(pcstr s) { return s ? xr_string(s) : xr_string(); }
 
-// pcstr → XrrStrView for wire records whose string field is a borrowed view.
-// Same NULL contract as w_str(pcstr), and the same length: this is what the
-// writer would have computed anyway, hoisted so the record can carry it.
-// The view borrows s — it must outlive the write that consumes it.
+// The view borrows s: it must outlive the write that consumes it.
 inline XrrStrView xrr_str_view(pcstr s)
 {
     return XrrStrView{ s ? s : "", s ? static_cast<u16>(strlen(s)) : u16(0) };
 }
 
+// A failed read latches `ok`, but later reads may still return live bytes:
+// check good() before trusting any field of the record.
 struct XrrReader
 {
     const u8* p;
@@ -107,8 +91,6 @@ struct XrrReader
     double r_f64() { u64 bits = r_u64(); double v; memcpy(&v, &bits, 8); return v; }
     XrrStrView r_str() {
         u16 len = r_u16();
-        // Bound against the remaining size, never `p + len` — same reason as
-        // r_str_raw below: pointer arithmetic past the buffer can wrap.
         if (!ok || len > size_t(end - p)) { ok = false; return {"", 0}; }
         XrrStrView sv{ reinterpret_cast<const char*>(p), len };
         p += len;
@@ -122,8 +104,7 @@ struct XrrReader
     s32 r_s32() { return static_cast<s32>(r_u32()); }
     s16 r_i16() { return static_cast<s16>(r_u16()); }
     XrrStrView r_str_raw(u32 len) {
-        // len is wire-controlled u32: `p + len` can wrap the pointer on Win32,
-        // defeating the bound — compare against the remaining size instead.
+        // Bound against the remaining size: a wire-controlled `p + len` can wrap on Win32.
         if (!ok || len > size_t(end - p)) { ok = false; return {"", 0}; }
         XrrStrView sv{ reinterpret_cast<const char*>(p), static_cast<u16>(len) };
         p += len;
@@ -135,8 +116,7 @@ struct XrrReader
     float r_float_q16(float mn, float mx) {
         return mn + (r_u16() / 65535.f) * (mx - mn);
     }
-    // Statements, not an initialiser list: the component reads must stay in
-    // wire order, and only sequenced statements guarantee that.
+    // Separate statements keep the component reads in wire order.
     Fvector r_vec3() {
         Fvector v; v.x = r_f32(); v.y = r_f32(); v.z = r_f32(); return v;
     }

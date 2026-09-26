@@ -7,37 +7,27 @@
 #include "Level.h"
 #include "string_table.h"
 #include "xr_level_controller.h"
-#include "ui_base.h"   // pulls ui_defs.h → ui_shader, IUIRender, UI_BASE_*
+#include "ui_base.h"
 
-// Wounded / rescue HUD overlay (docs/plans/xrr_wounded_rescue.md §4, §6).
-// Two layers, both drawn in CHUDManager::RenderUI next to xrr_render_tags:
-//   • the wounded player's own-screen hint;
-//   • the rescuer's "Hold [F] to rescue" prompt + a bottom-to-top hold-progress
-//     ring around the crosshair.
-//
-// Typography follows vanilla's own interaction prompt — the maingame.xml
-// `quick_info` line that shows "Sleep (F)" on a bed: graffiti22, centered,
-// (225,225,250). The rescue prompt also takes that line's y; the wounded hint
-// is a persistent status, not an interaction, and sits above it so vanilla's
-// own quick_info can never draw over it.
+// Wounded / rescue HUD: the downed player's own hint, and the rescuer's hold
+// prompt with a hold-progress ring. Typography copies vanilla's maingame.xml
+// `quick_info` line; the hint sits above it so vanilla's quick_info never covers it.
 
 namespace {
 
 constexpr u32 HINT_COLOR   = 0xffd05050;
-constexpr u32 PROMPT_COLOR = 0xffe1e1fa;   // vanilla quick_info (225,225,250)
+constexpr u32 PROMPT_COLOR = 0xffe1e1fa;
 constexpr u32 NEED_COLOR   = 0xffd0a050;
 
 constexpr float PROMPT_Y_UI = 670.f;       // maingame.xml quick_info y
-constexpr float HINT_Y_UI   = 600.f;       // one line clear of it
+constexpr float HINT_Y_UI   = 600.f;
 
-// Ring geometry, in fractions of SCREEN HEIGHT so the circle stays a circle:
-// UI space is 1024x768 stretched per axis, so a square in UI units renders as
-// an ellipse on any non-4:3 display.
-constexpr float RING_RADIUS_FRAC = 0.01875f;   // outer radius = 80% of the old
-                                               // 36-UI-unit quad's half-height
+// Fractions of screen height: UI space stretches per axis, so a circle in UI
+// units draws as an ellipse off 4:3.
+constexpr float RING_RADIUS_FRAC = 0.01875f;
 constexpr float RING_THICKNESS   = 0.22f;      // of the outer radius
-constexpr u32   RING_SEGMENTS    = 96;         // full-circle segmentation
-constexpr u32   TRACK_COLOR      = 0x50ffffff; // unfilled remainder
+constexpr u32   RING_SEGMENTS    = 96;
+constexpr u32   TRACK_COLOR      = 0x50ffffff;
 constexpr u32   FILL_COLOR       = 0xffe1e1fa;
 
 ui_shader* s_shader = nullptr;
@@ -66,14 +56,12 @@ void draw_line(float y_ui, u32 color, pcstr text)
     if (!f) return;
     f->SetAligment(CGameFont::alCenter);
     f->SetColor(color);
-    // CGameFont::Out is printf-style varargs — user-visible strings go
-    // through an explicit "%s".
+    // CGameFont::Out is printf-style: text goes through "%s".
     f->Out(Device.dwWidth * 0.5f, Device.dwHeight * (y_ui / UI_BASE_HEIGHT), "%s", text);
 }
 
-// Sutherland–Hodgman clip of a convex polygon against the half-plane
-// y >= y_line (screen y grows downward, so that is "at or below the line").
-// A quad clipped by one line yields at most 5 vertices.
+// Sutherland–Hodgman clip of a convex polygon to y >= y_line (screen y grows
+// downward). A quad clipped by one line yields at most 5 vertices.
 u32 clip_below(const Fvector2* in, u32 n, float y_line, Fvector2* out)
 {
     u32 m = 0;
@@ -103,10 +91,7 @@ void push_fan(const Fvector2* p, u32 n, u32 color)
     }
 }
 
-// The ring, filled bottom-to-top: everything at or below a water line that
-// rises from the bottom edge (frac 0) to the top edge (frac 1). The line is a
-// float, and each annulus quad is clipped against it geometrically, so the
-// boundary moves continuously instead of in whole-quad steps.
+// Filled bottom-to-top up to a water line at `frac` of the ring's height.
 void draw_ring(float cx, float cy, float r_in, float r_out, float frac, u32 color)
 {
     if (frac <= 0.f) return;
@@ -114,8 +99,6 @@ void draw_ring(float cx, float cy, float r_in, float r_out, float frac, u32 colo
                                        : (cy + r_out - 2.f * r_out * frac);
 
     UIRender->SetShader(*ring_shader());
-    // Same bracket every hand-built UI geometry uses (player_hud,
-    // Level_Bullet_Manager): draw two-sided, restore the default after.
     UIRender->CacheSetCullMode(IUIRender::cmNONE);
     // Upper bound: a clipped quad fans into at most 3 triangles.
     UIRender->StartPrimitive(RING_SEGMENTS * 9, IUIRender::ptTriList, UI().m_currentPointType);
@@ -147,12 +130,11 @@ void xrr_render_wounded()
 {
     if (!g_pGameLevel) return;
 
-    // Own-screen hint (also live solo under the xrr_wounded_debug gate).
     if (xrr_wounded_local())
     {
         draw_line(HINT_Y_UI, HINT_COLOR,
                   CStringTable().translate("st_xrr_wounded_hint").c_str());
-        return;   // a downed player never sees the rescuer prompt
+        return;
     }
 
     const XrrRescueHud hud = xrr_wounded_rescue_hud();
@@ -174,8 +156,8 @@ void xrr_render_wounded()
     const float r_out = Device.dwHeight * RING_RADIUS_FRAC;
     const float r_in  = r_out * (1.f - RING_THICKNESS);
 
-    draw_ring(cx, cy, r_in, r_out, 1.f, TRACK_COLOR);          // outline
-    draw_ring(cx, cy, r_in, r_out, hud.progress, FILL_COLOR);  // rising fill
+    draw_ring(cx, cy, r_in, r_out, 1.f, TRACK_COLOR);
+    draw_ring(cx, cy, r_in, r_out, hud.progress, FILL_COLOR);
 }
 
 void xrr_wounded_render_destroy()

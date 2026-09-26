@@ -1,24 +1,16 @@
 #pragma once
-// The surge / psi-storm state a host hands its peers. EMISSION broadcasts it
-// live; EMISSION_SYNC_WITH is a netid and then exactly this, for a joiner.
-//
-// Two independent halves. `inited` is the phase of a *running* emission, so a
-// mid-surge joiner resumes where the host already is. `delta` + `last` is the
-// countdown to the next one and ships even at rest — last.y == 0 means the host
-// has no schedule and the peer skips that apply.
-//
-// Times cross as Y/M/D/h/mi/s components, never as an offset: generate_time()
-// rejects a negative one, and the two clocks only agree after time_sync.
+// The surge / psi-storm state a host hands its peers (EMISSION, and the tail of
+// EMISSION_SYNC_WITH for a joiner). `inited` is the phase of a running emission;
+// `delta` + `last` is the countdown to the next one, shipped even at rest;
+// last.y == 0 means the host has no schedule.
+// Times cross as components, never as an offset: generate_time() rejects a negative one.
 #include "xrr_buf.h"
 
-// A game-time instant, components only. Emission is its only speaker today —
-// it says one twice per message — so it lives here rather than in a header of
-// its own.
 struct XrrGameTimeAnchor
 {
     u32 y{ 0 }, mo{ 0 }, d{ 0 }, h{ 0 }, mi{ 0 }, s{ 0 };
 
-    static constexpr size_t WIRE_BYTES = 7;   // u16 year + five u8
+    static constexpr size_t WIRE_BYTES = 7;
 
     void write(XrrWriter& w) const
     {
@@ -41,9 +33,9 @@ struct XrrEmissionWire
 {
     bool              is_psy{ false };
     bool              active{ false };
-    XrrGameTimeAnchor inited;          // when the running emission started
-    u32               delta { 0 };     // game seconds from `last` to the next one
-    XrrGameTimeAnchor last;            // what that countdown is measured from
+    XrrGameTimeAnchor inited;
+    u32               delta { 0 };     // game seconds
+    XrrGameTimeAnchor last;
 
     void write(XrrWriter& w) const
     {
@@ -54,9 +46,7 @@ struct XrrEmissionWire
         last.write(w);
     }
 
-    // A short message leaves the tail at zero, which the receiver already reads
-    // as "no phase" / "no schedule" — nothing here can fail, so read returns
-    // nothing.
+    // A short message leaves the tail zero, which the receiver reads as no phase / no schedule.
     void read(XrrReader& rd)
     {
         is_psy = rd.r_bool();

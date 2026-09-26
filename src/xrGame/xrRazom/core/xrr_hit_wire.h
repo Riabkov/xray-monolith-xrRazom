@@ -1,13 +1,9 @@
 #pragma once
-// One wire shape for every SHit that crosses the wire: the fields SHit's own
-// packet form carries beyond routing. Who hit whom is routing and stays with
-// the message. p_in_bone_space is wound placement, not damage, and stays zero.
-//
-// weaponID rides along because receiving-side scripts resolve it and give up
-// on the hit when the lookup fails (GAMMA's damage balancer reads the ammo off
-// it). Ids are shared, so the attacker's weapon object resolves there too.
+// The wire shape of every SHit that crosses the wire, minus routing (who hit
+// whom stays with the message). p_in_bone_space is wound placement and stays zero.
+// weaponID must ride along: receiving scripts drop a hit whose weapon fails to resolve.
 #include "xrr_buf.h"
-#include "alife_space.h"   // ALife::EHitType — Hit.h assumes it is already visible
+#include "alife_space.h"   // Hit.h needs ALife::EHitType already visible
 #include "Hit.h"
 
 struct XrrHitWire

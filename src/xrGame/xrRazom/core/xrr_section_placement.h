@@ -1,24 +1,9 @@
 #pragma once
-// A section name plus where in the world it sits — everything a peer needs to
-// place or shadow-spawn the thing the section names.
-//
-// Two domains speak it, and they speak the same bytes for the same reason, not
-// by coincidence: the task shadow meta (TASK_UPDATE, TASK_ENEMY_SPOT,
-// JOIN_TASKS) says "the target you cannot mirror is this section, here", and the
-// stash spot (MAP_SPOT_DELTA/STASH_ADD, JOIN_STASH_SPOTS) says "the stash is
-// this section, here". Each message keeps its own routing and tail — the stash's
-// srv_id + spot prefix and its localised hint, the task's title/descr — and only
-// this middle is shared.
-//
-// Empty section + zeros means different things to the two: for a task it is the
-// ordinary "no shadow possible" sentinel that task_shadow_of returns for an
-// unresolvable target, and peers expect it; for a stash it is an error the host
-// rejects outright (xrr_net_server.script, "empty section, ignoring"), because
-// both stash senders fill it from a live CSE.
-//
-// section is BORROWED, never owned: a resolved CSE's name when sending, the
-// message buffer when receiving. Both outlive the write that consumes it, and
-// nothing keeps one of these past its handler.
+// A section name plus where in the world it sits: the shared middle of the task
+// shadow meta (TASK_UPDATE, TASK_ENEMY_SPOT, JOIN_TASKS) and of the stash spot
+// (MAP_SPOT_DELTA/STASH_ADD, JOIN_STASH_SPOTS).
+// Empty section + zeros is a task's ordinary "no shadow" sentinel, but an error for a stash.
+// section is borrowed (a live CSE's name, or the message buffer); never keep one past its handler.
 #include "xrr_buf.h"
 
 struct XrrSectionPlacement
