@@ -11,8 +11,8 @@
 #include "../sync/xrr_world_objects.h"
 #include "../sync/xrr_artifact_sync.h"
 #include "../sync/xrr_entity_release.h"
-#include "../player/xrr_peer_proxy.h"   // XRR_PARENT_HOST_ACTOR → host avatar resolution
-#include "../sync/xrr_npc_lock.h"     // xrr_npc_flags_apply (spawn-entry initial value)
+#include "../player/xrr_peer_proxy.h"
+#include "../sync/xrr_npc_lock.h"
 #include "../core/xrr_perf_stats.h"
 #include "Level.h"
 #include "ai/stalker/ai_stalker.h"
@@ -20,22 +20,16 @@
 #include "entity_alive.h"
 #include "CustomMonster.h"
 #include "ai_space.h"
-#include "level_graph.h"                       // NPC_DIED: resting spot on this level
+#include "level_graph.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
-#include "xrServer_Objects_ALife_Monsters.h"   // CSE_ALifeCreatureAbstract::set_health (dead-on-offline)
+#include "xrServer_Objects_ALife_Monsters.h"
 
 void xrr_handle_peer_npc_hit(XrrReader& rd);
 void xrr_handle_peer_actor_hit(XrrReader& rd);
 
-// ── ALife / NPC mirror handlers ───────────────────────────────────────────────
-
-// Mirror teardown for the host-authoritative TRUE release (ENTITY_RELEASED).
-// The a-life offline edge does NOT come here — see xrr_offline_mirror below.
-//
-// This is also the invalidation edge for every deferred structure still keyed on
-// this id: it rides the ordered reliable stream ahead of any re-mint, so after it
-// runs nothing addressed to the old entity survives to meet a new one.
+// Also the invalidation edge for every deferred structure keyed on this id: it
+// rides the reliable stream ahead of any re-mint of the id.
 static void xrr_teardown_mirror(u32 host_id)
 {
     auto* mgr = XrrNetManager::get();
@@ -49,23 +43,20 @@ static void xrr_teardown_mirror(u32 host_id)
 
     if (mgr->mirrors().is_mirror_or_corpse(id))
     {
-        mgr->mirrors().remove(id);           // GE_DESTROYs children + drops sub-state
-        mgr->mirrors().drop_pending_setup(id);  // cancel setup if still pending
-        xrr_release_entity(id);              // online → GE_DESTROY, offline → release
+        mgr->mirrors().remove(id);
+        mgr->mirrors().drop_pending_setup(id);
+        xrr_release_entity(id);
         Msg("[xrRazom] EntityReleased: host=%u", host_id);
     }
     else
     {
-        // Despawn beat the mirror's queued spawn — drop the queued entry rather
-        // than letting an already-despawned NPC mirror appear. Avatars too: one
-        // draining after this comes up pinned, with nothing left to release it.
+        // Despawn beat the queued spawn. Avatars too: one draining after this
+        // comes up pinned, with nothing left to release it.
         mgr->mirrors().queued_spawn_released(host_id, true);
     }
 
-    // The only edge that tells a remaining peer a player left. Must run after the
-    // branch above: release_player_dummy drops the mirror entry, so going first
-    // would leave the object alive. Host-id keyed — under an xrr_adopt_host_id
-    // fallback the local id differs.
+    // After the branch above: release_player_dummy drops the mirror entry, so
+    // going first would leave the object alive.
     if (const u64 netid = mgr->dummies().peer_netid(host_id))
     {
         Msg("[xrRazom] EntityReleased: avatar host=%u peer=%llu — dropping registration",
@@ -74,9 +65,8 @@ static void xrr_teardown_mirror(u32 host_id)
     }
 }
 
-// Peer side of the host's ordinary a-life OFFLINE edge. Not a teardown: the host
-// keeps the entity, so only the CObject goes — which is all the frozen-orphan bug
-// this message was added for ever needed. Releasing here destroyed the loadout.
+// Not a teardown: the host keeps the entity, so only the CObject goes.
+// Releasing here would destroy the loadout.
 static void xrr_offline_mirror(u32 host_id)
 {
     auto* mgr = XrrNetManager::get();
@@ -84,30 +74,26 @@ static void xrr_offline_mirror(u32 host_id)
 
     const u16 id = u16(host_id);
 
-    // A dead creature never offlines by distance (can_switch_offline is health-
-    // gated); forcing one offline makes try_switch_online bounce it back and lets
+    // A dead creature never offlines by distance; forcing one offline lets
     // redundant() release a body the host still holds.
     if (mgr->mirrors().is_corpse(id)) return;
 
-    // Above the branch, not inside it: either way nothing queued against this id
-    // can land — the mirror is losing its CObject, or below never gets one. The
-    // setup goes too: it waits on net_Find with no deadline, so left behind it
-    // would fire pre-offline state at whatever next onlines under this id.
+    // The setup waits on net_Find with no deadline: left behind, it would fire
+    // pre-offline state at whatever next onlines under this id.
     mgr->drop_npc_inventory(id);
     mgr->mirrors().cancel_pending_arm(id);
     mgr->mirrors().drop_pending_setup(id);
 
     if (!mgr->mirrors().is_mirror(id))
     {
-        // offline beat the spawn; avatars stay queued — the host keeps the entity
+        // Avatars stay queued: the host keeps the entity.
         mgr->mirrors().queued_spawn_released(host_id, false);
         return;
     }
 
     mgr->mirrors().forget_attachments(id);
 
-    // objects() is only reachable via the const overload (the non-const path is
-    // protected through the virtual base); the returned CSE is still mutable.
+    // objects() is only reachable via the const overload; the CSE is still mutable.
     const CALifeSimulator* ca = ai().get_alife();
     if (!ca) return;
     auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(ca->objects().object(id, true));
@@ -119,9 +105,8 @@ static void xrr_offline_mirror(u32 host_id)
         ++xrr_stats().mir_off;
     }
 
-    // Mirrors are exempt from the peer's native-creature online block, so without
-    // this the peer's a-life re-onlines an entity the host stopped broadcasting —
-    // a frozen orphan. drain_pending_mirror_spawns clears it on re-online.
+    // Mirrors are exempt from the peer's native-creature online block, so the
+    // peer's a-life would re-online an entity the host stopped broadcasting.
     dyn->can_switch_online(false);
 
     Msg("[xrRazom] EntityOffline: host=%u (mirror kept)", host_id);
@@ -134,23 +119,20 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
     case XrrMsgType::ALIFE_ONLINE_BULK:
     {
         u16 count           = rd.r_u16();
-        u64 bulk_sender     = rd.r_u64();  // host snetid — kept for backward-compat logging only
+        u64 bulk_sender     = rd.r_u64();
         auto* mgr = XrrNetManager::get();
         if (!mgr) return true;
 
         mgr->online_bulk().set_inbound_source_netid(bulk_sender);
         const u64 my_netid = mgr->get_my_snetid();
-        // Guarded on the reader, not on count alone: count is wire-controlled, and
-        // every read past the end returns a zero rather than failing, so a truncated
-        // bulk would otherwise enqueue `count` blank entries — into the queue that
-        // holds the join load screen up (has_pending_spawns).
+        // Reads past the end return zero, so a truncated bulk would enqueue blank
+        // entries into the queue that holds the join load screen up.
         for (u16 i = 0; i < count && rd.good(); ++i)
         {
             PendingMirrorSpawn entry;
             if (!entry.read(rd)) break;
             xrr_npc_flags_apply(static_cast<u16>(entry.host_id), entry.npc_flags);
-            // Self-mirror guard: a player-dummy entry owned by this peer is
-            // its own actor — never spawn a mirror of ourselves.
+            // 254 = player dummy; this peer's own is its actor.
             if (entry.planner_state == 254 && entry.owner_netid == my_netid)
                 continue;
             mgr->mirrors().enqueue_spawn(std::move(entry));
@@ -160,12 +142,11 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
     case XrrMsgType::ALIFE_ENTITY_ONLINE:
     {
         auto* mgr = XrrNetManager::get();
-        if (!mgr) return true;   // see ALIFE_ONLINE_BULK above
+        if (!mgr) return true;
 
         PendingMirrorSpawn entry;
         if (!entry.read(rd)) return true;
         xrr_npc_flags_apply(static_cast<u16>(entry.host_id), entry.npc_flags);
-        // Self-mirror guard — see ALIFE_ONLINE_BULK above.
         if (entry.planner_state == 254 && entry.owner_netid == mgr->get_my_snetid())
             return true;
         mgr->mirrors().enqueue_spawn(std::move(entry));
@@ -178,16 +159,12 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
     }
     case XrrMsgType::ENTITY_OFFLINE:
     {
-        // Host a-life offlined an entity a peer may mirror (incl. the save-load /
-        // transition "offline inside the bubble" case). The entity still exists on
-        // the host, so the mirror is switched offline, not destroyed, and
-        // ALIFE_ENTITY_ONLINE re-onlines it in place at the same id.
         xrr_offline_mirror(rd.r_u32());
         return true;
     }
     case XrrMsgType::NPC_DIED:
     {
-        const u32 host_id   = rd.r_u32();   // the id the mirror wears
+        const u32 host_id   = rd.r_u32();
         const u16 killer_id = rd.r_u16();   // u16(-1) when the host had none
         const Fvector pos = rd.r_vec3();    // where it fell, for an offline mirror
         const u32 lvid = rd.r_u32();
@@ -197,61 +174,40 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
 
         const u16 client_id = u16(host_id);
 
-        // A live-inventory snapshot still waiting for this mirror's CObject is
-        // void: applied after the death facts it would re-file the ejected
-        // weapon into the corpse and release the death loot as surplus. The
-        // corpse channel owns the inventory from here.
+        // A pending live-inventory snapshot applied after the death facts would
+        // re-file the ejected weapon into the corpse.
         mgr->drop_npc_inventory(client_id);
 
         if (!mgr->mirrors().is_mirror_or_corpse(client_id))
         {
-            // Death beat the mirror's queued spawn: flip the queued entry so it
-            // comes up as a corpse, not a live NPC running in place.
             mgr->mirrors().queued_spawn_died(host_id);
             return true;
         }
 
-        // Move to the corpse set BEFORE calling Die so the engine death
-        // callback (xrr_on_entity_die peer path) doesn't route back through
-        // PEER_NPC_KILLED (which would notify the host that the peer
-        // killed an NPC the host already killed). The id stays registered, so
-        // corpse container sync still resolves it.
+        // Before Die, so the death callback does not report PEER_NPC_KILLED back
+        // for an NPC the host already killed.
         mgr->mirrors().move_to_dead(client_id);
 
         CObject* obj = Level().Objects.net_Find(client_id);
-        // m_bOnline discriminates, not net_Find: a CObject switched offline this
-        // frame still resolves until its GE_DESTROY drains, and Die() on that one
-        // skips the health-zero branch below — the mirror re-onlines ALIVE.
+        // m_bOnline, not net_Find: a CObject offlined this frame still resolves,
+        // and Die() on it skips the health-zero branch, re-onlining it alive.
         if (obj)
             if (const CALifeSimulator* ca = ai().get_alife())
                 if (auto* ao = smart_cast<CSE_ALifeObject*>(ca->objects().object(client_id, true)))
                     if (!ao->m_bOnline)
                         obj = nullptr;
 
-        // The host's killer, when the peer can resolve it. Everything downstream
-        // of the death callback reads this attribution — db.storage.death_by_id,
-        // corpse-claim bookkeeping, corpse-revenge danger — and a peer that
-        // guesses gets it uniformly wrong. Falls back to the victim itself:
-        // CEntityAlive::Die emits GE_ASSIGN_KILLER, which dereferences
-        // who->ID(), so this must never be null. A self-kill is the benign
-        // reading, but it is a guess, not the host's answer.
-        //
-        // A raw 0 is refused for the same reason PEER_NPC_KILLED refuses it
-        // below: 0 names THIS machine's actor, so a malformed or truncated
-        // payload (XrrReader returns 0 past the end) would otherwise credit this
-        // peer with the kill and move its own faction standing.
+        // Die() dereferences the killer, hence the victim fallback. A raw 0 is
+        // refused: it names this machine's actor, and a truncated payload reads 0.
         CObject* killer = nullptr;
         if (rd.good() && killer_id != u16(-1) && killer_id != 0)
         {
             if (killer_id == XRR_ITEM_DEST_SELF)
-                killer = Level().CurrentEntity();               // we did it
+                killer = Level().CurrentEntity();
             else if (killer_id == XRR_PARENT_HOST_ACTOR)
             {
-                // 0 means "not resolvable yet" — a peer is marked ready before
-                // it has drained the bulk that registers the host's avatar.
-                // Decoding it would name this peer's OWN actor, so leave the
-                // killer unknown instead (same refusal as the ITEM_MOVE parent
-                // decode).
+                // 0 = host avatar not registered yet; decoding it would name
+                // this peer's own actor.
                 const u16 host_avatar =
                     static_cast<u16>(xrr_proxy_host_avatar_host_id(mgr));
                 if (host_avatar)
@@ -260,35 +216,25 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
             else
                 killer = Level().Objects.net_Find(killer_id);
         }
-        // The victim above gets an m_bOnline discriminator; the killer gets at
-        // least the destroy check, so a resolved-but-dying object never reaches
-        // CAI_Stalker::Die's notify_on_wounded_or_killed or the Lua callback.
         if (killer && killer->getDestroy())
             killer = nullptr;
 
         CEntityAlive* ea = smart_cast<CEntityAlive*>(obj);
         if (ea && ea->g_Alive())
         {
-            // The other effects that matter here are character_physics::in_Die()'s
-            // ragdoll trigger and the stalker/monster Die overrides.
             ea->Die(killer ? killer : ea);
         }
         else if (CEntity* ent = smart_cast<CEntity*>(obj))
         {
-            // Crow path: CAI_Crow inherits CEntity, not CEntityAlive.
-            // CEntity::Die + CAI_Crow::Die handle ragdoll via CreateSkeleton.
+            // CAI_Crow inherits CEntity, not CEntityAlive.
             if (ent->g_Alive())
                 ent->Die(killer ? killer : ent);
         }
         else if (!obj)
         {
-            // No live CObject — the mirror is mid-spawn (setup pending) or offline
-            // by this peer's own distance. Flip any queued setup to a corpse, and
-            // zero the CSE health so the mirror onlines DEAD when the peer next
-            // nears it. An offline CSE also moves to where the NPC fell: it sits
-            // wherever it last went offline here, and the corpse must online at
-            // the host's spot. A mid-spawn one is left alone — teleport_object
-            // would offline an entity whose CObject is still in the net queue.
+            // Zero health so the mirror onlines dead; an offline one also moves to
+            // where it fell. Not a mid-spawn one: teleport_object would offline an
+            // entity whose CObject is still in the net queue.
             mgr->mirrors().mark_pending_setup_dead(client_id);
             if (const CALifeSimulator* ca = ai().get_alife())
             {
@@ -312,17 +258,14 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         if (auto* mgr = XrrNetManager::get())
         {
             xr_string sec_str(sec.ptr, sec.len);
-            // Route through apply_weapon_change so a change that outruns the mirror
-            // spawn (not registered yet / CObject offline) is deferred and replayed
-            // rather than dropped.
             mgr->mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
         }
         return true;
     }
     case XrrMsgType::GRENADE_THROW:
     {
-        u16        thrower_id      = rd.r_u16();   // host id of the throwing mirror
-        u32        host_grenade_id = rd.r_u32();   // grenade entity id (item-map, unchanged)
+        u16        thrower_id      = rd.r_u16();
+        u32        host_grenade_id = rd.r_u32();
         XrrStrView section         = rd.r_str();
         const Fvector origin   = rd.r_vec3();
         const Fvector velocity = rd.r_vec3();
@@ -340,7 +283,6 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         char sec_buf[128];
         xrr_copy_strview(sec_buf, section);
 
-        // Use origin + velocity sent by host — no need to recompute on peer.
         PendingPeerGrenade e;
         e.section         = sec_buf;
         e.pos             = origin;
@@ -348,7 +290,7 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         e.lvid            = st->ai_location().level_vertex_id();
         e.gvid            = st->ai_location().game_vertex_id();
         e.entity_id       = 0;
-        e.initiator_id    = st->ID();   // mirror stalker — xrr_is_mirror_npc gate in CExplosive::Explode
+        e.initiator_id    = st->ID();
         e.host_grenade_id = host_grenade_id;
         e.deadline_ms     = 0;
         mgr->mirrors().enqueue_grenade(std::move(e));
@@ -359,20 +301,17 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         u64 sender_netid = rd.r_u64();
         u16 npc_id       = rd.r_u16();
 
-        // id 0 is the HOST's own actor — never a peer-killable NPC. Nothing
-        // legitimate sends it (a peer's mirrors are all host-minted, non-zero);
-        // refusing it keeps a malformed packet from killing the host.
+        // id 0 is the host's own actor, never peer-killable.
         if (!g_pGameLevel || npc_id == 0) return true;
 
         CObject* obj = Level().Objects.net_Find(npc_id);
         CEntityAlive* ea = smart_cast<CEntityAlive*>(obj);
         if (!ea || !ea->g_Alive()) return true;
 
-        // Respect host-side invulnerability — quest NPCs, scripted-immune targets.
         if (CCustomMonster* npc = smart_cast<CCustomMonster*>(obj))
             if (npc->invulnerable()) return true;
 
-        // Resolve the peer's proxy as killer for faction goodwill cascade.
+        // The peer's proxy as killer, for the faction goodwill cascade.
         CObject* killer_obj = nullptr;
         if (auto* mgr = XrrNetManager::get())
         {
@@ -432,10 +371,8 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd)
         for (u16 i = 0; i < count; ++i)
         {
             XrrArtifactPathWire e;
-            if (!e.read(rd)) break;   // truncated packet — don't replay zeroed entries
+            if (!e.read(rd)) break;   // truncated packet
 
-            // continue, not break: unmatched entries must still be consumed to
-            // keep the rest of the bulk read aligned.
             if (e.host_id > 0xFFFF) continue;
             const u16 local_id = static_cast<u16>(e.host_id);
             if (!g_pGameLevel || !Level().Objects.net_Find(local_id)) continue;

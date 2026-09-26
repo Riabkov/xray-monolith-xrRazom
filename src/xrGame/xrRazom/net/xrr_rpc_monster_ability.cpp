@@ -7,8 +7,8 @@
 #include "../core/xrr_buf.h"
 #include "Level.h"
 #include "Actor.h"
-#include "Actor_Flags.h"   // GodMode() (ME_CONTROL_POWER_HIT)
-#include "Inventory.h"     // CInventory::Action (ME_CONTROL_POWER_HIT disarm)
+#include "Actor_Flags.h"
+#include "Inventory.h"
 #include "ActorCondition.h"
 #include "CharacterPhysicsSupport.h"
 #include "PHMovementControl.h"
@@ -16,7 +16,7 @@
 #include "../xrEngine/CameraBase.h"
 #include "CameraEffector.h"
 #include "ActorEffector.h"
-#include "ai/monsters/controller/controller.h"          // ME_CONTROL_HIT: effector params + head sound
+#include "ai/monsters/controller/controller.h"
 #include "ai/monsters/controller/controller_psy_hit_effector.h"
 #include "ai/monsters/burer/burer.h"
 #include "ai/monsters/bloodsucker/bloodsucker.h"
@@ -27,20 +27,11 @@
 #include "ai/monsters/ai_monster_effector.h"
 #include "ParticlesPlayer.h"
 #include "ParticlesObject.h"
-#include "../Include/xrRender/Kinematics.h"   // ME_STOMP_HIT: the hit's root bone
+#include "../Include/xrRender/Kinematics.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "xr_level_controller.h"
 
-// ── Host-side: send ability effect to a specific peer ───────────────────────
-
-// One ability effect. effect_type is the sub-action, and the two senders speak
-// the same record — the per-peer route and the broadcast differ only in where
-// it goes.
-//
-// param1 and dir are a payload of four floats whose meaning is the sub-action's:
-// an impulse and a direction for the gravi hit, a target position in dir for the
-// psy pull and the gravi wave, and — for the poltergeist flame and the blood
-// burst — a position spanning param1 and dir's first two components. The names
+// param1 and dir are four floats whose meaning is the sub-action's; the names
 // are the common case, not a contract.
 struct XrrMonsterAbilityWire
 {
@@ -111,12 +102,9 @@ void xrr_broadcast_monster_ability_effect(u32 source_host_id,
     mgr->send_rpc_all(XrrMsgType::MONSTER_ABILITY_EFFECT, w.buf);
 }
 
-// An avatar is kept out of the stomp's object blast the way the actor is, so the
-// only stomp its owner takes is this one: the player path, run on the peer. The
-// range and the hit value are vanilla's own for the player — the blast's 15 m
-// list would drop a peer the stomp was aimed at from 15 to 20 m — and the
-// target is sent regardless of range, as vanilla stomps its target regardless:
-// past dist_max the value clamps to zero but the slowdown still lands.
+// Avatars are kept out of the stomp's object blast, so this is their only stomp.
+// The target is sent regardless of range, as vanilla does: past dist_max the
+// value clamps to zero but the slowdown still lands.
 void xrr_on_pseudogiant_stomp(u16 gigant_id, const Fvector& pos,
                               float kick_damage, float dist_max, u16 target_id)
 {
@@ -137,21 +125,14 @@ void xrr_on_pseudogiant_stomp(u16 gigant_id, const Fvector& pos,
     }
 }
 
-// Host → specific peer: poltergeist per-peer detection factor.  Thin wrapper over
-// the proxy-routed sender; carries the 0..1 factor in param1.  Called from
-// CPoltergeist::update_detection on the host.
 void xrr_send_polter_detection(u16 source_host_id, u16 proxy_host_id, float factor)
 {
     xrr_send_monster_ability_effect(u32(proxy_host_id), u32(source_host_id),
                                     ME_POLTER_DETECT, factor, 0.f, 0.f, 0.f);
 }
 
-// ── Peer-side state ─────────────────────────────────────────────────────────
-
 static bool s_psy_hit_active  = false;
 static bool s_vampire_active  = false;
-
-// ── Gravi wave projectile simulation ────────────────────────────────────────
 
 struct GraviWaveState
 {
@@ -168,9 +149,8 @@ struct GraviWaveState
 
 static xr_vector<GraviWaveState> s_active_waves;
 
-// Start replaying a burer's gravi wave from the mirror toward `to`, vanilla's
-// target_pos (already lifted 0.5 m). The wave itself is host-simulated; this
-// is the trail of particles it leaves, drawn at the host's speed and step.
+// `to` is vanilla's target_pos, already lifted 0.5 m. The wave itself is
+// host-simulated; this draws only its particle trail.
 static void launch_gravi_wave(CBurer& burer, const Fvector& to)
 {
     if (!burer.particle_gravi_wave) return;
@@ -195,8 +175,6 @@ static void launch_gravi_wave(CBurer& burer, const Fvector& to)
     ws.last_time          = Device.dwTimeGlobal;
     s_active_waves.push_back(ws);
 }
-
-// ── Timed looped-particle cleanup ──────────────────────────────────────────
 
 struct TimedParticle
 {
@@ -269,8 +247,6 @@ static void cleanup_vampire()
     Actor()->u_EventSend(P);
 }
 
-// ── Peer-side: receive and apply ────────────────────────────────────────────
-
 void xrr_apply_monster_ability_effect(XrrReader& rd)
 {
     if (!Actor() || !Actor()->g_Alive()) return;
@@ -282,8 +258,7 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
     {
     case ME_GRAVI_WAVE:
     {
-        // Broadcast at launch: the trail every player sees, whoever the wave
-        // is aimed at. The hit, if any, arrives separately below.
+        // Broadcast at launch; the hit, if any, arrives as ME_GRAVI_HIT.
         XrrNetManager* mgr = XrrNetManager::get();
         CObject* src = mgr ? mgr->mirrors().resolve_obj(fx.source) : nullptr;
         if (CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr)
@@ -293,7 +268,6 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
 
     case ME_GRAVI_HIT:
     {
-        // The wave reached OUR avatar on the host: the impulse it applied there.
         if (auto* phys = Actor()->character_physics_support())
             if (auto* mc = phys->movement())
                 mc->ApplyImpulse(fx.dir, Actor()->GetMass() * fx.param1);
@@ -304,14 +278,13 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
     {
         s_psy_hit_active = true;
 
-        // Block weapons
         NET_Packet P;
         Actor()->u_EventGen(P, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
         P.w_u16(INV_STATE_BLOCK_ALL);
         P.w_u8(u8(true));
         Actor()->u_EventSend(P);
 
-        // Camera effector: pull toward controller position (sent via dir)
+        // dir carries the controller position.
         Fvector src_pos  = Actor()->cam_Active()->vPosition;
         Fvector tgt_pos  = fx.dir;
 
@@ -336,7 +309,6 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
                 eCEControllerPsyHit, src_pos, eff_tgt, duration,
                 base_fov, dest_fov));
 
-        // Physics impulse
         Fvector impulse_dir;
         impulse_dir.sub(src_pos, tgt_pos);
         impulse_dir.normalize();
@@ -433,9 +405,7 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
 
     case ME_CONTROL_HIT:
     {
-        // Controller melee psy-shock landed on OUR avatar: replay control_hit()'s
-        // local-actor FX block (camera shake + PP effector + in-head sound) on
-        // this peer's screen, reading the params off the local controller mirror.
+        // control_hit()'s local-actor FX, with params read off the local mirror.
         XrrNetManager* mgr = XrrNetManager::get();
         if (!mgr) break;
 
@@ -459,9 +429,7 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
 
     case ME_CONTROL_POWER_HIT:
     {
-        // Controller melee stamina drain + disarm (HitEntity's local-actor block)
-        // applied to OUR actor: power/inventory are local state, the host relays
-        // param1 = the controller's m_stamina_hit and we replay the vanilla block.
+        // param1 = the controller's m_stamina_hit.
         if (GodMode()) break;
         const float stamina_hit = fx.param1;
         Actor()->conditions().PowerHit(stamina_hit, false);
@@ -475,13 +443,8 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
 
     case ME_STOMP_HIT:
     {
-        // A pseudogiant stomp caught OUR avatar: the host keeps avatars out of
-        // the stomp's object blast, so this is the whole stomp as far as this
-        // player is concerned, damage included. It is vanilla's own player
-        // block, run on the local mirror — effector, slowdown and sound are the
-        // monster's config, so a mod that retunes the pseudogiant reaches this
-        // screen too — and its jump test runs here, where the jump actually
-        // happens, not on the host, which learns of it a trip late.
+        // The whole stomp, damage included, run as vanilla's player block on the
+        // local mirror so the jump test runs where the jump happens.
         CActor* actor = Actor();
         float hv = fx.param1;
         clamp(hv, 0.f, 1.f);
@@ -490,9 +453,7 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
         CObject* src = mgr ? mgr->mirrors().resolve_obj(fx.source) : nullptr;
         if (CPseudoGigant* gigant = src ? smart_cast<CPseudoGigant*>(src) : nullptr)
         {
-            // The impact sound belongs to the stomp, not the victim: vanilla
-            // plays it ahead of the jump test, so a player in the air still
-            // hears it.
+            // Ahead of the jump test, as vanilla: a player in the air still hears it.
             Fvector snd_pos = gigant->Position();
             snd_pos.y += 0.1f;
             gigant->xrr_threaten_hit_sound().play_at_pos(gigant, snd_pos);
@@ -500,10 +461,7 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
             break;
         }
 
-        // No mirror to run the block on — the gigant is still in the spawn
-        // drain, or offline here. The host applied nothing, so the damage has
-        // to land regardless: the bare hit, no effectors, with the actor as its
-        // own attacker the way the relayed NPC hit falls back.
+        // No mirror here, but the host applied nothing: land the bare hit.
         if ((actor->MovingState() & ACTOR_DEFS::mcJump) != 0) break;
         Fvector dir;      dir.set(0.f, 1.f, 0.f);
         Fvector bone_pos; bone_pos.set(0.f, 0.f, 0.f);
@@ -575,12 +533,8 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
     case ME_POLTER_DEATH:
     {
         LPCSTR death_particle = nullptr;
-        // pos is the host's authoritative death location (m_current_position +
-        // target_height, packed by CPolterSpecialAbility::on_die). Use it as-is — the
-        // mirror is only consulted for the particle SECTION, never the position. An
-        // invisible poltergeist tracks m_current_position separately from its streamed
-        // Position(), so deriving the spot from src->Position() put the blood burst
-        // somewhere other than where the peer actually killed it.
+        // The host's spot, never the mirror's: an invisible poltergeist's
+        // m_current_position differs from its streamed Position().
         Fvector pos = { fx.param1, fx.dir.x, fx.dir.y };
         XrrNetManager* mgr = XrrNetManager::get();
         if (mgr)
@@ -611,11 +565,7 @@ void xrr_apply_monster_ability_effect(XrrReader& rd)
 
     case ME_POLTER_DETECT:
     {
-        // Host-authoritative per-peer detection factor for this poltergeist.  Store it
-        // on the mirror; its update_detection (mirror branch) applies the screen tint +
-        // radar visibility to THIS peer's local actor using the same vanilla machinery
-        // the host uses for itself.  Single source of truth — the mirror never
-        // self-accumulates detection (it's AI-gated, so it would otherwise be wrong).
+        // The mirror never self-accumulates detection: it is AI-gated.
         XrrNetManager* mgr = XrrNetManager::get();
         if (mgr)
         {
@@ -686,15 +636,11 @@ void xrr_cleanup_monster_ability_effects()
     cleanup_psy_hit();
     cleanup_vampire();
     s_active_waves.clear();
-    // Drop, never Destroy: this runs at level teardown, where remove_objects()
-    // has already run destroy_particles() over every CPS_Instance we created
-    // (Create's remove_on_game_load defaults to true). The pointers here are
-    // dead by now — freeing them again is the bug this cleanup exists to fix.
+    // Drop, never Destroy: at level teardown remove_objects() has already
+    // destroyed every particle we created (remove_on_game_load).
     s_timed_particles.clear();
     xrr_tele_cleanup_peer_effects();
 }
-
-// ── Bridge functions for bloodsucker vampire (called from template code) ────
 
 void xrr_on_vampire_start(u16 target_id, u16 source_id)
 {

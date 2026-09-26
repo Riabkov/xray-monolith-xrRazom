@@ -10,13 +10,11 @@
 #include "../sync/xrr_squad_sync.h"
 #include "../player/xrr_player_manager.h"
 #include "../sync/xrr_pstor_serialize.h"
-#include "../sync/xrr_pstor_types.h"    // PSTOR_NIL — the task-pstor rider's empty case
+#include "../sync/xrr_pstor_types.h"
 #include "../sync/xrr_peer_pstor.h"
-#include "../sync/xrr_join_sync.h"       // task locality / marker anchor / shadow meta
+#include "../sync/xrr_join_sync.h"
 #include "ai_space.h"
 #include "script_engine.h"
-
-// ── PDA / task message handlers ──────────────────────────────────────────────
 
 void xrr_lua_push_section_placement(lua_State* L, const XrrSectionPlacement& m)
 {
@@ -28,23 +26,19 @@ void xrr_lua_push_section_placement(lua_State* L, const XrrSectionPlacement& m)
     lua_pushnumber(L, m.gvid);
 }
 
-// Installs the host's actor-pstor entry for this task (see write_task_pstor_var
-// below). Must land before OnPlayerTask runs give_task, so the task's
-// name/description functors have their generated parameters on first render.
+// Must land before OnPlayerTask runs give_task, so the task's title/descr
+// functors have their generated parameters on first render.
 static void apply_task_pstor_var(lua_State* L, const XrrStrView& task_id, XrrReader& rd)
 {
-    // Merge-aware apply (§6): the rider re-sends on every stage update, and a
-    // whole-value replace was silently clobbering the peer's own mid-quest
-    // fields under pstor[task_id]. Host fields win, own fields survive.
+    // A merge: the rider re-sends on every stage update, and the peer's own
+    // fields under pstor[task_id] must survive it.
     if (xrr_pstor_apply_host_value(L, task_id.ptr, task_id.len, rd))
         Msg("[xrRazom][quest] TaskUpdate: applied pstor var for %.*s",
             int(task_id.len), task_id.ptr);
 }
 
-// Dynamic tasks keep generated params (radio freq, target map, item sections) in
-// the actor pstor under task_id, written by the task's on_init effect. Peer's
-// give_task never runs that effect, so title/descr functors find no var and
-// render EMPTY — ship the host's pstor entry with the task (same data as JOIN_ACTOR_PSTOR).
+// Dynamic tasks keep generated params in the actor pstor under task_id, written
+// by the task's on_init effect, which the peer's give_task never runs.
 static void write_task_pstor_var(XrrWriter& w, pcstr task_id)
 {
     lua_State* L = task_id ? ai().script_engine().lua() : nullptr;
@@ -61,13 +55,8 @@ static void write_task_pstor_var(XrrWriter& w, pcstr task_id)
 void xrr_pda_send_task_update(XrrNetManager* mgr, pcstr task, u32 giver_id, u16 stage,
                               u32 target_id, pcstr title, pcstr descr)
 {
-    // A personal task never goes on the wire, in either direction — guarded here
-    // rather than at the callers so the give, the check_task rebroadcast and the
-    // target-drift rebroadcast are all covered at once.
     if (XrrJoinSync::xrr_task_is_local(task)) return;
 
-    // Squad targets resolve to a mirrorable member (see resolve_task_marker_anchor);
-    // a plain NPC / item target passes through unchanged.
     const u32 anchor = XrrJoinSync::resolve_task_marker_anchor(target_id);
     XrrWriter w;
     w.w_u64(mgr->get_my_snetid());
@@ -75,12 +64,10 @@ void xrr_pda_send_task_update(XrrNetManager* mgr, pcstr task, u32 giver_id, u16 
     w.w_u32(giver_id);
     w.w_u16(stage);
     w.w_u8(0);  // state=0 means "in progress / newly acquired"
-    w.w_u32(anchor);  // peer-mirrorable anchor for host's current_target; 0 = no target
+    w.w_u32(anchor);  // 0 = no target
     XrrJoinSync::task_shadow_of(anchor).write(w);
-    // The host's already-resolved text: without it, the peer re-runs title/descr
-    // functors against its own machine-local state, which reads wrong or nil for
-    // functors that depend on the giving machine (CGameTask::SetTitle_script gets
-    // a NULL pcstr). "" means the host had none either; the peer's wrap floors it.
+    // The host's resolved text: the peer's own functors would read its
+    // machine-local state, wrong or nil. "" = the host had none either.
     w.w_str(title ? title : "");
     w.w_str(descr ? descr : "");
     write_task_pstor_var(w, task);
@@ -95,14 +82,14 @@ static void handle_task_update(lua_State* L, XrrReader& rd)
     u16        stage       = rd.r_u16();
     u8         state       = rd.r_u8();
     u32        target_id   = rd.r_u32();  // host's current_target; 0 = no target
-    XrrSectionPlacement shadow;   // see the sender above
+    XrrSectionPlacement shadow;
     shadow.read(rd);
     XrrStrView title       = rd.r_str();   // host's resolved text; "" = host had none
     XrrStrView descr       = rd.r_str();
 
     apply_task_pstor_var(L, task_id, rd);
 
-    xrr_lua_push_u64_str(L, netid);   // steam64 → string (precision)
+    xrr_lua_push_u64_str(L, netid);
     lua_pushlstring(L, task_id.ptr, task_id.len);
     lua_pushnumber(L, giver_id);
     lua_pushnumber(L, target_id);
@@ -114,13 +101,6 @@ static void handle_task_update(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnPlayerTask", 14);
 }
 
-// Assault-task "Unknown enemy" red spot (TASK_ENEMY_SPOT). show==0 carries only
-// the task id; show==1 adds anchor + shadow meta (same shape as TASK_UPDATE's
-// target tail). Lua OnTaskEnemySpot stores the meta; a peer-side render loop
-// resolves the anchor and maintains the level map spot with a keepalive TTL.
-// Assault-task "Unknown enemy" red spot (see TASK_ENEMY_SPOT in xrr_net_rpc.h).
-// squad_srv_id is the enemy squad's srv id; resolved to a mirrorable member
-// (commander) exactly like task targets so the peer anchor chain applies.
 void xrr_pda_send_task_enemy_spot(XrrNetManager* mgr, pcstr task_id, bool show,
                                   u32 squad_srv_id)
 {
@@ -176,7 +156,7 @@ static void handle_forced_task(lua_State* L, XrrReader& rd)
     XrrStrView task_id = rd.r_str();
     u8         state   = rd.r_u8();
 
-    xrr_lua_push_u64_str(L, netid);   // steam64 → string (precision)
+    xrr_lua_push_u64_str(L, netid);
     lua_pushlstring(L, task_id.ptr, task_id.len);
     lua_pushnumber(L, state);
     xrr_lua_call_safe(L, "OnForcedTaskState", 3);
@@ -189,34 +169,27 @@ static void handle_task_sync_with(lua_State* L, XrrReader& rd)
     u32        giver_id = rd.r_u32();
     u16        stage    = rd.r_u16();
 
-    xrr_lua_push_u64_str(L, netid);   // steam64 → string (precision)
+    xrr_lua_push_u64_str(L, netid);
     lua_pushlstring(L, task_id.ptr, task_id.len);
     lua_pushnumber(L, giver_id);
     lua_pushnumber(L, stage);
     xrr_lua_call_safe(L, "OnTaskSyncWith", 4);
 }
 
-// MAP_SPOT_DELTA action codes — kept in sync with xrr_pda_sync.script.
+// Must match the writer's ACT_* values in XrrPdaSync.
 enum MapSpotDeltaAction : u8
 {
     MAP_SPOT_ROLE_ADD        = 0x01,
     MAP_SPOT_ROLE_REMOVE     = 0x02,
-    // 0x03 / 0x04 RETIRED — were MAP_SPOT_FACTION_ADD / _REMOVE. Squad marks
-    // moved to the host-authoritative SQUAD_REGISTRY channel. Codes left
-    // reserved so the remaining sterrain/stash values don't shift; no handler.
+    // Retired and reserved, no handler.
     MAP_SPOT_FACTION_ADD     = 0x03,
     MAP_SPOT_FACTION_REMOVE  = 0x04,
-    // Smart-terrain warfare circles. Peer applies with the host's server id
-    // directly — assumes alife slots are deterministic for static level
-    // entities (smart terrains spawned from level config). See
-    // docs/impl_smart_terrain_sync.md for the full-mirror alternative.
+    // Applied with the host's server id directly: assumes level-config smart
+    // terrains get the same alife slots on both machines.
     MAP_SPOT_STERRAIN_ADD    = 0x05,
     MAP_SPOT_STERRAIN_REMOVE = 0x06,
-    // Stash / treasure spots. Anchor is a dynamic alife item (online when
-    // actor near, offline cross-level). Peer resolves via mirror →
-    // direct → shadow chain so the marker works even on a level the host
-    // isn't on. ADD carries section + position so peer can shadow-spawn an
-    // offline placeholder if needed.
+    // ADD carries section + position so the peer can shadow-spawn an offline
+    // placeholder for the stash item.
     MAP_SPOT_STASH_ADD       = 0x07,
     MAP_SPOT_STASH_REMOVE    = 0x08,
 };
@@ -310,9 +283,6 @@ static void handle_map_spot_delta(lua_State* L, XrrReader& rd)
     }
 }
 
-// Peer → host: forward deploy request. Host's Lua handler creates the alife
-// item at the requested coords + places the requested map spot, which goes
-// through the host wrapper and rebroadcasts STASH_ADD to all peers.
 static void handle_peer_stash_deploy(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
 {
     XrrSectionPlacement place;
@@ -331,7 +301,7 @@ static void handle_peer_stash_deploy(lua_State* L, XrrReader& rd, HSteamNetConne
     (void)sender;
 }
 
-// ── Quest sync handlers ─────────────────────────────────────────────────────
+// Quest sync
 
 void xrr_pda_send_quest_list_request(XrrNetManager* mgr, u32 npc_host_id)
 {
@@ -353,14 +323,12 @@ void xrr_pda_send_quest_list_response(XrrNetManager* mgr, HSteamNetConnection co
 void xrr_pda_send_quest_accept(XrrNetManager* mgr, pcstr task_id, u32 npc_host_id,
                                pcstr fetch_sec, u32 fetch_count)
 {
-    // Peer → host: a peer's own personal task is never asked for either. Pseudo-ids
-    // (__barrier_*, __companion_*) are never in the registry and pass through.
+    // Pseudo-ids (__barrier_*, __companion_*) are never in the registry and pass.
     if (XrrJoinSync::xrr_task_is_local(task_id)) return;
     XrrWriter w;
     w.w_str(task_id);
     w.w_u32(npc_host_id);
-    // Peer-chosen fetch item (lttz_ll_medical_supplies & any on_init=setup_fetch_task
-    // task): the host adopts it so the shared journal agrees. Empty for non-fetch tasks.
+    // The host adopts the peer-chosen fetch item so the shared journal agrees.
     w.w_str(fetch_sec ? fetch_sec : "");
     w.w_u32(fetch_count);
     mgr->send_to_host_reliable(XrrMsgType::QUEST_ACCEPT, w.buf);
@@ -411,7 +379,7 @@ static void handle_quest_accept(lua_State* L, XrrReader& rd, HSteamNetConnection
 {
     XrrStrView task_id     = rd.r_str();
     u32        npc_host_id  = rd.r_u32();
-    XrrStrView fetch_sec    = rd.r_str();   // peer-chosen fetch item, "" for non-fetch tasks
+    XrrStrView fetch_sec    = rd.r_str();   // "" for non-fetch tasks
     u32        fetch_count  = rd.r_u32();
     Msg("[xrRazom][Quest] QUEST_ACCEPT task=%.*s npc=%u fetch=%.*s x%u",
         (int)task_id.len, task_id.ptr, npc_host_id,
@@ -448,7 +416,7 @@ static void handle_quest_reward(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnQuestReward", 3);
 }
 
-// ── PDA statistics / rankings / NPC messages ────────────────────────────────
+// PDA statistics / rankings / NPC messages
 
 void xrr_pda_send_stat_increment(XrrNetManager* mgr, u64 target_netid, pcstr key,
                                  u8 count, s16 rank_delta, s16 rep_delta)
@@ -501,10 +469,6 @@ void xrr_pda_send_info(XrrNetManager* mgr, const char* blob, size_t blob_len)
     mgr->send_rpc_all(XrrMsgType::PDA_INFO, w.buf);
 }
 
-// peer → host: a looted NPC PDA revealed stash `box_id` (static all.spawn
-// invbox — identity id on both machines). Host assigns the authoritative
-// content and places its own map spot, which the stash channel then
-// broadcasts to every peer.
 void xrr_pda_send_stash_reveal(XrrNetManager* mgr, u32 box_id, pcstr spot_type, pcstr hint)
 {
     XrrWriter w;
@@ -514,7 +478,6 @@ void xrr_pda_send_stash_reveal(XrrNetManager* mgr, u32 box_id, pcstr spot_type, 
     mgr->send_to_host_reliable(XrrMsgType::PDA_STASH_REVEAL, w.buf);
 }
 
-// host → all peers: opaque RF-receiver frequency-table blob (see RF_BIND).
 void xrr_pda_send_rf_bind(XrrNetManager* mgr, const char* blob, size_t blob_len)
 {
     XrrWriter w;
@@ -550,9 +513,6 @@ static void handle_pda_info(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnPdaInfo", 1);
 }
 
-// peer → host: stash reveal from a looted NPC PDA. box_id is a static
-// all.spawn invbox id (identity on both machines); the handler validates it
-// against treasure_manager.caches before assigning content.
 static void handle_pda_stash_reveal(lua_State* L, XrrReader& rd)
 {
     u32        box_id    = rd.r_u32();
@@ -566,8 +526,6 @@ static void handle_pda_stash_reveal(lua_State* L, XrrReader& rd)
     xrr_lua_call_safe(L, "OnPdaStashReveal", 3);
 }
 
-// host → peer: RF-receiver frequency table. Opaque blob — xrr_patch_radio unpacks
-// it (host→local id resolution + table fill); C++ just hands the bytes to Lua.
 static void handle_rf_bind(lua_State* L, XrrReader& rd)
 {
     size_t blob_len = rd.end - rd.p;
@@ -576,8 +534,6 @@ static void handle_rf_bind(lua_State* L, XrrReader& rd)
     lua_pushlstring(L, blob, blob_len);
     xrr_lua_call_safe(L, "OnRfBind", 1);
 }
-
-// ── Dispatcher ───────────────────────────────────────────────────────────────
 
 bool xrr_dispatch_pda_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                           HSteamNetConnection sender)

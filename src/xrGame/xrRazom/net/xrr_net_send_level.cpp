@@ -1,17 +1,17 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
-#include "xrr_net_level_change.h"   // the two LOAD_LEVEL writers this TU defines
-#include "xrr_world_entry.h"        // host-auto re-arm on a fresh net_Spawn
+#include "xrr_net_level_change.h"
+#include "xrr_world_entry.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_engine_bridge.h"  // xrr_game_time_now_ms (the WORLD_CREATE clock stamp)
-#include "../core/xrr_id_space.h"  // peer_virgin_frontier_block (Wave 1 lease)
-#include "../sync/xrr_possession.h"   // xrr_serve_peer_gear_ids
-#include "../sync/xrr_world_seed.h"   // xrr_send_world_seed
-#include "../sync/xrr_destroyable_sync.h"  // xrr_build_static_live_bitset (LOAD_LEVEL block)
-#include "../sync/xrr_join_sync.h"    // xrr_send_actor_snapshot (rides behind LOAD_LEVEL)
-#include "../sync/xrr_peer_mdata.h"   // xrr_peer_mdata_assemble (the m_data block)
-#include "../player/xrr_player_manager.h"  // peers() lookup + the owed-snapshot mark
+#include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_id_space.h"
+#include "../sync/xrr_possession.h"
+#include "../sync/xrr_world_seed.h"
+#include "../sync/xrr_destroyable_sync.h"
+#include "../sync/xrr_join_sync.h"
+#include "../sync/xrr_peer_mdata.h"
+#include "../player/xrr_player_manager.h"
 #include "Actor.h"
 #include "Inventory.h"
 #include "inventory_item.h"
@@ -25,24 +25,6 @@
 #include "script_engine.h"
 #include <steam/isteamnetworkingsockets.h>
 
-// ── Level transition RPCs ─────────────────────────────────────────────────────
-// Host → peer: tell client which level to load and spawn position.
-// These are sent during the join handshake (Phase 4).
-
-// Wave 2 Stage 1 (§4.4 direction flip): the gear bundle still rides LOAD_LEVEL,
-// but its per-item key is now a HOST-minted shared id instead of the peer's old
-// (meaningless to the host) local object id.
-//
-// Minting here — before the peer's avatar exists — is deliberate. LOAD_LEVEL is
-// the last message that reaches the peer BEFORE its world is built, and the peer
-// needs the ids that early: it injects the bundle as offline CSE children of its
-// actor inside net_start2, so the actor comes online already carrying its gear
-// through the engine's own add_online_impl path (vanilla NPC-loadout mechanism)
-// instead of spawning items into a live actor after first update. The ids are
-// therefore bare generator reservations for the duration of the peer's level
-// load; handle_client_ready materializes the host-side avatar copies at exactly
-// those ids once the avatar spawns, and drop_gear_reservations frees them if the
-// peer never arrives.
 void xrr_level_send_load_level(XrrNetManager* mgr, u64 peer_netid, pcstr level_name,
                                u32 lvid, u32 gvid,
                                float x, float y, float z, pcstr faction,
@@ -51,10 +33,8 @@ void xrr_level_send_load_level(XrrNetManager* mgr, u64 peer_netid, pcstr level_n
                                u8 kind,
                                float health)
 {
-    // LOAD_LEVEL is the destination alone: level, vertices, position, kind. A
-    // DETACH is this message and nothing more — everything else, the clock
-    // included, is minted against the loaded world and follows as
-    // WORLD_CREATE from the alife-load seam, with the actor-state group behind it.
+    // A DETACH is this message alone: everything else is minted against the
+    // loaded world and follows as WORLD_CREATE from the alife-load seam.
     {
         XrrWriter dest;
         dest.w_str(level_name);
@@ -78,11 +58,8 @@ void xrr_level_send_load_level(XrrNetManager* mgr, u64 peer_netid, pcstr level_n
 void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level_name,
                                  pcstr faction, bool with_seed, PeerPlayerData* pd, float health)
 {
-    // World seed: buffered ahead of WORLD_CREATE on the same reliable stream so
-    // the peer's world-create seam has the full set when it builds. The caller
-    // decides: only a peer building a fresh world needs it — a cross-level
-    // transition's autosave already persists every entry
-    // (docs/plans/xrr_seed_transition_skip.md).
+    // Ahead of WORLD_CREATE on the same reliable stream. A transition skips it:
+    // the peer's autosave already persists every entry.
     if (with_seed)
         for (const auto& p : mgr->get_player_manager()->peers())
             if (p.netid == peer_netid)
@@ -91,32 +68,15 @@ void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
                 break;
             }
 
-    // WORLD_CREATE: what CLevel::xrr_net_start_world consumes, in the order the
-    // peer's stashes read it. The boot hold waits for this one.
     XrrWriter w;
     w.w_str(faction ? faction : "");
 
-    // Actor health for the join. The host owns it: callers source it from
-    // PeerPlayerData::health, fed by PLAYER_STATE's AI_HEALTH at ~17 Hz and
-    // persisted in the sidecar, so it is both current and save-durable. The peer
-    // seeds it onto its actor's CSE at world-create and the engine applies it in
-    // CEntity::net_Spawn, AFTER CEntityAlive::net_Spawn's conditions().reinit()
-    // — the same order vanilla uses, which is why nothing needs a deferred
-    // re-apply.
-    //
-    // NOT floored. Zero is meaningful: it is the mark handle_player_died writes,
-    // and CEntity::net_Spawn bringing the actor up dead on it is the point — a
-    // peer that died does not resurrect by rejoining. Every other value is the
-    // peer's real health and travels verbatim.
+    // Not floored: zero is the death mark, so a dead peer does not resurrect by
+    // rejoining.
     w.w_f32(health);
 
-    // The host's game clock, applied by the peer at world-create ahead of its
-    // gear (issue #56: the Phase B TIME_SYNC lands after the first update, too
-    // late for a script stamping a game-time baseline as the world comes up).
-    // Here and not on LOAD_LEVEL: a save load's DETACH is sent from the world
-    // the host is discarding, whose clock can be hours past the loaded save's,
-    // and the forward-only sync could never bring the peer back. Zero when no
-    // alife is up — the peer then waits for Phase B.
+    // Not on LOAD_LEVEL: a DETACH is sent from the discarded world, whose clock
+    // can be past the loaded save's, and the clock sync is forward-only.
     {
         const CALifeSimulator* alife = ai().get_alife();
         w.w_u64(xrr_game_time_now_ms());
@@ -129,14 +89,9 @@ void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
     if (pd && !pd->inventory.empty())
         inv_count = xrr_serve_peer_gear_ids(peer_netid, *pd);
 
-    // The peer's ID lease (proto 63). Written ahead of the bundle and always
-    // present — count 0 when there is none — so the bundle-presence test on the
-    // reading side stays "are there bytes left".
-    //
-    // Must ship from here, not handle_client_ready: net_start2's world step is
-    // where the peer reserves both the lease and the gear-mint block, and a
-    // lease that hasn't arrived yet lets the peer's generator resume at its
-    // bootstrap tail and squat ids the host just handed out.
+    // Must ship before the peer's net_start2 reserves it, or the peer's generator
+    // squats ids the host just handed out. Always present (count 0 when none),
+    // like the blocks below: the reader's gear-bundle test is "bytes left".
     xr_vector<u16> lease_ids;
     xrr::idspace::host_mint_lease_inline(peer_netid, xrr_peer_frontier_block(peer_netid),
                                          xrr::idspace::LEASE_INITIAL, lease_ids);
@@ -144,14 +99,8 @@ void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
     for (u16 id : lease_ids)
         w.w_u16(id);
 
-    // Static live set: the dead-statics bitset, so the peer sweeps its ghost
-    // statics at world-create — before anything goes online and can leave a
-    // doomed CObject for the join adopts to collide with. Always present
-    // (bit_count 0 when skipped), keeping the bundle test "are there bytes left".
-    // Not on the DETACH — unlike the lease's generator reason, this one is world
-    // identity: the bitset describes the world the host is DISCARDING, and a
-    // sweep only releases, never resurrects. The SAVE_LOAD that follows carries
-    // the loaded world's own set.
+    // The peer sweeps its dead statics at world-create, before anything goes
+    // online for the join adopts to collide with.
     {
         xr_vector<u8> live_bits;
         u32 live_count = 0;
@@ -160,12 +109,7 @@ void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
         w.buf.insert(w.buf.end(), live_bits.begin(), live_bits.end());
     }
 
-    // The peer's m_data blob, ahead of the gear and always present — len 0 for
-    // a first session or a transition (no pd: the peer's own autosave carries
-    // its m_data across). Its delivery is what arms the peer's harvest, so a
-    // peer with nothing to wear still needs it. The store time follows the
-    // block rather than riding inside it as a key: the blob is the peer's own
-    // m_data, and nothing host-authored belongs among its keys.
+    // Sent even when empty: its delivery arms the peer's harvest.
     {
         XrrWriter body;
         if (pd) xrr_peer_mdata_assemble(*pd, body);
@@ -180,8 +124,6 @@ void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
         w.w_u16(static_cast<u16>(pd->inventory.size()));
         for (const auto& kv : pd->inventory)
         {
-            // Shared id (§2): peer_item_id is u32 on the wire — the field, the
-            // PeerDb map key and the sidecar all stay u32; only the meaning changed.
             kv.second.write_entry(w);
         }
 
@@ -196,11 +138,7 @@ void xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
 
     mgr->send_rpc_to(peer_netid, XrrMsgType::WORLD_CREATE, w.buf);
 
-    // The actor-scoped snapshot group rides straight behind WORLD_CREATE on the
-    // same reliable stream, so every kind of world entry has it in hand before
-    // the peer boots — the collectors read the alife registries, the loaded
-    // m_data and PeerDb, none of them the host's actor, so the alife-load seam
-    // of a save load can send it as well as a live world can.
+    // Same reliable stream, so the peer has the snapshot before it boots.
     for (const auto& p : mgr->get_player_manager()->peers())
         if (p.netid == peer_netid)
         {
@@ -242,7 +180,6 @@ void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
 {
     if (!m_link.is_peer_connected()) return;
 
-    // Get current weapon info for initial sync
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     xr_string weapon_section;
     u8 active_slot = 0;
@@ -268,9 +205,7 @@ void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
     w.w_u8(active_slot);
     w.w_s32(inv_owner ? inv_owner->Reputation() : 0);
     w.w_s32(inv_owner ? inv_owner->Rank()       : 0);
-    // Shared ID space (Wave 1): virgin frontier — the block above which this
-    // peer's generator has never allocated. Host mints the ID lease above it.
-    // Known here because CLIENT_READY always follows the world bootstrap.
+    // Valid here: CLIENT_READY always follows the world bootstrap.
     w.w_u16(static_cast<u16>(xrr::idspace::peer_virgin_frontier_block()));
     send_to_host_reliable(XrrMsgType::CLIENT_READY, w.buf);
     Msg("[xrRazom] ClientReady sent: visual=%s faction=%s pos=(%.1f,%.1f,%.1f) lvid=%u gvid=%u weapon=%s slot=%u",
@@ -279,24 +214,14 @@ void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
 
 void XrrNetManager::on_local_actor_net_spawned()
 {
-    // Re-arm the host auto-start decision window for this fresh world-entry. Fires
-    // for every local-player net_Spawn (new game, save load, level transition) —
-    // the legitimate points at which auto-host should be re-evaluated — but NOT on
-    // a mid-game disconnect (end_session leaves the existing actor in place, no
-    // net_Spawn), so a peer that just left a session no longer re-hosts on 27015 and
-    // blocks its own reconnect. Runs before the not-connected early return below so
-    // it also re-arms a fresh solo/host actor.
     xrr_world_entry().rearm_host_auto();
 
-    if (!m_link.is_peer_connected())  return;  // solo or host — nothing to send
+    if (!m_link.is_peer_connected())  return;
 
     if (m_pending_join.has())
     {
-        // Normally the pending target's own net_Spawn is the one that reports.
-        // The exception: we spawned in fake_start with the target still armed,
-        // which means xrr_override_actor_level never applied it (design doc
-        // §1.3). Staying silent here is what strands the peer forever — report
-        // instead and let the host's CLIENT_READY level check redirect us.
+        // On fake_start with the target still armed, the level override never
+        // applied: report anyway so the host's CLIENT_READY check redirects us.
         const bool stranded_in_fake_start =
             g_pGameLevel
             && 0 == xr_strcmp("fake_start", Level().name().c_str())
