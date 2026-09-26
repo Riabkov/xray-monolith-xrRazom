@@ -1,8 +1,8 @@
 #include "stdafx.h"
 #include "xrr_transport.h"
 
-// steam_api.h is the only file that pulls in the inline SteamAPI_Init wrapper
-// with its interface-version check string; we use that only here.
+// Only here: steam_api.h carries the inline SteamAPI_Init wrapper and its
+// interface-version check.
 #include <steam/steam_api.h>
 #include <steam/isteamuser.h>
 #include <steam/isteamfriends.h>
@@ -10,8 +10,7 @@
 #include <cstdio>
 #include <random>
 
-// Exported by GameNetworkingSockets.dll. Not declared anywhere in the
-// partner-SDK headers, so we forward-declare the C signatures directly.
+// Exported by GameNetworkingSockets.dll but declared in no partner-SDK header.
 extern "C" {
     __declspec(dllimport) bool GameNetworkingSockets_Init(
         const SteamNetworkingIdentity* pIdentity, SteamNetworkingErrMsg& errMsg);
@@ -24,9 +23,7 @@ namespace
     u64                   g_lan_id = 0;
     bool                  g_lan_id_loaded = false;
 
-    // LAN ID must round-trip through Lua unchanged, so we cap it to 48 bits
-    // (< 2^53 mantissa). Persisted in xrrazom_lan_id.bin so a peer's identity
-    // is stable across runs.
+    // Capped to 48 bits so it round-trips through a Lua double.
     u64 load_or_create_lan_id()
     {
         string_path path;
@@ -46,7 +43,7 @@ namespace
 
         std::random_device rd;
         std::mt19937_64    gen(rd());
-        u64 id = (gen() & k_id_mask) | 1ull;  // |1 ensures nonzero
+        u64 id = (gen() & k_id_mask) | 1ull;
 
         f = fopen(path, "wb");
         if (f)
@@ -78,10 +75,8 @@ namespace
         return "Unknown";
     }
 
-    // Steamworks resolves steam_appid.txt relative to the *current working
-    // directory*, not the exe folder — a shortcut with the wrong "Start in",
-    // MO2 or a debugger launch silently breaks Steam mode. Log both so the
-    // failure is diagnosable from the log alone.
+    // Steamworks resolves steam_appid.txt against the cwd, not the exe folder:
+    // a wrong "Start in", MO2 or a debugger launch silently breaks Steam mode.
     void log_steam_appid_context()
     {
         string_path cwd{};
@@ -230,27 +225,9 @@ ISteamNetworkingMessages* messages()
 
 } // namespace xrr::transport
 
-// ── Console command "xrr_net_sim" — GNS built-in network-condition simulator ──
-// Drives the fake-network global config (steamnetworkingtypes.h "Simulating
-// network conditions"): applied at the UDP layer of THIS process only, live —
-// existing connections pick the values up immediately.
-//
-//   xrr_net_sim                                   → print current values
-//   xrr_net_sim off                               → clear everything
-//   xrr_net_sim <lag> [loss] [reorder] [rtime]
-//     lag      ms added EACH WAY (send + recv) → RTT grows by ~2×lag
-//     loss     % of packets dropped each way (default 0)
-//     reorder  % of packets held back each way (jitter source, default 0)
-//     rtime    extra ms a held-back packet is delayed (default 20)
-//
-// e.g. "xrr_net_sim 50 2 5" on one machine ≈ a 100 ms-ping peer with 2% loss
-// and 5% of packets jittered +20 ms. Registered in console_commands.cpp.
-
 namespace
 {
-    // Read-back for the status print: the applied value, straight from the
-    // transport. -1 = the transport would not report it (old Steam client
-    // that predates the knob) — the one case where "applied" is unknowable.
+    // -1 = not reported, by a Steam client that predates the knob.
     int netsim_read_i32(ISteamNetworkingUtils* u, ESteamNetworkingConfigValue v)
     {
         int32 out = 0; size_t cb = sizeof(out);
@@ -304,9 +281,8 @@ void xrr_net_sim_cmd(const char* args)
             Msg("![xrRazom][netsim] transport rejected one or more values (older Steam client?)");
     }
 
-    // Status is read BACK from the transport, never echoed from the request —
-    // in Steam mode utils() belongs to the installed client, which may not
-    // honor every knob; a silently-failed Set must not print as confirmation.
+    // Read back, never echoed: in Steam mode the installed client may silently
+    // ignore a knob.
     const int   lag_ms  = netsim_read_i32(u, k_ESteamNetworkingConfig_FakePacketLag_Send);
     const float loss_p  = netsim_read_float(u, k_ESteamNetworkingConfig_FakePacketLoss_Send);
     const float reo_p   = netsim_read_float(u, k_ESteamNetworkingConfig_FakePacketReorder_Send);

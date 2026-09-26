@@ -1,10 +1,9 @@
-// xrRazom — time authority: the change_game_time chokepoint (see
-// xrr_engine_bridge.h) + host apply for TIME_ADVANCE_REQUEST.
+// The change_game_time chokepoint and the host apply of TIME_ADVANCE_REQUEST.
 
 #include "stdafx.h"
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
-#include "xrr_rpc_world.h"   // TIME_SYNC / TIME_ADVANCE_REQUEST senders
+#include "xrr_rpc_world.h"
 #include "../core/xrr_engine_bridge.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
@@ -27,8 +26,7 @@ namespace
     constexpr u32 BLOCK_LOG_THROTTLE_MS = 5000;
 
     // A double-fired mod hook repeats a request verbatim; two real actions
-    // differ (travel mods randomise the minutes). Per connection, so one peer's
-    // advance can never swallow another's.
+    // differ (travel mods randomise the minutes).
     constexpr u32 ADVANCE_DEBOUNCE_MS = 4000;
     struct LastAdvance { u8 reason; u16 minutes; u32 at_ms; };
     std::unordered_map<u32, LastAdvance> s_last_advance;
@@ -65,10 +63,8 @@ bool xrr_time_advance_blocked(u32 days, u32 hours, u32 mins)
 
     if (s_armed_reason)
     {
-        // Forward the caller's total verbatim (post-validation, post-random):
-        // the host applies the same number, so an action costs the party the
-        // same whoever starts it. Out-of-range means a garbage caller, not a
-        // long trip — drop it loudly rather than credit a wrong number.
+        // The caller's post-random total, verbatim, so an action costs the
+        // party the same whoever starts it.
         const u32 total_min = days * 1440 + hours * 60 + mins;
         const u8  reason    = s_armed_reason;
         s_armed_reason = 0;
@@ -102,8 +98,7 @@ void xrr_apply_clock_delta_ms(u64 delta_ms)
     if (!sv)
         return;
 
-    // Same pair vanilla change_game_time performs (level_script.cpp), minus its
-    // floor to whole minutes.
+    // Same pair vanilla change_game_time performs, minus its floor to whole minutes.
     g_pGamePersistent->Environment().ChangeGameTime(float(double(delta_ms) / 1000.0));
     while (delta_ms)   // the alife setter takes u32 milliseconds
     {
@@ -173,7 +168,7 @@ bool xrr_device_time_factor_blocked(float requested)
     if (!xrr_session_active())
         return false;
     if (fsimilar(requested, 1.f))
-        return false;  // restore-to-normal always allowed
+        return false;
     Msg("[xrRazom][time] engine slow-mo (time_factor %.3f) disabled in co-op", requested);
     return true;
 }

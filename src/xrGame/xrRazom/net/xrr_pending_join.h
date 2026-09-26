@@ -1,9 +1,9 @@
 #pragma once
-#include "xrCore/_stl_extensions.h"  // xr_string
+#include "xrCore/_stl_extensions.h"
 
 struct XrrPendingJoin
 {
-    // The destination (LOAD_LEVEL). Health is WORLD_CREATE's and arrives after.
+    // From LOAD_LEVEL; health arrives later, with WORLD_CREATE.
     void set(pcstr lvl, u32 lvid, u32 gvid, float x, float y, float z)
     {
         level = lvl ? lvl : "";
@@ -19,9 +19,7 @@ struct XrrPendingJoin
     float  x()      const { return m_x; }
     float  y()      const { return m_y; }
     float  z()      const { return m_z; }
-    // Host-authoritative actor health for the join, seeded onto the actor's CSE
-    // by xrr_override_actor_level so CEntity::net_Spawn applies it after
-    // CEntityAlive::net_Spawn's conditions().reinit(). 1.0 = fresh character.
+    // Seeded onto the actor's CSE so net_Spawn applies it after conditions().reinit().
     float  health() const { return m_health; }
 
     xr_string level;

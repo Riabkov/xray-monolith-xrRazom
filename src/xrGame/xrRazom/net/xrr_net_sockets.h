@@ -1,9 +1,7 @@
 #pragma once
 #include <atomic>
-#include "xrr_transport.h"  // pulls in steam_api_common + isteamnetworkingsockets types
+#include "xrr_transport.h"
 
-// Wraps the GNS listen socket on the host side.
-// Lua: XrrNet():IsListening() / StopListening().
 class XrrServer
 {
 public:
@@ -15,7 +13,6 @@ public:
     bool open_listen_socket_ip(u16 port,
                                PFN_SteamNetConnectionStatusChanged callback = nullptr);
 
-    // Lua API
     bool is_socket_open()    const;
     void close_listen_socket();
 
@@ -27,8 +24,6 @@ private:
 };
 
 
-// Wraps the GNS outbound connection on the client side.
-// Lua: XrrNet():IsConnected() / Disconnect().
 class XrrClient
 {
 public:
@@ -40,13 +35,9 @@ public:
     bool connect_ip(pcstr addr_port,
                     PFN_SteamNetConnectionStatusChanged callback = nullptr);
 
-    // Lua API
     bool is_connected() const;
-    // linger: let GNS flush queued reliable data before the connection actually
-    // closes. Required on a clean leave — anything sent in end_session (the
-    // PEER_PSTOR flush and m_data harvest) is still queued at that point and is
-    // discarded outright without it. Default off: the pre-connect cleanup wants
-    // the old handle gone immediately, not flushed.
+    // linger flushes queued reliable data before closing; a clean leave needs it,
+    // or everything end_session sent is discarded.
     void disconnect(bool linger = false);
 
     HSteamNetConnection connection() const { return m_connection.load(std::memory_order_relaxed); }

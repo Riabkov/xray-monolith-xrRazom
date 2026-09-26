@@ -1,16 +1,10 @@
 #include "stdafx.h"
 #include "xrr_net_sockets.h"
-#include "xrr_transport.h"  // forwards SteamNetworkingSockets() to active transport
+#include "xrr_transport.h"
 
-// Per-connection send buffer. GNS defaults to 512 KB, and a reliable send that
-// doesn't fit returns k_EResultLimitExceeded — the message is DROPPED, not
-// queued. The join flow bursts several hundred KB (world seed + LOAD_LEVEL +
-// Phase A bulks) in one tick, and a dropped LOAD_LEVEL strands the peer on the
-// connecting dialog. Applied at every listen/connect site so both transports
-// inherit it.
+// A reliable send that does not fit the GNS send buffer (512 KB default) is
+// dropped, not queued, and the join flow bursts several hundred KB in one tick.
 static constexpr int32 XRR_NET_SEND_BUFFER_BYTES = 4 * 1024 * 1024;
-
-// ── XrrServer ────────────────────────────────────────────────────────────────
 
 bool XrrServer::open_listen_socket(u16 virtual_port,
                                    PFN_SteamNetConnectionStatusChanged callback)
@@ -55,8 +49,8 @@ bool XrrServer::open_listen_socket_ip(u16 port,
     return m_socket != k_HSteamListenSocket_Invalid;
 }
 
-// Parse "a.b.c.d:port" without calling SteamNetworkingIPAddr::ParseString,
-// which is not inlined in the Steamworks SDK and has no import lib entry.
+// SteamNetworkingIPAddr::ParseString is not inlined in the Steamworks SDK and
+// has no import lib entry.
 static bool parse_ip_addr(pcstr addr_port, SteamNetworkingIPAddr& out)
 {
     out.Clear();
@@ -69,7 +63,7 @@ static bool parse_ip_addr(pcstr addr_port, SteamNetworkingIPAddr& out)
     if (sscanf(ip_str, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return false;
     if (a > 255 || b > 255 || c > 255 || d > 255)             return false;
 
-    // IPv4-mapped IPv6 address layout (RFC 4291): ::ffff:a.b.c.d
+    // IPv4-mapped IPv6: ::ffff:a.b.c.d
     out.m_ipv6[10] = 0xFF;
     out.m_ipv6[11] = 0xFF;
     out.m_ipv6[12] = static_cast<uint8>(a);
@@ -79,8 +73,6 @@ static bool parse_ip_addr(pcstr addr_port, SteamNetworkingIPAddr& out)
     out.m_port     = static_cast<uint16>(port);
     return true;
 }
-
-// ── XrrClient ────────────────────────────────────────────────────────────────
 
 bool XrrClient::connect(const SteamNetworkingIdentity& host_identity, u16 virtual_port,
                         PFN_SteamNetConnectionStatusChanged callback)
