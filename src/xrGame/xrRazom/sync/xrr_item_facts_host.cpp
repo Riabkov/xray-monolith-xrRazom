@@ -1,30 +1,28 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_item_facts_host.h"
-#include "xrr_entity_release.h"   // xrr_server_entity, xrr_release_in_flight
-#include "xrr_possession.h"       // anim-prop test, PeerDb forget, InvFieldMask writer
-#include "xrr_trade_sync.h"       // xrr_host_restock_pending
-#include "../core/xrr_engine_bridge.h"  // xrr_is_player_dummy
+#include "xrr_entity_release.h"
+#include "xrr_possession.h"
+#include "xrr_trade_sync.h"
+#include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_buf.h"
-#include "../core/xrr_lua_call.h"   // xrr_lua_call_bool (eager box loot)
+#include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
-#include "../net/xrr_net_rpc.h"     // XRR_CONT_NONE, INV_F_*
+#include "../net/xrr_net_rpc.h"
 #include "Level.h"
 #include "GameObject.h"
-#include "Missile.h"              // the non-alife fake missile a thrown bolt flies as
+#include "Missile.h"
 #include "Explosive.h"
-#include "../../xrphysics/PhysicsShell.h"   // item_is_fixed: per-element isFixed()
-#include "../../xrphysics/IPhysicsShellHolder.h"   // the frozen shell's owner
+#include "../../xrphysics/PhysicsShell.h"
+#include "../../xrphysics/IPhysicsShellHolder.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Items.h"
 
-// Every seam and writer in this file starts here: the manager only while a
-// session is live, we are the host, and a world exists. The last is the
-// level-unload guard — a volley of facts for the departing level's ids would
-// land on peers after their new-level spawn.
+// The g_pGameLevel test is the level-unload guard: facts for the departing
+// level's ids would land on peers after their new-level spawn.
 static XrrNetManager* host_session()
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -33,9 +31,7 @@ static XrrNetManager* host_session()
     return mgr;
 }
 
-// ── Suppression ledger ──────────────────────────────────────────────────────
-// See the header: a sender-scoped entry is the recipient the next emitter
-// excludes; a spawn-only entry is an item another channel already announced.
+// Suppression ledger
 
 struct WorldItemSuppress
 {
@@ -54,8 +50,6 @@ void xrr_suppress_world_item(u16 item_id, u32 sender_conn_or_zero, bool spawn_on
                            Device.dwTimeGlobal + SUPPRESS_TTL_MS, spawn_only });
 }
 
-// The first live entry for `item_id` that `pred` accepts; expired entries are
-// dropped on the way.
 template <class Pred>
 static xr_vector<WorldItemSuppress>::iterator find_suppress(u16 item_id, Pred pred)
 {
@@ -76,7 +70,6 @@ static bool spawn_announced_elsewhere(u16 item_id)
     return it != s_suppress.end();
 }
 
-// The sender to exclude from the fact about to go out, consumed as it is read.
 static u32 pop_world_item_exclude(u16 item_id)
 {
     auto it = find_suppress(item_id, [](const WorldItemSuppress& s) { return s.sender_conn != 0; });
@@ -86,13 +79,8 @@ static u32 pop_world_item_exclude(u16 item_id)
     return result;
 }
 
-// ── Authoritative-consume arm ───────────────────────────────────────────────
-// Marks one removal XRR_ITEM_REMOVE_CONSUME, the only cause that also drops the
-// item from the avatar's recorded gear — the record a peer cannot correct for an
-// item it never chose to give up. A WINDOW, not a per-id mark: quest families
-// remove by id from vanilla Lua, so only WHEN is known. Host-only,
-// avatar-parented only, self-closing; re-arming inside it only pushes the close
-// out (xrr_consume_party_section re-arms per candidate).
+// A window, not a per-id mark: quest families remove by id from inside vanilla
+// Lua, so only WHEN the consume happens is known.
 static u32 s_consume_window_until = 0;
 static constexpr u32 CONSUME_WINDOW_MS = 2000;
 
@@ -102,9 +90,8 @@ void xrr_arm_quest_consume_window()
     s_consume_window_until = Device.dwTimeGlobal + CONSUME_WINDOW_MS;
 }
 
-// The cause an avatar-held item's removal should carry. Only hooks that still
-// know the parent may call it: by broadcast time the engine has already rejected
-// the item from its holder, so the SE reads free-standing.
+// Only hooks that still know the parent may call this: by broadcast time the
+// engine has rejected the item from its holder and the SE reads free-standing.
 static u8 removal_cause_for(u16 parent_id)
 {
     return (Device.dwTimeGlobal <= s_consume_window_until && xrr_is_player_dummy(parent_id))
@@ -112,21 +99,15 @@ static u8 removal_cause_for(u16 parent_id)
          : XRR_ITEM_REMOVE_DESTROY;
 }
 
-// ── Channel membership ──────────────────────────────────────────────────────
+// Channel membership
 
-// Runtime-planted explosives: alife_create'd and absent from all.spawn, so the
-// exclusion below must not swallow them.
+// Runtime-planted mines: not in all.spawn, so the explosive exclusion must not swallow them.
 static xr_set<u16> s_planted_explosives;
 
 void xrr_mark_planted_explosive(u16 id) { s_planted_explosives.insert(id); }
 
-// A free-standing item entity is this channel's member. The exclusion is as
-// narrow as the hazard: announcing an item the peer also loaded from all.spawn
-// mints a same-id duplicate there, and CSE_ALifeItemExplosive is the only
-// CSE_ALifeItem vanilla places loose in all.spawn — hence the only class that
-// needs the destructive JOIN_EXPLOSIVES_AUTH reconcile instead. A planted mine
-// is marked back in: otherwise the peer holds no _blow at the host's id and
-// EXPLOSIVE_EXPLODE cannot resolve the blast.
+// Explosives are the one CSE_ALifeItem vanilla places loose in all.spawn; the peer
+// loaded those too, so announcing one would mint a same-id duplicate there.
 bool xrr_item_rides_world_channel(CSE_Abstract* se)
 {
     if (!se || se->ID_Parent != u16(-1)) return false;
@@ -136,9 +117,6 @@ bool xrr_item_rides_world_channel(CSE_Abstract* se)
     return true;
 }
 
-// The one non-alife destroy this channel has to voice: a host-thrown bolt
-// expiring on its destroy_time. It flies as the fake missile (no registry
-// record) while peers hold a real adopted copy nothing else would ever remove.
 static bool is_thrown_bolt_expiring(u16 item_id)
 {
     CObject* obj = Level().Objects.net_Find(item_id);
@@ -147,9 +125,7 @@ static bool is_thrown_bolt_expiring(u16 item_id)
     return se && smart_cast<CSE_ALifeItem*>(se) != nullptr;
 }
 
-// The same rule on the ALIFE arm. Every machine runs the thrown grenade's own
-// fuse, so stating the host's detonation would land in the RTT gap and release
-// the peer's copy early. flCanSave is the engine's thrown-vs-lootable test.
+// flCanSave is the engine's thrown-vs-lootable test.
 static bool is_thrown_grenade_detonating(CSE_Abstract* se)
 {
     CSE_ALifeObject* ao = se ? smart_cast<CSE_ALifeObject*>(se) : nullptr;
@@ -158,36 +134,30 @@ static bool is_thrown_grenade_detonating(CSE_Abstract* se)
     return smart_cast<CMissile*>(obj) && smart_cast<CExplosive*>(obj);
 }
 
-// ── Holder classification ───────────────────────────────────────────────────
+// Holder classification
 
-// The parents whose held-item facts ride this channel. A live NPC is excluded —
-// the snapshot channel owns its inventory.
+// A live NPC's inventory is the snapshot channel's.
 static bool holder_takes_item_facts(const XrrHolder& h)
 {
     return h.cls == XrrHolderClass::Player || h.is_container();
 }
 
-// Removals reach one more holder: a live NPC's creations stay the snapshot's
-// (churn), but a freed id is a number the host mints again, so the copy a
-// peer's mirror still holds must go. A restock is wholesale; its snapshot
-// replaces everything.
+// A live NPC's removals still go out: the host mints the freed id again, so the
+// copy a peer's mirror holds must go.
 static bool holder_takes_removals(const XrrHolder& h, u16 holder_id)
 {
     if (holder_takes_item_facts(h)) return true;
     return h.cls == XrrHolderClass::LiveNpc && !xrr_host_restock_pending(holder_id);
 }
 
-// A holder being torn down takes its children with it on every machine, so
-// per-child REMOVEs race the cascade ENTITY_RELEASED already mirrors.
+// A holder being torn down takes its children with it on every machine; per-child
+// REMOVEs would race that cascade.
 static bool parent_dying(u16 parent_id)
 {
     CObject* pobj = Level().Objects.net_Find(parent_id);
     return xrr_release_in_flight(parent_id) || (pobj && pobj->getDestroy());
 }
 
-// The owner of an avatar parent, as a connection; 0 when the parent is not an
-// avatar. Its own avatar's id names nothing on its machine, so a fact for it
-// is addressed to its actor instead (send_item_spawn_to_owner).
 static u32 avatar_owner_conn(u16 parent_id)
 {
     XrrNetManager* mgr = host_session();
@@ -199,9 +169,8 @@ static u32 avatar_owner_conn(u16 parent_id)
     return conn == k_HSteamNetConnection_Invalid ? 0 : static_cast<u32>(conn);
 }
 
-// Is this item pinned on THIS machine? The mod-facing freeze
-// (cphysics_shell_scripted::freeze) is Fix() on every element, so isFixed() is
-// that exact state — CPHObject::Freeze / isEnabled answer a different question.
+// The mod-facing freeze is Fix() on every element; CPHObject::Freeze / isEnabled
+// answer a different question.
 bool xrr_item_is_fixed(u16 id)
 {
     if (!g_pGameLevel) return false;
@@ -213,26 +182,21 @@ bool xrr_item_is_fixed(u16 id)
     return true;
 }
 
-// ── Deferred-fact queues ────────────────────────────────────────────────────
+// Deferred-fact queues
 
-// One frame of slack between "the entity exists" and "the fact goes out": both
-// creation seams bake the entity's fields only after alife->spawn_item returns,
-// so a fact built inside the seam would ship the right id with section-default
-// condition and ammo.
+// Both creation seams bake the entity's fields only after the mint returns.
 struct PendingCreation : XrrDeferred { u16 parent_id; };
 static xr_vector<PendingCreation> s_pending_creations;
-// How long a queued fact waits for its parent's CObject before the parent counts
-// as genuinely offline — the holder-spawns-its-own-gear ordering.
+// spawn_supplies creates a holder's gear from inside its own spawn, frames before
+// the holder's CObject exists.
 static constexpr u32 XRR_CREATION_PARENT_WAIT_FRAMES = 120;
 
-// NPC death ejects EVERY item (ID_Parent = 0xffff) and re-parents the non-weapon
-// ones back onto the corpse within the frame, so the spawn goes out a frame
-// later and only while the item still reads free-standing. That re-test is also
-// what keeps a reject and the item's own net_Spawn from both announcing it.
+// NPC death ejects every item and re-parents the non-weapons onto the corpse
+// within the frame, so a reject is re-tested for free-standing a frame later.
 struct PendingReject : XrrDeferred {};
 static xr_vector<PendingReject> s_pending_rejects;
 
-// ── Wire writers ────────────────────────────────────────────────────────────
+// Wire writers
 
 void xrr_write_item_spawn(XrrWriter& w, CSE_Abstract* se, u16 parent_wire)
 {
@@ -251,27 +215,22 @@ void xrr_write_item_spawn(XrrWriter& w, CSE_Abstract* se, u16 parent_wire)
     }
     // o_Angle, not the shell's quaternion: net_Spawn orients from this field.
     pl.angle = se->o_Angle;
-    // Only the free-standing arm reads the tail, so the per-element shell walk is
-    // worth running only there.
     pl.fixed = parent_wire == u16(-1) && xrr_item_is_fixed(static_cast<u16>(se->ID));
     pl.write(w);
 }
 
-// parent 0xFFFF = free-standing in the world. `exclude_conn` skips one peer: a
-// popped suppression sender, or an avatar's own gear kept from its owner.
+// parent 0xFFFF = free-standing in the world.
 static void broadcast_item_spawn_to(CSE_Abstract* se, u16 parent, u32 exclude_conn)
 {
     XrrNetManager* mgr = host_session();
     if (!mgr) return;
 
-    // A use-animation prop is born into the actor and gone within the second, so
-    // announcing one is pure mirror churn. The REMOVE arm stays un-guarded on
-    // purpose: a peer already carrying one must still be told to drop it.
+    // Use-animation props live under a second. The REMOVE arm stays unguarded: a
+    // peer already carrying one must still be told to drop it.
     if (xrr_section_is_anim_prop(se->s_name.c_str())) return;
 
     XrrWriter w;
-    // 0 is a RELATIVE id ("this machine's actor") and never goes on the wire —
-    // the host actor travels as the sentinel, and readers reject a raw 0.
+    // 0 is a RELATIVE id ("this machine's actor"); readers reject a raw 0.
     xrr_write_item_spawn(w, se, parent == 0 ? XRR_PARENT_HOST_ACTOR : parent);
 
     if (exclude_conn)
@@ -286,7 +245,6 @@ static void broadcast_item_spawn(CSE_Abstract* se)
     broadcast_item_spawn_to(se, u16(-1), pop_world_item_exclude(static_cast<u16>(se->ID)));
 }
 
-// The owner's copy of a creation inside its avatar, addressed to its actor.
 static void send_item_spawn_to_owner(CSE_Abstract* se, u16 avatar_id)
 {
     XrrNetManager* mgr = host_session();
@@ -307,8 +265,7 @@ static void broadcast_item_move(u16 item_id, u16 new_parent)
 
     const u32 exclude = pop_world_item_exclude(item_id);
 
-    // Placement tail: the spot the item is leaving. Consumed only by the world
-    // arm (new_parent == 0xFFFF); informational otherwise.
+    // The spot the item is leaving; only the world arm (0xFFFF) consumes it.
     XrrItemPlacement pl;
     if (const CALifeSimulator* alife = ai().get_alife())
         if (CSE_Abstract* se = alife->objects().object(item_id, true))
@@ -332,9 +289,7 @@ static void broadcast_item_move(u16 item_id, u16 new_parent)
         return w.buf;
     };
 
-    // A move into a peer avatar is per-recipient: with no self-mirror the
-    // destination peer cannot resolve its OWN avatar's host id, so it gets
-    // XRR_ITEM_DEST_SELF while everyone else gets the real id.
+    // A peer has no mirror of its own avatar, so its copy says XRR_ITEM_DEST_SELF.
     const u32 owner_conn = avatar_owner_conn(new_parent);
     if (owner_conn)
     {
@@ -376,32 +331,23 @@ static void broadcast_item_remove(u16 item_id, u8 reason)
         mgr->send_rpc_all(XrrMsgType::ITEM_REMOVE, w.buf);
 }
 
-// ── ITEM_STATE ──────────────────────────────────────────────────────────────
-// The host→all half of the InvFieldMask pair. An emit site names only the fields
-// it touched; the values come from the entity — or, for a forwarded peer MUTATE,
-// from the diff as received — never transcribed by the caller.
+// ITEM_STATE
 
-// The guards both writers share. Returns the entity, or nullptr for nothing to
-// send. Strips SLOT / PLACE from the mask in place.
 static CSE_Abstract* item_state_target(u16 item_id, u16& field_mask)
 {
     if (!host_session()) return nullptr;
 
-    // SLOT / PLACE belong to the equip channel — stripped here so no emit site
-    // has to remember (the reader strips them too).
+    // SLOT / PLACE belong to the equip channel.
     field_mask &= ~u16(INV_F_SLOT | INV_F_PLACE);
     if (!field_mask) return nullptr;
 
-    // A state fact whose CREATION fact is still queued would reach a peer that
-    // has no such entity and be refused. The spawn carries these fields anyway.
+    // The queued spawn carries these fields; peers do not have the entity yet.
     for (const auto& c : s_pending_creations)
         if (c.id == item_id) return nullptr;
 
     CSE_Abstract* se = xrr_server_entity(item_id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se)) return nullptr;
 
-    // No peer was told this prop exists (broadcast_item_spawn_to refuses it), so
-    // a state fact about it names an entity nobody has.
     if (xrr_section_is_anim_prop(se->s_name.c_str())) return nullptr;
     return se;
 }
@@ -446,35 +392,30 @@ void xrr_on_item_shell_frozen(CPhysicsShell* shell, bool /*frozen*/)
     if (!holder) return;
     const u16 id = holder->ObjectID();
 
-    // A held item has no shell to freeze and a parented one is its holder
-    // channel's; the value itself is read off the shell by the writer.
     CSE_Abstract* se = xrr_server_entity(id);
     if (!se || se->ID_Parent != u16(-1) || !xrr_item_rides_world_channel(se)) return;
     xrr_broadcast_item_state(id, INV_F_FIXED);
 }
 
-// ── Held-item removal ───────────────────────────────────────────────────────
+// Held-item removal
 
-// The removal of an item leaving a player's or a box's hands, stated while the
-// parent is still known. Callers have already classified the parent.
+// Callers have already classified the parent.
 static void state_held_item_removal(u16 item_id, u16 parent_id)
 {
     if (parent_dying(parent_id)) return;
 
-    // A queued creation fact for this id would announce an entity that is about
-    // to stop existing — drop both rather than emit a spawn/remove pair.
+    // Peers never heard of a still-queued creation: drop it and send no remove.
     for (auto it = s_pending_creations.begin(); it != s_pending_creations.end(); ++it)
         if (it->id == item_id) { s_pending_creations.erase(it); return; }
 
     const u8 cause = removal_cause_for(parent_id);
-    // Stating CONSUME means "gone everywhere", so the host's own record of the
-    // item must go with it. The peer cannot report this one back to us.
+    // The peer cannot report a CONSUME back, so the host drops its record here.
     if (cause == XRR_ITEM_REMOVE_CONSUME)
         xrr_forget_avatar_item_by_avatar(parent_id, item_id);
     broadcast_item_remove(item_id, cause);
 }
 
-// ── Host-side seams ─────────────────────────────────────────────────────────
+// Host-side seams
 
 void xrr_on_world_item_reject(u16 item_id, u16 parent_id)
 {
@@ -486,8 +427,7 @@ void xrr_on_world_item_reject(u16 item_id, u16 parent_id)
     CSE_Abstract* se = alife->objects().object(item_id, true);
     if (!xrr_item_rides_world_channel(se)) return;
 
-    // Offline limbo on its way to release, already stated as a removal by
-    // xrr_on_world_item_offline — an offline entity is on nobody's ground.
+    // Offline limbo on its way to release; the offline hook already stated the removal.
     const CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se);
     if (ao && !ao->m_bOnline
         && xrr_classify_holder(parent_id).cls == XrrHolderClass::Player)
@@ -511,8 +451,6 @@ void xrr_on_world_item_online(u16 item_id)
     broadcast_item_spawn(se);
 }
 
-// A take that still reads parented here is a divergence, not routine: the engine
-// rejects an item from its holder before handing it over.
 static u32 s_taken_parented_lines = 0;
 
 void xrr_on_world_item_taken(u16 item_id, u16 new_parent)
@@ -520,17 +458,12 @@ void xrr_on_world_item_taken(u16 item_id, u16 new_parent)
     XrrNetManager* mgr = host_session();
     if (!mgr) return;
 
-    // Whoever holds it now, it is no longer planted in the world; a stale mark
-    // would follow the id into whatever the engine mints there next.
     s_planted_explosives.erase(item_id);
 
-    // Purge phys-sync state unconditionally: a pickup doesn't destroy the object,
-    // so a surviving m_settled entry would stop a re-drop near the old resting
-    // spot (within SETTLED_DISPLACED) from ever being re-tracked.
+    // A surviving settled entry would stop a re-drop near the old spot from being re-tracked.
     mgr->phys_broadcast().on_object_destroyed(item_id);
 
-    // xrr_server_entity, not the registry: the non-alife NPC bolt is a real,
-    // lootable corpse item with a server entity but no registry row.
+    // Not the registry: the non-alife NPC bolt is a lootable item with no registry row.
     CSE_Abstract* se = xrr_server_entity(item_id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se)) return;
 
@@ -558,9 +491,8 @@ void xrr_on_world_item_offline(u16 item_id)
 
     CSE_Abstract* se = alife->objects().object(item_id, true);
 
-    // A script switching a held item offline (vanilla safe_release_manager)
-    // rejects it into offline limbo and releases it a frame later, and both of
-    // those see a free-standing entity — this is the last hook that sees it held.
+    // The last hook that sees a script-offlined held item still held: the reject
+    // and release that follow see it free-standing.
     if (se && se->ID_Parent != u16(-1) && smart_cast<CSE_ALifeItem*>(se)
         && xrr_classify_holder(se->ID_Parent).cls == XrrHolderClass::Player)
     {
@@ -582,13 +514,9 @@ void xrr_on_world_item_destroy(u16 item_id, u16 parent_at_destroy)
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
 
-    // Every arm keys on parent_at_destroy, NOT the entity's ID_Parent: the engine
-    // rejected the item from its holder just before this hook, so the SE always
-    // reads free-standing and ID_Parent would misroute every held-item destroy.
     CSE_Abstract* se = alife->objects().object(item_id, true);
 
-    // Membership first, then drop the mark: the mark is what makes a planted mine
-    // a member, and this destroy is the only fact that ends the peers' copy.
+    // Membership before erasing the mark: the mark is what makes a planted mine a member.
     const bool rides = xrr_item_rides_world_channel(se);
     s_planted_explosives.erase(item_id);
 
@@ -596,17 +524,14 @@ void xrr_on_world_item_destroy(u16 item_id, u16 parent_at_destroy)
     {
         if (rides)
         {
-            if (!is_thrown_grenade_detonating(se))       // it goes off on its own everywhere
+            if (!is_thrown_grenade_detonating(se))       // every machine runs its own fuse
                 broadcast_item_remove(item_id, XRR_ITEM_REMOVE_DESTROY);
         }
-        // The host's own thrown bolt has no alife record, so the arm above cannot
-        // see it — yet its destroy_time is the only thing that ever ends the
-        // peers' adopted copy. Deliberately narrow.
+        // The host's thrown bolt has no alife record; its expiry is the only thing
+        // that ends the peers' adopted copy.
         else if (is_thrown_bolt_expiring(item_id))
             broadcast_item_remove(item_id, XRR_ITEM_REMOVE_DESTROY);
     }
-    // An item destroyed inside a holder peers keep copies of: nothing else
-    // reports the destroy.
     else if (se && smart_cast<CSE_ALifeItem*>(se)
              && holder_takes_removals(xrr_classify_holder(parent_at_destroy), parent_at_destroy))
         state_held_item_removal(item_id, parent_at_destroy);
@@ -614,7 +539,7 @@ void xrr_on_world_item_destroy(u16 item_id, u16 parent_at_destroy)
 
 void xrr_on_item_created_in_parent(u16 item_id, u16 parent_id)
 {
-    if (parent_id == u16(-1)) return;     // free-standing — the online hook owns it
+    if (parent_id == u16(-1)) return;     // the online hook owns it
     if (!host_session()) return;
 
     s_pending_creations.push_back({ { item_id, Device.dwFrame,
@@ -624,9 +549,6 @@ void xrr_on_item_created_in_parent(u16 item_id, u16 parent_id)
 
 u32 xrr_creations_pending_for_parent(u16 parent_id)
 {
-    // This frame only: an entry parked waiting for an offline parent can sit in
-    // the queue for XRR_CREATION_PARENT_WAIT_FRAMES, and that is old news, not
-    // "loot just appeared".
     u32 n = 0;
     for (const auto& c : s_pending_creations)
         if (c.parent_id == parent_id && c.queued == Device.dwFrame) ++n;
@@ -637,8 +559,6 @@ void xrr_on_host_alife_item_release(u16 item_id, u16 parent_id)
 {
     if (!host_session()) return;
 
-    // The one release path a planted mine can take without a destroy hook
-    // (vanilla mine_killer releases it offline).
     s_planted_explosives.erase(item_id);
     if (parent_id == u16(-1)) return;
 
@@ -654,29 +574,23 @@ void xrr_on_container_item_arrived(u16 container_id, u16 item_id)
 {
     if (!host_session()) return;
 
-    // Creation seams announce creations, ownership seams announce moves. An
-    // entity created into this container is already queued as a SPAWN.
     for (const auto& c : s_pending_creations)
         if (c.id == item_id) return;
 
-    // xrr_server_entity, not the registry — same reason as the creation drain.
     CSE_Abstract* se = xrr_server_entity(item_id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se)) return;
 
     broadcast_item_move(item_id, container_id);
 }
 
-// ── Creation drain ──────────────────────────────────────────────────────────
+// Creation drain
 
-// Creation census, per world entry. `offline_parent` counts facts with no live
-// parent that still do not emit — everything but an offline box.
+// Creation census, per world entry.
 static u32 s_create_emitted        = 0;
 static u32 s_create_restock        = 0;
 static u32 s_create_offline_parent = 0;
 static u32 s_create_npc_parent     = 0;
 static u32 s_create_gone           = 0;
-// Every drop path names the fact it dropped: counting without naming cannot say
-// WHICH check ate a fact.
 static u32 s_create_drop_lines     = 0;
 
 static void log_creation_drop(const PendingCreation& c, CSE_Abstract* se, const char* why)
@@ -701,22 +615,19 @@ static void reset_creation_diag(const char* reason)
 
 static bool apply_pending_creation(PendingCreation& c, bool last)
 {
-    // xrr_server_entity, NOT the alife registry: an item created client-side into
-    // a container (an unload spill, a detached addon) is a real server entity
-    // with no registry row.
+    // Not the registry: an item created client-side into a container (unload
+    // spill, detached addon) has a server entity but no registry row.
     CSE_Abstract* se = xrr_server_entity(c.id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se) || se->ID_Parent != c.parent_id)
     {
-        ++s_create_gone;   // destroyed, or already re-homed by its own channel
+        ++s_create_gone;
         log_creation_drop(c, se, !se ? "no server entity"
                                 : !smart_cast<CSE_ALifeItem*>(se) ? "not an item"
                                 : "re-parented before the emit");
         return true;
     }
 
-    // A trader restock is a wholesale replacement (buy_supplies destroys the ruck
-    // and respawns it); a stream of creation facts over that reopens
-    // ADOPT-OVER-RELEASED. CONTAINER_SNAPSHOT kind=NPC owns restocks.
+    // A restock destroys and respawns the ruck; only the stock snapshot can pair that.
     if (xrr_host_restock_pending(c.parent_id))
     {
         ++s_create_restock;
@@ -724,20 +635,17 @@ static bool apply_pending_creation(PendingCreation& c, bool last)
         return true;
     }
 
-    // "Not online YET" is not "offline": spawn_supplies creates a holder's gear
-    // from inside the holder's own spawn, frames before its CObject exists — and
-    // the CSE, which exists from frame one, would call it offline.
+    // "Not online YET" is not "offline".
     const XrrHolder h = xrr_classify_holder(c.parent_id);
     if (!h.live && !last) return false;
 
-    // Emit only what the peer's spawn arm can seat; anything else would park
-    // there until its TTL. Offline, that is a box CSE alone.
     if (h.live && !holder_takes_item_facts(h))
     {
         ++s_create_npc_parent;
         log_creation_drop(c, se, "parent is a live NPC (snapshot channel owns it)");
         return true;
     }
+    // Offline, only a box CSE is a parent the peer's spawn arm can seat.
     if (!h.live && h.cls != XrrHolderClass::Box)
     {
         ++s_create_offline_parent;
@@ -746,9 +654,8 @@ static bool apply_pending_creation(PendingCreation& c, bool last)
     }
 
     ++s_create_emitted;
-    // The owner's copy is addressed to its actor; a sender that predicted the
-    // creation is skipped. Every emitter pops, or the entry lives its full TTL
-    // and swallows a later MOVE or REMOVE for the id.
+    // Pop even when the owner is excluded instead: an unpopped entry would swallow
+    // a later MOVE or REMOVE for the id.
     const u32 popped = pop_world_item_exclude(c.id);
     const u32 owner  = avatar_owner_conn(c.parent_id);
     broadcast_item_spawn_to(se, c.parent_id, owner ? owner : popped);
@@ -757,9 +664,8 @@ static bool apply_pending_creation(PendingCreation& c, bool last)
     return true;
 }
 
-// Rounds spilled into a box/corpse either become a new ammo box (the creation
-// seam states it) or MERGE into an existing one, which fires no engine event at
-// all — hence COUNT over every ammo item there.
+// Rounds spilled into a box may MERGE into an existing ammo box, which fires no
+// engine event; hence COUNT over every ammo item there.
 void xrr_on_weapon_magazine_unloaded(CGameObject* wpn)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -768,14 +674,13 @@ void xrr_on_weapon_magazine_unloaded(CGameObject* wpn)
     CObject* parent = wpn->H_Parent();
     if (!parent)
     {
-        // On the ground nothing spills; the count alone keeps every copy in step.
         if (xrr_item_rides_world_channel(xrr_server_entity(static_cast<u16>(wpn->ID()))))
             xrr_broadcast_item_state(static_cast<u16>(wpn->ID()),
                                      INV_F_AMMO_ELAPSED | INV_F_AMMO_TYPE);
         return;
     }
     const u8 kind = static_cast<u8>(xrr_container_kind(parent));
-    if (kind == XRR_CONT_NONE) return;   // actor / live NPC / not a container
+    if (kind == XRR_CONT_NONE) return;
     const u16 cont_id = static_cast<u16>(parent->ID());
 
     xrr_broadcast_item_state(static_cast<u16>(wpn->ID()),
@@ -792,11 +697,12 @@ void xrr_on_weapon_magazine_unloaded(CGameObject* wpn)
     }
 }
 
-// ── Eager box loot (host-side) ──────────────────────────────────────────────
-// Drained on the tick because spawning children while the box is mid-net_Spawn is unsafe.
+// Eager box loot
+
+// Drained on the tick: spawning children while the box is mid-net_Spawn is unsafe.
 static constexpr u32 EAGER_BOX_LOOT_PER_TICK = 6;
 
-static xr_set<u16> s_pending_box_loot;   // boxes queued for eager loot gen
+static xr_set<u16> s_pending_box_loot;
 
 void xrr_mark_box_pending_loot(u16 box_id)
 {
@@ -812,7 +718,6 @@ void xrr_tick_pending_box_loot()
     auto it   = s_pending_box_loot.begin();
     while (it != s_pending_box_loot.end() && done < EAGER_BOX_LOOT_PER_TICK)
     {
-        // spawns if a content treasure; idempotent (no-op) otherwise
         xrr_lua_call_bool(ai().script_engine().lua(), "xrr_ensure_box_loot", *it);
         it = s_pending_box_loot.erase(it);
         ++done;
@@ -830,7 +735,7 @@ void xrr_item_facts_host_tick()
         CSE_Abstract* se = alife ? alife->objects().object(r.id, true) : nullptr;
         if (se && xrr_item_rides_world_channel(se))
             broadcast_item_spawn(se);
-        return true;   // one frame of slack, one attempt — deadline is queued + 1
+        return true;   // one attempt
     });
 }
 
