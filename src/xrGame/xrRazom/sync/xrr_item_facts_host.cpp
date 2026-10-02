@@ -102,19 +102,15 @@ static u8 removal_cause_for(u16 parent_id)
 
 // Channel membership
 
-// Runtime-planted mines: not in all.spawn, so the explosive exclusion must not swallow them.
-static xr_set<u16> s_planted_explosives;
-
-void xrr_mark_planted_explosive(u16 id) { s_planted_explosives.insert(id); }
-
 // Explosives are the one CSE_ALifeItem vanilla places loose in all.spawn; the peer
-// loaded those too, so announcing one would mint a same-id duplicate there.
+// loaded those too, so announcing one would mint a same-id duplicate there. A
+// script create carries no spawn id.
 bool xrr_item_rides_world_channel(CSE_Abstract* se)
 {
     if (!se || se->ID_Parent != u16(-1)) return false;
     if (!smart_cast<CSE_ALifeItem*>(se)) return false;
     if (smart_cast<CSE_ALifeItemExplosive*>(se))
-        return s_planted_explosives.count(se->ID) != 0;
+        return se->m_tSpawnID == ALife::_SPAWN_ID(-1);
     return true;
 }
 
@@ -459,8 +455,6 @@ void xrr_on_world_item_taken(u16 item_id, u16 new_parent)
     XrrNetManager* mgr = host_session();
     if (!mgr) return;
 
-    s_planted_explosives.erase(item_id);
-
     // A surviving settled entry would stop a re-drop near the old spot from being re-tracked.
     mgr->phys_broadcast().on_object_destroyed(item_id);
 
@@ -517,13 +511,9 @@ void xrr_on_world_item_destroy(u16 item_id, u16 parent_at_destroy)
 
     CSE_Abstract* se = alife->objects().object(item_id, true);
 
-    // Membership before erasing the mark: the mark is what makes a planted mine a member.
-    const bool rides = xrr_item_rides_world_channel(se);
-    s_planted_explosives.erase(item_id);
-
     if (parent_at_destroy == u16(-1))
     {
-        if (rides)
+        if (xrr_item_rides_world_channel(se))
         {
             if (!is_thrown_grenade_detonating(se))       // every machine runs its own fuse
                 broadcast_item_remove(item_id, XRR_ITEM_REMOVE_DESTROY);
@@ -566,8 +556,6 @@ bool xrr_has_pending_creations(u16 parent_id)
 void xrr_on_host_alife_item_release(u16 item_id, u16 parent_id)
 {
     if (!host_session()) return;
-
-    s_planted_explosives.erase(item_id);
     if (parent_id == u16(-1)) return;
 
     CSE_Abstract* se = xrr_server_entity(item_id);
@@ -760,7 +748,6 @@ void xrr_item_facts_host_clear(const char* reason)
     s_consume_window_until = 0;
     s_pending_creations.clear();
     s_pending_rejects.clear();
-    s_planted_explosives.clear();
     s_pending_box_loot.clear();
     s_taken_parented_lines = 0;
     reset_creation_diag(reason);

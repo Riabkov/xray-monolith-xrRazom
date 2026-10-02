@@ -619,7 +619,6 @@ manifest key out every 5 s on its own.
 | Method | Args | Notes |
 | --- | --- | --- |
 | `SendPeerMinePlant(section, mode, delay, x, y, z, lvid, gvid)` | `string, 2×number(u8), 3×float, number, number(u16)` | Peer → host: plant request. Trigger + explosion are host-authoritative (peers replay via `EXPLOSIVE_EXPLODE`). |
-| `MarkPlantedExplosive(id)` | `number` | Host: tag a just-planted mine so its `_blow` entity syncs through the world-item channel. **Call before the mine goes online.** Level-static explosives stay excluded. |
 
 ### Sleep
 

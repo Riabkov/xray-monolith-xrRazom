@@ -356,8 +356,8 @@ Code: `xrr_patch_pba.script`, `xrr_patch_skills.script`, `net/xrr_rpc_npc_hit.cp
   Dragon's Eye kill runs the mod's body, whose IED is untagged: observed 2026-10-02, the peer
   took the blast's hit and saw no explosion. Not patched here — it is the general gap Fix 3 of
   `docs/designs/world/xrr_living_fire_fixes.md` closes (membership by `m_tSpawnID`, explode held
-  until the object exists, which is also R13). When Fix 3 lands, the `MarkPlantedExplosive`
-  call in `explode_corpse` goes with the binding.
+  until the object exists, which is also R13). Fix 3 is implemented: the tag, its binding and
+  the call in `explode_corpse` are gone, and the IED is a member by its spawn id.
 - **Thistle's health-bar refresh is re-resolved by id in a session.** The mod's `on_hit` effect
   holds the victim's game object for 3.5 s and calls `npc:alive()` on it; when the object is
   destroyed first it raises a Lua error (observed on a peer 2026-10-02, a `mirage_stalker`

@@ -101,8 +101,6 @@ local function explode_corpse(victim)
     local se_obj = alife_create("ied_new_blow", victim:position(),
         victim:level_vertex_id(), victim:game_vertex_id())
     if not se_obj then return end
-    -- The world-item channel skips a runtime explosive unless tagged before it onlines.
-    XrrWorld():MarkPlantedExplosive(se_obj.id)
     when_online(se_obj, function(ied)
         release_corpse(id)
         ied:explode(0)

@@ -137,9 +137,14 @@ bool xrr_force_explode_object(CObject* obj, u16 initiator_id,
 {
 	CExplosive* explosive = smart_cast<CExplosive*>(obj);
 	if (!explosive) return false;
-	explosive->SetInitiator(initiator_id);
-	explosive->ExplodeParams(pos, normal);
-	explosive->Explode();
+	// The vanilla event body: its flExploding guard and duration reset come with it.
+	NET_Packet P;
+	P.write_start();
+	P.read_start();
+	P.w_u16(initiator_id);
+	P.w_vec3(pos);
+	P.w_vec3(normal);
+	explosive->CExplosive::OnEvent(P, GE_GRENADE_EXPLODE);
 	return true;
 }
 

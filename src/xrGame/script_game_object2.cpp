@@ -56,6 +56,10 @@ void CScriptGameObject::explode(u32 level_time)
 		return;
 	}
 
+	// xrRazom: a ground explosive detonates on the host; EXPLOSIVE_EXPLODE replays it here.
+	if (xrr_is_peer_session() && xrr_is_explosive_item(&object()))
+		return;
+
 	if (!explosive)
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError,
 		                                make_string("CExplosive [%s]: cannot access class member explode!", object().cNameSect().c_str()).c_str());

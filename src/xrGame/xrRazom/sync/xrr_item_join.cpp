@@ -154,7 +154,7 @@ void xrr_handle_join_world_items(XrrReader& rd)
 }
 
 // all.spawn places explosives loose, so both sides load their own copies; the peer
-// releases any not in this full host set, runtime-planted mines included.
+// releases any of those not in this full host set.
 void xrr_send_join_explosives_auth(HSteamNetConnection conn, u64 netid)
 {
     const CALifeSimulator* alife = host_alife();
@@ -203,6 +203,8 @@ void xrr_handle_join_explosives_auth(XrrReader& rd)
         CSE_Abstract* se = kv.second;
         if (!se || se->ID_Parent != u16(-1)) continue;
         if (!smart_cast<CSE_ALifeItemExplosive*>(se)) continue;
+        // A runtime mint is the world-item channel's copy, never an all.spawn ghost.
+        if (se->m_tSpawnID == ALife::_SPAWN_ID(-1)) continue;
         const u16 id = static_cast<u16>(se->ID);
         if (host_set.count(id)) continue;
         to_release.push_back(id);

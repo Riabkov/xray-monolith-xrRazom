@@ -36,9 +36,6 @@ local function host_create_planted_mine(section, mode, delay, pos, lvid, gvid)
     local se = alife_create(planted_section, pos, lvid, gvid)
     if not se then return end
 
-    -- The world-item channel skips dynamic explosives unless tagged before online.
-    XrrWorld():MarkPlantedExplosive(se.id)
-
     local time_factor = level.get_time_factor()
     local now         = tss()
     local exp_time    = now + (delay or FUSE_TIME) * time_factor

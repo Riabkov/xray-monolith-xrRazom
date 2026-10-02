@@ -771,6 +771,7 @@ void XrrNetManager::run_frame_polls(lua_State* L)
     xrr_tick_pending_item_props();
     xrr_tick_possession();
     if (is_host()) xrr_item_facts_host_tick(); else xrr_item_facts_peer_tick();
+    xrr_tick_pending_explosions();
     xrr_world_objects_tick();
     xrr::worldseed::tick();
     xrr_npc_lock_tick();

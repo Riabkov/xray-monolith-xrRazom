@@ -12,17 +12,47 @@
 #include "GameObject.h"
 #include "xrr_physics_sync.h"
 #include "xrr_mirror_map.h"
+#include "xrr_item_facts.h"
+#include "xrr_entity_release.h"
+#include "xrServer_Objects_ALife.h"
 
 static xr_set<u16> s_destroyed_ids;
 
+// A host explosion that arrived before the peer's copy of the object was up.
+struct PendingExplosion : XrrDeferred
+{
+    shared_str section;   // the id can be re-minted inside the window
+    u16        initiator;
+    Fvector    pos;
+    Fvector    normal;
+};
+static xr_vector<PendingExplosion> s_pending_explosions;
+static constexpr u32 EXPLOSION_WAIT_FRAMES = 600;
+
 void xrr_destroyed_add(u16 object_id)   { s_destroyed_ids.insert(object_id); }
 bool xrr_is_destroyed(u16 object_id)    { return s_destroyed_ids.count(object_id) > 0; }
-void xrr_destroyed_clear()              { s_destroyed_ids.clear(); }
 void xrr_destroyed_prune(u16 object_id) { s_destroyed_ids.erase(object_id); }
+
+void xrr_destroyed_clear()
+{
+    s_destroyed_ids.clear();
+    s_pending_explosions.clear();
+}
 
 static bool s_peer_explosion_in_progress = false;
 
 bool xrr_is_peer_explosion() { return s_peer_explosion_in_progress; }
+
+static void replay_explosion(CObject* obj, u16 initiator_id, const Fvector& pos,
+                             const Fvector& normal)
+{
+    s_peer_explosion_in_progress = true;
+    const bool ok = xrr_force_explode_object(obj, initiator_id, pos, normal);
+    s_peer_explosion_in_progress = false;
+
+    if (!ok)
+        Msg("![xrRazom] EXPLOSIVE_EXPLODE: id %u is not CExplosive", obj->ID());
+}
 
 bool xrr_send_peer_destroyable_hit(u16 target_id, const SHit& hit)
 {
@@ -147,14 +177,41 @@ void xrr_handle_explosive_explode(XrrReader& rd)
     xrr_destroyed_add(object_id);
 
     CObject* obj = xrr_resolve_host_id(object_id);
-    if (!obj) return;
+    if (obj)
+    {
+        replay_explosion(obj, initiator_id, pos, normal);
+        return;
+    }
 
-    s_peer_explosion_in_progress = true;
-    bool ok = xrr_force_explode_object(obj, initiator_id, pos, normal);
-    s_peer_explosion_in_progress = false;
+    // Online with no CObject is a copy being born; every peer copy of a host item is a
+    // spawn_item mint. An offline all.spawn CSE is a distant barrel: dropped silently.
+    CSE_Abstract*    se = xrr_server_entity(object_id);
+    CSE_ALifeObject* ao = se ? smart_cast<CSE_ALifeObject*>(se) : nullptr;
+    if (!ao || !(ao->m_bOnline || ao->m_tSpawnID == ALife::_SPAWN_ID(-1))) return;
 
-    if (!ok)
-        Msg("![xrRazom] EXPLOSIVE_EXPLODE: id %u is not CExplosive", object_id);
+    s_pending_explosions.push_back({ { object_id, Device.dwFrame,
+                                       Device.dwFrame + EXPLOSION_WAIT_FRAMES },
+                                     ao->s_name, initiator_id, pos, normal });
+}
+
+void xrr_tick_pending_explosions()
+{
+    if (s_pending_explosions.empty()) return;
+
+    xrr_drain_deferred(s_pending_explosions, "EXPLOSIVE_EXPLODE(deferred)",
+                       [](PendingExplosion& e, bool)
+    {
+        CObject* obj = xrr_resolve_host_id(e.id);
+        if (!obj) return false;
+        if (obj->cNameSect() != e.section)
+        {
+            Msg("![xrRazom] EXPLOSIVE_EXPLODE(deferred): id %u is now [%s], not [%s] — dropped",
+                u32(e.id), obj->cNameSect().c_str(), e.section.c_str());
+            return true;
+        }
+        replay_explosion(obj, e.initiator, e.pos, e.normal);
+        return true;
+    });
 }
 
 void xrr_send_join_destroyed_objects(HSteamNetConnection conn, u64 netid)

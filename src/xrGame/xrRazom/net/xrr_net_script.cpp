@@ -944,10 +944,6 @@ static void lua_world_send_peer_mine_plant(XrrWorldFacade*, pcstr section, u8 mo
                                            float x, float y, float z, u32 lvid, u16 gvid)
 { xrr_world_send_mine_plant(M(), section, mode, delay, x, y, z, lvid, gvid); }
 
-// Must run before the mine onlines.
-static void lua_world_mark_planted_explosive(XrrWorldFacade*, u32 id)
-{ xrr_mark_planted_explosive(static_cast<u16>(id)); }
-
 static void lua_world_mark_se_dirty(XrrWorldFacade*, u32 id)
 { xrr_mark_se_object_dirty(static_cast<u16>(id)); }
 
@@ -1277,7 +1273,6 @@ void xrr_script_register(lua_State* L)
             .def("SendContainerDisassemble", &lua_world_send_container_disassemble)
             .def("IsItemIntentPending",      &lua_world_item_intent_pending)
             .def("SendPeerMinePlant",        &lua_world_send_peer_mine_plant)
-            .def("MarkPlantedExplosive",     &lua_world_mark_planted_explosive)
             .def("MarkSeObjectDirty",        &lua_world_mark_se_dirty)
             .def("TouchWorldMData",          &lua_world_touch_world_mdata)
             .def("SendSleepRequest",         &lua_world_send_sleep_request)

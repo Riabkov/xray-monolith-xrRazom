@@ -52,8 +52,6 @@ void xrr_suppress_world_item(u16 item_id, u32 sender_conn_or_zero = 0,
 // that destroys a player's item with no recourse.
 void xrr_arm_quest_consume_window();
 
-void xrr_mark_planted_explosive(u16 id);
-
 // For the join bulk
 
 bool xrr_item_rides_world_channel(CSE_Abstract* se);

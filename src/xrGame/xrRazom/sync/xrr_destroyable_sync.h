@@ -38,4 +38,5 @@ void xrr_peer_drop_static_live_set();
 void xrr_handle_peer_destroyable_hit(XrrReader& rd);
 void xrr_handle_destroyable_destroy(XrrReader& rd);
 void xrr_handle_explosive_explode(XrrReader& rd);
+void xrr_tick_pending_explosions();
 void xrr_handle_join_destroyed_objects(XrrReader& rd);
