@@ -95,6 +95,11 @@ local function bcast(kind, name, id, loop, param)
     if XrrIsHosted() then send_fx(kind, name, id, loop, param) end
 end
 
+-- For a mod patch whose effect reaches neither tier below.
+function relay_sound(name)          bcast(K_SND, name) end
+function relay_cam(anm, id, loop)   bcast(K_CAM, anm, id, loop) end
+function relay_stop_cam(id)         bcast(K_STOPCAM, "", id) end
+
 local function run_orig(orig, a, b, c)
     _in_wrap = true
     local ok, err = pcall(orig, a, b, c)
