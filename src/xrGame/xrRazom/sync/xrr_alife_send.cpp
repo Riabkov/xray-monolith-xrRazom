@@ -655,6 +655,11 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
     XrrNetManager* mgr = XrrNetManager::get();
 
     if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
+
+    // An offline release never reaches Process_event_destroy's forget. Before the
+    // level-unload guard: a recycled id must not inherit the suppression.
+    xrr_world_seed_forget(static_cast<u16>(se->ID));
+
     // g_pGameLevel goes null first in level unload; skip that release flood.
     if (!g_pGameLevel) return;
 

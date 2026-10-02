@@ -27,10 +27,14 @@ Only the transition site changes. Everything else stays exactly as is.
 
 ## 2. Why the cross-level re-send is provably redundant
 
-- **Every peer-side seed entry is saveable by construction.** The selection predicate requires
-  `flCanSave` (`xrr_world_seed.cpp:46`) and entries round-trip verbatim through Spawn_Write, so the
-  peer's copies carry the flag too — they ride the transition autosave like any all.spawn object.
-  (This is the exact inverse of why mirrors/proxies must be `flCanSave=FALSE`.)
+- **Every peer-side seed entry but a non-saved zone is saveable by construction.** The selection
+  predicate (`xrr_is_static_world_seed_se`) requires `flCanSave` of every class except anomaly
+  zones, and entries round-trip verbatim through Spawn_Write, so the peer's copies carry the flag
+  too — they ride the transition autosave like any all.spawn object. (This is the exact inverse of
+  why mirrors/proxies must be `flCanSave=FALSE`.) A zone a mod spawned non-saved is dropped by the
+  transition save on both machines; the skip stays correct because the mod re-spawns it and the
+  host announces it again through the runtime delta — `s_host_seeded` never records a non-saved
+  fixture, so the delta is not suppressed.
 - **Run evidence** (ownership-split run, 2026-08-09, recorded in the runtime-seed plan): after a
   host-driven level round trip the peer logged `seed applied 0/1157 present=1157` — all entries
   survived the autosave; the re-sent seed applied nothing.

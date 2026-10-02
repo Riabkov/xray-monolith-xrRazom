@@ -36,9 +36,12 @@ bool xrr_is_static_world_seed_se(CSE_Abstract* se)
     if (!se || se->ID_Parent != u16(-1)) return false;
     if (se->m_tSpawnID != ALife::_SPAWN_ID(-1)) return false;      // all.spawn content
     CSE_ALifeObject* ao = smart_cast<CSE_ALifeObject*>(se);
-    // flCanSave directly, never can_save(): PHSkeleton classes override that
-    // virtual to need_save(), a different flag.
-    if (!ao || !ao->m_flags.test(CSE_ALifeObject::flCanSave)) return false;
+    // flCanSave directly, never can_save(): PHSkeleton overrides it with need_save().
+    // Cleared, it marks xrRazom's own peer-side mints; zones are exempt because
+    // mods spawn them non-saved.
+    if (!ao) return false;
+    if (!ao->m_flags.test(CSE_ALifeObject::flCanSave) && !smart_cast<CSE_ALifeCustomZone*>(se))
+        return false;
     return !owned_by_another_channel(se);
 }
 
@@ -95,6 +98,8 @@ static u32 write_seed_entry(XrrWriter& w, CSE_ALifeDynamicObject* se)
 }
 
 // Host-side: ids peers already hold, via the join walk or an earlier delta.
+// Saveable fixtures only: a non-saved one vanishes at the next world rebuild
+// with no release hook, and its stale id would suppress the next tenant's delta.
 static xr_set<u16> s_host_seeded;
 
 struct SeSentState
@@ -175,7 +180,8 @@ void xrr_send_world_seed(HSteamNetConnection conn, u64 netid)
         {
             c.next_entry();
             bytes += write_seed_entry(c.w, se);
-            s_host_seeded.insert(static_cast<u16>(se->ID));
+            if (se->m_flags.test(CSE_ALifeObject::flCanSave))
+                s_host_seeded.insert(static_cast<u16>(se->ID));
 
             ++census[se->s_name];
             continue;
@@ -230,8 +236,10 @@ void xrr_send_world_seed_delta(CSE_Abstract* se)
     CSE_ALifeDynamicObject* dyn = smart_cast<CSE_ALifeDynamicObject*>(se);
     if (!dyn) return;
 
-    // A re-online of a fixture peers already hold, not a new one.
-    if (!s_host_seeded.insert(static_cast<u16>(dyn->ID)).second) return;
+    // A re-online of a fixture peers already hold, not a new one. An unrecorded
+    // zone can't re-online: a restrictor never switches offline.
+    if (dyn->m_flags.test(CSE_ALifeObject::flCanSave)
+        && !s_host_seeded.insert(static_cast<u16>(dyn->ID)).second) return;
 
     XrrWriter w;
     w.w_u16(XRR_SEED_DELTA);
