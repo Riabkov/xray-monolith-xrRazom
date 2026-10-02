@@ -709,7 +709,9 @@ Found in the run:
   - *Pose* — a looping script animation is sent once, and that was before the mirror
     existed. The mirror spawn record now carries the front of the host's
     script-animation queue, and an add that outruns its mirror is held in the queued
-    spawn (proto 116).
+    spawn (proto 116). Changed after this run and tested in-game separately: the add edge
+    flags a looped clip, and the peer keeps it per mirror and applies it at every
+    spawn of that mirror's object, so a mirror that was offline for the edge gets it too.
   - *PDA messages* — news from a host-only task status functor, mostly deferred to time
     events. `check_task` runs in the news share scope and a timer armed inside one fires
     inside one (`features/xrr_news_broadcast_policy.md`).
