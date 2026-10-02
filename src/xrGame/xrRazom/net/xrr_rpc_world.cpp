@@ -568,10 +568,8 @@ void xrr_world_send_weather_changed(XrrNetManager* mgr, bool changed)
 
 void xrr_on_weather_fx_started(pcstr name)
 {
-    if (!xrr_is_host() || !xrr_has_active_peers())
-        return;
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        send_weather_sync(mgr, true, name);
+    if (hosting_peers())
+        send_weather_sync(XrrNetManager::get(), true, name);
 }
 
 static void handle_weather_sync(lua_State* L, XrrReader& rd)
