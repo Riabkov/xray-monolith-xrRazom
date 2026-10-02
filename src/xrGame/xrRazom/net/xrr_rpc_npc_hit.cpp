@@ -162,7 +162,10 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     const bool host_invuln    = mon_target && mon_target->invulnerable();
     const bool proxy_is_enemy = attacker_ea && target->is_relation_enemy(attacker_ea);
 
-    if (host_invuln && !proxy_is_enemy)
+    // A stalker runs its before-hit listeners ahead of the invulnerability gate,
+    // a monster behind it: only the monster's hit is dead on arrival.
+    CAI_Stalker* stalker_target = smart_cast<CAI_Stalker*>(target);
+    if (host_invuln && !proxy_is_enemy && !stalker_target)
         return;
 
     const bool bypass_gate = host_invuln && proxy_is_enemy;
@@ -170,8 +173,7 @@ void xrr_handle_peer_npc_hit(XrrReader& rd)
     if (bypass_gate)
         mon_target->set_invulnerable_direct(false);
 
-    CAI_Stalker* stalker_target = smart_cast<CAI_Stalker*>(target);
-    const float hp_before       = target->GetfHealth();
+    const float hp_before      = target->GetfHealth();
     const u32   hit_time_before = stalker_target ? stalker_target->memory().hit().last_hit_time() : 0u;
 
     const HitScales* const outer_scales = s_relayed;
