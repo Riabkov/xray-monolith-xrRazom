@@ -511,7 +511,10 @@ local function install_living_fire()
     local function wrapped(npc, shit, bone_id)
         if npc:id() ~= get_story_object_id(PROMETHEUS_SID) then return end
         if skip(shit) then
-            shit.power = 0   -- the mod zeroes every hit on him before branching
+            -- What the mod does to every hit on him before branching; the heal
+            -- undoes damage an earlier listener applied by script.
+            shit.power = 0
+            npc:set_health_ex(1)
             return
         end
         return orig_hit(npc, shit, bone_id)
@@ -543,8 +546,6 @@ local function install_living_fire()
     end
 end
 
--- WORLD_EFFECTOR kinds, as numbered in xrr_patch_effects.
-local FX_STOPCAM, FX_CAM, FX_SND = 0, 1, 6
 local QUAKE_CAM_ID = 3   -- nta_utils' earthquake_cam_eff
 
 -- Only the host's task functor runs the quake. The mod removes its looped shake
@@ -559,14 +560,12 @@ local function install_living_fire_quake()
     mod.earthquake_effect = function(...)
         orig(...)
         if not XrrIsHosted() then return end
-        local w = XrrWorld()
-        if not w then return end
-        w:SendWorldEffector(FX_SND, [[new_tasks_addon\blowout_boom_02_old]], 0, 0, 0)
-        w:SendWorldEffector(FX_SND, [[new_tasks_addon\earthquake_old]], 0, 0, 0)
-        w:SendWorldEffector(FX_CAM, [[camera_effects\earthquake.anm]], QUAKE_CAM_ID, 1, 0)
+        local fx = xrr_patch_effects
+        fx.relay_sound([[new_tasks_addon\blowout_boom_02_old]])
+        fx.relay_sound([[new_tasks_addon\earthquake_old]])
+        fx.relay_cam([[camera_effects\earthquake.anm]], QUAKE_CAM_ID, true)
         CreateTimeEvent(0, "xrr_nta_quake_stop", 6, function()
-            local ws = XrrIsHosted() and XrrWorld()
-            if ws then ws:SendWorldEffector(FX_STOPCAM, "", QUAKE_CAM_ID, 0, 0) end
+            fx.relay_stop_cam(QUAKE_CAM_ID)
             return true
         end)
     end
