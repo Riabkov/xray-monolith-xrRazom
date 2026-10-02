@@ -888,6 +888,18 @@ void CXrrPeerAvatar::Hit(SHit* pHDS)
     xrr_send_peer_actor_hit(ID(), *pHDS);
 }
 
+void CXrrPeerAvatar::TransferInfo(shared_str info_id, bool add_info) const
+{
+    if (const CActor* actor = g_actor)
+        actor->TransferInfo(info_id, add_info);
+}
+
+bool CXrrPeerAvatar::HasInfo(shared_str info_id) const
+{
+    const CActor* actor = g_actor;
+    return actor && actor->HasInfo(info_id);
+}
+
 void CXrrPeerAvatar::apply_death()
 {
     if (!g_Alive()) return;

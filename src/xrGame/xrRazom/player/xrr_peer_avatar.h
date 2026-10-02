@@ -88,6 +88,11 @@ public:
     // CActor, so an avatar running it starves the local player's belt/outfit update.
     void UpdateArtefactsOnBeltAndOutfit() override {}
 
+    // An avatar has no info set of its own: a script running with db.actor swapped
+    // to it must give to, and read, the local player's.
+    void TransferInfo(shared_str info_id, bool add_info) const override;
+    bool HasInfo(shared_str info_id) const override;
+
 protected:
     void cam_Set(EActorCameras style) override;
 
