@@ -703,5 +703,16 @@ Found in the run:
   `immediate_fiery_explosion` and two `explo_metalcan_powder` that load online and do not
   detonate; they now ride the join's world-item list. Whether they show as loose grenade
   models was not checked.
-- Prometheus's hover pose, the quest's PDA messages and its weather effect do not reach
-  a peer. None is in this design's scope.
+- Prometheus's hover pose, the quest's PDA messages and its weather effect did not reach
+  a peer. None is in this design's scope; each was a general gap, fixed the same day
+  and seen working in a second run (logs `xrr-logs\2026-10-02_living-fire-run2_pda-weather-pose_gamma`):
+  - *Pose* — a looping script animation is sent once, and that was before the mirror
+    existed. The mirror spawn record now carries the front of the host's
+    script-animation queue, and an add that outruns its mirror is held in the queued
+    spawn (proto 116).
+  - *PDA messages* — news from a host-only task status functor, mostly deferred to time
+    events. `check_task` runs in the news share scope and a timer armed inside one fires
+    inside one (`features/xrr_news_broadcast_policy.md`).
+  - *Weather effect* — a raw `level.set_weather_fx` from that functor. The two FX
+    bindings relay a started effect on `WEATHER_SYNC`; the quest's earthquake is
+    relayed by `xrr_patch_nta`.
