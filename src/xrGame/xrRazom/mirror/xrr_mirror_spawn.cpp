@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_mirror_registry.h"
+#include "xrr_mirror_apply.h"
 #include "../sync/xrr_entity_release.h"
 #include "character_community.h"
 #include "../ai/xrr_ai_flags.h"
@@ -94,6 +95,29 @@ void MirrorRegistry::drop_pending_setup(u16 client_id)
                 return true;
             }),
         m_pending_setups.end());
+}
+
+void MirrorRegistry::hold_script_anim(u16 id, pcstr name, u8 flags)
+{
+    const bool clear = (flags == 0xFFu);
+    // 0xFE/0xFD are prop sentinels; a play_cycle carries no 0x01.
+    if (!clear && (flags == 0xFEu || flags == 0xFDu || !(flags & 0x01u) || !name || !name[0]))
+        return;
+
+    const char* anim  = clear ? "" : name;
+    const u8    aflag = clear ? 0 : flags;
+    for (auto& e : m_pending_spawns)
+        if (e.host_id == id && e.planner_state != 254)
+        {
+            e.script_anim       = anim;
+            e.script_anim_flags = aflag;
+        }
+    for (auto& s : m_pending_setups)
+        if (s.client_id == id)
+        {
+            s.script_anim       = anim;
+            s.script_anim_flags = aflag;
+        }
 }
 
 void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
@@ -228,6 +252,8 @@ void MirrorRegistry::push_mirror_setup(const PendingMirrorSpawn& entry, u16 cid,
     setup.planner_state = entry.planner_state;
     setup.invulnerable  = entry.invulnerable;
     setup.alive         = entry.alive;
+    setup.script_anim       = entry.script_anim;
+    setup.script_anim_flags = entry.script_anim_flags;
     if (entry.planner_state == 254)
         setup.netid = entry.owner_netid != 0 ? entry.owner_netid : inbound_netid;
 
@@ -358,6 +384,11 @@ void MirrorRegistry::drain_pending_mirror_setups()
 
                 if (entry.planner_state != u8(-1) && entry.planner_state != 254)
                     st->animation().set_mirror_planner_state(static_cast<u32>(entry.planner_state));
+
+                if (entry.alive != 0 && !entry.script_anim.empty())
+                    xrr_mirror_add_script_anim(st, entry.script_anim.c_str(),
+                                               (entry.script_anim_flags & 0x02u) != 0,
+                                               (entry.script_anim_flags & 0x04u) != 0);
 
                 // A dummy's health is the sender's; local damage would fork it. The
                 // _direct setter, because invulnerable() refuses writes on mirrors.

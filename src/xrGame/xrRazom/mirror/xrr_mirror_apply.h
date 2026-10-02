@@ -4,10 +4,15 @@
 
 struct lua_State;
 class XrrReader;
+class CAI_Stalker;
 
 void xrr_apply_npc_state_bulk(lua_State* L, XrrReader& rd);
 
 void xrr_apply_npc_script_anim(XrrReader& rd);
+
+// The ALIFE_NPC_SCRIPT_ANIM add, shared with the mirror's spawn-time setup.
+void xrr_mirror_add_script_anim(CAI_Stalker* st, const char* anim, bool hand_usage,
+                                bool use_movement_ctrl);
 
 void xrr_apply_npc_shots(XrrReader& rd);
 

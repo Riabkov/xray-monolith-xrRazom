@@ -14,7 +14,7 @@
 
 // Bump on any change to an existing message's payload or to HELLO's own shape.
 // The message set needs no bump: HELLO's message-table fingerprint covers it.
-static constexpr u8 XRR_PROTOCOL_VERSION = 115;
+static constexpr u8 XRR_PROTOCOL_VERSION = 116;
 
 // Display version only; nothing rejects on it.
 static constexpr pcstr XRR_MOD_VERSION = "1.3";

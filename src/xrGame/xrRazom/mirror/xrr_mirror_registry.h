@@ -81,6 +81,10 @@ struct PendingMirrorSpawn {
     u64       owner_netid{ 0 };     // player dummy netid (planner_state 254 only; 0 for NPCs/monsters)
     xr_string community;            // live community for stalker NPCs ("" elsewhere)
     u8        npc_flags{ 1 };       // initial XrrNpcFlag byte
+    // Front of the host stalker's script-animation queue ("" = none), flags as the
+    // ALIFE_NPC_SCRIPT_ANIM add edge: a looping clip is added once and never re-sent.
+    xr_string script_anim;
+    u8        script_anim_flags{ 0 };
 
     // write() derives npc_flags from host_id and ignores the member.
     void write(XrrWriter& w) const;
@@ -101,6 +105,8 @@ struct PendingMirrorSetup {
     u8        invulnerable{ 0 };
     u8        alive{ 1 };           // 0 = corpse-on-join: ragdoll the mirror after setup
     u64       netid{ 0 };           // player dummy netid (planner_state 254 only)
+    xr_string script_anim;
+    u8        script_anim_flags{ 0 };
 };
 
 // Keyed by sender netid: the netid→client_id mapping may not exist yet. Carries
@@ -241,6 +247,10 @@ public:
 
     void mark_pending_setup_dead(u16 client_id);
     void drop_pending_setup     (u16 client_id);
+
+    // A script-anim add (flags & 0x01) or clear (0xFF) that outran its mirror lands
+    // in the queued spawn/setup for that id, latest wins; no queued entry, no-op.
+    void hold_script_anim(u16 id, pcstr name, u8 flags);
 
     void defer_player_equipped(u64 sender_netid, pcstr visual, pcstr weapon_sec,
                                u8 active_slot, pcstr torch_sec, u8 lights,

@@ -9,6 +9,9 @@
 #include "movement_manager.h"
 #include "ai/stalker/ai_stalker.h"
 #include "stalker_movement_manager_smart_cover.h"
+#include "stalker_animation_manager.h"
+#include "../Include/xrRender/KinematicsAnimated.h"
+#include "../../xrEngine/SkeletonMotions.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/monsters/control_animation_base.h"
 #include "ai/monsters/bloodsucker/bloodsucker.h"
@@ -51,6 +54,35 @@ static void derive_stalker_initial_state(CAI_Stalker* s, bool pose_observable,
     body     = static_cast<u8>(s->movement().body_state());
     mental   = static_cast<u8>(s->movement().mental_state());
     movement = static_cast<u8>(s->movement().movement_type());
+}
+
+// LL_MotionDefName_dbg is DEBUG-only; this is its reverse lookup over the cycle map
+// ID_Cycle_Safe resolved the motion from, so the peer resolves the same name back.
+static pcstr script_motion_name(IKinematicsAnimated* ka, const MotionID& m)
+{
+    if (!m.valid() || m.slot >= ka->LL_MotionsSlotCount()) return nullptr;
+    // cycle() is a non-const read accessor; the slot itself is not const.
+    accel_map* cycles = const_cast<shared_motions&>(ka->LL_MotionsSlot(m.slot)).cycle();
+    for (const auto& kv : *cycles)
+        if (kv.second == m.idx) return kv.first.c_str();
+    return nullptr;
+}
+
+static void derive_stalker_script_anim(CAI_Stalker* s, xr_string& name, u8& flags)
+{
+    const auto& queue = s->animation().script_animations();
+    if (queue.empty()) return;
+    auto* ka = smart_cast<IKinematicsAnimated*>(s->Visual());
+    if (!ka) return;
+
+    const CStalkerAnimationScript& front = queue.front();
+    pcstr anim = script_motion_name(ka, front.animation());
+    if (!anim) return;
+
+    name  = xrr_wire_str(anim);
+    // The transform overload goes out as a plain add on the edge too.
+    flags = 0x01u | (front.hand_usage() ? 0x02u : 0u)
+          | (front.use_movement_controller() && !front.has_transform() ? 0x04u : 0u);
 }
 
 static void derive_monster_initial_flags(CBaseMonster* m, u8& flags)
@@ -103,6 +135,9 @@ void xrr_fill_creature_record(PendingMirrorSpawn& e, CCustomMonster* mon, bool p
 
         derive_stalker_initial_state(st, pose_observable, e.body_state,
                                      e.mental_state, e.movement_type, e.flags);
+
+        if (e.alive)
+            derive_stalker_script_anim(st, e.script_anim, e.script_anim_flags);
     }
     else if (auto* bm = smart_cast<CBaseMonster*>(mon))
     {

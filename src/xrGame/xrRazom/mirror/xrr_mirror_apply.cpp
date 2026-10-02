@@ -738,6 +738,16 @@ void xrr_apply_npc_shots(XrrReader& rd)
     }
 }
 
+void xrr_mirror_add_script_anim(CAI_Stalker* st, pcstr anim, bool hand_usage, bool use_movement_ctrl)
+{
+    // A dormant mirror never pops its queue, so appending would build a backlog
+    // it chews through on wake; the latest add is the host's current clip.
+    if (!st->processing_enabled())
+        st->animation().clear_script_animations();
+
+    st->animation().add_script_animation(anim, hand_usage, use_movement_ctrl);
+}
+
 void xrr_apply_npc_script_anim(XrrReader& rd)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -751,7 +761,11 @@ void xrr_apply_npc_script_anim(XrrReader& rd)
     if (name_len > 0) rd.r_raw(anim_name, name_len);
 
     CObject* obj = xrr_resolve_mirror_obj(mgr, npc_id);
-    if (!obj) return;
+    if (!obj)
+    {
+        mgr->mirrors().hold_script_anim(npc_id, anim_name, flags);
+        return;
+    }
     const u16 client_id = static_cast<u16>(obj->ID());
 
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
@@ -788,12 +802,7 @@ void xrr_apply_npc_script_anim(XrrReader& rd)
 
     if (is_add_anim)
     {
-        // A dormant mirror never pops its queue, so appending would build a backlog
-        // it chews through on wake; the latest add is the host's current clip.
-        if (!st->processing_enabled())
-            st->animation().clear_script_animations();
-
-        st->animation().add_script_animation(anim_name, mix_in_or_hand, use_movement_ctrl);
+        xrr_mirror_add_script_anim(st, anim_name, mix_in_or_hand, use_movement_ctrl);
         if (trace)
             Msg("[xrRazom][AI-trace][PEER SCRIPT_ANIM add %s id=%u] anim=%s hand=%d move_ctrl=%d",
                 npc_name, client_id, anim_name, (int)mix_in_or_hand, (int)use_movement_ctrl);

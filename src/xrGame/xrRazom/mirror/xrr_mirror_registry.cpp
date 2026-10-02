@@ -51,6 +51,8 @@ void PendingMirrorSpawn::write(XrrWriter& w) const
     w.w_str(community.c_str());
     // Live host state derived from the id, so no sender can ship a stale default.
     w.w_u8(xrr_npc_flags_get(static_cast<u16>(host_id)));
+    w.w_str(script_anim.c_str());
+    w.w_u8(script_anim_flags);
 }
 
 // Field for field against write().
@@ -76,6 +78,8 @@ bool PendingMirrorSpawn::read(XrrReader& rd)
     owner_netid   = rd.r_u64();
     XrrStrView comm = rd.r_str();  community.assign(comm.ptr, comm.len);
     npc_flags     = rd.r_u8();
+    XrrStrView anim = rd.r_str();  script_anim.assign(anim.ptr, anim.len);
+    script_anim_flags = rd.r_u8();
     return rd.good();
 }
 
