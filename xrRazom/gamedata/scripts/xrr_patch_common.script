@@ -129,6 +129,19 @@ local function declare_shared_news_origins()
     end
 end
 
+-- A timer armed inside a share scope fires inside one: host-only logic defers its
+-- news to time events. The scope function is stored as the callback and the real one
+-- as its first argument, so no closure is built; a taken slot allocates nothing.
+local function patch_time_events_inherit_news_share()
+    local orig = _G.CreateTimeEvent
+    _G.CreateTimeEvent = function(ev_id, act_id, timer, f, ...)
+        if f and xrr_news_share_scope_open() then
+            return orig(ev_id, act_id, timer, xrr_with_news_broadcast, f, ...)
+        end
+        return orig(ev_id, act_id, timer, f, ...)
+    end
+end
+
 -- Relocate popups are personal: every process already shows its own copy.
 local function patch_relocate_news_local_only()
     local function wrap(name)
@@ -882,6 +895,7 @@ function apply()
     patch_sr_teleport_transition_notice()
     patch_news_sound_broadcast()
     declare_shared_news_origins()
+    patch_time_events_inherit_news_share()
     patch_relocate_news_local_only()
     patch_combat_ignore_proxy_bypass()
     patch_before_hit_identity_swap()

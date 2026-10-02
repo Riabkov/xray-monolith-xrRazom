@@ -177,6 +177,11 @@ static bool hosting_peers()
     return mgr && mgr->is_host() && mgr->has_active_peers();
 }
 
+bool xrr_news_share_scope_open()
+{
+    return s_news_share_depth && !s_news_suppress_depth && hosting_peers();
+}
+
 void xrr_queue_game_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name,
                          int delay, int show_time, int type)
 {

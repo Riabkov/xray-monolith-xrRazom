@@ -31,6 +31,9 @@ void xrr_news_share_script(pcstr name);
 void xrr_news_share_function(pcstr source, int linedefined);
 void xrr_news_origins_clear();
 
+// A share scope is open, no suppress scope inside it, and peers are connected.
+bool xrr_news_share_scope_open();
+
 // Interactables, doors, radio
 
 void xrr_world_send_interact(XrrNetManager* mgr, u16 obj_id, u8 type, bool state);

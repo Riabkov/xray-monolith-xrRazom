@@ -1121,6 +1121,13 @@ static int lua_share_news_from(lua_State* L)
     return 0;
 }
 
+// Raw, not luabind: CreateTimeEvent asks on every call.
+static int lua_news_share_scope_open(lua_State* L)
+{
+    lua_pushboolean(L, xrr_news_share_scope_open());
+    return 1;
+}
+
 void xrr_script_register(lua_State* L)
 {
     module(L)
@@ -1329,5 +1336,6 @@ void xrr_script_register(lua_State* L)
     register_news_scope(L, "xrr_without_news_broadcast", &lua_news_scope<XrrNewsBroadcastSuppress>);
     register_news_scope(L, "xrr_with_news_broadcast",    &lua_news_scope<XrrNewsBroadcastShare>);
     lua_register(L, "xrr_share_news_from", &lua_share_news_from);
+    lua_register(L, "xrr_news_share_scope_open", &lua_news_share_scope_open);
     xrr_news_origins_clear();
 }

@@ -15,7 +15,8 @@ other means (`send_tip = NOOP` in `xrr_patch_wpo`, `without_dialog_sham` in
 
 Opt-out is the wrong default for a 577-mod pack: every mod that tips the host about
 its own inventory, hotkeys, crafting or stats pollutes every peer, and every system
-both machines run (task functors, info-gated scans, surge warnings) doubles the line.
+both machines run (task `on_fail` effects, info-gated scans, surge warnings) doubles
+the line.
 Each fix is one more per-site wrap.
 
 The `type` byte cannot tell them apart: `news_manager.send_tip`,
@@ -36,7 +37,8 @@ per site: *does the peer's own copy fire this line for its own player?*
 
 (Agent verdicts, with two corrections from xrRazom's own patches: `tasks_defense` 8
 DUP → SHARED and the bar arena 16 UNSURE → SHARED, per §4. Since PR 83 the ~30
-restrictor story-radio sites once UNSURE are SHARED too — §4.)
+restrictor story-radio sites once UNSURE are SHARED too — §4. Task status-functor
+narration was filed DUP and is SHARED: the peer never runs a status functor — §4.)
 
 Raw per-site tables (session scratch, not committed): `batch1..5_result.md`.
 
@@ -85,6 +87,11 @@ Precedence, checked in `xrr_queue_game_news` behind a new `has_active_peers()` g
   the stack) and from a `return funnel(...)` tail call (LuaJIT elides the frame). A
   whole-script declaration survives both; xrRazom's own timer-deferred lines use the
   share scope. None of the functions in §4 tail-calls its funnel (checked).
+- **Timers inherit the share scope:** on the host, a `CreateTimeEvent` armed while a
+  share scope is open (and no suppress scope inside it) fires inside one
+  (`xrr_patch_common.script`, `patch_time_events_inherit_news_share`). The stored
+  callback becomes `xrr_with_news_broadcast` with the real one as its first argument:
+  no closure, and a taken slot allocates nothing. Declared origins do not propagate.
 - **Declare the origin, never a funnel.** `dynamic_news_manager_patch_dmg.script`
   (425) owns `dynamic_news_helper.send_tip` and `descriptive_stash_coordinates.script`
   (295) owns `news_manager.send_treasure`; both sit on the stack of personal and world
@@ -116,6 +123,7 @@ Precedence, checked in `xrr_queue_game_news` behind a new `has_active_peers()` g
 | `tasks_defense`, `z_barrier_defense_emission_fix` (scripts) | peer seeds empty state and NOPs `actor_on_first_update`, `xrr_patch_client.script:363` | 11 |
 | `dialogs_agr_u.send_news_agr_u_bandit_boss_on_going` (function) | NPC-to-NPC radio over `db.OnlineStalkers` | 2 |
 | RF packages `tb_radio_thing`, `failsafepackagespawn`, `checkrelationchange`, `remindaboutpackage` (functions; time-event callbacks or called by name, so on the stack) | the peer NOPs all four and relies on the broadcast, `xrr_patch_rf_packages.script:105-116` | 4 |
+| Task status functors, share scope: the host runs `check_task` under `xrr_with_news_broadcast` (`xrr_patch_quests.script`); the functor's timers inherit it (§3), which covers `nta_utils.delayed_message*`. `send_task` stays local by its suppress scope; `on_complete`/`on_fail` run from `task_callback`, outside the scope, on each machine | the peer runs `check_task` with `status_functor` nil | New Tasks narration (`tasks_the_living_fire`, `tasks_skyfall`, `tasks_no_step_back`, `tasks_hold_the_ground`, …), `tasks_pump_station_defense` radio |
 | xrRazom, share scope: `deferred_tip` join/leave tips (`xrr_net_server.script:16`), `xrr_on_stash_cleaned`'s `send_treasure` (`:305`), `xrr_patch_nta` party trigger (`:179`, `:190`) | host-only handlers whose text is meant for the party | — |
 
 Restrictor effects the host runs *for its own actor* and relays for the peer to
@@ -131,9 +139,9 @@ disassembly handlers run under the identity swap and must stay local.
 
 - **Pollution:** all 174 LOCAL sites (inventory, repair, crafting, hotkeys, stat
   tips, personal dialog rewards).
-- **Doubles:** `operacia_monolith` and New Tasks (`tasks_skyfall`,
-  `tasks_hold_the_ground`, `tasks_the_living_fire`) info-gated scans and task-functor
-  narration that bypass `send_task`; `game_statistics` achievement tip (re-delivered by
+- **Doubles:** `operacia_monolith` info-gated scans; New Tasks fail tips
+  (`=*_fail_message()` in `on_fail`, run by each machine's `task_callback`);
+  `game_statistics` achievement tip (re-delivered by
   `xrr_achievement_sync`); `txr_routes` route-opened message (peer re-fires via
   `OnRouteOpened`). (Emission and psi-storm warnings are not PDA news; the one
   surge tip, "surge while asleep" at `end_surge`, is per-machine and stays local.)
@@ -179,3 +187,5 @@ own news feed" is wrong: DNM is host-only); `xrr_host_authoritative_restrictors.
    unbuilt review commits (arena all-players gate): a failure here may be theirs.
 8. A replicated restrictor's story radio (e.g. a Saharov/LTTZ zone line) → on the
    peer, once, whichever player trips it.
+9. The Living Fire's stage narration (delayed NPC/actor lines) → on the peer, once;
+   failing a New Tasks mission → one fail tip per machine.

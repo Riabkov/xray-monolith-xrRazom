@@ -768,8 +768,10 @@ function apply()
             return
         end
 
-        _orig_check_task(self, tm)
-        if not XrrIsHosted() then return end
+        if not XrrIsHosted() then return _orig_check_task(self, tm) end
+        -- Only the host runs the status functor, so its narration is the party's;
+        -- send_task's "updated" pop stays local under its own suppress scope.
+        xrr_with_news_broadcast(_orig_check_task, self, tm)
 
         -- Team pass: presence functors see only the host's inventory. Raised after
         -- the orig call, which resets stage to 0 each tick the host lacks the items.
