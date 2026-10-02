@@ -760,12 +760,10 @@ void xrr_apply_npc_script_anim(XrrReader& rd)
     char anim_name[256] = {};
     if (name_len > 0) rd.r_raw(anim_name, name_len);
 
+    mgr->mirrors().note_script_anim(npc_id, anim_name, flags);
+
     CObject* obj = xrr_resolve_mirror_obj(mgr, npc_id);
-    if (!obj)
-    {
-        mgr->mirrors().hold_script_anim(npc_id, anim_name, flags);
-        return;
-    }
+    if (!obj) return;
     const u16 client_id = static_cast<u16>(obj->ID());
 
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);

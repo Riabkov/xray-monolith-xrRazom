@@ -82,7 +82,8 @@ static void derive_stalker_script_anim(CAI_Stalker* s, xr_string& name, u8& flag
     name  = xrr_wire_str(anim);
     // The transform overload goes out as a plain add on the edge too.
     flags = 0x01u | (front.hand_usage() ? 0x02u : 0u)
-          | (front.use_movement_controller() && !front.has_transform() ? 0x04u : 0u);
+          | (front.use_movement_controller() && !front.has_transform() ? 0x04u : 0u)
+          | (ka->LL_GetMotionDef(front.animation())->StopAtEnd() ? 0u : XRR_SCRIPT_ANIM_LOOPED);
 }
 
 static void derive_monster_initial_flags(CBaseMonster* m, u8& flags)

@@ -97,7 +97,19 @@ void MirrorRegistry::drop_pending_setup(u16 client_id)
         m_pending_setups.end());
 }
 
-void MirrorRegistry::hold_script_anim(u16 id, pcstr name, u8 flags)
+void MirrorRegistry::set_script_anim(u16 id, pcstr name, u8 flags)
+{
+    if (!name || !name[0])
+    {
+        m_script_anims.erase(id);
+        return;
+    }
+    MirrorScriptAnim& clip = m_script_anims[id];
+    clip.name  = name;
+    clip.flags = flags;
+}
+
+void MirrorRegistry::note_script_anim(u16 id, pcstr name, u8 flags)
 {
     const bool clear = (flags == 0xFFu);
     // 0xFE/0xFD are prop sentinels; a play_cycle carries no 0x01.
@@ -106,18 +118,52 @@ void MirrorRegistry::hold_script_anim(u16 id, pcstr name, u8 flags)
 
     const char* anim  = clear ? "" : name;
     const u8    aflag = clear ? 0 : flags;
+    // A queued record overwrites the mirror's clip when it drains, so it takes the edge too.
     for (auto& e : m_pending_spawns)
         if (e.host_id == id && e.planner_state != 254)
         {
             e.script_anim       = anim;
             e.script_anim_flags = aflag;
         }
-    for (auto& s : m_pending_setups)
-        if (s.client_id == id)
+
+    // A one-shot pops on the host with no edge, so keeping it would replay it stale.
+    if (is_mirror(id) && (clear || (flags & XRR_SCRIPT_ANIM_LOOPED)))
+        set_script_anim(id, anim, aflag);
+}
+
+// Inside net_Spawn the animation manager is not up yet; the drain applies it.
+void MirrorRegistry::on_mirror_net_spawn(u16 id)
+{
+    if (m_script_anims.count(id))
+        m_spawned_script_anims.push_back({ id, Device.dwFrame });
+}
+
+void MirrorRegistry::drain_spawned_script_anims()
+{
+    if (!g_pGameLevel || m_spawned_script_anims.empty()) return;
+
+    const u32 now = Device.dwFrame;
+    auto it = std::remove_if(m_spawned_script_anims.begin(), m_spawned_script_anims.end(),
+        [this, now](const SpawnedMirror& s)
         {
-            s.script_anim       = anim;
-            s.script_anim_flags = aflag;
-        }
+            if (now <= s.frame) return false;
+
+            const auto clip = m_script_anims.find(s.id);
+            if (clip == m_script_anims.end()) return true;
+
+            // A queued clip is an edge applied since the spawn, which is newer.
+            CAI_Stalker* st = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(s.id));
+            if (st && st->g_Alive() && st->animation().script_animations().empty())
+                xrr_mirror_add_script_anim(st, clip->second.name.c_str(),
+                                           (clip->second.flags & 0x02u) != 0,
+                                           (clip->second.flags & 0x04u) != 0);
+
+            // A spawn record's one-shot front is good for this spawn only.
+            if (!(clip->second.flags & XRR_SCRIPT_ANIM_LOOPED))
+                m_script_anims.erase(clip);
+            return true;
+        });
+    m_spawned_script_anims.erase(it, m_spawned_script_anims.end());
 }
 
 void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
@@ -215,6 +261,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
             else
             {
                 add(cid);
+                set_script_anim(cid, entry.script_anim.c_str(), entry.script_anim_flags);
             }
 
             // After registration, so the first net_Spawn is already gated. Only
@@ -252,8 +299,6 @@ void MirrorRegistry::push_mirror_setup(const PendingMirrorSpawn& entry, u16 cid,
     setup.planner_state = entry.planner_state;
     setup.invulnerable  = entry.invulnerable;
     setup.alive         = entry.alive;
-    setup.script_anim       = entry.script_anim;
-    setup.script_anim_flags = entry.script_anim_flags;
     if (entry.planner_state == 254)
         setup.netid = entry.owner_netid != 0 ? entry.owner_netid : inbound_netid;
 
@@ -274,6 +319,8 @@ void MirrorRegistry::reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimu
     auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(
         static_cast<const CALifeSimulator*>(a)->objects().object(cid, true));
     if (!dyn) return;
+
+    set_script_anim(cid, entry.script_anim.c_str(), entry.script_anim_flags);
 
     dyn->can_switch_online(true);   // cleared on the host's offline edge
 
@@ -384,11 +431,6 @@ void MirrorRegistry::drain_pending_mirror_setups()
 
                 if (entry.planner_state != u8(-1) && entry.planner_state != 254)
                     st->animation().set_mirror_planner_state(static_cast<u32>(entry.planner_state));
-
-                if (entry.alive != 0 && !entry.script_anim.empty())
-                    xrr_mirror_add_script_anim(st, entry.script_anim.c_str(),
-                                               (entry.script_anim_flags & 0x02u) != 0,
-                                               (entry.script_anim_flags & 0x04u) != 0);
 
                 // A dummy's health is the sender's; local damage would fork it. The
                 // _direct setter, because invulnerable() refuses writes on mirrors.

@@ -144,6 +144,7 @@ void MirrorRegistry::remove_client(u16 client_id)
     m_client_ids.erase(client_id);
     m_corpse_ids.erase(client_id);
     m_actor_goodwill.erase(client_id);
+    m_script_anims.erase(client_id);
     m_npc_torches.erase(client_id);
     m_last_flags.erase(client_id);
     m_last_body_state.erase(client_id);
@@ -198,6 +199,7 @@ void MirrorRegistry::move_to_dead(u16 client_id)
     // the peer as the killer.
     xrr_invalidate_mirror_lean(client_id);
     m_client_ids.erase(client_id);
+    m_script_anims.erase(client_id);
     m_last_flags.erase(client_id);
     m_last_body_state.erase(client_id);
     m_last_mental_state.erase(client_id);
@@ -233,6 +235,7 @@ void MirrorRegistry::begin_level_teardown()
     m_pending_setups.clear();
     m_pending_grenades.clear();
     m_deferred_equipped.clear();
+    m_spawned_script_anims.clear();
 }
 
 void MirrorRegistry::clear()
@@ -254,6 +257,7 @@ void MirrorRegistry::clear()
     m_npc_torches.clear();
     m_props.clear();
     m_actor_goodwill.clear();
+    m_script_anims.clear();
 }
 
 // Set, not Change: the host sends the absolute value, so a replay is idempotent.

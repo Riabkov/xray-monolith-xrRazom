@@ -738,6 +738,7 @@ void XrrNetManager::drain_mirror_queues()
         m_online_bulk.inbound_source_netid(),
         [this](u64 n, u32 h, u16 c) { register_player_dummy(n, h, c); });
     m_mirrors.drain_pending_mirror_setups();
+    m_mirrors.drain_spawned_script_anims();
     // Before slot activations: a weapon change resolved here queues one.
     m_mirrors.drain_pending_weapon_changes();
     m_mirrors.drain_pending_slot_activations();

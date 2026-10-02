@@ -105,8 +105,21 @@ struct PendingMirrorSetup {
     u8        invulnerable{ 0 };
     u8        alive{ 1 };           // 0 = corpse-on-join: ragdoll the mirror after setup
     u64       netid{ 0 };           // player dummy netid (planner_state 254 only)
-    xr_string script_anim;
-    u8        script_anim_flags{ 0 };
+};
+
+// ALIFE_NPC_SCRIPT_ANIM add flag: the clip loops, so it never pops off the host's
+// queue and no later edge repeats it.
+constexpr u8 XRR_SCRIPT_ANIM_LOOPED = 0x08u;
+
+// The host stalker's current script clip; flags as the ALIFE_NPC_SCRIPT_ANIM add edge.
+struct MirrorScriptAnim {
+    xr_string name;
+    u8        flags{ 0 };
+};
+
+struct SpawnedMirror {
+    u16 id;
+    u32 frame;   // Device.dwFrame of its net_Spawn
 };
 
 // Keyed by sender netid: the netid→client_id mapping may not exist yet. Carries
@@ -248,9 +261,11 @@ public:
     void mark_pending_setup_dead(u16 client_id);
     void drop_pending_setup     (u16 client_id);
 
-    // A script-anim add (flags & 0x01) or clear (0xFF) that outran its mirror lands
-    // in the queued spawn/setup for that id, latest wins; no queued entry, no-op.
-    void hold_script_anim(u16 id, pcstr name, u8 flags);
+    // Every script-anim add (flags & 0x01) or clear (0xFF) edge: a mirror's CObject
+    // comes and goes with the peer's distance, and a looped clip's edge is sent once.
+    void note_script_anim(u16 id, pcstr name, u8 flags);
+    void on_mirror_net_spawn(u16 id);
+    void drain_spawned_script_anims();
 
     void defer_player_equipped(u64 sender_netid, pcstr visual, pcstr weapon_sec,
                                u8 active_slot, pcstr torch_sec, u8 lights,
@@ -266,6 +281,7 @@ private:
     void put_out_npc_torch(u16 client_id);
 
     void push_mirror_setup(const PendingMirrorSpawn& entry, u16 cid, u64 inbound_netid);
+    void set_script_anim(u16 id, pcstr name, u8 flags);
 
     // Not a fresh spawn: the kept CSE owns this id, so the adopt probe would
     // refuse it and mint an identity-less mirror the host can never name again.
@@ -294,6 +310,8 @@ private:
     std::unordered_map<u16, NpcTorchState> m_npc_torches;
     std::unordered_map<u16, MirrorProp>   m_props;
     std::unordered_map<u16, s32>          m_actor_goodwill;
+    std::unordered_map<u16, MirrorScriptAnim> m_script_anims;
+    xr_vector<SpawnedMirror>              m_spawned_script_anims;
 
     xr_vector<PendingSlotActivate>  m_pending_slot_activations;
     xr_vector<PendingWeaponChange>  m_pending_weapon_changes;

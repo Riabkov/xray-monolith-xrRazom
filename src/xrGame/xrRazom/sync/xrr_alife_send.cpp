@@ -34,6 +34,8 @@
 #include "InventoryBox.h"
 #include "GameObject.h"
 #include "ai/crow/ai_crow.h"
+#include "../Include/xrRender/KinematicsAnimated.h"
+#include "../../xrEngine/SkeletonMotions.h"
 #include <algorithm>
 #include <cstring>
 
@@ -165,6 +167,15 @@ void xrr_send_npc_script_anim(u16 npc_id, pcstr anim, u8 flags)
     if (xrr_is_mirror_npc(npc_id)) return;   // covers player dummies (subset)
     if (!anim || !anim[0]) return;
 
+    if ((flags & 0x01u) && g_pGameLevel)
+    {
+        CObject* obj = Level().Objects.net_Find(npc_id);
+        auto* ka = obj ? smart_cast<IKinematicsAnimated*>(obj->Visual()) : nullptr;
+        const MotionID m = ka ? ka->ID_Cycle_Safe(anim) : MotionID();
+        if (m.valid() && !ka->LL_GetMotionDef(m)->StopAtEnd())
+            flags |= XRR_SCRIPT_ANIM_LOOPED;
+    }
+
     u8 name_len = static_cast<u8>(std::min(std::strlen(anim), size_t(255)));
     XrrWriter w;
     w.w_u16(npc_id);
@@ -239,7 +250,10 @@ void xrr_on_object_net_spawn(CGameObject* obj)
 
     // Zone state can arrive before its object: the join bulk races the seed's world-create apply.
     if (!mgr->is_host())
+    {
         XrrZoneStateSync::apply_pending(obj);
+        mgr->mirrors().on_mirror_net_spawn(obj->ID());
+    }
 
     if (!mgr->is_host()) return;
 
