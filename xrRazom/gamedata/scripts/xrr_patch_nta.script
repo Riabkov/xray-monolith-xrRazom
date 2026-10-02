@@ -2,7 +2,8 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  New Tasks - iTheon: task triggers test db.actor alone; spawning [death] effects crash peers.
+  New Tasks - iTheon: task triggers test db.actor alone; mod spawns crash peers.
+  The Living Fire's revenge and finale each need one owner.
 ]]
 
 local _applied = false
@@ -22,7 +23,7 @@ local function upvalue(fn, name)
     while true do
         local n, v = debug.getupvalue(fn, i)
         if not n then return nil end
-        if n == name then return v end
+        if n == name then return v, i end
         i = i + 1
     end
 end
@@ -463,25 +464,82 @@ local function install_stash_tasks()
     end
 end
 
--- A peer's mirror runs [death] logic too (CEntityAlive::Die bypasses the
--- shedule_Update gate), and alife_create's nil there crashes spawn_at_position.
-local SPAWNING_DEATH_EFFECTS = {
-    "tlf_on_endgame_poltergeist_death",
-    "destroy_with_explosion",
-}
+-- The mod's spawn choke point: spawn_helper and mass_spawn_helper call it bare,
+-- so it resolves through the module table. Peer mirrors run [death] effects and
+-- before-hit too, and alife_create returns nil there.
+local function install_peer_spawn_guard()
+    local orig = nta_utils.spawn_at_position
+    if type(orig) ~= "function" then
+        log("[xrRazom] NTA: nta_utils.spawn_at_position missing — peer guard skipped")
+        return
+    end
+    nta_utils.spawn_at_position = function(...)
+        if XrrIsClient() then return nil end
+        return orig(...)
+    end
+end
 
-local function install_death_effect_guards()
-    for i = 1, #SPAWNING_DEATH_EFFECTS do
-        local fname = SPAWNING_DEATH_EFFECTS[i]
-        local orig  = xr_effects[fname]
-        if type(orig) == "function" then
-            xr_effects[fname] = function(actor, npc, p)
-                if XrrIsClient() then return end
-                return orig(actor, npc, p)
-            end
-        else
-            log("[xrRazom] NTA: xr_effects." .. fname .. " missing — peer guard skipped")
+local PROMETHEUS_SID = "the_living_fire_prometheus"
+
+local function install_living_fire()
+    local mod = tasks_the_living_fire
+    local orig_hit  = mod and mod.npc_on_before_hit
+    local orig_kill = mod and mod.prometheus_kill_actor
+    if not (type(orig_hit) == "function" and type(orig_kill) == "function") then
+        log("[xrRazom] NTA: the_living_fire hooks missing — skipped")
+        return
+    end
+    local _, latch_i = upvalue(orig_hit, "hit_already")
+    if not latch_i then
+        log("[xrRazom] NTA: the_living_fire hit_already not found — latch not cleared")
+    end
+
+    -- The host skips a peer's revenge: its time event fires after the identity
+    -- swap ends and would burn the host. The peer skips the finale: the host owns
+    -- the release, explosions and info.
+    local function skip(shit)
+        local finale = has_alife_info("the_living_fire_endgame_finale")
+        if XrrIsClient() then return finale end
+        local who = shit.draftsman
+        if not (who and XrrPlayers():IsPlayerDummy(who:id())) then return false end
+        if not finale then return true end
+        if level.object_by_id(shit.weapon_id) then return false end
+        printf("![xrRazom][nta] living fire: peer weapon %s unresolved", tostring(shit.weapon_id))
+        return true
+    end
+
+    local function wrapped(npc, shit, bone_id)
+        if npc:id() ~= get_story_object_id(PROMETHEUS_SID) then return end
+        if skip(shit) then
+            shit.power = 0   -- the mod zeroes every hit on him before branching
+            return
         end
+        return orig_hit(npc, shit, bone_id)
+    end
+    -- The registry keys on the function value; the module write covers a later
+    -- registration by the mod itself.
+    mod.npc_on_before_hit = wrapped
+    UnregisterScriptCallback("npc_on_before_hit", orig_hit)
+    RegisterScriptCallback("npc_on_before_hit", wrapped)
+
+    -- The mod's sequence with a real death: set_health_ex(0) only downs a player
+    -- in a session. Not every death rebuilds the VM, so the latch is cleared here.
+    mod.prometheus_kill_actor = function()
+        if not (XrrIsHosted() or XrrIsConnected()) then return orig_kill() end
+        nta_utils.spawn_attached_sound([[characters_voice\human\greh_1\fight\attack\attack_4]])
+        CreateTimeEvent(0, "the_living_fire_prometheus_revenge", 2, function()
+            local cfg = nta_utils.obj_position_to_spawn_config_partial(db.actor)
+            cfg.section, cfg.is_anomaly = "zone_zhar", true
+            cfg.vector.y = cfg.vector.y - 1
+            nta_utils.spawn_helper(cfg)
+            nta_utils.spawn_attached_sound([[new_tasks_addon\zhar_blow]])
+            CreateTimeEvent(0, "the_living_fire_prometheus_revenge_player_death", 0.2, function()
+                db.actor:kill(db.actor)
+                if latch_i then debug.setupvalue(orig_hit, latch_i, false) end
+                return true
+            end)
+            return true
+        end)
     end
 end
 
@@ -496,6 +554,7 @@ function on_game_start()
     install_baba_yaga()
     install_mirage()
     install_stash_tasks()
-    install_death_effect_guards()
+    install_peer_spawn_guard()
+    install_living_fire()
     log("[xrRazom] NTA (New Tasks - iTheon): party-aware task patches installed")
 end
