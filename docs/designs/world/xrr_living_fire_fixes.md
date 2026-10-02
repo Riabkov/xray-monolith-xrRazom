@@ -1,6 +1,7 @@
 # The Living Fire: peer-shot crash, non-saved zones, runtime explosives
 
-Status: **proposed, rev 4 — nothing implemented.** 2026-10-02. Rev 2 folded in an
+Status: **rev 4 implemented 2026-10-02; first GAMMA gate run passed (§8).** D1 is
+settled (§7). `file:line` references below predate the implementation. Rev 2 folded in an
 adversarial review: fix 0 is new, the tombstone prune left fix 2, and fix 3's scope and
 queue rule are corrected. Rev 3 recorded the three decisions (§7); D1 added the
 real-death wrap to 1a. Rev 4 folds in a second review: fix 0 changed shape, the patch
@@ -281,7 +282,7 @@ install with the file's `upvalue` loop and have `clear_hit_latch` set it false t
 `debug.setupvalue`. Cleared after each revenge, it still absorbs the bullets of one
 burst and never blocks the finale.
 
-**What a peer's real death costs (D1, to confirm).** A peer has no loadable save. Its
+**What a peer's real death costs (D1, accepted).** A peer has no loadable save. Its
 "load last save" makes the *host* load its last save (`xrr_net_rpc.cpp:418-428`), which
 rewinds the whole party. With `xrr_allow_peer_save_load` off the request is denied and
 the peer stays dead: a zero-health peer is not resurrected by rejoining
@@ -663,8 +664,8 @@ Archive both logs before relaunching after any gate run.
   finale dies for real, and the game is reloaded. The patch kills with
   `db.actor:kill`, bypassing the wounded state (§2.5). **Reopened for the peer arm by
   the second review:** a peer's real death rewinds the whole party to the host's last
-  save, or strands the peer when peer save-load is off. Confirm that cost, or down the
-  peer instead and keep the real death for the host only.
+  save, or strands the peer when peer save-load is off. **Confirmed 2026-10-02: real
+  death for the peer too**, that cost accepted.
 - **D2 — fix 1b on GAMMA.** Yes: a peer's hit behaves as the host's, including the
   ability to damage engine-invulnerable neutral stalkers through Ballistics Overhaul.
   Prometheus himself is not exposed (`invincible_mult = 0`).
@@ -674,3 +675,33 @@ Archive both logs before relaunching after any gate run.
   host's info callbacks fire, and no engine file changes (§2.4).
 - The offline-release forget (§3.3 item 2) rides the fix-2 commit; the stale-tombstone
   fix does not.
+
+## 8. First gate run (GAMMA, host + 1 peer, 2026-10-02)
+
+Logs: `xrr-logs\2026-10-02_living-fire-gates_gamma`. All five fixes in one build.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| G1 | pass | in-game; peer log: no Lua error, death 2.2 s after the shot. The fire sound played |
+| G2 | pass, by log | host died to the revenge; its `zone_zhar` reached the peer as a seed delta |
+| G4 | pass | in-game; `_killed_gg` sent and received once, stage 25 → 26, no host death |
+| G6 | pass | in-game; 50 `delta applied`, the 50 held mutations applied after their zones |
+| G7 | pass, by log | 50 × `STATIC_RELEASED: 1/1 applied` |
+| G9, G15 | pass | in-game; every runtime explosive spawned on the peer, no deferred drop |
+
+Not run: G0 standalone, G2b, G3 (four poltergeist deaths logged the expected `[srm]`
+line), G5, G8, G10–G14.
+
+Found in the run:
+
+- **`ITEM_STATE` precedes `ITEM_SPAWN` for a runtime explosive** (14 of 15). The mod's
+  server-entity write queues the parts resync, which now broadcasts for a world-channel
+  member 100–250 ms before the host's net spawn; the peer refuses it with one `[diag]`
+  line. Nothing is lost — the spawn carries the same blob. A resync that skips
+  not-yet-announced items would silence it.
+- **Saved explosive items reach a joiner.** The host's save held five
+  `immediate_fiery_explosion` and two `explo_metalcan_powder` that load online and do not
+  detonate; they now ride the join's world-item list. Whether they show as loose grenade
+  models was not checked.
+- Prometheus's hover pose, the quest's PDA messages and its weather effect do not reach
+  a peer. None is in this design's scope.
