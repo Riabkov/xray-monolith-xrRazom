@@ -782,6 +782,9 @@ void xrr_on_engine_time_factor_changed(float prev);
 // Engine slow-mo is refused during a session; restoring 1.0 always passes.
 bool xrr_device_time_factor_blocked(float requested);
 
+// Call after a script-started weather FX took; host-only scripts start them.
+void xrr_on_weather_fx_started(pcstr name);
+
 // Load-time source rewrites from $game_config$\xrr_rewrites\*.ltx; no-ops
 // without that folder.
 #include <string>

@@ -204,7 +204,11 @@ bool set_weather_fx(LPCSTR weather_name)
 #ifdef INGAME_EDITOR
 	if (!Device.editor())
 #endif // #ifdef INGAME_EDITOR
-	return (g_pGamePersistent->Environment().SetWeatherFX(weather_name));
+	{
+		const bool started = g_pGamePersistent->Environment().SetWeatherFX(weather_name);
+		if (started) xrr_on_weather_fx_started(weather_name);  // xrRazom
+		return (started);
+	}
 
 #ifdef INGAME_EDITOR
 	return			(false);
@@ -216,7 +220,12 @@ bool start_weather_fx_from_time(LPCSTR weather_name, float time)
 #ifdef INGAME_EDITOR
 	if (!Device.editor())
 #endif // #ifdef INGAME_EDITOR
-	return (g_pGamePersistent->Environment().StartWeatherFXFromTime(weather_name, time));
+	{
+		const bool started = g_pGamePersistent->Environment().StartWeatherFXFromTime(weather_name, time);
+		// xrRazom: relayed as a plain start; the offset is not on the wire.
+		if (started) xrr_on_weather_fx_started(weather_name);
+		return (started);
+	}
 
 #ifdef INGAME_EDITOR
 	return			(false);

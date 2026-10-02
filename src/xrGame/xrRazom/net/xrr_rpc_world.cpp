@@ -551,29 +551,62 @@ static void handle_time_advance_request(lua_State* L, XrrReader& rd, HSteamNetCo
     xrr_lua_call_safe(L, "OnTimeAdvanced", 2);
 }
 
-void xrr_world_send_weather_changed(XrrNetManager* mgr, bool changed)
+static void send_weather_sync(XrrNetManager* mgr, bool changed, pcstr name)
 {
-    LPCSTR weather_name = *g_pGamePersistent->Environment().GetWeather();
     XrrWriter w;
     w.w_bool(changed);
-    w.w_str(weather_name ? weather_name : "");
+    w.w_str(name ? name : "");
     mgr->send_rpc_all(XrrMsgType::WEATHER_SYNC, w.buf);
+}
+
+// Not GetWeather(): that names the FX while one plays, and a peer starts any FX
+// name it receives here.
+void xrr_world_send_weather_changed(XrrNetManager* mgr, bool changed)
+{
+    send_weather_sync(mgr, changed, g_pGamePersistent->Environment().CurrentCycleName.c_str());
+}
+
+void xrr_on_weather_fx_started(pcstr name)
+{
+    if (!xrr_is_host() || !xrr_has_active_peers())
+        return;
+    if (XrrNetManager* mgr = XrrNetManager::get())
+        send_weather_sync(mgr, true, name);
 }
 
 static void handle_weather_sync(lua_State* L, XrrReader& rd)
 {
     bool changed = rd.r_bool();
-    lua_pushboolean(L, changed);
-    if (rd.end - rd.p >= 2)
+    if (rd.end - rd.p < 2)
     {
-        XrrStrView name = rd.r_str();
-        lua_pushlstring(L, name.ptr, name.len);
-        xrr_lua_call_safe(L, "OnWeatherChanged", 2);
-    }
-    else
-    {
+        lua_pushboolean(L, changed);
         xrr_lua_call_safe(L, "OnWeatherChanged", 1);
+        return;
     }
+    XrrStrView name = rd.r_str();
+    if (name.len)
+    {
+        CEnvironment& env = g_pGamePersistent->Environment();
+        const shared_str s_name(xr_string(name.ptr, name.len).c_str());
+        // SetWeatherFX R_ASSERTs an unknown name, and FX files are outside the config
+        // fingerprint. Its false while an FX plays dedups the peer's own emission FX.
+        if (env.WeatherFXs.find(s_name) != env.WeatherFXs.end())
+        {
+            if (env.CurrentWeather && env.Current[0] && env.Current[1])
+                env.SetWeatherFX(s_name);
+            else
+                Msg("![xrRazom][weather] FX '%s' arrived before the environment is up — dropped", s_name.c_str());
+            return;
+        }
+        if (env.WeatherCycles.find(s_name) == env.WeatherCycles.end())
+        {
+            Msg("![xrRazom][weather] '%s' is neither a weather cycle nor an FX here — dropped", s_name.c_str());
+            return;
+        }
+    }
+    lua_pushboolean(L, changed);
+    lua_pushlstring(L, name.ptr, name.len);
+    xrr_lua_call_safe(L, "OnWeatherChanged", 2);
 }
 
 static void handle_emission_sync_with(lua_State* L, XrrReader& rd)

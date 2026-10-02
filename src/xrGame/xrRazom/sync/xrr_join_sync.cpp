@@ -349,7 +349,8 @@ void time_sync(HSteamNetConnection conn, u64 netid)
 
 void weather_sync(HSteamNetConnection conn, u64 netid)
 {
-    LPCSTR weather_name = *g_pGamePersistent->Environment().GetWeather();
+    // The cycle, not GetWeather(): a running FX would start on the joiner from zero.
+    LPCSTR weather_name = g_pGamePersistent->Environment().CurrentCycleName.c_str();
     XrrWriter w;
     w.w_bool(true);
     w.w_str(weather_name ? weather_name : "");
