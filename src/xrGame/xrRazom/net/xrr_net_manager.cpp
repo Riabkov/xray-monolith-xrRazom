@@ -99,6 +99,18 @@ void XrrNetManager::destroy()
     s_instance = nullptr;
 }
 
+XrrHost* xrr_host()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    return mgr && mgr->is_host() ? &mgr->m_host_ctx : nullptr;
+}
+
+XrrPeer* xrr_peer()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    return mgr && mgr->is_session_active() && !mgr->is_host() ? &mgr->m_peer_ctx : nullptr;
+}
+
 XrrNetManager::XrrNetManager()
 {
     // execUserScript has already restored g_xrr_player_name from user.ltx.

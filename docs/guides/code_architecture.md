@@ -73,6 +73,12 @@ One line per folder; `ls` it for the current files. The named files are the anch
   is an `R_ASSERT`.
 - **Engine files stay as they are.** A fix in `xrGame/` outside xrRazom is a hook or a fix, not a
   restructuring ([the engine boundary](#the-engine-boundary)).
+- **The role is asked through `core/xrr_roles.h`.** `xrr_host()` is non-null exactly when this process
+  hosts a session and `xrr_peer()` exactly when it is a peer with a live link; in a solo game, at the menu
+  and before the manager exists both are null. They return a context (`XrrHost`, `XrrPeer`) that the
+  manager holds for its whole life, so the pointer never dangles. An entry point (an engine hook, the
+  tick, the dispatcher, a Lua bind) asks once; code under it is meant to take the context as a parameter
+  instead of asking again †.
 
 ## The engine boundary
 

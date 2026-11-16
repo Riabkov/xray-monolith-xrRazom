@@ -13,6 +13,7 @@
 #include "../sync/xrr_corpse_sync.h"
 #include "xrr_transport.h"
 #include "../core/xrr_settings.h"
+#include "../core/xrr_roles.h"
 
 struct lua_State;
 struct XrrItemSnapshot;
@@ -307,6 +308,11 @@ private:
     bool               m_pending_session_reset{ false };
     bool               m_had_peers{ false };
     xr_string          m_pending_error;
+
+    friend XrrHost* xrr_host();
+    friend XrrPeer* xrr_peer();
+    XrrHost            m_host_ctx{ *this };
+    XrrPeer            m_peer_ctx{ *this };
 
     // Declared LAST: every sibling is constructed before its ctor starts the poll
     // thread, and its dtor joins that thread before any sibling is destroyed.

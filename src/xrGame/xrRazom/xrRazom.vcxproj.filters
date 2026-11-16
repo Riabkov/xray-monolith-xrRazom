@@ -49,6 +49,9 @@
     <ClInclude Include="core\xrr_lua_call.h">
       <Filter>core</Filter>
     </ClInclude>
+    <ClInclude Include="core\xrr_roles.h">
+      <Filter>core</Filter>
+    </ClInclude>
     <ClInclude Include="core\xrr_section_placement.h">
       <Filter>core</Filter>
     </ClInclude>
