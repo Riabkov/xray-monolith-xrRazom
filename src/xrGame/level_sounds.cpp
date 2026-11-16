@@ -433,7 +433,7 @@ void CLevelSoundManager::Update()
 				if (!((0 == T.m_PauseTime.x) && (0 == T.m_PauseTime.y)))
 					m_NextTrackTime += Random.randI(T.m_PauseTime.x, T.m_PauseTime.y);
 			}
-			else if (xrr_is_host() && xrr_session_active())
+			else if (xrr_is_host_session())
 			{
 				xrCriticalSectionGuard guard(&m_HostMusicLock);
 				m_PlayingElapsedMs = T.PlayTimeMs();

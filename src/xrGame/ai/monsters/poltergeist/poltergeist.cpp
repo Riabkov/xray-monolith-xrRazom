@@ -344,7 +344,7 @@ void CPoltergeist::apply_local_detection_effect(float factor)
 // xrRazom: the nearest avatar's owner drives its own tint from the factor sent here.
 void CPoltergeist::send_proxy_detection()
 {
-	if (!xrr_is_host()) return;
+	if (!xrr_is_host_session()) return;
 
 	u16   pid    = m_last_threat_id;
 	float factor = (pid != u16(-1)) ? (m_det_proxy / m_detection_success_level) : 0.f;

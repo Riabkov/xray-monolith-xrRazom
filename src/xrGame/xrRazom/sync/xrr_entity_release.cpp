@@ -228,7 +228,7 @@ void xrr_release_entity(u16 id)
             {
                 // Before the send: its reject clears ID_Parent to 0xFFFF before
                 // CALifeSimulatorBase::release's copy of this hook can read it.
-                if (!xrr_is_host())
+                if (xrr_is_peer_session())
                     xrr_on_alife_actor_item_release(id, se->ID_Parent);
 
                 send_destroy_event(id);

@@ -459,7 +459,7 @@ static void release(CCar* car, VehicleNet& n, const Fvector& vel)
                 shell->get_ElementByStoreOrder(i)->ReleaseFixed();
             shell->collide_class_bits().set(CB_NC_STATIC, FALSE);
             // Peers never split on their own: the host's split arrives with the copy's spawn.
-            if (xrr_is_host()) shell->UnblockBreaking();
+            if (xrr_is_host_session()) shell->UnblockBreaking();
         }
         shell->Enable();
         shell->set_LinearVel(vel);

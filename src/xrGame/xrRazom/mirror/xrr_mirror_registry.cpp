@@ -434,16 +434,14 @@ bool xrr_friendly_fire()
     return mgr && mgr->friendly_fire();
 }
 
-bool xrr_is_host()
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    return !mgr || mgr->is_host();
-}
-
 bool xrr_is_peer_session()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->is_session_active() && !mgr->is_host();
+    return xrr_peer() != nullptr;
+}
+
+bool xrr_is_host_session()
+{
+    return xrr_host() != nullptr;
 }
 
 // Client-side alife-spawn gate. A VM restart doesn't reset this static, so the

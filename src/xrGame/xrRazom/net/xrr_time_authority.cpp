@@ -128,7 +128,7 @@ u64 xrr_game_time_now_ms()
 
 void xrr_on_engine_time_advanced()
 {
-    if (!xrr_is_host() || !xrr_has_active_peers())
+    if (!xrr_is_host_session() || !xrr_has_active_peers())
         return;
     if (XrrNetManager* mgr = XrrNetManager::get())
         xrr_world_send_time_changed(mgr);
@@ -152,7 +152,7 @@ bool xrr_time_factor_blocked(float tf)
 
 void xrr_on_engine_time_factor_changed(float prev)
 {
-    if (!xrr_is_host() || !xrr_has_active_peers())
+    if (!xrr_is_host_session() || !xrr_has_active_peers())
         return;
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife)
@@ -175,7 +175,7 @@ bool xrr_device_time_factor_blocked(float requested)
 
 bool xrr_time_advance_host_apply(u32 sender_conn, u16 minutes, u8 reason)
 {
-    if (!xrr_is_host())
+    if (!xrr_is_host_session())
         return false;
     const bool known_reason =
         reason == XRR_TIME_ADV_FAST_TRAVEL || reason == XRR_TIME_ADV_WAIT_ITEM;

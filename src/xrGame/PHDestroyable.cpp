@@ -152,7 +152,7 @@ void CPHDestroyable::Destroy(u16 source_id/*=u16(-1)*/, LPCSTR section/*="ph_ske
 
 	// xrRazom: the peer gets the host's debris over the wire, so no local piece ever
 	// notifies this hull; it drops its own collision, and the host's release frees it.
-	const bool peer_skip_debris = xrr_session_active() && !xrr_is_host();
+	const bool peer_skip_debris = xrr_is_peer_session();
 	if (IsGameTypeSingle() && !peer_skip_debris)
 	{
 		for (; e != i; i++)

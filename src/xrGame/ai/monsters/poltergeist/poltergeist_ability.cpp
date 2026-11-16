@@ -75,7 +75,7 @@ void CPolterSpecialAbility::on_die()
 
 	m_object->PlayParticles(m_particles_death, particles_position, Fvector().set(0.0f, 1.0f, 0.0f), TRUE, FALSE);
 
-	if (xrr_is_host())
+	if (xrr_is_host_session())
 	{
 		xrr_broadcast_monster_ability_effect(
 			u32(m_object->ID()), ME_POLTER_DEATH,

@@ -95,7 +95,7 @@ static bool is_physics_prop(CObject* obj)
     if (CArtefact* af = smart_cast<CArtefact*>(obj))
     {
         if (af->H_Parent()) return false;
-        if (xrr_is_host() && af->GetPatrolVertexId() != u16(-1)) return false;
+        if (xrr_is_host_session() && af->GetPatrolVertexId() != u16(-1)) return false;
     }
     CPhysicsShellHolder* psh = go->cast_physics_shell_holder();
     if (!psh || !psh->PPhysicsShell()) return false;

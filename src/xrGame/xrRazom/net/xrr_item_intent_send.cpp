@@ -58,15 +58,10 @@ void xrr_item_intent_pickup(XrrNetManager* mgr, pcstr section, float x, float y,
 
 // Delta-inventory senders, peer -> host
 
-static bool xrr_inv_send_ready(XrrNetManager* mgr)
-{
-    return mgr && mgr->is_session_active() && !mgr->is_host();
-}
-
 // Field payloads that follow must be written in ascending mask-bit order.
 static bool xrr_begin_inv_mutate(XrrNetManager* mgr, XrrWriter& w, u32 peer_item_id, u16 mask)
 {
-    if (!xrr_inv_send_ready(mgr)) return false;
+    if (!xrr_peer()) return false;
     w.w_u8(XRR_INTENT_MUTATE);
     w.w_u32(peer_item_id);
     w.w_u16(mask);
@@ -76,7 +71,7 @@ static bool xrr_begin_inv_mutate(XrrNetManager* mgr, XrrWriter& w, u32 peer_item
 static void send_inv_item_add(XrrNetManager* mgr, u32 peer_item_id, const XrrItemSnapshot& snap,
                               u8 slot, u8 place)
 {
-    if (!xrr_inv_send_ready(mgr)) return;
+    if (!xrr_peer()) return;
     XrrWriter w;
     w.w_u8(XRR_INTENT_ADD);
     w.w_u32(peer_item_id);
@@ -88,7 +83,7 @@ static void send_inv_item_add(XrrNetManager* mgr, u32 peer_item_id, const XrrIte
 
 static void send_inv_item_remove(XrrNetManager* mgr, u32 peer_item_id, u8 reason)
 {
-    if (!xrr_inv_send_ready(mgr)) return;
+    if (!xrr_peer()) return;
     XrrWriter w;
     w.w_u8(XRR_INTENT_REMOVE);
     w.w_u32(peer_item_id);

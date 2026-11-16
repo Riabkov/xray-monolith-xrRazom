@@ -1322,7 +1322,7 @@ void CCustomZone::SwitchZoneState(EZoneState new_state)
 	// xrRazom: a peer follows the host's zone state (OnServer() is true on both). The timer
 	// reset is skipped too: re-zeroing m_iStateTime in a replicated blowout re-fires
 	// UpdateBlowout's one-shot thresholds; OnStateSwitch resets it on a real transition.
-	if (xrr_zone_state_is_remote())
+	if (xrr_is_peer_session())
 		return;
 
 	if (OnServer())
@@ -1535,7 +1535,7 @@ void CCustomZone::UpdateOnOffState()
 {
 	// xrRazom: this source bypasses SwitchZoneState (GoEnabledState/GoDisabledState send
 	// the event directly) and phases on this machine's own m_StartTime.
-	if (xrr_zone_state_is_remote()) return;
+	if (xrr_is_peer_session()) return;
 
 	if (!m_zone_flags.test(eUseOnOffTime)) return;
 

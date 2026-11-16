@@ -118,12 +118,6 @@ void XrrZoneStateSync::reset()
 
 // Engine bridge
 
-bool xrr_zone_state_is_remote()
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && !mgr->is_host() && mgr->is_session_active();
-}
-
 void xrr_on_zone_state_switch(CGameObject* zone, u8 old_state, u8 new_state)
 {
     if (old_state == new_state) return;

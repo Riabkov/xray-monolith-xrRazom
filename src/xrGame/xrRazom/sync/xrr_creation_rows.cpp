@@ -53,8 +53,8 @@ namespace
 
     XrrNetManager* host_session()
     {
-        XrrNetManager* mgr = XrrNetManager::get();
-        return (mgr && mgr->is_session_active() && mgr->is_host()) ? mgr : nullptr;
+        XrrHost* host = xrr_host();
+        return host ? &host->net : nullptr;
     }
 
     // Climbs through ancestors created in the same pass, so a box and its contents go

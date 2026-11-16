@@ -43,8 +43,8 @@ namespace
 
     XrrNetManager* host_session()
     {
-        XrrNetManager* mgr = XrrNetManager::get();
-        return mgr && mgr->is_host() && mgr->is_session_active() ? mgr : nullptr;
+        XrrHost* host = xrr_host();
+        return host ? &host->net : nullptr;
     }
 
     void write_entry(XrrWriter& w, Squad* squad)

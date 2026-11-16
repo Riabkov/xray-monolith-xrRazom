@@ -369,10 +369,6 @@ void xrr_on_npc_sound_play(pcstr sound_name, float x, float y, float z, u16 obje
 
 void xrr_on_campfire_toggle(u16 campfire_id, bool turned_on);
 
-// True on a connected peer: the zone must not GENERATE GE_ZONE_STATE_CHANGE, but
-// its machine keeps running (OnServer() is true on both machines here).
-bool xrr_zone_state_is_remote();
-
 // Call after m_eZoneState is assigned and after the event queue drain, so the
 // broadcast order is the applied order.
 void xrr_on_zone_state_switch(CGameObject* zone, u8 old_state, u8 new_state);
@@ -406,8 +402,6 @@ struct SHit;
 void xrr_on_heli_spawn(CHelicopter* heli);
 
 void xrr_on_heli_destroy(u16 id);
-
-bool xrr_is_mirror_heli(u16 id);
 
 // False until a snapshot has arrived; the caller then keeps the last XFORM.
 bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
@@ -456,10 +450,6 @@ bool xrr_vehicle_is_kinematic(u16 id);
 
 // Display only; never gates compatibility.
 pcstr xrr_mod_version();
-
-// True before the manager exists, but false in single-player once it does: gate a path that must
-// also run solo on !xrr_is_peer_session() instead.
-bool xrr_is_host();
 
 // A host's session stays active while peerless; this needs a connected peer.
 bool xrr_has_active_peers();
@@ -681,6 +671,10 @@ void xrr_talk_host_lock(u16 npc_id);
 void xrr_talk_release_pending();
 
 bool xrr_is_peer_session();
+
+// This process hosts a session, with or without peers. False in solo: gate a
+// path that must also run solo on !xrr_is_peer_session() instead.
+bool xrr_is_host_session();
 
 // Map marks (CMapMarkManager). A session peer forwards its edits to the host and
 // changes nothing locally (true = forwarded); a session host broadcasts what it applied.

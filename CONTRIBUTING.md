@@ -37,7 +37,7 @@ xrRazom edits engine files where that is the right place. Sort every edit by one
 with no co-op session at all?**
 
 - **No → co-op hook.** It is right only because a host, peer or mirror exists. Gate it on the
-  `xrr_engine_bridge.h` predicates (`xrr_is_host()`, `xrr_peer_world()`, `xrr_is_npc_mirror(obj)`,
+  `xrr_engine_bridge.h` predicates (`xrr_is_host_session()`, `xrr_is_peer_session()`, `xrr_peer_world()`, `xrr_is_npc_mirror(obj)`,
   `xrr_is_remote_authored(obj)`, `xrr_is_player_dummy(id)`, the session checks), so solo runs the
   upstream path. Anything beyond a few lines goes behind a bridge function; the engine file keeps the
   call, commented as xrRazom ([the engine boundary](docs/guides/code_architecture.md#the-engine-boundary)).

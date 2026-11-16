@@ -68,11 +68,6 @@ void xrr_on_heli_destroy(u16 id)
     xrr_heli_forget(id);
 }
 
-bool xrr_is_mirror_heli(u16 /*id*/)
-{
-    return xrr_is_peer_session();
-}
-
 bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
                                bool& out_has_enemy, Fvector& out_enemy_pos,
                                bool& out_flaming)

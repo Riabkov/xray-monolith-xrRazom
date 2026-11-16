@@ -641,7 +641,7 @@ void CMissile::Throw()
 		// xrRazom: the host mints the real missile off this message, so a peer destroys its fake.
 		// Not nulled: CGrenade::Throw dereferences it after this returns, and the round-tripped
 		// GE_OWNERSHIP_REJECT nulls it as in a vanilla throw.
-		if (m_fake_missile && xrr_session_active() && !xrr_is_host())
+		if (m_fake_missile && xrr_is_peer_session())
 		{
 			m_fake_missile->DestroyObject();
 			m_fThrowForce = m_fMinForce;

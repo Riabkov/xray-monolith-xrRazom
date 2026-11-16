@@ -76,7 +76,7 @@ loads a save. The peer drops its world and rejoins fresh: a new cut, gear rebuil
 
 **Engine bridge** — `core/xrr_engine_bridge.h`, the only xrRazom header engine files include, bar two
 declaration-only boot headers in `x_ray.cpp`. It declares the free functions engine code calls
-(`xrr_is_host()`, `xrr_peer_world()`, `xrr_is_npc_mirror()`, the `xrr_on_*` hooks …), each of which
+(`xrr_is_host_session()`, `xrr_peer_world()`, `xrr_is_npc_mirror()`, the `xrr_on_*` hooks …), each of which
 returns at once without a peer session. See [the engine boundary](guides/code_architecture.md#the-engine-boundary).
 
 **Fixture, `SE_MUTATE`** — A fixture is a parentless object that is not the actor, an avatar, an item, a

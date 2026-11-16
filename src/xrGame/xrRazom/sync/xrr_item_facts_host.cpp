@@ -30,10 +30,8 @@
 // level's ids would land on peers after their new-level spawn.
 static XrrNetManager* host_session()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host() || !g_pGameLevel)
-        return nullptr;
-    return mgr;
+    XrrHost* host = xrr_host();
+    return host && g_pGameLevel ? &host->net : nullptr;
 }
 
 // Suppression ledger

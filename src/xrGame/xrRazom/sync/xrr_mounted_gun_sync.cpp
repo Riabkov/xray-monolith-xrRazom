@@ -78,7 +78,7 @@ bool xrr_car_gun_authority(CHolderCustom* holder)
 {
     if (!xrr_session_active()) return true;
     if (xrr_local_actor_mans(holder)) return true;
-    return xrr_is_host() && holder && !holder->Engaged();
+    return xrr_is_host_session() && holder && !holder->Engaged();
 }
 
 u16 xrr_car_gun_shooter(CGameObject* car)

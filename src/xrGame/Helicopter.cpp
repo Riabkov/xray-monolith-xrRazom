@@ -252,7 +252,7 @@ BOOL CHelicopter::net_Spawn(CSE_Abstract* DC)
 
 	// xrRazom: a mirror's suppressed ph_heli scheme never turns the engine sound on.
 	xrr_on_heli_spawn(this);
-	if (xrr_is_mirror_heli(ID()))
+	if (xrr_is_peer_session())
 		TurnEngineSound(true);
 
 	return TRUE;
@@ -403,7 +403,7 @@ void CHelicopter::UpdateCL()
 	CExplosive::UpdateCL();
 
 	// xrRazom: a mirror shows the host's heli and runs no simulation of its own.
-	if (xrr_is_mirror_heli(ID()))
+	if (xrr_is_peer_session())
 	{
 		const u8 evt = xrr_heli_consume_lifecycle(ID());
 		if (evt == 2 /*explode*/)
@@ -523,20 +523,20 @@ void CHelicopter::shedule_Update(u32 time_delta)
 // integrator; goByRoundPath would still allocate a CPatrolPath per re-issue.
 void CHelicopter::goPatrolByPatrolPath(LPCSTR path_name, int start_idx)
 {
-	if (xrr_is_mirror_heli(ID())) return;
+	if (xrr_is_peer_session()) return;
 	m_movement.goPatrolByPatrolPath(path_name, start_idx);
 }
 
 
 void CHelicopter::goByRoundPath(Fvector center, float radius, bool clockwise)
 {
-	if (xrr_is_mirror_heli(ID())) return;
+	if (xrr_is_peer_session()) return;
 	m_movement.goByRoundPath(center, radius, clockwise);
 }
 
 void CHelicopter::LookAtPoint(Fvector point, bool do_it)
 {
-	if (xrr_is_mirror_heli(ID())) return;
+	if (xrr_is_peer_session()) return;
 	m_body.LookAtPoint(point, do_it);
 }
 

@@ -5,7 +5,7 @@ class  CGameObject;
 
 // Host-authoritative zone state (ZONE_STATE). Every machine runs a local
 // server, so each CCustomZone would cycle privately; a peer stops generating
-// state (xrr_zone_state_is_remote) and applies the host's stream instead.
+// state (xrr_is_peer_session) and applies the host's stream instead.
 namespace XrrZoneStateSync
 {
     // Rides with an id so a recycled id can't take a state meant for its old

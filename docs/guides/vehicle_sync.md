@@ -566,8 +566,8 @@ failed driver-seat reattach of a standing actor has no fallback.
 - **Health is the host's; the fuse runs on the host only; peers apply levels with `HitEffect`, never
   `RestoreEffect`,** which replays every level's particles. Zero health is never applied from
   `VEHICLE_DAMAGE`. A car's death rides `EXPLOSIVE_EXPLODE`, not `DESTROYABLE_DESTROY`, whose
-  handler takes destroyable physics objects, breakables and lamps. The fuse gate is `!xrr_is_peer_session()`, not `xrr_is_host()`, because
-  `xrr_is_host()` is false in single-player once the manager exists.
+  handler takes destroyable physics objects, breakables and lamps. The fuse gate is `!xrr_is_peer_session()`, not `xrr_is_host_session()`, because
+  that is false in single-player.
 - **Doors and fuel are not replicated.** Doors are cosmetic and the forced attach bypasses `Use`. The
   engine never saves fuel (`m_fuel = m_fuel_tank` at every definition load), so a peer driver's burn
   has nothing to write back to.

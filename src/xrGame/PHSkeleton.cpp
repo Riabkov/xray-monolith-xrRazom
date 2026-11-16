@@ -21,14 +21,9 @@
 u32 CPHSkeleton::existence_time = 5000;
 
 // xrRazom: a peer splits only where the host did (xrr_split_at), never from its own physics.
-static bool xrr_peer_in_session()
-{
-	return xrr_session_active() && !xrr_is_host();
-}
-
 static void xrr_peer_block_breaking(CPhysicsShellHolder* obj)
 {
-	if (obj->PPhysicsShell() && xrr_peer_in_session())
+	if (obj->PPhysicsShell() && xrr_is_peer_session())
 		obj->PPhysicsShell()->BlockBreaking();
 }
 
@@ -92,7 +87,7 @@ bool CPHSkeleton::Spawn(CSE_Abstract* D)
 		source = smart_cast<CPHSkeleton*>(Level().Objects.net_Find(po->source_id));
 		VERIFY(source);
 		// xrRazom: the else branch would build the source's whole visual as a second object.
-		if (!source && xrr_peer_in_session())
+		if (!source && xrr_is_peer_session())
 			return true;
 	}
 	if (source)
@@ -302,7 +297,7 @@ void CPHSkeleton::ClearUnsplited()
 void CPHSkeleton::SpawnCopy()
 {
 	// xrRazom: the host's copy reaches the peer as WORLD_OBJECT_SPAWN.
-	if (xrr_peer_in_session())
+	if (xrr_is_peer_session())
 		return;
 	if (PPhysicsShellHolder()->Local())
 	{

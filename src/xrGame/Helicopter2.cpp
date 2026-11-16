@@ -102,7 +102,7 @@ void CHelicopter::UpdateHeliParticles()
 void CHelicopter::ExplodeHelicopter()
 {
 	// xrRazom: a mirror explodes only on the host's HELI_LIFECYCLE edge (UpdateCL).
-	if (xrr_is_mirror_heli(ID()) && !m_mirror_explode)
+	if (xrr_is_peer_session() && !m_mirror_explode)
 		return;
 
 	m_ready_explode = false;
@@ -126,7 +126,7 @@ void CHelicopter::ExplodeHelicopter()
 void CHelicopter::SetDestPosition(Fvector* pos)
 {
 	// xrRazom: host-authoritative — ignore the peer scheme's movement commands.
-	if (xrr_is_mirror_heli(ID())) return;
+	if (xrr_is_peer_session()) return;
 	m_movement.SetDestPosition(pos);
 #ifndef MASTER_GOLD
 	if(bDebug)
@@ -146,14 +146,14 @@ void CHelicopter::UnSetEnemy()
 
 void CHelicopter::SetEnemy(CScriptGameObject* e)
 {
-	if (xrr_is_mirror_heli(ID())) return;
+	if (xrr_is_peer_session()) return;
 	m_enemy.type = eEnemyEntity;
 	m_enemy.destEnemyID = e->ID();
 }
 
 void CHelicopter::SetEnemy(Fvector* pos)
 {
-	if (xrr_is_mirror_heli(ID())) return;
+	if (xrr_is_peer_session()) return;
 	m_enemy.type = eEnemyPoint;
 	m_enemy.destEnemyPos = *pos;
 }
@@ -228,7 +228,7 @@ void CHelicopter::Hit(SHit* pHDS)
 	//	inherited::Hit(pHDS);
 
 	// xrRazom: a mirror takes no local damage; only the local actor's hits reach the host.
-	if (xrr_is_mirror_heli(ID()))
+	if (xrr_is_peer_session())
 	{
 		xrr_send_peer_heli_hit(ID(), *pHDS);
 		return;
@@ -305,7 +305,7 @@ void CHelicopter::DieHelicopter()
 	if (state() == CHelicopter::eDead)
 		return;
 	// xrRazom: a mirror dies through MirrorVisualDeath, on the host's HELI_STATE dead bit.
-	if (xrr_is_mirror_heli(ID()))
+	if (xrr_is_peer_session())
 		return;
 	CEntity::Die(NULL);
 
