@@ -1,6 +1,6 @@
 # Session structure: roles, phases and lifetimes
 
-**Status: proposed, nothing built.** This is the structural companion to
+**Status: in progress; [§6.2](#62-tracks) says which tracks have landed.** This is the structural companion to
 [xrr_network_architecture.md](xrr_network_architecture.md). That design says what a message, a
 peer-side write and a snapshot *mean* (envelope, authority, convergence). This one says how the code
 that carries them is cut: who establishes "which machine am I and what state is the session in",
@@ -12,8 +12,7 @@ Every figure below was measured on the tree at `bee90da32` (`develop-mt`); the c
 behind each one is given, the audit reports are in
 [tools/xrr_audit/](../../../tools/xrr_audit/README.md), and paths are relative to
 `src/xrGame/xrRazom/` unless stated otherwise.
-**†** marks a claim derived from reading code and not seen in-game. Nothing here has been built or
-run.
+**†** marks a claim derived from reading code and not seen in-game.
 
 ## Contents
 
@@ -1223,17 +1222,17 @@ comes from. The scripts that produced them are kept outside the repository.
 
 ### 6.2 Tracks
 
-| Track | Content | Kind | Needs | Size |
-|---|---|---|---|---|
-| **T0. Defects** | Stage 0 of the semantics design (defects 1 and 2); a scripted reproduction, then a fix, for each of defects 3 to 10; a session-end reset for the six queues of §4.8; the doc corrections of §2.3 | fixes | — | about a dozen small commits |
-| **T1. Vocabulary** | `core/xrr_roles.h` and the two accessors; exact-shape preambles rewritten; the bridge predicates with identical bodies merged; the Lua globals and the deprecated aliases | move | — | about 700 preambles, mechanical |
-| **T2. Entry points** | one module per commit: its hooks and binds test once, its interior functions take a context, its stacked guards go with their proofs, its two-role functions split | move | T1 | 656 guarded functions, about 107 splits, about 60 modules |
-| **T3. Typed dispatch** | the `dir` and `relay` columns; the switches cut by direction; `XrrUp` / `XrrDown`; `RAW_*` relays in the dispatcher (track B of the network design) | move, except that a message arriving against its direction is now dropped, where about 90 handlers have no role test today | T1 | 171 dispatched types, switches in 7 files; fingerprint change |
-| **T4. Tick routing** | the prologue and the two lists (§4.8) | move | T2 for the ticks' signatures; T0 for the six queues | one file |
-| **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` |
-| **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics |
-| **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests |
-| **T8. Engine boundary** | the bridge header trimmed to what the engine calls; `mirror/xrr_mirror_registry.cpp` split; large in-function hunks behind bridge functions | move | T1 | 34 declarations, 45 definitions, 9 large hunks |
+| Track | Content | Kind | Needs | Size | Status |
+|---|---|---|---|---|---|
+| **T0. Defects** | Stage 0 of the semantics design (defects 1 and 2); a scripted reproduction, then a fix, for each of defects 3 to 10; a session-end reset for the six queues of §4.8; the doc corrections of §2.3 | fixes | — | about a dozen small commits | in progress † |
+| **T1. Vocabulary** | `core/xrr_roles.h` and the two accessors; exact-shape preambles rewritten; the bridge predicates with identical bodies merged; the Lua globals and the deprecated aliases | move | — | about 700 preambles, mechanical | not started |
+| **T2. Entry points** | one module per commit: its hooks and binds test once, its interior functions take a context, its stacked guards go with their proofs, its two-role functions split | move | T1 | 656 guarded functions, about 107 splits, about 60 modules | not started |
+| **T3. Typed dispatch** | the `dir` and `relay` columns; the switches cut by direction; `XrrUp` / `XrrDown`; `RAW_*` relays in the dispatcher (track B of the network design) | move, except that a message arriving against its direction is now dropped, where about 90 handlers have no role test today | T1 | 171 dispatched types, switches in 7 files; fingerprint change | not started |
+| **T4. Tick routing** | the prologue and the two lists (§4.8) | move | T2 for the ticks' signatures; T0 for the six queues | one file | not started |
+| **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | not started |
+| **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | not started |
+| **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests | not started |
+| **T8. Engine boundary** | the bridge header trimmed to what the engine calls; `mirror/xrr_mirror_registry.cpp` split; large in-function hunks behind bridge functions | move | T1 | 34 declarations, 45 definitions, 9 large hunks | not started |
 
 ```mermaid
 flowchart LR
