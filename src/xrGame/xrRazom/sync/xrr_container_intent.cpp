@@ -235,6 +235,13 @@ void xrr_tick_intent_takes()
     s_pending_take_batches.clear();
 }
 
+void xrr_container_intent_session_reset()
+{
+    s_suppressed_items.clear();
+    s_window_creates.clear();
+    s_pending_take_batches.clear();
+}
+
 bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
 {
     XrrNetManager* mgr = XrrNetManager::get();

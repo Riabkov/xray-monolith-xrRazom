@@ -530,6 +530,11 @@ void xrr_relation_sync_flush_tick()
     }
 }
 
+void xrr_relation_sync_reset()
+{
+    s_rel_sync_slots.clear();
+}
+
 // Sent even at goodwill 0: the peer's per-id cache survives mirror
 // offline/online cycles, so a zero must overwrite a stale value.
 void xrr_send_npc_goodwill_on_online(u16 npc_id)

@@ -62,6 +62,8 @@ void xrr_expose_proxy(u16 proxy_id, u8 is_enem, const char* npc_community);
 // Suspicion meter, 0..100.
 void xrr_handle_disguise_suspicion(XrrReader& rd);
 u8   xrr_peer_disguise_suspicion();
+// Session end: back to the solo meter's 0.
+void xrr_disguise_session_reset();
 
 void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion);
 

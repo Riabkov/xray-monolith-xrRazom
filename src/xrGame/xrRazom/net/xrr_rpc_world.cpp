@@ -91,6 +91,12 @@ void xrr_tick_pending_news()
     s_pending_news.clear();
 }
 
+void xrr_pending_news_clear()
+{
+    s_pending_news.clear();
+    s_pending_news_sound.clear();
+}
+
 // A peer can receive one toggle twice (dispatch relay and this seam);
 // xrr_world_apply_campfire is idempotent.
 void xrr_on_campfire_toggle(u16 campfire_id, bool turned_on)

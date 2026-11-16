@@ -684,6 +684,7 @@ void xrr_item_sent_caps_clear()
 {
     s_item_condition_sent.clear();
     s_fired_weapons.clear();
+    s_pending_parts_resync.clear();
 }
 
 void xrr_on_item_condition_set(u16 item_id, float new_condition, bool discrete)

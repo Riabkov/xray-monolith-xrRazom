@@ -281,6 +281,11 @@ u8 xrr_peer_disguise_suspicion()
     return g_peer_disguise_suspicion;
 }
 
+void xrr_disguise_session_reset()
+{
+    g_peer_disguise_suspicion = 0;
+}
+
 // Scans peers() for the connection: there is no unreliable send-to-netid lane.
 void xrr_send_disguise_suspicion(u16 proxy_id, u8 suspicion)
 {

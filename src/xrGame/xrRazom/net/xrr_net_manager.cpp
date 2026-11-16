@@ -10,6 +10,7 @@
 #include "xrr_net_health.h"
 #include "xrr_transport.h"
 #include "xrr_item_intent_send.h"
+#include "xrr_rpc_world.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_perf_stats.h"
@@ -1458,6 +1459,10 @@ void XrrNetManager::end_session()
     xrr_item_sent_caps_clear();   // item ids are session-scoped
     xrr_teleport_sync_reset();
     xrr_player_sync_reset();
+    xrr_container_intent_session_reset();
+    xrr_pending_news_clear();
+    xrr_relation_sync_reset();
+    xrr_disguise_session_reset();
 }
 
 // end_session()'s steps
@@ -1588,6 +1593,7 @@ void XrrNetManager::reset_owned_subsystems()
     m_pending_session_reset = false;
 
     m_online_bulk.reset();
+    m_ai_broadcast.reset();
 
     m_rpc.flush();
 }

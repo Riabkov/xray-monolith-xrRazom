@@ -34,6 +34,9 @@ void xrr_news_origins_clear();
 // A share scope is open, no suppress scope inside it, and peers are connected.
 bool xrr_news_share_scope_open();
 
+// Session end: the unsent GAME_NEWS broadcasts and their sound.
+void xrr_pending_news_clear();
+
 // Interactables, doors, radio
 
 void xrr_world_send_interact(XrrNetManager* mgr, u16 obj_id, u8 type, bool state);

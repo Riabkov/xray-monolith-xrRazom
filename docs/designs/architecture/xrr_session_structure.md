@@ -827,11 +827,12 @@ What the routing must not lose:
   the tag and map-focus ticks keep the host's own marks and their diff baseline, and the
   parts-resync and actor-shot flushes keep a backlog from bursting on the first join. The host list
   runs whenever the process hosts; "has peers" stays a test inside the few steps that need it.
-- **Six queues are emptied today only by a tick that happens to run in the wrong role.** The
-  container suppression map, the take batches, the window creates, the pending news, the
-  relation-sync slots and the gravi waves have no reset at any seam; a peer's leftover take batch is
-  cleared by that tick running in a later solo or host level. They get a session-end reset first
-  (T0), or the leftover reaches the next peer session once the tick stops running in solo.
+- **Five queues were emptied only by a tick that happened to run in the wrong role.** The
+  container suppression map, the take batches, the window creates, the pending news and the
+  relation-sync slots had no reset at any seam; a peer's leftover take batch was cleared by that
+  tick running in a later solo or host level. T0 gives them a session-end reset, so the leftover
+  cannot reach the next peer session once the tick stops running in solo. The gravi waves need
+  none: `on_level_objects_removed` clears them.
 - **The peer-view cache is cleared by the else-branch of `refresh_peer_view_caches`**, which runs
   every frame in every role. Its clear moves to the session end with the cache.
 
