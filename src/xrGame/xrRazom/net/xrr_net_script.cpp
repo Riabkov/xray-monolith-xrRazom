@@ -877,11 +877,11 @@ static void lua_alife_set_peer_dialog_active(XrrAlifeFacade*, bool on)
 { xrr_set_peer_dialog_active(on); }
 
 static void lua_alife_set_npc_flags(XrrAlifeFacade*, u16 npc_id, bool talkable, bool trader)
-{ xrr_npc_flags_set(npc_id, talkable, trader); }
+{ if (XrrHost* host = xrr_host()) xrr_npc_flags_set(*host, npc_id, talkable, trader); }
 
 // A mirror runs no xr_logic, so vanilla's is_trader test cannot see the trade line.
 static bool lua_alife_is_npc_trader(XrrAlifeFacade*, u16 npc_id)
-{ return xrr_npc_is_trader(npc_id); }
+{ XrrPeer* peer = xrr_peer(); return peer && xrr_npc_is_trader(*peer, npc_id); }
 
 static void lua_alife_on_trade_ui_opened(XrrAlifeFacade*)
 { xrr_trade_ui_opened(); }
