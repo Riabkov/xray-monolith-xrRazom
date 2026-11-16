@@ -177,8 +177,9 @@ Every `CActor::UpdateCL` (the host actor and each avatar) calls it; only the fir
    `run_player_streams`.
 4. Then the PDA and squad updates and `update_connection_health`.
 
-`game_live` (`m_game_loaded && g_pGameLevel`) is computed once, never recomputed: a dispatch can flip
-`m_game_loaded`, and every gate in one tick must agree. Each step owns its own role and peer guard. Most
+`game_live` (`m_game_loaded && g_pGameLevel`) is computed once and recomputed in one place only, after
+`replay_deferred_load_level`, because a replayed `LOAD_LEVEL` leaves the world. After that it is fixed: a
+dispatch can flip `m_game_loaded`, and every later gate in one tick must agree. Each step owns its own role and peer guard. Most
 per-frame module tickers run from a step (the container and intent tickers all from `run_frame_polls`);
 the vehicle, mounted-gun replay, PDA and squad ticks are still called inline in `update()`.
 `pump_join_flow` is the join-flow half alone, for the loading pump where `update()` never runs.
@@ -231,7 +232,10 @@ module, not on `XrrNetManager`. Before adding a member to the manager, find its 
 | The Lua bind table | `net/xrr_net_script.cpp` `xrr_script_register(lua_State*)` | one `module(L)[…]` for all seven accessors; not a class member |
 | MCM and the actor's PDA record in Lua | `XrrMcm()`, `XrrPda()`; teleport and the blobs on `XrrPlayers()` | [the Lua side](#the-lua-side) |
 
-Every lifecycle latch here is host-only or peer-only, so each role gets one object with one `reset()`.
+Nearly every lifecycle latch here is host-only or peer-only, so each role gets one object with one
+`reset()`. Three are neither: `m_game_loaded` (the manager's, raised in a solo game too),
+`XrrWorldEntry::m_host_auto_attempted` (read by `maybe_host_auto_start` on any machine) and
+`XrrHostTransition::m_notice_sent` (`xrr_join_notify_transition_pending` latches it on a peer as well).
 Staggered lifetimes inside a role stay explicit. For example, `XrrWorldEntry` keeps the join faction apart
 from `XrrPendingJoin`, because the engine's `ChangeLevel` path clears the target before the new level's
 `on_game_load` reads the faction.
@@ -334,8 +338,10 @@ malformed if the handler read past its end. `dispatch_typed` runs in four stages
 
 1. **Pre-gates.** HELLO is skipped. The peer's actor-state hold (`is_actor_state_msg`) applies. On a peer
    with a boot in flight, `LOAD_LEVEL` is held; `WORLD_CREATE` and `WORLD_ROWS` are held only behind an
-   already-held `LOAD_LEVEL`, and otherwise run inline because the boot waits for them. The host defers
-   `CLIENT_READY` while settling or before the m_data prime.
+   already-held `LOAD_LEVEL`, and otherwise run inline because the boot waits for them. On the host a
+   `CLIENT_READY` first passes the report-discard gate (`client_ready_passes_discard`): from a peer whose
+   reports are being discarded after a save load it is dropped unless it names the loaded level or
+   `fake_start`. The host then defers it while settling or before the m_data prime.
 2. **The `ITEM_INTENT` op switch** routes each op: container ops to `xrr_handle_container_intent` and buy
    and sell to `xrr_handle_trader_intent` (both `net/xrr_rpc_npc_trade.cpp`), add / remove / mutate to
    `xrr_handle_inv_item_op`, ground take and drop to `xrr_handle_player_item_pickup` / `_drop`
@@ -533,7 +539,8 @@ private-state reason.
 serializer, its wire pair and its state travel together; `sync/xrr_teleport_sync.*` is the example. A file
 that only re-parks a field whose logic lives elsewhere is not.
 
-**State splits by role.** Every lifecycle latch is host-only or peer-only, so `XrrHostTransition` and
+**State splits by role.** Nearly every lifecycle latch is host-only or peer-only (the three exceptions
+are listed under [Outside the manager](#outside-the-manager)), so `XrrHostTransition` and
 `XrrWorldEntry` each own one role with one `reset()`. Join and level change are one cluster (a transition
 is a re-join, and both write the same latches), so they were not split from each other. A disconnect is
 cross-cutting by nature and stays on the manager (`drain_pending_disconnects`).
@@ -627,8 +634,9 @@ with a second world entry, because a slip in reset code stays silent until re-en
 - **Several predicates mean "the peer is in the world":** `is_join_complete` (true solo and on the host),
   `world_sync_ready`,
   `XrrWorldEntry`'s `pending_world_sync` / `join_bulk_received` / `boot_in_flight`, `m_game_loaded`,
-  `XrrPlayerManager::is_ready`, `has_character`. A new `game_live` step must also test
-  `xrr_world_entry().pending_world_sync()`, or it runs behind the load screen.
+  `XrrPlayerManager::is_ready`, `has_character`. A `game_live` step runs behind the load screen unless it
+  also tests `xrr_world_entry().pending_world_sync()`. `dispatch_pending`, the mirror drains, the restore
+  tick and `PEER_LIVE` run there on purpose; a step that shows or plays something tests it.
 - **"Not handleable yet" has three owners with three replay rules:** the dispatcher (queue, join-flow
   resplice, boot cut), `XrrWorldEntry` (deferred `LOAD_LEVEL`, newest wins; the actor-state hold) and
   `XrrHostTransition` (deferred `CLIENT_READY`).
@@ -664,9 +672,6 @@ with a second world entry, because a slip in reset code stays silent until re-en
   packet (`ai/xrr_ai_broadcast.*`), every NPC's interval grows by the same factor (roughly, with
   several peers), latest first
   ([npc_mirror_sync.md](npc_mirror_sync.md#host-one-tick)). `late=` in `[xrr-stats]` measures it.
-- `xrr_player_sync_send_full` (`player/xrr_player_sync.cpp`) hand-rolls its host → peer reliable send (a peer
-  loop and a raw `SendMessageToConnection`) instead of `send_rpc_to`, so those sends are missing from the
-  RPC-out stats.
 
 **Peer-side world logic is muted by enumeration.** Stalker planners never run on a peer, but binder-driven
 Lua that authors world state still does. `xrr_patch_client.script` mutes it row by row, so a mod's new

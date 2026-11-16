@@ -147,12 +147,16 @@ frame's arrivals plus last frame's leftovers (`m_deferred`):
 3. `ALIFE_NPC_STATE_BULK` is thinned to the last 4 per sender (`XRR_AI_BULK_KEEP`), not to 1: the host's
    16 ms tick beats against a 16.7 ms frame, so two real samples often share a frame.
 
+This frame's newest `PLAYER_STATE` and its `JOIN_PRE_COMPLETE` therefore run ahead of the older backlog.
 Everything else runs, backlog first, until `DISPATCH_BUDGET_MS` (4 ms of `GetTickCount()`) is spent; the
 remainder waits for the next frame. The budget is checked between messages, so one slow handler still
 takes as long as it takes. The join-flow drain and the actor-state replay have no budget at all.
 
-**xrRazom: handlers run one at a time, on the main thread, and never nest.** `dispatch_one` runs each
-message to completion before the next. A single global flag that means "a handler is servicing X right
+**xrRazom: handlers run one at a time, on the main thread.** `dispatch_one` runs each message to
+completion before the next. Two things are not that plain pump: `NPC_EDGE_BATCH` runs the handlers of its
+inner types inside its own, without `dispatch_one`; and the replays (the held actor state, the deferred
+`CLIENT_READY`, the deferred `LOAD_LEVEL`) call `dispatch_one` from outside the drain, so the drain's
+watermark filter and budget do not apply to them. A single global flag that means "a handler is servicing X right
 now" is therefore safe for any number of peers. Example: `xrr_set_peer_dialog_active` makes the host
 actor's `IsTalking()` answer true while the host services a peer's dialog. Work a handler defers with
 `CreateTimeEvent` runs on a later frame, after the handler has returned, so such a flag no longer covers it.

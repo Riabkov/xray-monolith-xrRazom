@@ -58,7 +58,8 @@ public:
     void clear_world(u64 netid);
     bool is_world_reachable(u64 netid) const;
 
-    // Live = past the load screen with the gear restore settled. A level
+    // Live = the peer sent PEER_LIVE: its world ticks and its gear restore has
+    // settled. It may still be behind its load screen. A level
     // transition or save load waits for live, not ready: before it the peer's
     // actor is not yet the one its autosave would have to carry.
     void mark_live(u64 netid);

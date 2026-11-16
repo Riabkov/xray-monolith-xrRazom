@@ -949,7 +949,6 @@ path exists but has not been seen in-game.
   (remaining uses, GL rounds) are lost. The `applied, no client object` diagnostic counts only fields that
   can be lost.
 - **`ITEM_MOVE` carries no section,** so a move can move a stale copy of another item at a recycled id.
-- **A pickup's `ITEM_MOVE` does not wait for a pending creation row.**
 - **A peer drop at a host-held id of another section** destroys the dropper's item.
 - **A pin set by `fix()` on the host is not in the cut,** and the peer's client-flags queue is cleared on a
   cross-level `LOAD_LEVEL`.

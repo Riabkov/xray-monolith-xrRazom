@@ -55,12 +55,14 @@ and where each one goes under the target model is in
 
 ## Join and boot state as boolean latches
 
-A peer's join and boot are fourteen independent `bool` members of `XrrWorldEntry`
+A peer's join and boot are fourteen `bool` members of `XrrWorldEntry`
 (`net/xrr_world_entry.h`): `m_await_bundle`, `m_await_group`, `m_boot_in_flight`, `m_coop_boot_latch`,
 `m_pending_world_sync`, `m_join_bulk_received`, `m_join_complete`, `m_pending_auto_rejoin`,
 `m_shroud_on` and more, each with its own `arm_*` / `clear_*` or setter. `handle_load_level`
 (`net/xrr_rpc_join.cpp`) arms and clears them by hand on each of its paths, and no single state says
-which combinations are valid.
+which combinations are valid. They are not independent: most of them encode one progression, which
+[designs/architecture/xrr_session_structure.md](designs/architecture/xrr_session_structure.md) maps to
+one phase.
 
 On top of the latches, the inbound path has its own layers of hold and defer:
 - the pre-gates at the top of `dispatch_typed` (`net/xrr_net_rpc.cpp`);
