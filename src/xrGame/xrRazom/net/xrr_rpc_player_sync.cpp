@@ -423,7 +423,7 @@ static void handle_player_died(XrrReader& rd, HSteamNetConnection sender,
     avatar->apply_death();
 
     if (mgr->is_host())
-        mgr->relay_player_state_to_all_except(sender, raw);
+        relay_reliable_to_others(mgr, sender, raw);
 }
 
 // A peer's drop raises no engine drop callback on the host.
