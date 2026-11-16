@@ -1098,7 +1098,12 @@ function apply()
                     printf("![xrRazom][quest] task_callback HOST _orig error: %s", tostring(err))
                 end
             else
-                _orig_task_callback(tsk, state)
+                -- Re-raised as vanilla would throw it, with the flag lowered first.
+                local ok, err = pcall(_orig_task_callback, tsk, state)
+                if not ok then
+                    _G.xrr_completing_task_id = false
+                    error(err, 0)
+                end
             end
             if before then
                 for sec, need in pairs(need_by_sec) do
