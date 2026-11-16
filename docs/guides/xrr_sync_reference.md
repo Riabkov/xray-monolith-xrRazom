@@ -78,7 +78,7 @@ CONTAINER_MUTATE (13): u8 kind, u32 cont, u16 item, u16 field_mask, fields
 | GIVE | `handle_peer_give_item` on the host; the recipient spawns it with `xrr_spawn_gift_into_actor` |
 
 `GIVE` reaches the recipient from the host's relay in `handle_peer_give_item`, from the host-as-giver
-path in `xrr_item_intent_give`, and from `xrr_item_intent_gift_section` (item id 0xFFFF: the recipient
+path in `xrr_host_item_intent_give`, and from `xrr_item_intent_gift_section` (item id 0xFFFF: the recipient
 spawns its own copy).
 
 The field order for `MUTATE` has exactly one definition,

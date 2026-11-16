@@ -325,8 +325,8 @@ spell out:
   sibling TU: `sync/xrr_alife_send.*` beside `net/xrr_rpc_alife.cpp`, `net/xrr_net_send_level.cpp` beside
   `net/xrr_rpc_join.cpp`, and the container writers in `sync/xrr_container_intent.cpp` /
   `sync/xrr_container_sync.cpp` beside their readers in `net/xrr_rpc_npc_trade.cpp`. The item-intent writers
-  for the actor's own items are `net/xrr_item_intent_send.{h,cpp}` (`xrr_item_intent_pickup`, `_give`,
-  `_gift_section`). There is no central send TU.
+  for the actor's own items are `net/xrr_item_intent_send.{h,cpp}` (`xrr_item_intent_pickup`,
+  `xrr_host_item_intent_give` / `xrr_peer_item_intent_give`, `xrr_item_intent_gift_section`). There is no central send TU.
 - **Some writers are bridge entry points**, so they carry a bridge name and have no domain header:
   `xrr_relay_npc_hit_to_peer` (defined in `net/xrr_rpc_npc_hit.cpp`), `xrr_send_grenade_throw` /
   `xrr_send_player_grenade_throw` (`sync/xrr_grenade_send.cpp`), `xrr_on_npc_sound_play`

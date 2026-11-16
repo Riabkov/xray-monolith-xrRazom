@@ -467,7 +467,7 @@ nothing to apply it to, and the join bulk that later brings the item already car
 Parking such a state would put an older value back.
 
 **Who voices a state change: `host_voices_item`** (`net/xrr_item_intent_send.cpp`). It covers the host
-actor's items, live free-standing items (`xrr_host_free_standing_item`: vanilla `bind_item`'s first-update
+actor's items, live free-standing items (`host_free_standing_item`: vanilla `bind_item`'s first-update
 restore writes a ground item's condition after the spawn has gone out), items in a box or corpse,
 items a companion holds anywhere, slotted too (`xrr_companion_held_item`), and items in the ruck of a live
 NPC (`xrr_npc_ruck_item`). An NPC's slotted weapon is left to the mirror-weapon stream.

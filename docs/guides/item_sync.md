@@ -744,7 +744,7 @@ arm.
 The giver marks the item (`xrr_mark_send_to_peer_transfer`), so its own drop seam reports a
 `REMOVE TRANSFERRED` instead of a drop.
 
-When the host is the giver (`xrr_item_intent_give`, `net/xrr_item_intent_send.cpp`), it transfers the
+When the host is the giver (`xrr_host_item_intent_give`, `net/xrr_item_intent_send.cpp`), it transfers the
 item to the recipient's avatar and sends `GIVE`. When the recipient has no avatar or the transfer is
 refused, the gift is refused and the host keeps the item, as on the peer-giver path †.
 
@@ -801,7 +801,7 @@ condition. On a peer these writes would stay local. So:
      differs from the one the peer read off its own CSE (a stale id must not release the id's
      successor), the actor, any creature, a squad and a player avatar †, then releases with
      `xrr_release_entity`;
-   - a write to a container-held item is forwarded (`xrr_peer_container_mutate_parent`);
+   - a write to a container-held item is forwarded (`peer_container_mutate_parent`);
    - a create parented to a box or corpse (Craft From Stashes' partial-ammo remainder into the Hideout
      Furniture `workshop_stash`) is queued at the gated create (`xrr_note_client_alife_create`) and,
      once its client object exists, sent as an ordinary `PUT` (`xrr_tick_window_creates`,

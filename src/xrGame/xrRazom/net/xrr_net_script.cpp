@@ -459,15 +459,20 @@ static bool lua_players_proxy_strapped(XrrPlayersFacade*, u32 id)
 static void lua_players_send_give_item(XrrPlayersFacade*, pcstr target_netid_str,
                                        u32 item_id)
 {
-    xrr_item_intent_give(M(), xrr_str_to_u64(target_netid_str),
-                             static_cast<u16>(item_id));
+    const u64 target = xrr_str_to_u64(target_netid_str);
+    const u16 id     = static_cast<u16>(item_id);
+    if (XrrHost* host = xrr_host())
+        xrr_host_item_intent_give(*host, target, id);
+    else if (XrrPeer* peer = xrr_peer())
+        xrr_peer_item_intent_give(*peer, target, id);
 }
 
 static void lua_players_send_gift_section(XrrPlayersFacade*, pcstr target_netid_str,
                                           pcstr section, float condition)
 {
-    xrr_item_intent_gift_section(M(), xrr_str_to_u64(target_netid_str),
-                                   section ? section : "", condition);
+    if (XrrHost* host = xrr_host())
+        xrr_item_intent_gift_section(*host, xrr_str_to_u64(target_netid_str),
+                                     section ? section : "", condition);
 }
 
 static u32 lua_players_send_money(XrrPlayersFacade*, pcstr target_netid_str, u32 amount)

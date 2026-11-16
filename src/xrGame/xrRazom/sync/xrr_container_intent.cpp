@@ -297,8 +297,8 @@ bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
 
 bool xrr_route_ground_pickup(u16 who_id, u16 what_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
     if (xrr_verb_applying()) return false;   // the verb's ground→owner arm
     if (!g_pGameLevel) return false;
 
@@ -319,7 +319,7 @@ bool xrr_route_ground_pickup(u16 who_id, u16 what_id)
     if (!item_obj || item_obj->getDestroy()) return true;
 
     const Fvector& pos = item_obj->Position();
-    xrr_item_intent_pickup(mgr, se->s_name.c_str(), pos.x, pos.y, pos.z,
+    xrr_item_intent_pickup(*peer, se->s_name.c_str(), pos.x, pos.y, pos.z,
                                 static_cast<u32>(what_id));
     xrr_intent_mark_inflight(what_id);
     Msg("[xrRazom][route] TAKE_GROUND intent: %s(%u)", se->s_name.c_str(), what_id);
