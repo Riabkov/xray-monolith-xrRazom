@@ -136,7 +136,7 @@ void XrrHostTransition::reset()
     m_save_load_notify.clear();
 }
 
-// Leaves mirrors, dummy maps and broadcast state to the caller.
+// Leaves mirrors, dummy maps and the NPC broadcaster to the caller.
 void XrrNetManager::clear_level_sync_state()
 {
     xrr_clear_synced_containers();

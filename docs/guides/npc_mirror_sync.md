@@ -629,8 +629,8 @@ an avatar is in [helicopters](../engine/actor-and-avatar.md#helicopters). This s
 part, in `sync/xrr_heli_sync.*` and `Helicopter.cpp` / `Helicopter2.cpp`.
 
 A `CHelicopter` is kinematic while alive: its shell is disabled, and `MoveStep` writes `XFORM`. The
-host is authoritative. On a peer every heli is a mirror (`xrr_is_mirror_heli` is
-`xrr_is_peer_session()`).
+host is authoritative. On a peer every heli is a mirror, so the gate is
+`xrr_is_peer_session()`.
 
 1. **Host:** `xrr_heli_host_tick` sends `HELI_STATE` every 55 ms (~18 Hz), unreliable, to every ready
    peer: `u32` host time, `u16 count`, then per heli `u16 id`, position, quaternion, `u8 flags` (bit 0
@@ -657,7 +657,7 @@ host is authoritative. On a peer every heli is a mirror (`xrr_is_mirror_heli` is
    The host applies it with the sender's avatar as attacker. `CHelicopter::Hit` raises
    `eHelicopterOnHit` for a `CActor` attacker, so the heli's brain turns on the peer.
 
-On a peer, these `CHelicopter` methods return early (`xrr_is_mirror_heli`), so neither a local brain
+On a peer, these `CHelicopter` methods return early (`xrr_is_peer_session()`), so neither a local brain
 nor a script moves the mirror: `Hit` (after forwarding the hit), `DieHelicopter`, `ExplodeHelicopter`
 (unless `m_mirror_explode` is set), `SetEnemy`, `SetDestPosition`, `goByRoundPath`,
 `goPatrolByPatrolPath` and `LookAtPoint`.

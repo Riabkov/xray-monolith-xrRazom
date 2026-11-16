@@ -630,7 +630,7 @@ A peer's own box children survive an a-life offline: `CSE_ALifeInventoryBox::add
 
 Helis ride rows. A heli is born with `flSwitchOffline` off. Its a-life onlines it at any range while its
 level is current, and never offlines it by distance. So a heli row on the peer comes online and goes
-offline exactly when the host's does. On the peer every heli is a passive mirror (`xrr_is_mirror_heli` is
+offline exactly when the host's does. On the peer every heli is a passive mirror (gated on
 `xrr_is_peer_session()`), driven by `HELI_STATE`. That message carries the dead flag as state, so a joiner
 learns about a shot-down hull. `HELI_LIFECYCLE` carries the explosion edge. Its release is the ordinary
 `STATIC_RELEASED`. On the peer, `patch_peer_heli_binder` (`xrr_patch_common.script`) mutes `xr_logic`,
@@ -752,8 +752,8 @@ then, a peer's `create_squad` self-latch info stays off the wire (`xrr_suppress_
 **The host owns every zone's engine state** (`CCustomZone::m_eZoneState`); the peer's zones behave like a
 vanilla MP client's. On a vanilla client `OnServer()` is false, so `SwitchZoneState` generates no
 `GE_ZONE_STATE_CHANGE` and the client follows the server's events. In Anomaly both machines run a server,
-so xrRazom gates generation itself (`xrr_zone_state_is_remote()`: a peer with an active session,
-`sync/xrr_zone_state_sync.cpp`) and carries the stream as `ZONE_STATE`.
+so xrRazom gates generation itself (`xrr_is_peer_session()` in `CCustomZone::SwitchZoneState` and
+`CCustomZone::UpdateOnOffState`) and carries the stream as `ZONE_STATE`.
 
 Engine seams (`CustomZone.cpp`):
 - `CCustomZone::SwitchZoneState` returns at once on a peer, timer reset included: zeroing `m_iStateTime`

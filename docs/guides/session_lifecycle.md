@@ -436,7 +436,12 @@ kind, first flushes the peer's pstor and m_data to the host and disarms both
 clears the pending join and the await flags. Left armed, they would make the next changer contact
 transition the peer alone, with `CLIENT_READY` suppressed. It also applies an empty m_data blob, so the
 sweep re-arms on the level the peer stayed on: the transition's WORLD_CREATE is discarded with no boot
-in flight (`tests/refused_change_level.lua`).
+in flight (`tests/refused_change_level.lua`). The rollback does not undo what the handler tore down
+before it chose its branch (the join flags, the level caches, the pending restore). When the
+`LOAD_LEVEL` came from a host transition, `on_host_level_change` has also cleared the peer's ready and
+live marks (`clear_ready`) and no `CLIENT_READY` follows, so `xrr_level_any_peer_in_flight` reports
+that peer, and refuses every later host transition and save load, until it disconnects †
+(`tests/refused_host_transition.lua` reproduces it; that test is expected to fail until it is fixed).
 
 **A boot that lands on the wrong level heals.** `handle_client_ready` answers a `CLIENT_READY` from a
 level other than the host's with a `TRANSITION` `LOAD_LEVEL` to the host actor's position (PeerDb
@@ -453,7 +458,9 @@ redirects †. Two `fake_start` landings feed it:
   game-live; on `fake_start` with no connection it calls `OnCoopBootLost`
   (`ui_xrr_session_lost_during_load`, cleanup, `disconnect`). `XrrWorldEntry::reset` drops the latch
   when an auto-rejoin was only queued, so a later solo new game through `fake_start` is not taken for a
-  lost session.
+  lost session. A boot that aborts after the latch was armed (`boot_abort`,
+  `net/xrr_net_level_change.cpp`) is not covered: the latch stays set through `end_session`, and the
+  next solo new game is taken for a lost session once †.
 
 **A fresh boot resets `game_statistics`' rank and reputation baselines to 0.** The first kill after a
 rejoin would then pop "rank improved". `OnPeerProgressRestore` (`xrr_net_client.script`) re-baselines

@@ -155,7 +155,7 @@ blast is the one that counts there. The latch is needed because `CExplosive::net
 initiator to the explosive once the thrower's object is destroyed (offline or released). Callers: `Grenade.cpp`, `WeaponRG6.cpp`,
 `WeaponRPG7.cpp`, `WeaponMagazinedWGrenade.cpp`, and the grenade replay drain (`mirror/xrr_mirror_spawn.cpp`);
 `HelicopterWeapon.cpp` sets its own id and marks the rocket through `xrr_mark_remote_initiator` when the heli
-is a mirror (`xrr_is_mirror_heli`), which the creature predicates do not cover. A thrower's own relayed throw names
+is a mirror (`xrr_is_peer_session()`: on a peer every heli is one), which the creature predicates do not cover. A thrower's own relayed throw names
 the local actor and is never marked. `xrr_send_grenade_throw` (`sync/xrr_grenade_send.cpp`) runs only on the
 host.
 

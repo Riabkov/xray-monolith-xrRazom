@@ -347,7 +347,7 @@ only for liveness.
 followed by `obj:is_enabled_anomaly()` reads the old value. The same holds for every `GE_*` event. A
 zone's own state machine also emits this event continuously, so a scripted write competes with it.
 Confirm a write on a later pass, and find out who else writes the field. (xrRazom: the host owns zone
-state, so on a peer `SwitchZoneState` returns at once, via `xrr_zone_state_is_remote`.)
+state, so on a peer `SwitchZoneState` returns at once, via `xrr_is_peer_session()`.)
 
 **Vanilla: a zone's state timers reset before its state does, and on/off zones skip `SwitchZoneState`.**
 `CCustomZone::SwitchZoneState` zeroes `m_iStateTime` at the call, not at the drain, so a call that lands
