@@ -20,6 +20,8 @@ lua_cpp_batch2
 peer_save_load
 pstor_caps
 quest_reward_fixes
+task_callback_throw
+arena_capture_throw
 world_actions_fixes
 session_rules
 net_dispatch_fixes
