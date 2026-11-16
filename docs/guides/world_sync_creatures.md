@@ -330,7 +330,7 @@ not only creatures.
   crow the peer shot (`CAI_Crow::Hit` is not relayed; `xrr_on_crow_die` also runs `on_mirror_died`). The
   host (`PEER_NPC_KILLED` in `net/xrr_rpc_alife.cpp`) refuses an offline, dead or invulnerable victim, and a
   wire id 0, which is the host's own actor; otherwise it kills the creature with the sender's avatar as the
-  killer (the host's actor when the avatar does not resolve). `xrr_handle_peer_npc_hit` (`net/xrr_rpc_npc_hit.cpp`) refuses id 0 too, and the peer's
+  killer (the victim itself when the avatar does not resolve, so the kill is credited to nobody). `xrr_handle_peer_npc_hit` (`net/xrr_rpc_npc_hit.cpp`) refuses id 0 too, and the peer's
   `NPC_DIED` refuses a killer id 0.
 - **A corpse is still the host's.** Gates about ownership or authorship cover it: a corpse never
   throws, deals shot or frag damage, takes a local npcx_ info or invulnerable write, or runs a creature's

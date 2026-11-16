@@ -330,7 +330,8 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteam
         if (CCustomMonster* npc = smart_cast<CCustomMonster*>(obj))
             if (npc->invulnerable()) return true;
 
-        // The peer's proxy as killer, for the faction goodwill cascade.
+        // The peer's proxy as killer, for the faction goodwill cascade. With no
+        // avatar the victim is its own killer, so nobody is penalised.
         CObject* killer_obj = nullptr;
         if (auto* mgr = XrrNetManager::get())
         {
@@ -338,8 +339,6 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteam
             if (killer_id != u16(-1))
                 killer_obj = Level().Objects.net_Find(killer_id);
         }
-        if (!killer_obj)
-            killer_obj = Level().CurrentControlEntity();
 
         victim->Die(killer_obj ? killer_obj : victim);
         return true;
