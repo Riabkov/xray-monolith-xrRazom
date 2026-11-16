@@ -213,9 +213,10 @@ function apply()
 
         xr_effects.bar_arena_teleport = function(actor, npc, p)
             _capturing = {}
-            _orig_arena_tp(actor, npc, p)
+            local ok, err = pcall(_orig_arena_tp, actor, npc, p)
             local loadout = _capturing
             _capturing = nil
+            if not ok then error(err, 0) end
             local n = 0
             for _, sec in ipairs(loadout) do
                 if xrr_spawn_actor_item(sec) ~= -1 then n = n + 1 end
