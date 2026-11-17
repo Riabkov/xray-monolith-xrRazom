@@ -15,34 +15,35 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
                                    float ox, float oy, float oz,
                                    float vx, float vy, float vz)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     if (!section || !section[0]) return;
 
     XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(host ? host->net.get_my_snetid() : peer->net.get_my_snetid());
     w.w_u32(grenade_id);
     w.w_str(section);
     w.w_f32(ox); w.w_f32(oy); w.w_f32(oz);
     w.w_f32(vx); w.w_f32(vy); w.w_f32(vz);
-    if (mgr->is_host())
+    if (host)
     {
-        mgr->send_rpc_all(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
+        host->net.send_rpc_all(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
         if (grenade_id != 0)
-            mgr->phys_broadcast().mark_interesting(u16(grenade_id));
+            host->net.phys_broadcast().mark_interesting(u16(grenade_id));
     }
     else
     {
         // grenade_id is vestigial here: the peer's in-hand grenade is destroyed,
         // not launched; the host mints the real missile and relays its id back.
-        mgr->send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
     }
 }
 
 void xrr_send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
     CObject* obj = Level().Objects.net_Find(thrower_id);
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
     if (!st) return;
@@ -55,11 +56,11 @@ void xrr_send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section)
     w.w_str(section);
     w.w_vec3(origin);
     w.w_vec3(vel);
-    mgr->send_rpc_all(XrrMsgType::GRENADE_THROW, w.buf);
+    host->net.send_rpc_all(XrrMsgType::GRENADE_THROW, w.buf);
 
     // The 1 Hz proximity scan would miss most of a ~3.5 s flight.
     if (grenade_id != 0)
-        mgr->phys_broadcast().mark_interesting(u16(grenade_id));
+        host->net.phys_broadcast().mark_interesting(u16(grenade_id));
 }
 
 void xrr_on_missile_destroy(u16 id)
