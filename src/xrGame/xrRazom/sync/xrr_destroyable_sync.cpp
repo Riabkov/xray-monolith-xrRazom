@@ -63,8 +63,8 @@ static void replay_explosion(CObject* obj, u16 initiator_id, const Fvector& pos,
 
 bool xrr_send_peer_destroyable_hit(u16 target_id, const SHit& hit)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !mgr->is_session_active()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
 
     // From here on the hit is "handled": the caller suppresses its local damage
     // path in a peer session even when the forward below is dropped.
@@ -76,35 +76,35 @@ bool xrr_send_peer_destroyable_hit(u16 target_id, const SHit& hit)
     if (hit.who != local_actor && !(crashed && xrr_local_actor_mans(crashed))) return true;
 
     XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(peer->net.get_my_snetid());
     w.w_u16(target_id);   // host-canonical by adoption
     XrrHitWire::from(hit).write(w);
 
-    mgr->send_to_host_reliable(XrrMsgType::PEER_DESTROYABLE_HIT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_DESTROYABLE_HIT, w.buf);
     return true;
 }
 
 void xrr_on_destroyable_destroyed(u16 object_id, const Fvector& hit_dir)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
 
     // Recorded even with no peers: late joiners replay it.
     xrr_destroyed_add(object_id);
 
-    if (!mgr->has_active_peers()) return;
+    if (!host->net.has_active_peers()) return;
 
     XrrWriter w;
     w.w_u16(object_id);
     w.w_vec3(hit_dir);
-    mgr->send_rpc_world(XrrMsgType::DESTROYABLE_DESTROY, w.buf);
+    host->net.send_rpc_world(XrrMsgType::DESTROYABLE_DESTROY, w.buf);
 }
 
 void xrr_on_explosive_exploded(u16 object_id, u16 initiator_id,
                                const Fvector& pos, const Fvector& normal)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
 
     CObject* obj = g_pGameLevel ? Level().Objects.net_Find(object_id) : nullptr;
     if (!obj || !(xrr_is_explosive_item(obj) || smart_cast<CCar*>(obj))) return;
@@ -112,7 +112,7 @@ void xrr_on_explosive_exploded(u16 object_id, u16 initiator_id,
     // Recorded even with no peers: late joiners replay it.
     xrr_destroyed_add(object_id);
 
-    if (!mgr->has_active_peers()) return;
+    if (!host->net.has_active_peers()) return;
 
     xrr_mark_phys_explosion(pos, 10.f);
 
@@ -121,7 +121,7 @@ void xrr_on_explosive_exploded(u16 object_id, u16 initiator_id,
     w.w_u16(initiator_id);
     w.w_vec3(pos);
     w.w_vec3(normal);
-    mgr->send_rpc_world(XrrMsgType::EXPLOSIVE_EXPLODE, w.buf);
+    host->net.send_rpc_world(XrrMsgType::EXPLOSIVE_EXPLODE, w.buf);
 }
 
 void xrr_handle_peer_destroyable_hit(XrrReader& rd)
