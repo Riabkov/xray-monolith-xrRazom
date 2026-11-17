@@ -200,7 +200,7 @@ in spawn or save data can stop it saving. The host clears `flCanSave` on the ava
 ### What the avatar carries
 
 **xrRazom: on the host, the avatar holds the peer's real, full inventory.**
-`xrr_materialize_avatar_inventory` (`sync/xrr_possession.cpp`) runs once the avatar is online after
+`host_materialize_avatar_inventory` (`sync/xrr_possession.cpp`) runs once the avatar is online after
 `CLIENT_READY` (queued by `handle_client_ready`, `net/xrr_rpc_join.cpp`). It reads PeerDb, xrRazom's
 persistent per-peer data:
 - It creates one entity per PeerDb `inventory` entry, at the id PeerDb records, with no slot filtering.

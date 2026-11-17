@@ -67,13 +67,10 @@ void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
         snap.apply_to(itm);
 }
 
-bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
-                       const XrrItemSnapshot* refresh,
-                       u32 world_lvid, u16 world_gvid,
-                       u32 fact_exclude_conn)
+static bool host_transfer_item(XrrHost& host, u16 item_id, u16 new_parent,
+                               const Fvector* world_pos, const XrrItemSnapshot* refresh,
+                               u32 world_lvid, u16 world_gvid, u32 fact_exclude_conn)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return false;
     if (!g_pGameLevel) return false;
 
     CObject* obj = Level().Objects.net_Find(item_id);
@@ -185,15 +182,15 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
     // leave a stale entry for the rejoin to restore.
     auto peer_nick_of_avatar = [&](u16 avatar_id) -> xr_string
     {
-        const u64 netid = mgr->dummies().peer_netid(avatar_id);
-        return netid ? mgr->get_player_manager()->peer_nickname(netid) : xr_string();
+        const u64 netid = host.net.dummies().peer_netid(avatar_id);
+        return netid ? host.net.get_player_manager()->peer_nickname(netid) : xr_string();
     };
 
     if (to_avatar)
     {
         const xr_string nick = peer_nick_of_avatar(new_parent);
         if (!nick.empty())
-            mgr->peer_db().on_item_add(nick.c_str(), item_id,
+            host.net.peer_db().on_item_add(nick.c_str(), item_id,
                 xrr_peer_item_from_snapshot(item_id, XrrItemSnapshot::from_item(itm),
                                             static_cast<u8>(std::min(itm->CurrSlot(), u16(0xFE))),
                                             static_cast<u8>(itm->CurrPlace())));
@@ -202,13 +199,24 @@ bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
     {
         const xr_string nick = peer_nick_of_avatar(cur_parent_id);
         if (!nick.empty())
-            mgr->peer_db().on_item_remove(nick.c_str(), item_id);
+            host.net.peer_db().on_item_remove(nick.c_str(), item_id);
     }
 
     Msg("[xrRazom][possess] transfer %s(%u): parent %u -> %u%s flCanSave=%d",
         se->s_name.c_str(), item_id, cur_parent_id, new_parent,
         refresh ? " (refreshed)" : "", to_avatar ? 0 : 1);
     return true;
+}
+
+bool xrr_transfer_item(u16 item_id, u16 new_parent, const Fvector* world_pos,
+                       const XrrItemSnapshot* refresh,
+                       u32 world_lvid, u16 world_gvid,
+                       u32 fact_exclude_conn)
+{
+    XrrHost* host = xrr_host();
+    if (!host) return false;
+    return host_transfer_item(*host, item_id, new_parent, world_pos, refresh,
+                              world_lvid, world_gvid, fact_exclude_conn);
 }
 
 bool xrr_peer_take_item(u16 item_id, u16 avatar_id, u32 fact_exclude_conn)
@@ -308,8 +316,7 @@ namespace
 XrrMoveResult xrr_move_item(u32 item32, u32 dest32, const Fvector* world_pos,
                             u32 world_lvid, u16 world_gvid, bool host_stated)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !mgr->is_session_active()) return XrrMoveResult::Refused;
+    if (!xrr_peer()) return XrrMoveResult::Refused;
     if (!g_pGameLevel || !Level().Server) return XrrMoveResult::Refused;
     if (item32 > 0xFFFFu)
     {
@@ -632,12 +639,10 @@ namespace
     }
 }
 
-CSE_Abstract* xrr_promote_leased_id(u16 id, const XrrItemSnapshot& snap,
-                                    const Fvector& pos, u32 lvid, u16 gvid,
-                                    u16 parent_id)
+static CSE_Abstract* host_promote_leased_id(XrrHost&, u16 id, const XrrItemSnapshot& snap,
+                                            const Fvector& pos, u32 lvid, u16 gvid,
+                                            u16 parent_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return nullptr;
     if (!g_pGameLevel || !Level().Server) return nullptr;
 
     CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
@@ -671,6 +676,15 @@ CSE_Abstract* xrr_promote_leased_id(u16 id, const XrrItemSnapshot& snap,
     Msg("[xrRazom][possess] promoted leased id %u (%s) of peer %llu into a world entity",
         id, snap.section.c_str(), owner);
     return se;
+}
+
+CSE_Abstract* xrr_promote_leased_id(u16 id, const XrrItemSnapshot& snap,
+                                    const Fvector& pos, u32 lvid, u16 gvid,
+                                    u16 parent_id)
+{
+    XrrHost* host = xrr_host();
+    if (!host) return nullptr;
+    return host_promote_leased_id(*host, id, snap, pos, lvid, gvid, parent_id);
 }
 
 namespace
@@ -840,9 +854,9 @@ namespace
         s_pending_avatar_drops.erase(done, s_pending_avatar_drops.end());
     }
 
-    PeerPlayerData* peer_data_of(XrrNetManager* mgr, u64 netid)
+    PeerPlayerData* peer_data_of(XrrHost& host, u64 netid)
     {
-        return mgr->peer_db().find(mgr->get_player_manager()->peer_nickname(netid).c_str());
+        return host.net.peer_db().find(host.net.get_player_manager()->peer_nickname(netid).c_str());
     }
 
     struct GearRetake { u32 reserved{ 0 }; u32 held{ 0 }; u32 taken{ 0 }; };
@@ -905,11 +919,11 @@ namespace
 
 u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return 0;
+    XrrHost* host = xrr_host();
+    if (!host) return 0;
     if (!g_pGameLevel || !Level().Server) return 0;
 
-    const u16 avatar_id = mgr->dummies().avatar_id(netid);
+    const u16 avatar_id = host->net.dummies().avatar_id(netid);
 
     // Served to the peer, the record is its inventory again, bolts included.
     pd.bolts_await_report = false;
@@ -966,11 +980,11 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
 
 u32 xrr_reserve_recorded_gear_ids(u64 netid)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return 0;
+    XrrHost* host = xrr_host();
+    if (!host) return 0;
     if (!g_pGameLevel || !Level().Server) return 0;
 
-    PeerPlayerData* pd = peer_data_of(mgr, netid);
+    PeerPlayerData* pd = peer_data_of(*host, netid);
     if (!pd || pd->inventory.empty()) return 0;
 
     const GearRetake n = retake_recorded_gear_ids(*pd, "at CLIENT_READY");
@@ -981,10 +995,11 @@ u32 xrr_reserve_recorded_gear_ids(u64 netid)
     return n.reserved;
 }
 
-u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& pd)
+// Needs the avatar online; an id the loaded world owns stays PeerDb-only.
+static u32 host_materialize_avatar_inventory(XrrHost& host, u64 netid, u16 avatar_id,
+                                             PeerPlayerData& pd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel || !Level().Server) return 0;
+    if (!g_pGameLevel || !Level().Server) return 0;
 
     CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!alife) return 0;
@@ -1010,7 +1025,7 @@ u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& p
 
     // The owner already holds every item here, with state newer than this record.
     const HSteamNetConnection owner_conn =
-        netid ? mgr->get_player_manager()->conn_by_netid(netid) : k_HSteamNetConnection_Invalid;
+        netid ? host.net.get_player_manager()->conn_by_netid(netid) : k_HSteamNetConnection_Invalid;
 
     u32 made = 0, fallback = 0, from_lease = 0, awaiting = 0;
     std::unordered_map<u32, PeerInventoryItem> next;
@@ -1176,10 +1191,10 @@ void xrr_reserve_gear_ids_after_load()
 // by the time xrr_proxy_release returns.
 void xrr_reserve_gear_ids_at_disconnect(u64 netid)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel || !Level().Server) return;
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel || !Level().Server) return;
 
-    PeerPlayerData* pd = peer_data_of(mgr, netid);
+    PeerPlayerData* pd = peer_data_of(*host, netid);
     if (!pd || pd->inventory.empty()) return;
 
     const GearRetake n = retake_recorded_gear_ids(*pd, "at disconnect");
@@ -1203,8 +1218,8 @@ static void note_untracked(pcstr seam, pcstr section, u16 id)
 bool xrr_promote_peer_item_into_avatar(u64 netid, u16 avatar_id, u16 item_id,
                                        const XrrItemSnapshot& snap)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel || !Level().Server) return false;
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel || !Level().Server) return false;
     if (avatar_id == u16(-1) || item_id == u16(-1) || snap.section.empty()) return false;
     if (!ai().get_alife()) return false;
 
@@ -1223,7 +1238,7 @@ bool xrr_promote_peer_item_into_avatar(u64 netid, u16 avatar_id, u16 item_id,
 
     // The restore-sweep ADDs land on the join bundle's bare reservations before
     // CLIENT_READY. Keyed on the reservation: promotions arm gear_pending too.
-    if (const PeerPlayerData* pd = peer_data_of(mgr, netid); pd && pd->reserved.count(item_id))
+    if (const PeerPlayerData* pd = peer_data_of(*host, netid); pd && pd->reserved.count(item_id))
     {
         ++s_promote_bundle;
         return false;
@@ -1249,10 +1264,10 @@ bool xrr_promote_peer_item_into_avatar(u64 netid, u16 avatar_id, u16 item_id,
         return false;
     }
 
-    CSE_Abstract* se = xrr_promote_leased_id(item_id, snap, av_go->Position(),
-                                             av_go->ai_location().level_vertex_id(),
-                                             av_go->ai_location().game_vertex_id(),
-                                             avatar_id);
+    CSE_Abstract* se = host_promote_leased_id(*host, item_id, snap, av_go->Position(),
+                                              av_go->ai_location().level_vertex_id(),
+                                              av_go->ai_location().game_vertex_id(),
+                                              avatar_id);
     if (!se)
     {
         ++s_promote_failed;
@@ -1404,17 +1419,17 @@ bool xrr_section_is_multiuse(pcstr section)
 
 void xrr_forget_avatar_item_by_avatar(u16 avatar_id, u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
 
-    const u64 netid = mgr->dummies().peer_netid(avatar_id);
+    const u64 netid = host->net.dummies().peer_netid(avatar_id);
     if (netid == 0) return;
 
-    XrrPlayerManager* pm = mgr->get_player_manager();
+    XrrPlayerManager* pm = host->net.get_player_manager();
     if (!pm) return;
     const xr_string nick = pm->peer_nickname(netid);
     if (!nick.empty())
-        mgr->peer_db().on_item_remove(nick.c_str(), static_cast<u32>(item_id));
+        host->net.peer_db().on_item_remove(nick.c_str(), static_cast<u32>(item_id));
 }
 
 // The live object wins over the record, which is only as fresh as the last MUTATE.
@@ -1444,15 +1459,15 @@ struct PartyCand
 // nothing may mutate it mid-iteration. Belt last (GAMMA's frar never takes a worn
 // artefact), then smallest first, party-wide: the overshoot stays minimal and
 // nearly-spent items go before fresh ones.
-static void collect_party_candidates(XrrNetManager* mgr, pcstr section, bool multiuse,
+static void collect_party_candidates(XrrHost& host, pcstr section, bool multiuse,
                                      xr_vector<PartyCand>& cands, u32& unreachable)
 {
-    for (auto& kv : mgr->peer_db())
+    for (auto& kv : host.net.peer_db())
     {
         PeerPlayerData& pd = kv.second;
         if (!pd.connected) continue;
 
-        const u16 avatar_id = mgr->dummies().avatar_id(pd.netid);
+        const u16 avatar_id = host.net.dummies().avatar_id(pd.netid);
         if (avatar_id == u16(-1)) continue;
 
         for (const auto& item_kv : pd.inventory)
@@ -1478,8 +1493,8 @@ static void collect_party_candidates(XrrNetManager* mgr, pcstr section, bool mul
 
 u16 xrr_gather_party_section(pcstr section, u16 want)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel || !section || !section[0] || want == 0)
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel || !section || !section[0] || want == 0)
         return 0;
 
     CObject* actor = Level().CurrentEntity();
@@ -1489,14 +1504,14 @@ u16 xrr_gather_party_section(pcstr section, u16 want)
     const bool multiuse = xrr_section_is_multiuse(section);
     u32 unreachable = 0;
     xr_vector<PartyCand> cands;
-    collect_party_candidates(mgr, section, multiuse, cands, unreachable);
+    collect_party_candidates(*host, section, multiuse, cands, unreachable);
 
     // An unsplittable last instance moves whole; its spare uses stay with the host.
     u16 moved = 0;
     for (const PartyCand& c : cands)
     {
         if (moved >= want) break;
-        if (xrr_transfer_item(c.id, actor_id, nullptr, nullptr))
+        if (host_transfer_item(*host, c.id, actor_id, nullptr, nullptr, u32(-1), u16(-1), 0))
             moved = static_cast<u16>(moved + c.units);
     }
 
@@ -1508,8 +1523,8 @@ u16 xrr_gather_party_section(pcstr section, u16 want)
 
 u16 xrr_consume_party_section(pcstr section, u16 want)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel || !section || !section[0] || want == 0)
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel || !section || !section[0] || want == 0)
         return 0;
 
     const bool multiuse = xrr_section_is_multiuse(section);
@@ -1518,7 +1533,7 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
     u32 overshoot       = 0;
 
     xr_vector<PartyCand> cands;
-    collect_party_candidates(mgr, section, multiuse, cands, unreachable);
+    collect_party_candidates(*host, section, multiuse, cands, unreachable);
     const u32 candidates_seen = u32(cands.size());
 
     for (const PartyCand& c : cands)
@@ -1536,7 +1551,7 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
 
         // Not left to the peer's echo: a second consume this frame must not count
         // a destroyed entity.
-        mgr->peer_db().on_item_remove(c.nick.c_str(), c.id);
+        host->net.peer_db().on_item_remove(c.nick.c_str(), c.id);
 
         taken = static_cast<u16>(taken + c.units);
     }
@@ -1762,8 +1777,8 @@ void xrr_queue_avatar_materialize(u64 netid, u16 avatar_id)
 
 void xrr_note_avatar_item_reject(u16 item_id, u16 parent_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
     if (!xrr_is_player_dummy(parent_id)) return;
 
     // A live peer reports its own gear moves over ITEM_INTENT.
@@ -1771,7 +1786,7 @@ void xrr_note_avatar_item_reject(u16 item_id, u16 parent_id)
     CEntityAlive* alive = av ? smart_cast<CEntityAlive*>(av) : nullptr;
     if (!alive || alive->g_Alive()) return;
 
-    const u64 netid = mgr->dummies().peer_netid(parent_id);
+    const u64 netid = host->net.dummies().peer_netid(parent_id);
     if (!netid) return;
 
     s_pending_settles.push_back({ item_id, netid, Device.dwFrame });
@@ -1785,8 +1800,9 @@ void xrr_tick_possession()
 
     if (!s_pending_materialize.empty() && mgr && g_pGameLevel)
     {
+        XrrHost* host = xrr_host();
         auto done = std::remove_if(s_pending_materialize.begin(), s_pending_materialize.end(),
-            [mgr](const PendingMaterialize& p)
+            [mgr, host](const PendingMaterialize& p)
             {
                 // No deadline: a released avatar ends the wait here, and the next
                 // CLIENT_READY re-queues with the new one.
@@ -1806,7 +1822,8 @@ void xrr_tick_possession()
                     Msg("![xrRazom][possess] materialize: no PeerDb entry for peer %llu — skipped", p.netid);
                     return true;
                 }
-                xrr_materialize_avatar_inventory(p.netid, p.avatar_id, *pd);
+                if (host)
+                    host_materialize_avatar_inventory(*host, p.netid, p.avatar_id, *pd);
                 return true;
             });
         s_pending_materialize.erase(done, s_pending_materialize.end());

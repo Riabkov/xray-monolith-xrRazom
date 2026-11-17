@@ -84,9 +84,6 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd);
 // Before the CLIENT_READY lease grant, so the grant cannot mint a recorded id.
 u32 xrr_reserve_recorded_gear_ids(u64 netid);
 
-// Needs the avatar online; an id the loaded world owns stays PeerDb-only.
-u32 xrr_materialize_avatar_inventory(u64 netid, u16 avatar_id, PeerPlayerData& pd);
-
 // A bolt ADD never promotes, and one re-minted from the peer's own save after a
 // cross-level transition reaches the host only in the inventory report.
 u32 xrr_promote_reported_lease_bolts(u64 netid, u16 avatar_id, const PeerPlayerData& pd,

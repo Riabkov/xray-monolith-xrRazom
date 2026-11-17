@@ -134,7 +134,7 @@ The seams, in the order a session meets them:
    holds everything). The rest are re-keyed onto `host_mint_possession_id`, and the bundle carries the
    new id, so the peer learns it; only host-side script state holding the old id goes stale. Orphan
    marks are freed last.
-7. **Materialise** (`xrr_materialize_avatar_inventory`) creates the avatar's items at their recorded
+7. **Materialise** (`host_materialize_avatar_inventory`) creates the avatar's items at their recorded
    ids: a marked id is freed and spawned at; an id in this peer's lease is consumed for the spawn; any
    other free id is spawned at directly; an id the loaded world owns is left in PeerDb only
    (`NOT materialised`), never minted fresh. An entry whose spawn fails is dropped from PeerDb.
