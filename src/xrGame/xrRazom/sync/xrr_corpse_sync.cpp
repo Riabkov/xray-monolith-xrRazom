@@ -7,6 +7,7 @@
 #include "../net/xrr_host_clock.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_roles.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
@@ -503,46 +504,46 @@ struct XrrCorpseDragWire
     }
 };
 
-static void send_corpse_drag(XrrNetManager* mgr, u16 corpse_id, u8 action, u16 element)
+static void send_corpse_drag(XrrPeer& peer, u16 corpse_id, u8 action, u16 element)
 {
     XrrCorpseDragWire d;
-    d.sender  = mgr->get_my_snetid();
+    d.sender  = peer.net.get_my_snetid();
     d.corpse  = corpse_id;
     d.action  = action;
     d.element = element;
 
     XrrWriter w;
     d.write(w);
-    mgr->send_to_host_reliable(XrrMsgType::CORPSE_DRAG, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::CORPSE_DRAG, w.buf);
 }
 
 bool xrr_corpse_drag_capture(CPhysicsShellHolder* obj, u16 element)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !mgr->is_session_active()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
     if (!obj) return false;
 
     const u16 corpse_id = static_cast<u16>(obj->ID());
     // Not a mirror corpse: native capture.
     if (!xrr_is_npc_mirror(obj) || xrr_peer_world_live(obj->cast_entity())) return false;
 
-    mgr->corpse_broadcast().set_peer_drag(corpse_id);
+    peer->net.corpse_broadcast().set_peer_drag(corpse_id);
 
-    send_corpse_drag(mgr, corpse_id, 1, element);
+    send_corpse_drag(*peer, corpse_id, 1, element);
     return true;                                        // caller skips the local capture
 }
 
 bool xrr_corpse_drag_release()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !mgr->is_session_active()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
 
-    const u16 corpse_id = mgr->corpse_broadcast().peer_drag_id();
+    const u16 corpse_id = peer->net.corpse_broadcast().peer_drag_id();
     if (corpse_id == 0) return false;
 
-    mgr->corpse_broadcast().clear_peer_drag();
+    peer->net.corpse_broadcast().clear_peer_drag();
 
-    send_corpse_drag(mgr, corpse_id, 0, 0);
+    send_corpse_drag(*peer, corpse_id, 0, 0);
     return true;
 }
 
@@ -551,10 +552,10 @@ void xrr_handle_corpse_drag(XrrReader& rd)
     XrrCorpseDragWire d;
     if (!d.read(rd)) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel) return;
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel) return;
 
-    const u16 proxy_hid = mgr->dummies().avatar_id(d.sender);
+    const u16 proxy_hid = host->net.dummies().avatar_id(d.sender);
     if (proxy_hid == u16(-1)) return;
     CEntityAlive* proxy = smart_cast<CEntityAlive*>(Level().Objects.net_Find(proxy_hid));
     if (!proxy) return;
