@@ -3,6 +3,7 @@
 #include "xrr_mutant_loot_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "xrr_pstor_types.h"
@@ -66,20 +67,18 @@ void xrr_mutant_loot_send_looted_edge(u16 host_corpse_id, bool looted)
     host->net.send_rpc_all(XrrMsgType::MUTANT_LOOT, w.buf);
 }
 
-void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_mutant_loot(XrrUp& c)
 {
+    lua_State* L  = c.L;
+    XrrReader& rd = c.rd;
     const u8 sub = rd.r_u8();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr) return;
 
     switch (sub)
     {
-    case XRR_MLOOT_REQUEST:   // host: take lock + roll, reply STATE to sender
+    case XRR_MLOOT_REQUEST:   // take lock + roll, reply STATE to sender
     {
-        XrrHost* host = xrr_host();
-        if (!host) return;
         const u16 host_id = rd.r_u16();
-        const u64 netid   = host->net.get_player_manager()->netid_by_conn(sender);
+        const u64 netid   = c.sender;
 
         lua_getglobal(L, "OnMutantLootRequest");
         if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return; }
@@ -100,12 +99,37 @@ void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sen
         if (verdict == 0)
             pstor_write_value(w, L, -1, 3);
         lua_pop(L, 2);
-        host->net.send_rpc_to_conn(sender, XrrMsgType::MUTANT_LOOT, w.buf);
+        c.host.net.send_rpc_to_conn(c.conn, XrrMsgType::MUTANT_LOOT, w.buf);
         return;
     }
-    case XRR_MLOOT_STATE:     // peer: verdict + table for our pending open
+    case XRR_MLOOT_CLOSE:     // write remaining table back, release lock
     {
-        if (mgr->is_host()) return;
+        const u16 host_id = rd.r_u16();
+        const u8  more    = rd.r_u8();
+        const u64 netid   = c.sender;
+        lua_pushnumber(L, host_id);
+        lua_pushboolean(L, more != 0);
+        pstor_read_value(rd, L);   // remaining loot table (or nil)
+        xrr_lua_push_u64_str(L, netid);
+        xrr_lua_call_safe(L, "OnMutantLootClose", 4);
+        return;
+    }
+    default:
+        Msg("![xrRazom] MUTANT_LOOT: unknown sub-action %u", sub);
+        return;
+    }
+}
+
+void xrr_handle_mutant_loot(XrrDown& c)
+{
+    lua_State* L  = c.L;
+    XrrReader& rd = c.rd;
+    const u8 sub = rd.r_u8();
+
+    switch (sub)
+    {
+    case XRR_MLOOT_STATE:     // verdict + table for our pending open
+    {
         const u16 host_id = rd.r_u16();
         const u8  verdict = rd.r_u8();
         if (!xrr_host_creature_at(host_id))
@@ -124,23 +148,8 @@ void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sen
         xrr_lua_call_safe(L, "OnMutantLootState", nargs);
         return;
     }
-    case XRR_MLOOT_CLOSE:     // host: write remaining table back, release lock
+    case XRR_MLOOT_LOOTED:    // mirror the host's looted-flag edge
     {
-        XrrHost* host = xrr_host();
-        if (!host) return;
-        const u16 host_id = rd.r_u16();
-        const u8  more    = rd.r_u8();
-        const u64 netid   = host->net.get_player_manager()->netid_by_conn(sender);
-        lua_pushnumber(L, host_id);
-        lua_pushboolean(L, more != 0);
-        pstor_read_value(rd, L);   // remaining loot table (or nil)
-        xrr_lua_push_u64_str(L, netid);
-        xrr_lua_call_safe(L, "OnMutantLootClose", 4);
-        return;
-    }
-    case XRR_MLOOT_LOOTED:    // peer: mirror the host's looted-flag edge
-    {
-        if (mgr->is_host()) return;
         const u16 host_id = rd.r_u16();
         const u8  looted  = rd.r_u8();
         if (!xrr_host_creature_at(host_id)) return;   // not mirrored here (e.g. released)

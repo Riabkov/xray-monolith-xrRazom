@@ -4,6 +4,7 @@
 #include "../core/xrr_perf_stats.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_host_clock.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
@@ -429,11 +430,11 @@ void XrrCorpseBroadcast::on_peer_tick(XrrNetManager* mgr)
     }
 }
 
-void xrr_handle_corpse_pose(XrrReader& rd)
+void xrr_handle_corpse_pose(XrrDown& d)
 {
     if (!g_pGameLevel) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    XrrNetManager* mgr = &d.net;
+    XrrReader& rd = d.rd;
 
     const u32 server_ms = rd.r_u32();
     const u16 count = rd.r_u16();
@@ -547,15 +548,14 @@ bool xrr_corpse_drag_release()
     return true;
 }
 
-void xrr_handle_corpse_drag(XrrReader& rd)
+void xrr_handle_corpse_drag(XrrUp& c)
 {
     XrrCorpseDragWire d;
-    if (!d.read(rd)) return;
+    if (!d.read(c.rd)) return;
 
-    XrrHost* host = xrr_host();
-    if (!host || !g_pGameLevel) return;
+    if (!g_pGameLevel) return;
 
-    const u16 proxy_hid = host->net.dummies().avatar_id(d.sender);
+    const u16 proxy_hid = c.host.net.dummies().avatar_id(d.sender);
     if (proxy_hid == u16(-1)) return;
     CEntityAlive* proxy = smart_cast<CEntityAlive*>(Level().Objects.net_Find(proxy_hid));
     if (!proxy) return;

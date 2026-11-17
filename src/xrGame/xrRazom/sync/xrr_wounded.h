@@ -10,6 +10,8 @@
 class CActor;
 class CGameObject;
 struct lua_State;
+struct XrrUp;
+struct XrrDown;
 
 // WOUNDED_STATE sub-action byte. ENTER/EXIT are news for toasts, safe to lose: the
 // wounded flag itself is XRR_MSTATE_WOUNDED on PLAYER_STATE.
@@ -53,7 +55,8 @@ void xrr_wounded_observe(u64 netid, bool wounded);
 
 void xrr_wounded_frame(lua_State* L);
 
-void xrr_wounded_handle_msg(XrrReader& rd, u32 sender_conn, const xr_vector<u8>& raw);
+void xrr_wounded_handle_msg(XrrUp& c);
+void xrr_wounded_handle_msg(XrrDown& c);
 
 // Rescue prompt state for the HUD: valid_target = crosshair on a wounded teammate in
 // range; progress = 0..1 hold completion.

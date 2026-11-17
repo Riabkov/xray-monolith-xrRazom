@@ -5,6 +5,7 @@
 struct lua_State;
 struct PeerPlayerData;
 struct XrrHost;
+struct XrrUp;
 class XrrNetManager;
 
 // Per-player routing state and the join-time sync (Lua: XrrPlayers()).
@@ -19,8 +20,6 @@ public:
     const xr_string& peer_nickname(u64 netid) const;
     xr_string peer_nickname_by_conn(HSteamNetConnection conn) const;
     u64       netid_by_conn(HSteamNetConnection conn) const;
-    // A payload netid is only a claim: true when it names the sending connection's own.
-    bool      sent_by(HSteamNetConnection conn, u64 claimed, pcstr what) const;
     HSteamNetConnection conn_by_netid(u64 netid) const;
 
     // False, with nothing sent, when this peer already received its join bundle.
@@ -92,6 +91,9 @@ private:
 // nullptr, with out_netid 0, for an unknown sender (0) or one whose reports a host
 // save load discards; nullptr alone for a sender with no PeerDb record.
 PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid = nullptr);
+
+// A payload netid is only a claim: true when it names the sender's own.
+bool xrr_sent_by(const XrrUp& c, u64 claimed, pcstr what);
 
 // Host-only; nullptr elsewhere.
 PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id);

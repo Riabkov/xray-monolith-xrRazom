@@ -972,7 +972,7 @@ if none is left; `xrr_wounded.on_rescue_granted(sect)` then removes the section 
 
 The host forwards a request or a result to the addressee's netid unless it is the addressee itself
 (`xrr_wounded_handle_msg`). It first refuses one whose sender field (the request's rescuer, the
-result's target) is not the sending connection's netid (`sent_by`), so a peer can only speak for
+result's target) is not the sending connection's netid (`xrr_sent_by`), so a peer can only speak for
 itself. `ENTER` and `EXIT` are news only: each machine shows a toast
 (`st_xrr_news_down`, `_rescued`, `_recovered`; a died exit is left to the death news), echo-guarded on
 its own netid. A lost edge costs a toast, never state.

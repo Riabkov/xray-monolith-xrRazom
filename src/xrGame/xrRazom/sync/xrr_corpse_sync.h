@@ -3,7 +3,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 class  XrrNetManager;
 
 // Corpse pose sync: host streams a dead NPC's per-element ragdoll pose while
@@ -83,8 +84,8 @@ private:
 };
 
 // Runtime handlers (called from dispatch)
-void xrr_handle_corpse_pose(XrrReader& rd);
-void xrr_handle_corpse_drag(XrrReader& rd);
+void xrr_handle_corpse_pose(XrrDown& d);
+void xrr_handle_corpse_drag(XrrUp& c);
 
 // Reset (level transition / session end)
 void xrr_corpse_sync_reset();

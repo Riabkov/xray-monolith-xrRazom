@@ -1,7 +1,8 @@
 #pragma once
 #include "xrCore/xrCore.h"
 
-struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 
 // alife():teleport_object of a world fixture (a car, a hidden box, a level changer).
 // The host moves its copy and every peer repeats the move; a peer asks the host rather
@@ -12,7 +13,8 @@ struct XrrReader;
 // world fixture or outside a host session.
 bool xrr_alife_teleport_host(u16 id, u16 gvid, u32 lvid, const Fvector& pos);
 
-void xrr_handle_alife_teleport(XrrReader& rd);
+void xrr_handle_alife_teleport(XrrUp& c);
+void xrr_handle_alife_teleport(XrrDown& c);
 
 // Peer: the host's re-online of a fixture this peer already holds. A copy that stands far
 // from it missed an ALIFE_TELEPORT (dropped mid-spawn or overtaken), and makes that move now.

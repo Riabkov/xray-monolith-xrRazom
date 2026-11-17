@@ -54,17 +54,17 @@
 #include "xrr_dispatch_ctx.h"
 #include <unordered_map>
 
-void xrr_handle_npc_weapon_change (XrrReader& rd);
+void xrr_handle_npc_weapon_change (XrrDown& c);
 bool xrr_dispatch_alife_up        (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_alife_down      (XrrMsgType type, XrrDown& c);
 void xrr_handle_inv_item_op       (u8 op, XrrUp& c);
 void xrr_handle_player_item_pickup(XrrUp& c);
 void xrr_handle_player_item_drop  (XrrUp& c);
-void xrr_handle_npc_hit_peer      (lua_State* L, XrrReader& rd);
+void xrr_handle_npc_hit_peer      (XrrDown& c);
 void xrr_handle_peer_npc_hit_echo (XrrReader& rd);
 void xrr_apply_monster_ability_effect(XrrReader& rd);
-void xrr_handle_monster_control_edge(XrrReader& rd);
-void xrr_handle_stalker_planner_edge(XrrReader& rd);
+void xrr_handle_monster_control_edge(XrrDown& c);
+void xrr_handle_stalker_planner_edge(XrrDown& c);
 
 // Console cvar: per-type inbound + outbound volume, dumped every 5 s.
 int g_xrr_rpc_stats = 0;
@@ -714,8 +714,9 @@ static void peer_receive_gift(XrrDown& c)
 
 // Only these three inner types: nested dispatch of an arbitrary type would bypass
 // dispatch_typed's join-flow gating.
-static void xrr_handle_npc_edge_batch(lua_State* L, XrrReader& rd)
+static void xrr_handle_npc_edge_batch(XrrDown& c)
 {
+    XrrReader& rd = c.rd;
     const u16 count = rd.r_u16();
     for (u16 i = 0; i < count && rd.good(); ++i)
     {
@@ -739,13 +740,12 @@ static void xrr_handle_npc_edge_batch(lua_State* L, XrrReader& rd)
         // A view over the parent buffer: no alloc + copy per entry.
         XrrReader sub(rd.p, len);
         rd.p += len;
+        XrrDown e{ c.net, k_HSteamNetConnection_Invalid, sub, c.raw, c.L };
         switch (static_cast<XrrMsgType>(inner))
         {
-        case XrrMsgType::MONSTER_CONTROL_EDGE:    xrr_handle_monster_control_edge(sub); break;
-        case XrrMsgType::STALKER_PLANNER_EDGE:    xrr_handle_stalker_planner_edge(sub); break;
-        case XrrMsgType::ALIFE_NPC_WEAPON_CHANGE:
-            xrr_handle_npc_weapon_change(sub);
-            break;
+        case XrrMsgType::MONSTER_CONTROL_EDGE:    xrr_handle_monster_control_edge(e); break;
+        case XrrMsgType::STALKER_PLANNER_EDGE:    xrr_handle_stalker_planner_edge(e); break;
+        case XrrMsgType::ALIFE_NPC_WEAPON_CHANGE: xrr_handle_npc_weapon_change(e); break;
         default:
             Msg("![xrRazom][RPC] NPC_EDGE_BATCH: unknown inner type 0x%02X — skipped", inner);
             break;
@@ -907,43 +907,6 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     dispatch_down(type, down);
 }
 
-static void dispatch_residual(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
-{
-    switch (type)
-    {
-    case XrrMsgType::NPC_HIT_PEER:           xrr_handle_npc_hit_peer(L, rd); break;
-    case XrrMsgType::PEER_NPC_HIT_ECHO:      xrr_handle_peer_npc_hit_echo(rd); break;
-    case XrrMsgType::MONSTER_ABILITY_EFFECT:  xrr_apply_monster_ability_effect(rd); break;
-    case XrrMsgType::PEER_DESTROYABLE_HIT:   xrr_handle_peer_destroyable_hit(rd); break;
-    case XrrMsgType::DESTROYABLE_DESTROY:    xrr_handle_destroyable_destroy(rd); break;
-    case XrrMsgType::EXPLOSIVE_EXPLODE:      xrr_handle_explosive_explode(rd); break;
-    case XrrMsgType::PHYS_STATE_BULK:        xrr_handle_phys_state_bulk(rd); break;
-    case XrrMsgType::PHYS_IMPULSE:           xrr_handle_phys_impulse(rd, sender); break;
-    case XrrMsgType::CORPSE_POSE:            xrr_handle_corpse_pose(rd); break;
-    case XrrMsgType::CORPSE_DRAG:            xrr_handle_corpse_drag(rd); break;
-    case XrrMsgType::PEER_NPC_USE:           xrr_handle_peer_npc_use(rd, sender); break;
-    case XrrMsgType::TELE_GRAB:              xrr_handle_tele_grab(rd); break;
-    case XrrMsgType::TELE_RELEASE:           xrr_handle_tele_release(rd); break;
-    case XrrMsgType::ALIFE_TELEPORT:              xrr_handle_alife_teleport(rd); break;
-    case XrrMsgType::MUTANT_LOOT:                 xrr_handle_mutant_loot(L, rd, sender); break;
-    case XrrMsgType::MONSTER_CONTROL_EDGE:        xrr_handle_monster_control_edge(rd); break;
-    case XrrMsgType::STALKER_PLANNER_EDGE:        xrr_handle_stalker_planner_edge(rd); break;
-    case XrrMsgType::HELI_STATE:                  xrr_handle_heli_state(rd); break;
-    case XrrMsgType::HELI_LIFECYCLE:              xrr_handle_heli_lifecycle(rd); break;
-    case XrrMsgType::PEER_HELI_HIT:               xrr_handle_peer_heli_hit(rd); break;
-    case XrrMsgType::MOUNTED_GUN_STATE:           xrr_handle_mounted_gun_state(rd, sender, raw); break;
-    case XrrMsgType::VEHICLE_SEAT:                xrr_handle_vehicle_seat(rd, sender); break;
-    case XrrMsgType::VEHICLE_STATE:               xrr_handle_vehicle_state(rd, sender, raw); break;
-    case XrrMsgType::VEHICLE_DAMAGE:              xrr_handle_vehicle_damage(rd); break;
-    case XrrMsgType::WOUNDED_STATE:               xrr_wounded_handle_msg(rd, sender, raw); break;
-    case XrrMsgType::NPC_EDGE_BATCH:              xrr_handle_npc_edge_batch(L, rd); break;
-    default:
-        Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
-            xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
-        break;
-    }
-}
-
 static void dispatch_residual_up(XrrMsgType type, XrrUp& c)
 {
     switch (type)
@@ -966,7 +929,21 @@ static void dispatch_residual_up(XrrMsgType type, XrrUp& c)
     case XrrMsgType::ROUTE_OPENED:                XrrRouteSync::handle_opened(c); return;
     case XrrMsgType::ENCYCLOPEDIA_UNLOCKED:       XrrEncyclopediaSync::handle_unlocked(c); return;
     case XrrMsgType::ID_LEASE_REFILL:             xrr_handle_id_lease_refill(c); return;
-    default: dispatch_residual(c.L, type, c.rd, c.conn, c.raw); return;
+    case XrrMsgType::PEER_DESTROYABLE_HIT:        xrr_handle_peer_destroyable_hit(c); return;
+    case XrrMsgType::PHYS_IMPULSE:                xrr_handle_phys_impulse(c); return;
+    case XrrMsgType::CORPSE_DRAG:                 xrr_handle_corpse_drag(c); return;
+    case XrrMsgType::PEER_NPC_USE:                xrr_handle_peer_npc_use(c); return;
+    case XrrMsgType::ALIFE_TELEPORT:              xrr_handle_alife_teleport(c); return;
+    case XrrMsgType::MUTANT_LOOT:                 xrr_handle_mutant_loot(c); return;
+    case XrrMsgType::PEER_HELI_HIT:               xrr_handle_peer_heli_hit(c); return;
+    case XrrMsgType::MOUNTED_GUN_STATE:           xrr_handle_mounted_gun_state(c); return;
+    case XrrMsgType::VEHICLE_SEAT:                xrr_handle_vehicle_seat(c); return;
+    case XrrMsgType::VEHICLE_STATE:               xrr_handle_vehicle_state(c); return;
+    case XrrMsgType::WOUNDED_STATE:               xrr_wounded_handle_msg(c); return;
+    default:
+        Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
+            xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
+        return;
     }
 }
 
@@ -1000,7 +977,32 @@ static void dispatch_residual_down(XrrMsgType type, XrrDown& c)
     case XrrMsgType::ID_LEASE_GRANT:       xrr_handle_id_lease_grant(c.rd); return;
     case XrrMsgType::STATIC_RELEASED:      xrr_handle_static_released(c.rd); return;
     case XrrMsgType::WORLD_FIXTURE:        xrr::worldseed::peer_handle_fixture(c.rd); return;
-    default: dispatch_residual(c.L, type, c.rd, c.conn, c.raw); return;
+    case XrrMsgType::NPC_HIT_PEER:         xrr_handle_npc_hit_peer(c); return;
+    case XrrMsgType::PEER_NPC_HIT_ECHO:    xrr_handle_peer_npc_hit_echo(c.rd); return;
+    case XrrMsgType::MONSTER_ABILITY_EFFECT: xrr_apply_monster_ability_effect(c.rd); return;
+    case XrrMsgType::DESTROYABLE_DESTROY:  xrr_handle_destroyable_destroy(c.rd); return;
+    case XrrMsgType::EXPLOSIVE_EXPLODE:    xrr_handle_explosive_explode(c.rd); return;
+    case XrrMsgType::PHYS_STATE_BULK:      xrr_handle_phys_state_bulk(c); return;
+    case XrrMsgType::PHYS_IMPULSE:         xrr_handle_phys_impulse(c); return;
+    case XrrMsgType::CORPSE_POSE:          xrr_handle_corpse_pose(c); return;
+    case XrrMsgType::TELE_GRAB:            xrr_handle_tele_grab(c.rd); return;
+    case XrrMsgType::TELE_RELEASE:         xrr_handle_tele_release(c.rd); return;
+    case XrrMsgType::ALIFE_TELEPORT:       xrr_handle_alife_teleport(c); return;
+    case XrrMsgType::MUTANT_LOOT:          xrr_handle_mutant_loot(c); return;
+    case XrrMsgType::MONSTER_CONTROL_EDGE: xrr_handle_monster_control_edge(c); return;
+    case XrrMsgType::STALKER_PLANNER_EDGE: xrr_handle_stalker_planner_edge(c); return;
+    case XrrMsgType::HELI_STATE:           xrr_handle_heli_state(c.rd); return;
+    case XrrMsgType::HELI_LIFECYCLE:       xrr_handle_heli_lifecycle(c.rd); return;
+    case XrrMsgType::MOUNTED_GUN_STATE:    xrr_handle_mounted_gun_state(c); return;
+    case XrrMsgType::VEHICLE_SEAT:         xrr_handle_vehicle_seat(c); return;
+    case XrrMsgType::VEHICLE_STATE:        xrr_handle_vehicle_state(c); return;
+    case XrrMsgType::VEHICLE_DAMAGE:       xrr_handle_vehicle_damage(c.rd); return;
+    case XrrMsgType::WOUNDED_STATE:        xrr_wounded_handle_msg(c); return;
+    case XrrMsgType::NPC_EDGE_BATCH:       xrr_handle_npc_edge_batch(c); return;
+    default:
+        Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
+            xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
+        return;
     }
 }
 

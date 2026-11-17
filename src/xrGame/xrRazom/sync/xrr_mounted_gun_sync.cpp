@@ -3,6 +3,7 @@
 #include "xrr_vehicle_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
@@ -141,43 +142,81 @@ void xrr_mounted_gun_peer_tick(u32 dt_ms, XrrNetManager* mgr)
     mgr->send_to_host_unreliable(XrrMsgType::MOUNTED_GUN_STATE, s_writer.buf);
 }
 
-void xrr_handle_mounted_gun_state(XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
+// False drops the snapshot.
+static bool read_gun_count(XrrReader& rd, u8& count)
 {
-    const u8 count = rd.r_u8();
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!rd.good() || !mgr || !g_pGameLevel) return;
+    count = rd.r_u8();
+    if (!rd.good() || !g_pGameLevel) return false;
 
     // A snapshot that sat in the queue through a level load would start a burst
     // the shooter finished seconds ago.
-    if (xrr_msg_queue_wait_ms() > FIRE_TIMEOUT_MS) return;
+    return xrr_msg_queue_wait_ms() <= FIRE_TIMEOUT_MS;
+}
 
-    XrrHost* const host = xrr_host();
-    const u32      now  = Device.dwTimeGlobal;
+struct GunEntry
+{
+    u16   id;
+    bool  firing;
+    float heading;
+    float pitch;
+};
+
+static bool read_gun(XrrReader& rd, GunEntry& g)
+{
+    g.id      = rd.r_u16();
+    g.firing  = (rd.r_u8() & FLAG_FIRING) != 0;
+    g.heading = rd.r_f32();
+    g.pitch   = rd.r_f32();
+    return rd.good();
+}
+
+// False for a gun this machine owns: the replay tick hands it back.
+static bool replay_gun(CCar* car, const GunEntry& g, u32 now)
+{
+    if (!car || xrr_car_gun_authority(car)) return false;
+
+    car->Action(CCarWeapon::eWpnActivate, 1);
+    car->SetParam(CCarWeapon::eWpnDesiredDir, Fvector2().set(g.heading, g.pitch));
+    car->Action(CCarWeapon::eWpnFire, g.firing ? 1 : 0);
+
+    if (g.firing) s_firing[g.id] = now;
+    else          s_firing.erase(g.id);
+    return true;
+}
+
+void xrr_handle_mounted_gun_state(XrrUp& c)
+{
+    u8 count;
+    if (!read_gun_count(c.rd, count)) return;
+    const u32 now = Device.dwTimeGlobal;
     for (u8 i = 0; i < count; ++i)
     {
-        const u16   id      = rd.r_u16();
-        const bool  firing  = (rd.r_u8() & FLAG_FIRING) != 0;
-        const float heading = rd.r_f32();
-        const float pitch   = rd.r_f32();
-        if (!rd.good()) return;
+        GunEntry g;
+        if (!read_gun(c.rd, g)) return;
 
-        CCar* car = car_of(id);
-        // Host: only the player driving that car aims its gun; a lost seat race ends here.
-        if (host && (!car || !xrr_vehicle_sender_drives(&host->net, sender, car))) return;
-        // The replay tick hands a gun this machine now owns back to it.
-        if (!car || xrr_car_gun_authority(car)) continue;
+        CCar* car = car_of(g.id);
+        // Only the player driving that car aims its gun; a lost seat race ends here.
+        if (!car || !xrr_vehicle_sender_drives(c.host, c.sender, car)) return;
+        if (!replay_gun(car, g, now)) continue;
 
-        car->Action(CCarWeapon::eWpnActivate, 1);
-        car->SetParam(CCarWeapon::eWpnDesiredDir, Fvector2().set(heading, pitch));
-        car->Action(CCarWeapon::eWpnFire, firing ? 1 : 0);
-
-        if (firing) s_firing[id] = now;
-        else        s_firing.erase(id);
-        if (host && std::find(s_replayed.begin(), s_replayed.end(), id) == s_replayed.end())
-            s_replayed.push_back(id);
+        if (std::find(s_replayed.begin(), s_replayed.end(), g.id) == s_replayed.end())
+            s_replayed.push_back(g.id);
     }
 
-    if (host) host->net.relay_player_state_to_all_except(sender, raw);
+    c.host.net.relay_player_state_to_all_except(c.conn, c.raw);
+}
+
+void xrr_handle_mounted_gun_state(XrrDown& c)
+{
+    u8 count;
+    if (!read_gun_count(c.rd, count)) return;
+    const u32 now = Device.dwTimeGlobal;
+    for (u8 i = 0; i < count; ++i)
+    {
+        GunEntry g;
+        if (!read_gun(c.rd, g)) return;
+        replay_gun(car_of(g.id), g, now);
+    }
 }
 
 // Both sides, every live frame. A replayed gun the stream went quiet on stops firing and

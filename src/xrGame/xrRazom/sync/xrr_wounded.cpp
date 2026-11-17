@@ -6,6 +6,7 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_rpc_player_sync.h"
 #include "../player/xrr_prop.h"
 #include "../player/xrr_peer_avatar.h"
@@ -630,12 +631,35 @@ void xrr_wounded_frame(lua_State* /*L*/)
     }
 }
 
-void xrr_wounded_handle_msg(XrrReader& rd, u32 sender_conn, const xr_vector<u8>& raw)
+static bool read_rescue_request(XrrReader& rd, u64& rescuer, u64& target, char (&sect)[64])
 {
-    // Not hosting is the receiving side, wider than a peer with a live link.
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-    XrrHost* const host = xrr_host();
+    rescuer = rd.r_u64();
+    target  = rd.r_u64();
+    xrr_copy_strview(sect, rd.r_str());
+    return rd.good();
+}
+
+static bool read_rescue_result(XrrReader& rd, u64& owner, u64& rescuer, u8& granted, char (&sect)[64])
+{
+    owner   = rd.r_u64();
+    rescuer = rd.r_u64();
+    granted = rd.r_u8();
+    xrr_copy_strview(sect, rd.r_str());
+    return rd.good();
+}
+
+// The directed subs are forwarded on their addressee field.
+static void forward_to(XrrHost& host, u64 netid, const xr_vector<u8>& raw)
+{
+    xr_vector<u8> payload;
+    payload.assign(raw.begin() + 1, raw.end());
+    host.net.send_rpc_to(netid, XrrMsgType::WOUNDED_STATE, payload);
+}
+
+void xrr_wounded_handle_msg(XrrUp& c)
+{
+    XrrReader& rd = c.rd;
+    XrrNetManager& net = c.host.net;
 
     const u8 sub = rd.r_u8();
     if (!rd.good()) return;
@@ -646,9 +670,8 @@ void xrr_wounded_handle_msg(XrrReader& rd, u32 sender_conn, const xr_vector<u8>&
         const u64 snetid = rd.r_u64();
         const u8  cause  = rd.r_u8();
         if (!rd.good()) return;
-        if (host)
-            host->net.relay_raw_reliable_except(sender_conn, raw);
-        news_remote_enter(*mgr, snetid, cause);
+        net.relay_raw_reliable_except(c.conn, c.raw);
+        news_remote_enter(net, snetid, cause);
         return;
     }
     case XRR_WND_EXIT:
@@ -657,56 +680,93 @@ void xrr_wounded_handle_msg(XrrReader& rd, u32 sender_conn, const xr_vector<u8>&
         const u8  reason  = rd.r_u8();
         const u64 rescuer = rd.r_u64();
         if (!rd.good()) return;
-        if (host)
-            host->net.relay_raw_reliable_except(sender_conn, raw);
-        news_remote_exit(*mgr, snetid, reason, rescuer);
+        net.relay_raw_reliable_except(c.conn, c.raw);
+        news_remote_exit(net, snetid, reason, rescuer);
         return;
     }
     case XRR_WND_RESCUE_REQUEST:
     {
-        const u64 rescuer = rd.r_u64();
-        const u64 target  = rd.r_u64();
+        u64 rescuer, target;
         char sect[64];
-        xrr_copy_strview(sect, rd.r_str());
-        if (!rd.good()) return;
-        if (host && !host->net.get_player_manager()->sent_by(sender_conn, rescuer, "RESCUE_REQUEST")) return;
-        if (target != mgr->get_my_snetid())
+        if (!read_rescue_request(rd, rescuer, target, sect)) return;
+        if (!xrr_sent_by(c, rescuer, "RESCUE_REQUEST")) return;
+        if (target != net.get_my_snetid())
         {
-            if (host)   // forward to the wounded player's machine
-            {
-                xr_vector<u8> payload;
-                payload.assign(raw.begin() + 1, raw.end());
-                host->net.send_rpc_to(target, XrrMsgType::WOUNDED_STATE, payload);
-            }
+            forward_to(c.host, target, c.raw);
             return;
         }
         const u8 granted = owner_grants_rescue();
-        const xr_vector<u8> answer = rescue_result_payload(*mgr, rescuer, granted, sect);
-        // Not hosting: up to the host, which forwards on the addressee field.
-        if (host) host->net.send_rpc_to(rescuer, XrrMsgType::WOUNDED_STATE, answer);
-        else      mgr->send_to_host_reliable(XrrMsgType::WOUNDED_STATE, answer);
+        const xr_vector<u8> answer = rescue_result_payload(net, rescuer, granted, sect);
+        net.send_rpc_to(rescuer, XrrMsgType::WOUNDED_STATE, answer);
         owner_apply_rescue_answer(rescuer, granted, sect);
         return;
     }
     case XRR_WND_RESCUE_RESULT:
     {
-        const u64 owner   = rd.r_u64();
-        const u64 rescuer = rd.r_u64();
-        const u8  granted = rd.r_u8();
+        u64 owner, rescuer;
+        u8 granted;
         char sect[64];
-        xrr_copy_strview(sect, rd.r_str());
-        if (!rd.good()) return;
-        if (host && !host->net.get_player_manager()->sent_by(sender_conn, owner, "RESCUE_RESULT")) return;
-        if (rescuer != mgr->get_my_snetid())
+        if (!read_rescue_result(rd, owner, rescuer, granted, sect)) return;
+        if (!xrr_sent_by(c, owner, "RESCUE_RESULT")) return;
+        if (rescuer != net.get_my_snetid())
         {
-            if (host)   // forward to the rescuer's machine
-            {
-                xr_vector<u8> payload;
-                payload.assign(raw.begin() + 1, raw.end());
-                host->net.send_rpc_to(rescuer, XrrMsgType::WOUNDED_STATE, payload);
-            }
+            forward_to(c.host, rescuer, c.raw);
             return;
         }
+        rescuer_handle_result(owner, granted);
+        return;
+    }
+    default:
+        Msg("![xrRazom][wounded] unknown WOUNDED_STATE sub %u", sub);
+    }
+}
+
+void xrr_wounded_handle_msg(XrrDown& c)
+{
+    XrrReader& rd = c.rd;
+    XrrNetManager& net = c.net;
+
+    const u8 sub = rd.r_u8();
+    if (!rd.good()) return;
+    switch (sub)
+    {
+    case XRR_WND_ENTER:
+    {
+        const u64 snetid = rd.r_u64();
+        const u8  cause  = rd.r_u8();
+        if (!rd.good()) return;
+        news_remote_enter(net, snetid, cause);
+        return;
+    }
+    case XRR_WND_EXIT:
+    {
+        const u64 snetid  = rd.r_u64();
+        const u8  reason  = rd.r_u8();
+        const u64 rescuer = rd.r_u64();
+        if (!rd.good()) return;
+        news_remote_exit(net, snetid, reason, rescuer);
+        return;
+    }
+    case XRR_WND_RESCUE_REQUEST:
+    {
+        u64 rescuer, target;
+        char sect[64];
+        if (!read_rescue_request(rd, rescuer, target, sect)) return;
+        if (target != net.get_my_snetid()) return;
+        const u8 granted = owner_grants_rescue();
+        const xr_vector<u8> answer = rescue_result_payload(net, rescuer, granted, sect);
+        // Up to the host, which forwards on the addressee field.
+        net.send_to_host_reliable(XrrMsgType::WOUNDED_STATE, answer);
+        owner_apply_rescue_answer(rescuer, granted, sect);
+        return;
+    }
+    case XRR_WND_RESCUE_RESULT:
+    {
+        u64 owner, rescuer;
+        u8 granted;
+        char sect[64];
+        if (!read_rescue_result(rd, owner, rescuer, granted, sect)) return;
+        if (rescuer != net.get_my_snetid()) return;
         rescuer_handle_result(owner, granted);
         return;
     }

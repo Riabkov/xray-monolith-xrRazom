@@ -10,6 +10,7 @@
 #include "../sync/xrr_vehicle_sync.h"
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_roles.h"
 #include "xrr_peer_data.h"
@@ -66,14 +67,6 @@ u64 XrrPlayerManager::netid_by_conn(HSteamNetConnection conn) const
     for (const auto& p : m_peers)
         if (p.conn == conn) return p.netid;
     return 0;
-}
-
-bool XrrPlayerManager::sent_by(HSteamNetConnection conn, u64 claimed, pcstr what) const
-{
-    const u64 actual = netid_by_conn(conn);
-    if (actual && actual == claimed) return true;
-    Msg("![xrRazom] %s refused: names %llu, sent by %llu", what, claimed, actual);
-    return false;
 }
 
 HSteamNetConnection XrrPlayerManager::conn_by_netid(u64 netid) const
@@ -255,6 +248,13 @@ PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid)
     if (out_netid) *out_netid = sender;
     const xr_string nick = host.net.get_player_manager()->peer_nickname(sender);
     return host.net.peer_db().find(nick.c_str());
+}
+
+bool xrr_sent_by(const XrrUp& c, u64 claimed, pcstr what)
+{
+    if (c.sender && c.sender == claimed) return true;
+    Msg("![xrRazom] %s refused: names %llu, sent by %llu", what, claimed, c.sender);
+    return false;
 }
 
 PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id)

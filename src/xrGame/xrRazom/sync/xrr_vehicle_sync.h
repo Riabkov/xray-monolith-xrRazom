@@ -2,6 +2,9 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
+struct XrrHost;
 class  XrrNetManager;
 
 // Car occupancy and motion. Every machine attaches its own actor through vanilla at
@@ -14,8 +17,10 @@ class  XrrNetManager;
 
 class CCar;
 
-void xrr_handle_vehicle_seat(XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_vehicle_state(XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw);
+void xrr_handle_vehicle_seat(XrrUp& c);
+void xrr_handle_vehicle_seat(XrrDown& c);
+void xrr_handle_vehicle_state(XrrUp& c);
+void xrr_handle_vehicle_state(XrrDown& c);
 void xrr_handle_vehicle_damage(XrrReader& rd);
 
 // Both sides, every live frame: seats and unseats avatars to match the last edges,
@@ -37,7 +42,7 @@ void xrr_vehicle_note_saved_seat(u16& car_id, u8& seat);
 // Host save load: the seat its sidecar holds, seat 0 = none.
 void xrr_vehicle_resume_saved_seat(u16 car_id, u8 seat);
 
-// Host: the player on that connection has its avatar in the car's driver seat.
-bool xrr_vehicle_sender_drives(XrrNetManager* mgr, HSteamNetConnection sender, CCar* car);
+// The sender's avatar is in the car's driver seat.
+bool xrr_vehicle_sender_drives(XrrHost& host, u64 sender, CCar* car);
 
 void xrr_vehicle_sync_reset();

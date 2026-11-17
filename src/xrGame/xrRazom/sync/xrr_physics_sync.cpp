@@ -7,6 +7,7 @@
 #include "../core/xrr_perf_stats.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_host_clock.h"
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
@@ -801,11 +802,11 @@ void XrrPhysBroadcast::on_peer_tick(u32 dt_ms)
     apply_kinematic_interp(dt_ms);
 }
 
-void xrr_handle_phys_state_bulk(XrrReader& rd)
+void xrr_handle_phys_state_bulk(XrrDown& c)
 {
     if (!g_pGameLevel) return;
-    const bool on_host = xrr_host() != nullptr;
 
+    XrrReader& rd = c.rd;
     const u32 server_ms = rd.r_u32();
     const u16 count = rd.r_u16();
     if (!rd.good()) return;
@@ -819,7 +820,7 @@ void xrr_handle_phys_state_bulk(XrrReader& rd)
         if (!read_phys_entry(rd, object_id, host_st, &settled)) break;
 
         CObject* obj = resolve_object(object_id);
-        if (!obj || !is_physics_prop(obj, on_host)) continue;
+        if (!obj || !is_physics_prop(obj, false)) continue;
 
         CPhysicsShellHolder* psh = smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
         CPhysicsShell* shell = psh->PPhysicsShell();
@@ -833,9 +834,7 @@ void xrr_handle_phys_state_bulk(XrrReader& rd)
             if (af->GetPatrolVertexId() != u16(-1))
                 af->FollowByPath("NULL", 0, Fvector().set(0.f, 0.f, 0.f));
 
-        XrrNetManager* mgr = XrrNetManager::get();
-        if (!mgr) continue;
-        mgr->phys_broadcast().push_kinematic_snapshot(
+        c.net.phys_broadcast().push_kinematic_snapshot(
             object_id, server_ms, settled, host_st.position, host_st.quaternion, shell);
     }
 }
@@ -869,35 +868,48 @@ struct XrrPhysImpulseWire
     }
 };
 
-void xrr_handle_phys_impulse(XrrReader& rd, HSteamNetConnection sender)
+// Null when nothing was kicked.
+static CObject* apply_phys_impulse(XrrReader& rd, bool on_host, XrrPhysImpulseWire& kick)
 {
-    if (!g_pGameLevel) return;
+    if (!g_pGameLevel) return nullptr;
 
-    XrrPhysImpulseWire kick;
-    if (!kick.read(rd)) return;
+    if (!kick.read(rd)) return nullptr;
 
-    XrrHost* host = xrr_host();
     CObject* obj = resolve_object(kick.target);
-    if (!obj || !is_physics_prop(obj, host != nullptr)) return;
+    if (!obj || !is_physics_prop(obj, on_host)) return nullptr;
 
     CPhysicsShellHolder* psh = smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
     CPhysicsShell* shell = psh->PPhysicsShell();
-    if (!shell) return;
+    if (!shell) return nullptr;
 
     shell->applyHit(kick.pos, kick.dir, kick.impulse, kick.bone, ALife::eHitTypeStrike);
+    return obj;
+}
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+void xrr_handle_phys_impulse(XrrUp& c)
+{
+    XrrPhysImpulseWire kick;
+    CObject* obj = apply_phys_impulse(c.rd, true, kick);
+    if (!obj) return;
 
-    mgr->phys_broadcast().mark_interesting(obj->ID());
+    c.host.net.phys_broadcast().mark_interesting(obj->ID());
 
     // Relayed so other peers see a discrete kick, not a smeared state correction.
-    if (host && sender != k_HSteamNetConnection_Invalid)
+    if (c.conn != k_HSteamNetConnection_Invalid)
     {
         XrrWriter w;
         kick.write(w);
-        host->net.send_rpc_all_except(sender, XrrMsgType::PHYS_IMPULSE, w.buf);
+        c.host.net.send_rpc_all_except(c.conn, XrrMsgType::PHYS_IMPULSE, w.buf);
     }
+}
+
+void xrr_handle_phys_impulse(XrrDown& c)
+{
+    XrrPhysImpulseWire kick;
+    CObject* obj = apply_phys_impulse(c.rd, false, kick);
+    if (!obj) return;
+
+    c.net.phys_broadcast().mark_interesting(obj->ID());
 }
 
 static void host_on_phys_impulse(XrrHost& host, const XrrPhysImpulseWire& kick)

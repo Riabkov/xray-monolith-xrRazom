@@ -124,7 +124,7 @@ void xrr_handle_peer_npc_hit(XrrUp& c)
     if (!rd.good()) return;   // a short read hands back a zero direction
 
     XrrNetManager& net = c.host.net;
-    if (!net.get_player_manager()->sent_by(c.conn, sender_netid, "PEER_NPC_HIT")) return;
+    if (!xrr_sent_by(c, sender_netid, "PEER_NPC_HIT")) return;
 
     const u16 attacker_host_id = net.dummies().avatar_id(sender_netid);
     if (attacker_host_id == u16(-1))
@@ -319,8 +319,9 @@ static void xrr_apply_monster_hit_fx(CActor* actor, const CObject* monster, floa
 
 // NPC_HIT_PEER: a hit on this peer's proxy, applied to the local actor. Power is
 // as the original SHit carried it, before invulnerability zeroing.
-void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
+void xrr_handle_npc_hit_peer(XrrDown& c)
 {
+    XrrReader& rd = c.rd;
     const u16   attacker_id      = rd.r_u16();   // 0 = no / non-NPC attacker
     const XrrHitWire wire        = XrrHitWire::read(rd);
     if (!rd.good()) return;
@@ -332,9 +333,8 @@ void xrr_handle_npc_hit_peer(lua_State* /*L*/, XrrReader& rd)
     if (!ea || !ea->g_Alive()) return;
 
     CObject* attacker = nullptr;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr && attacker_id != 0)
-        attacker = mgr->mirrors().resolve_obj(attacker_id);
+    if (attacker_id != 0)
+        attacker = c.net.mirrors().resolve_obj(attacker_id);
     if (!attacker) attacker = ea;  // self fallback: damage applies, no cascade
 
     SHit hit = wire.to_shit(attacker);

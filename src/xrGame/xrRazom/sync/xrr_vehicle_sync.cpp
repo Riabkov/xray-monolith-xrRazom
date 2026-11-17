@@ -4,6 +4,7 @@
 #include "xrr_physics_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_host_clock.h"
 #include "../player/xrr_peer_avatar.h"
 #include "../core/xrr_buf.h"
@@ -758,12 +759,11 @@ static void relay_state(XrrHost& host, HSteamNetConnection sender,
     else      host.net.relay_player_state_to_all_except(sender, s_relay);
 }
 
-static void host_on_state(XrrHost& host, HSteamNetConnection sender, const xr_vector<u8>& raw, CCar* car,
-                          u16 car_id, u32 stamp, u8 flags, const Fvector& pos, const Fquaternion& q,
-                          u8 rpm, u8 gear)
+static void host_on_state(XrrHost& host, HSteamNetConnection sender, u64 netid, const xr_vector<u8>& raw,
+                          CCar* car, u16 car_id, u32 stamp, u8 flags, const Fvector& pos,
+                          const Fquaternion& q, u8 rpm, u8 gear)
 {
     // Only the player in the driver seat drives it: a lost entry race's stream ends here.
-    const u64 netid = host.net.get_player_manager()->netid_by_conn(sender);
     CActor* avatar = netid ? avatar_of(host.net, netid) : nullptr;
     VehicleNet* n = car ? spawned_net(car_id) : nullptr;
     if (!n || !avatar || driven_car(avatar) != car) return;
@@ -791,28 +791,50 @@ static void peer_on_state(u16 car_id, u32 stamp, u8 flags, const Fvector& pos, c
     take_state(it->second, stamp, flags, pos, q, rpm, gear);
 }
 
-void xrr_handle_vehicle_state(XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
+struct StateMsg
 {
-    const u16         car_id = rd.r_u16();
-    const u32         stamp  = rd.r_u32();
-    const u8          flags  = rd.r_u8();
-    const Fvector     pos    = rd.r_vec3();
-    const Fquaternion q      = rd.r_quat_q16();
-    const u8          rpm    = rd.r_u8();
-    const u8          gear   = rd.r_u8();
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!rd.good() || !mgr || !g_pGameLevel) return;
+    u16         car_id;
+    u32         stamp;
+    u8          flags;
+    Fvector     pos;
+    Fquaternion q;
+    u8          rpm;
+    u8          gear;
+    CCar*       car;
+};
+
+// False when the message is dropped before either side's own work.
+static bool read_state_msg(XrrReader& rd, StateMsg& m)
+{
+    m.car_id = rd.r_u16();
+    m.stamp  = rd.r_u32();
+    m.flags  = rd.r_u8();
+    m.pos    = rd.r_vec3();
+    m.q      = rd.r_quat_q16();
+    m.rpm    = rd.r_u8();
+    m.gear   = rd.r_u8();
+    if (!rd.good() || !g_pGameLevel) return false;
 
     // A pose that sat in the queue through a load is history; an edge must still land.
-    if (!(flags & VF_EDGE) && xrr_msg_queue_wait_ms() > STALE_MS) return;
+    if (!(m.flags & VF_EDGE) && xrr_msg_queue_wait_ms() > STALE_MS) return false;
 
-    CCar* car = smart_cast<CCar*>(Level().Objects.net_Find(car_id));
-    if (car && local_drives(car)) return;
+    m.car = smart_cast<CCar*>(Level().Objects.net_Find(m.car_id));
+    return !(m.car && local_drives(m.car));
+}
 
-    if (XrrHost* host = xrr_host())
-        host_on_state(*host, sender, raw, car, car_id, stamp, flags, pos, q, rpm, gear);
-    else
-        peer_on_state(car_id, stamp, flags, pos, q, rpm, gear);
+void xrr_handle_vehicle_state(XrrUp& c)
+{
+    StateMsg m;
+    if (!read_state_msg(c.rd, m)) return;
+    host_on_state(c.host, c.conn, c.sender, c.raw, m.car, m.car_id, m.stamp, m.flags, m.pos, m.q,
+                  m.rpm, m.gear);
+}
+
+void xrr_handle_vehicle_state(XrrDown& c)
+{
+    StateMsg m;
+    if (!read_state_msg(c.rd, m)) return;
+    peer_on_state(m.car_id, m.stamp, m.flags, m.pos, m.q, m.rpm, m.gear);
 }
 
 // Damage
@@ -864,8 +886,7 @@ void xrr_handle_vehicle_damage(XrrReader& rd)
     const float health = rd.r_f32();
     read_healths(rd, wheels);
     read_healths(rd, doors);
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!rd.good() || !mgr || mgr->is_host() || !g_pGameLevel) return;
+    if (!rd.good() || !g_pGameLevel) return;
 
     if (CCar* car = smart_cast<CCar*>(Level().Objects.net_Find(car_id)))
     {
@@ -1230,10 +1251,9 @@ bool xrr_vehicle_is_kinematic(u16 id)
     return it != s_cars.end() && it->second.kinematic;
 }
 
-bool xrr_vehicle_sender_drives(XrrNetManager* mgr, HSteamNetConnection sender, CCar* car)
+bool xrr_vehicle_sender_drives(XrrHost& host, u64 sender, CCar* car)
 {
-    const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    CActor* avatar = netid ? avatar_of(*mgr, netid) : nullptr;
+    CActor* avatar = sender ? avatar_of(host.net, sender) : nullptr;
     return avatar && driven_car(avatar) == car;
 }
 
@@ -1277,9 +1297,9 @@ static void refuse_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u1
     host_seat_send(host, sender, car_id, SEAT_REFUSED, seat);
 }
 
-static void host_on_seat(XrrHost& host, HSteamNetConnection sender, u16 car_id, u64 occupant, u8 seat)
+static void host_on_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u16 car_id, u64 occupant,
+                         u8 seat)
 {
-    const u64 netid = host.net.get_player_manager()->netid_by_conn(sender);
     if (!netid || (occupant && occupant != netid)) return;
     CActor* avatar = avatar_of(host.net, netid);
 
@@ -1362,16 +1382,24 @@ static void leave_lost_car()
         actor->use_HolderEx(nullptr, true);
 }
 
-void xrr_handle_vehicle_seat(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_vehicle_seat(XrrUp& c)
 {
-    const u16 car_id   = rd.r_u16();
-    const u64 occupant = rd.r_u64();
-    const u8  seat     = rd.r_u8();
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!rd.good() || !mgr || !g_pGameLevel) return;
+    const u16 car_id   = c.rd.r_u16();
+    const u64 occupant = c.rd.r_u64();
+    const u8  seat     = c.rd.r_u8();
+    if (!c.rd.good() || !g_pGameLevel) return;
 
-    if (XrrHost* host = xrr_host()) host_on_seat(*host, sender, car_id, occupant, seat);
-    else                            peer_on_seat(mgr, car_id, occupant, seat);
+    host_on_seat(c.host, c.conn, c.sender, car_id, occupant, seat);
+}
+
+void xrr_handle_vehicle_seat(XrrDown& c)
+{
+    const u16 car_id   = c.rd.r_u16();
+    const u64 occupant = c.rd.r_u64();
+    const u8  seat     = c.rd.r_u8();
+    if (!c.rd.good() || !g_pGameLevel) return;
+
+    peer_on_seat(&c.net, car_id, occupant, seat);
 }
 
 static bool seats_idle()

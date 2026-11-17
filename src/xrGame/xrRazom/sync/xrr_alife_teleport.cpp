@@ -5,6 +5,7 @@
 #include "xrr_entity_release.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
@@ -242,23 +243,22 @@ void xrr_alife_teleport_heal(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
     peer_apply(se, gvid, lvid, pos);
 }
 
-void xrr_handle_alife_teleport(XrrReader& rd)
+// host is null on the receiving side. Null when the message moves nothing.
+static CSE_ALifeDynamicObject* read_teleport(XrrReader& rd, XrrHost* host, u16& gvid, u32& lvid, Fvector& pos)
 {
     const u16        id       = rd.r_u16();
     const XrrStrView wire_sec = rd.r_str();
-    const u16        gvid     = rd.r_u16();
-    const u32        lvid     = rd.r_u32();
-    const Fvector    pos      = rd.r_vec3();
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!rd.good() || !mgr) return;
-    XrrHost* host = xrr_host();
+    gvid = rd.r_u16();
+    lvid = rd.r_u32();
+    pos  = rd.r_vec3();
+    if (!rd.good()) return nullptr;
 
     // A join-flow message also drains at the menu, with no world to move it in.
-    if (!g_pGameLevel || !ai().get_alife()) return;
+    if (!g_pGameLevel || !ai().get_alife()) return nullptr;
     // Host mid-load: the request names the level it left.
-    if (host && !host->net.is_game_loaded()) return;
+    if (host && !host->net.is_game_loaded()) return nullptr;
     // Wire-controlled: vertex() does not bounds-check.
-    if (gvid >= ai().game_graph().header().vertex_count()) return;
+    if (gvid >= ai().game_graph().header().vertex_count()) return nullptr;
 
     char sec[128];
     xrr_copy_strview(sec, wire_sec);
@@ -267,16 +267,28 @@ void xrr_handle_alife_teleport(XrrReader& rd)
     {
         if (host)
             Msg("![xrRazom][teleport] request for %s(%u) refused: the host has no such object", sec, u32(id));
-        return;
+        return nullptr;
     }
     if (xr_strcmp(se->s_name.c_str(), sec) != 0)
     {
         Msg("![xrRazom][teleport] id=%u wire=%s vs local %s — id collision, skipped",
             u32(id), sec, se->s_name.c_str());
-        return;
+        return nullptr;
     }
-    if (!xrr_is_world_fixture_se(se)) return;
+    if (!xrr_is_world_fixture_se(se)) return nullptr;
+    return se;
+}
 
-    if (host) host_on_request(*host, se, gvid, lvid, pos);
-    else      peer_apply(se, gvid, lvid, pos);
+void xrr_handle_alife_teleport(XrrUp& c)
+{
+    u16 gvid; u32 lvid; Fvector pos;
+    if (CSE_ALifeDynamicObject* se = read_teleport(c.rd, &c.host, gvid, lvid, pos))
+        host_on_request(c.host, se, gvid, lvid, pos);
+}
+
+void xrr_handle_alife_teleport(XrrDown& c)
+{
+    u16 gvid; u32 lvid; Fvector pos;
+    if (CSE_ALifeDynamicObject* se = read_teleport(c.rd, nullptr, gvid, lvid, pos))
+        peer_apply(se, gvid, lvid, pos);
 }

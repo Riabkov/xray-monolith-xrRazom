@@ -1,7 +1,8 @@
 #pragma once
 #include <steam/steamnetworkingtypes.h>
 
-struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 
 // Below this, skip the re-apply: re-teleporting a settled prop to the same pose
 // every frame slides a rider standing on it.
@@ -136,5 +137,6 @@ bool xrr_is_peer_kinematic_prop(u16 id);
 
 // Runtime handlers (called from dispatch)
 
-void xrr_handle_phys_state_bulk(XrrReader& rd);
-void xrr_handle_phys_impulse(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_phys_state_bulk(XrrDown& c);
+void xrr_handle_phys_impulse(XrrUp& c);
+void xrr_handle_phys_impulse(XrrDown& c);

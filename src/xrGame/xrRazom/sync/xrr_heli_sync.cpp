@@ -3,6 +3,7 @@
 #include "xrr_heli_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_host_clock.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_hit_wire.h"
@@ -241,19 +242,17 @@ void xrr_handle_heli_lifecycle(XrrReader& rd)
     s_pending[id] = evt;
 }
 
-void xrr_handle_peer_heli_hit(XrrReader& rd)
+void xrr_handle_peer_heli_hit(XrrUp& c)
 {
     if (!g_pGameLevel) return;
 
+    XrrReader& rd = c.rd;
     const u64 sender_netid = rd.r_u64();
     const u16 target_id    = rd.r_u16();
     const XrrHitWire wire  = XrrHitWire::read(rd);
     if (!rd.good()) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    const u16 attacker_host_id = mgr->dummies().avatar_id(sender_netid);
+    const u16 attacker_host_id = c.host.net.dummies().avatar_id(sender_netid);
     if (attacker_host_id == u16(-1))
     {
         Msg("![xrRazom] PEER_HELI_HIT: no proxy for peer %llu", sender_netid);

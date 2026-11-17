@@ -499,13 +499,14 @@ static CObject* xrr_resolve_mirror_obj(XrrNetManager* mgr, u16 id)
     return mgr ? mgr->mirrors().resolve_obj(id) : nullptr;
 }
 
-void xrr_handle_stalker_planner_edge(XrrReader& rd)
+void xrr_handle_stalker_planner_edge(XrrDown& c)
 {
+    XrrReader& rd = c.rd;
     u16 npc_id        = rd.r_u16();
     u8  planner_state = rd.r_u8();
     if (!rd.good()) return;
 
-    CObject* obj = xrr_resolve_mirror_obj(XrrNetManager::get(), npc_id);
+    CObject* obj = xrr_resolve_mirror_obj(&c.net, npc_id);
     if (!obj) return;
 
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
@@ -841,14 +842,15 @@ void xrr_send_zombie_fake_death_end    (u16 id) { xrr_send_monster_control_edge(
 
 // Each falling edge checks its control still owns eControlAnimation, so a duplicate
 // or late edge cannot end a control that a fresh BEGIN started.
-void xrr_handle_monster_control_edge(XrrReader& rd)
+void xrr_handle_monster_control_edge(XrrDown& c)
 {
+    XrrReader& rd = c.rd;
     const u16 npc_id = rd.r_u16();
     const u8  action = rd.r_u8();
     const u8  arg    = rd.r_u8();
     if (!rd.good()) return;
 
-    CObject* obj = xrr_resolve_mirror_obj(XrrNetManager::get(), npc_id);
+    CObject* obj = xrr_resolve_mirror_obj(&c.net, npc_id);
     if (!obj) return;
 
     switch (action)

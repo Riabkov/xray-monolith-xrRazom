@@ -1,6 +1,7 @@
 #pragma once
 
 struct XrrReader;
+struct XrrUp;
 
 // AI helicopters as host-authoritative kinematic mirrors. A heli reaches the peer as
 // a row and comes and goes with its level there as on the host (it never switches
@@ -12,7 +13,7 @@ void xrr_heli_host_tick(u32 dt_ms);
 
 void xrr_handle_heli_state(XrrReader& rd);
 void xrr_handle_heli_lifecycle(XrrReader& rd);
-void xrr_handle_peer_heli_hit(XrrReader& rd);
+void xrr_handle_peer_heli_hit(XrrUp& c);
 
 // Peer: the heli's id was released; its streamed state must not reach a recycled id.
 void xrr_heli_forget(u16 id);

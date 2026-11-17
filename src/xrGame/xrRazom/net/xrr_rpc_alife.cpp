@@ -243,17 +243,14 @@ static void handle_npc_died(XrrDown& c)
     }
 }
 
-// Also an NPC_EDGE_BATCH entry, which the dispatcher hands over on either role.
-void xrr_handle_npc_weapon_change(XrrReader& rd)
+// Also an NPC_EDGE_BATCH entry.
+void xrr_handle_npc_weapon_change(XrrDown& c)
 {
-    u16        npc_id = rd.r_u16();
-    XrrStrView sec    = rd.r_str();
-    u8         slot   = rd.r_u8();
-    if (auto* mgr = XrrNetManager::get())
-    {
-        xr_string sec_str(sec.ptr, sec.len);
-        mgr->mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
-    }
+    u16        npc_id = c.rd.r_u16();
+    XrrStrView sec    = c.rd.r_str();
+    u8         slot   = c.rd.r_u8();
+    xr_string sec_str(sec.ptr, sec.len);
+    c.net.mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
 }
 
 static void handle_grenade_throw(XrrDown& c)
@@ -390,7 +387,7 @@ bool xrr_dispatch_alife_down(XrrMsgType type, XrrDown& c)
         handle_npc_died(c);
         return true;
     case XrrMsgType::ALIFE_NPC_WEAPON_CHANGE:
-        xrr_handle_npc_weapon_change(c.rd);
+        xrr_handle_npc_weapon_change(c);
         return true;
     case XrrMsgType::GRENADE_THROW:
         handle_grenade_throw(c);

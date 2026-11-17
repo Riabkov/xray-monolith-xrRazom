@@ -1,8 +1,8 @@
 #pragma once
 #include <steam/steamnetworkingtypes.h>
 
-struct lua_State;
-struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 
 // MUTANT_LOOT — host-authoritative loot from a dead mutant.
 
@@ -17,5 +17,6 @@ void xrr_mutant_loot_send_close(u16 corpse_id, bool more_loot);
 // host → peers: the looted flag changed outside a peer's own loot UI.
 void xrr_mutant_loot_send_looted_edge(u16 host_corpse_id, bool looted);
 
-// Inbound: all four sub-actions, both roles.
-void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
+// Inbound: REQUEST and CLOSE on the host, STATE and LOOTED on a peer.
+void xrr_handle_mutant_loot(XrrUp& c);
+void xrr_handle_mutant_loot(XrrDown& c);
