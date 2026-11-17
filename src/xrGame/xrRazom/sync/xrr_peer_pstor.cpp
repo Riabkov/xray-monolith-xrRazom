@@ -10,6 +10,7 @@
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_db.h"
 #include "../core/xrr_lua_call.h"
+#include "../core/xrr_roles.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "xrr_pstor_types.h"
 #include <map>
@@ -347,9 +348,9 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     s_baseline = std::move(next);
 }
 
-void handle_delta(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
+void handle_delta(XrrHost& host, XrrReader& rd, HSteamNetConnection sender)
 {
-    PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender);
+    PeerPlayerData* pd = xrr_peer_data_for_conn(&host.net, sender);
     if (!pd) return;
 
     const XrrPstorStoreStats st = xrr_pstor_store_delta_entries(
@@ -615,28 +616,28 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
 
 void xrr_peer_pstor_handle(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    if (!XrrNetManager::get()) return;
 
     const u8 sub = rd.r_u8();
     if (!rd.good()) return;
 
-    if (sub == XRR_PSTOR_DELTA && mgr->is_host())
-        handle_delta(mgr, rd, sender);
-    else if (sub == XRR_PSTOR_RESTORE && !mgr->is_host())
+    XrrHost* host = xrr_host();
+    if (sub == XRR_PSTOR_DELTA && host)
+        handle_delta(*host, rd, sender);
+    else if (sub == XRR_PSTOR_RESTORE && !host)
         handle_restore(rd, L);
-    else if (sub == XRR_PSTOR_MDATA && mgr->is_host())
-        xrr_peer_mdata_handle(mgr, rd, sender);
-    else if (sub == XRR_PSTOR_SNAPSHOT_END && !mgr->is_host())
+    else if (sub == XRR_PSTOR_MDATA && host)
+        xrr_peer_mdata_handle(&host->net, rd, sender);
+    else if (sub == XRR_PSTOR_SNAPSHOT_END && !host)
         Msg("[xrRazom] SNAPSHOT_END received — actor snapshot complete");
 }
 
 void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
-    const xr_string nick = mgr->get_player_manager()->peer_nickname(netid);
-    const PeerPlayerData* pd = mgr->peer_db().find(nick.c_str());
+    XrrHost* host = xrr_host();
+    if (!host) return;
+    const xr_string nick = host->net.get_player_manager()->peer_nickname(netid);
+    const PeerPlayerData* pd = host->net.peer_db().find(nick.c_str());
 
     XrrWriter w;
     w.w_u8(XRR_PSTOR_RESTORE);
