@@ -634,15 +634,17 @@ bool XrrNetManager::service_session_lifecycle(lua_State* L)
         Msg("[xrRazom] session lost — running end_session on main thread (reason: %s)", close_reason.c_str());
         end_session();
 
-        // m_pending_error is the only channel to a peer still at the menu; a
-        // mid-game loss gets the generic message.
+        // m_pending_error is the only channel to a peer still at the menu. Mid-game, a
+        // close the host named with a string-table token says why; anything else is
+        // the transport's own text, shown as the generic loss.
+        const bool host_named = 0 == strncmp(close_reason.c_str(), "ui_xrr_", 7);
         if (was_connecting)
         {
             if (!close_reason.empty())
                 m_pending_error = close_reason;
         }
         else
-            m_pending_error = "ui_xrr_connection_lost";  // string-table token
+            m_pending_error = host_named ? close_reason : "ui_xrr_connection_lost";
 
         if (lua_State* live = lua_state())
         {
