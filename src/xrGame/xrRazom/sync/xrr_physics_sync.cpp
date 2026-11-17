@@ -85,7 +85,7 @@ static u32 phys_skip_for_dist_sq(float dist_sq)
     return PHYS_SKIP_VERY_FAR;
 }
 
-static bool is_physics_prop(CObject* obj)
+static bool is_physics_prop(CObject* obj, bool on_host)
 {
     CGameObject* go = smart_cast<CGameObject*>(obj);
     if (!go) return false;
@@ -95,7 +95,7 @@ static bool is_physics_prop(CObject* obj)
     if (CArtefact* af = smart_cast<CArtefact*>(obj))
     {
         if (af->H_Parent()) return false;
-        if (xrr_is_host_session() && af->GetPatrolVertexId() != u16(-1)) return false;
+        if (on_host && af->GetPatrolVertexId() != u16(-1)) return false;
     }
     CPhysicsShellHolder* psh = go->cast_physics_shell_holder();
     if (!psh || !psh->PPhysicsShell()) return false;
@@ -134,14 +134,14 @@ static float dist_sq_to_nearest_player(const Fvector& pos,
     return best;
 }
 
-static bool get_player_positions(XrrNetManager* mgr, xr_vector<Fvector>& out)
+static bool get_player_positions(XrrHost& host, xr_vector<Fvector>& out)
 {
     CObject* actor = Level().CurrentEntity();
     if (!actor) return false;
     out.clear();
     out.push_back(actor->Position());
 
-    for (u32 hid : mgr->dummies().ids())
+    for (u32 hid : host.net.dummies().ids())
     {
         if (CObject* dummy = Level().Objects.net_Find(static_cast<u16>(hid)))
             out.push_back(dummy->Position());
@@ -387,7 +387,7 @@ void XrrPhysBroadcast::apply_kinematic_interp(u32 dt_ms)
         // Failing now means picked up or despawned without the destroy hook; a
         // stale entry would flag the id's next object as peer-kinematic.
         CObject* obj = Level().Objects.net_Find(id);
-        if (!obj || !is_physics_prop(obj))
+        if (!obj || !is_physics_prop(obj, false))
         {
             m_body_disabled.erase(id);
             it = m_kin_snapshots.erase(it);
@@ -478,7 +478,7 @@ void XrrPhysBroadcast::drain_pending_explosions()
         {
             if (pe.center.distance_to_sqr(obj->Position()) > pe.radius_sq) continue;
 
-            if (is_physics_prop(obj))
+            if (is_physics_prop(obj, true))
                 mark_interesting(obj->ID());
             break;
         }
@@ -522,8 +522,10 @@ bool xrr_is_peer_kinematic_prop(u16 id)
     return mgr->phys_broadcast().is_body_disabled(id) || xrr_vehicle_is_kinematic(id);
 }
 
-void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
+void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager*)
 {
+    XrrHost* host = xrr_host();
+    if (!host) return;
     if (!g_pGameLevel) return;
 
     m_emit_accum += dt_ms;
@@ -536,7 +538,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     drain_pending_explosions();
 
     xr_vector<Fvector>& players = s_tick_players;   // cleared by get_player_positions
-    if (!get_player_positions(mgr, players))
+    if (!get_player_positions(*host, players))
         return;
 
     const u32 now = Device.dwTimeGlobal;
@@ -582,7 +584,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
                         continue;
                 }
 
-                if (!is_physics_prop(obj)) continue;   // expensive check goes last
+                if (!is_physics_prop(obj, true)) continue;   // expensive check goes last
 
                 mark_interesting(id);
                 ++xrr_stats().phys_scan_added;
@@ -595,7 +597,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     if (m_scan_accum >= SCAN_PERIOD_MS)
     {
         m_scan_accum -= SCAN_PERIOD_MS;
-        xrr_tele_mark_grabbed_interesting(mgr);
+        xrr_tele_mark_grabbed_interesting(&host->net);
     }
 
     xr_vector<Eligible>& eligible = s_tick_eligible;
@@ -615,7 +617,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
         if (obj != entry.obj)
         {
-            if (!is_physics_prop(obj)) { to_erase.push_back(id); continue; }
+            if (!is_physics_prop(obj, true)) { to_erase.push_back(id); continue; }
             entry.obj = obj;
             entry.psh = smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
             entry.generic = is_generic_world_item(obj);
@@ -731,7 +733,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
     if (eligible.empty())
     {
-        xrr_tele_host_tick(mgr);
+        xrr_tele_host_tick(&host->net);
         return;
     }
 
@@ -756,7 +758,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 40)
         {
             memcpy(w.buf.data() + count_offset, &count, 2);
-            mgr->send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
+            host->net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
 
             w.buf.clear();
             w.w_u32(now);
@@ -788,10 +790,10 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     if (count > 0)
     {
         memcpy(w.buf.data() + count_offset, &count, 2);
-        mgr->send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
+        host->net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
     }
 
-    xrr_tele_host_tick(mgr);
+    xrr_tele_host_tick(&host->net);
 }
 
 void XrrPhysBroadcast::on_peer_tick(u32 dt_ms)
@@ -802,6 +804,7 @@ void XrrPhysBroadcast::on_peer_tick(u32 dt_ms)
 void xrr_handle_phys_state_bulk(XrrReader& rd)
 {
     if (!g_pGameLevel) return;
+    const bool on_host = xrr_host() != nullptr;
 
     const u32 server_ms = rd.r_u32();
     const u16 count = rd.r_u16();
@@ -816,7 +819,7 @@ void xrr_handle_phys_state_bulk(XrrReader& rd)
         if (!read_phys_entry(rd, object_id, host_st, &settled)) break;
 
         CObject* obj = resolve_object(object_id);
-        if (!obj || !is_physics_prop(obj)) continue;
+        if (!obj || !is_physics_prop(obj, on_host)) continue;
 
         CPhysicsShellHolder* psh = smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
         CPhysicsShell* shell = psh->PPhysicsShell();
@@ -873,8 +876,9 @@ void xrr_handle_phys_impulse(XrrReader& rd, HSteamNetConnection sender)
     XrrPhysImpulseWire kick;
     if (!kick.read(rd)) return;
 
+    XrrHost* host = xrr_host();
     CObject* obj = resolve_object(kick.target);
-    if (!obj || !is_physics_prop(obj)) return;
+    if (!obj || !is_physics_prop(obj, host != nullptr)) return;
 
     CPhysicsShellHolder* psh = smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
     CPhysicsShell* shell = psh->PPhysicsShell();
@@ -888,22 +892,37 @@ void xrr_handle_phys_impulse(XrrReader& rd, HSteamNetConnection sender)
     mgr->phys_broadcast().mark_interesting(obj->ID());
 
     // Relayed so other peers see a discrete kick, not a smeared state correction.
-    if (mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
+    if (host && sender != k_HSteamNetConnection_Invalid)
     {
         XrrWriter w;
         kick.write(w);
-        mgr->send_rpc_all_except(sender, XrrMsgType::PHYS_IMPULSE, w.buf);
+        host->net.send_rpc_all_except(sender, XrrMsgType::PHYS_IMPULSE, w.buf);
     }
+}
+
+static void host_on_phys_impulse(XrrHost& host, const XrrPhysImpulseWire& kick)
+{
+    host.net.phys_broadcast().mark_interesting(kick.target);
+    XrrWriter w;
+    kick.write(w);
+    host.net.send_rpc_all(XrrMsgType::PHYS_IMPULSE, w.buf);
+}
+
+static void peer_on_phys_impulse(XrrPeer& peer, const XrrPhysImpulseWire& kick)
+{
+    peer.net.phys_broadcast().mark_interesting(kick.target);
+    XrrWriter w;
+    kick.write(w);
+    peer.net.send_to_host_reliable(XrrMsgType::PHYS_IMPULSE, w.buf);
 }
 
 void xrr_on_phys_impulse(u16 target_id, const Fvector& hit_pos,
                          const Fvector& dir, float impulse, u16 bone_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     if (impulse < 0.01f) return;
-
-    mgr->phys_broadcast().mark_interesting(target_id);
 
     XrrPhysImpulseWire kick;
     kick.target  = target_id;
@@ -912,20 +931,15 @@ void xrr_on_phys_impulse(u16 target_id, const Fvector& hit_pos,
     kick.impulse = impulse;
     kick.bone    = bone_id;
 
-    XrrWriter w;
-    kick.write(w);
-
-    if (mgr->is_host())
-        mgr->send_rpc_all(XrrMsgType::PHYS_IMPULSE, w.buf);
-    else
-        mgr->send_to_host_reliable(XrrMsgType::PHYS_IMPULSE, w.buf);
+    if (host) host_on_phys_impulse(*host, kick);
+    else      peer_on_phys_impulse(*peer, kick);
 }
 
 void xrr_mark_phys_explosion(const Fvector& center, float radius)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
-    mgr->phys_broadcast().mark_explosion_area(center, radius);
+    XrrHost* host = xrr_host();
+    if (!host) return;
+    host->net.phys_broadcast().mark_explosion_area(center, radius);
 }
 
 void xrr_physics_sync_reset()
