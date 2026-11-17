@@ -359,13 +359,14 @@ malformed if the handler read past its end. `dispatch_typed` runs in five stages
    `dispatch_down`.
 4. **The per-domain dispatchers**, chained in each direction. Each returns false for a message that is
    not its own: `xrr_dispatch_join_up` / `_down`, and the same pair for `alife`, `player_sync`, `world`,
-   `pda` and `npc_trade` (in `net/xrr_rpc_*.cpp`). The alife, PDA and NPC-trade pairs are two switches:
-   a row's case sits in the `_up` switch, the `_down` switch or both by its `dir`, so a message that
-   arrives against its direction has no handler there, and their handlers take the context and test no
-   role. A sub-action byte whose values travel different ways is cut the same way inside the handler
-   (`MAP_SPOT_DELTA`, `MAP_MARK`). The join, player-sync and world pairs still forward both directions to
-   one switch (`xrr_dispatch_join_msg`, `xrr_dispatch_player_sync_msg`, `xrr_dispatch_world_msg`) †.
-5. **A residual switch** for the rest (`dispatch_residual`), reached from either direction †.
+   `pda` and `npc_trade` (in `net/xrr_rpc_*.cpp`). Each pair is two switches: a row's case sits in the
+   `_up` switch, the `_down` switch or both by its `dir`, so a message that arrives against its
+   direction has no handler there, and the handlers take the context and test no role †. A handler that
+   ran on both machines is a host function and a peer function, usually over a shared apply; a host
+   relay stays in the host function. A sub-action byte whose values travel different ways is cut the
+   same way inside the handler (`MAP_SPOT_DELTA`, `MAP_MARK`, `MONEY_TRANSFER`, `TRANSITION_PENDING`).
+5. **A residual switch** for the rest (`dispatch_residual`), still reached from either direction, as
+   the `ITEM_INTENT` ops of stage 2 are †.
 
 Sub-batches such as `NPC_EDGE_BATCH` dispatch their inner types through their own switch. Older docs that
 say "the `dispatch_one` switch case" mean a case in this chain.
