@@ -9,8 +9,6 @@ class  XrrNetManager;
 // The shared world's messages: interactables, emissions, clock, weather, HUD.
 
 // false = the message is not ours.
-bool xrr_dispatch_world_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
-                            HSteamNetConnection sender, const xr_vector<u8>& raw);
 bool xrr_dispatch_world_up  (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_world_down(XrrMsgType type, XrrDown& c);
 

@@ -2,6 +2,7 @@
 #include "xrr_level_music_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "Level.h"
 #include "level_sounds.h"
@@ -43,8 +44,9 @@ void xrr_level_music_send_current(XrrNetManager* mgr, HSteamNetConnection conn)
     Msg("[xrRazom][music] host: '%s' +%ums -> conn %u", file, elapsed_ms, conn);
 }
 
-void xrr_handle_level_music(XrrReader& rd)
+void xrr_handle_level_music(XrrDown& c)
 {
+    XrrReader& rd = c.rd;
     const XrrStrView name = rd.r_str();
     const u32 elapsed_ms  = rd.r_u32();
     if (!rd.ok || !name.len || name.len >= sizeof(string_path))
@@ -55,9 +57,7 @@ void xrr_handle_level_music(XrrReader& rd)
 
     // Before PEER_LIVE a broadcast may have waited out the load, so its offset is
     // stale; the host answers PEER_LIVE with the current track.
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-    if (!mgr->peer_live_sent() || !g_pGameLevel)
+    if (!c.net.peer_live_sent() || !g_pGameLevel)
     {
         Msg("[xrRazom][music] peer: '%.*s' before PEER_LIVE — dropped", int(name.len), name.ptr);
         return;

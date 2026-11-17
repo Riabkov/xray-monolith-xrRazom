@@ -1,7 +1,7 @@
 #pragma once
 #include <steam/steamnetworkingtypes.h>
 
-struct XrrReader;
+struct XrrDown;
 class  XrrNetManager;
 
 // Level ambient music, host-picked: the host broadcasts each track it starts, and
@@ -11,4 +11,4 @@ class  XrrNetManager;
 void xrr_level_music_host_tick(XrrNetManager* mgr);
 void xrr_level_music_send_current(XrrNetManager* mgr, HSteamNetConnection conn);
 
-void xrr_handle_level_music(XrrReader& rd);
+void xrr_handle_level_music(XrrDown& c);

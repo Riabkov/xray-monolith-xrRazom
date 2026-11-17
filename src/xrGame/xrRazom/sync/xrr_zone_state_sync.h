@@ -13,7 +13,7 @@ namespace XrrZoneStateSync
     u32 section_crc(pcstr section);
 
     // Join bulk and runtime delta share one wire shape, so this parses both.
-    // Peer-side; drops loudly on a host.
+    // Peer-side.
     void handle(XrrReader& rd);
 
     // A state that arrived before the peer had the zone: applied from the

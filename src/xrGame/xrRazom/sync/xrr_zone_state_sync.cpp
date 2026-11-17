@@ -44,13 +44,6 @@ u32 XrrZoneStateSync::section_crc(pcstr section)
 
 void XrrZoneStateSync::handle(XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-    if (mgr->is_host())
-    {
-        Msg("![xrRazom][zonestate] ZONE_STATE reached a host — dropped");
-        return;
-    }
     if (!g_pGameLevel) return;
 
     const u16 n = rd.r_u16();

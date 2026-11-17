@@ -221,12 +221,6 @@ void XrrMcmSync::send_snapshot(HSteamNetConnection conn, u64 netid)
 
 void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
 {
-    if (xrr_host())
-    {
-        Msg("![xrRazom] mcm overlay: MCM_AUTHORITY reached a host — dropped");
-        return;
-    }
-
     const u8 sub = rd.r_u8();
     const u16 n  = rd.r_u16();
     if (!rd.good()) return;
