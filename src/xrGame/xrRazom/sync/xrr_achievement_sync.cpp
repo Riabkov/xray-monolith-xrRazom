@@ -56,7 +56,7 @@ void send_earned(XrrNetManager* mgr, pcstr name, HSteamNetConnection originator)
 
 void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
 {
-    auto* mgr = XrrNetManager::get();
+    XrrHost* host = xrr_host();
     const u16 count = rd.r_u16();
     if (count == 0) return;
 
@@ -71,26 +71,25 @@ void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
             XrrStrView name = rd.r_str();
             names.push_back(name);
 
-            const char* fn = (mgr && mgr->is_host()) ? "OnPeerAchievementEarned"
-                                                     : "OnAchievementEarned";
+            const char* fn = host ? "OnPeerAchievementEarned" : "OnAchievementEarned";
             lua_pushlstring(L, name.ptr, name.len);
             if (!xrr_lua_call_safe(L, fn, 1))
                 Msg("![xrRazom] %s: Lua call failed (handler missing?)", fn);
         }
     }
 
-    if (mgr && mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
+    if (host && sender != k_HSteamNetConnection_Invalid)
     {
         for (const auto& n : names)
         {
             char buf[256];
             xrr_copy_strview(buf, n);
-            send_earned(mgr, buf, sender);
+            send_earned(&host->net, buf, sender);
         }
     }
 
     Msg("[xrRazom] AchievementEarned: applied %u name(s) (host=%d sender=%u)",
-        count, mgr && mgr->is_host() ? 1 : 0,
+        count, host ? 1 : 0,
         static_cast<unsigned>(sender));
 }
 
