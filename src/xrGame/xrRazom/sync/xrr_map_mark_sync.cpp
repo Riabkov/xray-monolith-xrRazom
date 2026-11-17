@@ -5,6 +5,7 @@
 
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_roles.h"
 #include "../net/xrr_net_manager.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_roster.h"
@@ -55,10 +56,9 @@ XrrWriter op_writer(XrrMapMarkOp op)
     return w;
 }
 
-void host_handle_request(XrrMapMarkOp op, const SMapMark& m, HSteamNetConnection sender)
+void host_handle_request(XrrHost& host, XrrMapMarkOp op, const SMapMark& m, HSteamNetConnection sender)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    const u64 from = mgr->get_player_manager()->netid_by_conn(sender);
+    const u64 from = host.net.get_player_manager()->netid_by_conn(sender);
     if (!from)
     {
         Msg("![xrRazom][MapMark] dropped: request from an unknown connection");
@@ -118,9 +118,7 @@ Focus my_focus()
     return f;
 }
 
-// A host sends to one joiner (to), or to every ready peer but `except`.
-void send_focus(XrrNetManager* mgr, u64 owner, const Focus& f, HSteamNetConnection to,
-                HSteamNetConnection except = k_HSteamNetConnection_Invalid)
+XrrWriter focus_writer(u64 owner, const Focus& f)
 {
     string16 id;
     xr_sprintf(id, "%u", f.kind == FOCUS_OBJECT ? u32(f.object) : f.mark);
@@ -128,12 +126,23 @@ void send_focus(XrrNetManager* mgr, u64 owner, const Focus& f, HSteamNetConnecti
     w.w_u64(owner);
     w.w_u8(f.kind);
     w.w_str(f.kind == FOCUS_MARK || f.kind == FOCUS_OBJECT ? id : f.task.c_str());
-    if (!mgr->is_host())
-        mgr->send_to_host_reliable(XrrMsgType::MAP_MARK, w.buf);
-    else if (to != k_HSteamNetConnection_Invalid)
-        mgr->send_rpc_to_conn(to, XrrMsgType::MAP_MARK, w.buf);
+    return w;
+}
+
+// To one joiner (to), or to every ready peer but `except`.
+void host_send_focus(XrrHost& host, u64 owner, const Focus& f, HSteamNetConnection to,
+                     HSteamNetConnection except = k_HSteamNetConnection_Invalid)
+{
+    XrrWriter w = focus_writer(owner, f);
+    if (to != k_HSteamNetConnection_Invalid)
+        host.net.send_rpc_to_conn(to, XrrMsgType::MAP_MARK, w.buf);
     else
-        mgr->send_rpc_all_except(except, XrrMsgType::MAP_MARK, w.buf);
+        host.net.send_rpc_all_except(except, XrrMsgType::MAP_MARK, w.buf);
+}
+
+void send_focus_up(XrrNetManager& net, u64 owner, const Focus& f)
+{
+    net.send_to_host_reliable(XrrMsgType::MAP_MARK, focus_writer(owner, f).buf);
 }
 
 void set_focus(u64 owner, const Focus& f)
@@ -243,7 +252,16 @@ void update_markers()
     sticky_pointers::publish(sticky_pointers::eSourceParty, std::move(entries), false);
 }
 
-void receive_focus(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
+void host_relay_focus(XrrHost& host, const Focus& f, HSteamNetConnection sender)
+{
+    const u64 from = host.net.get_player_manager()->netid_by_conn(sender);
+    if (!from)
+        return;
+    set_focus(from, f);
+    host_send_focus(host, from, f, k_HSteamNetConnection_Invalid, sender);
+}
+
+void receive_focus(XrrNetManager* mgr, XrrHost* host, XrrReader& rd, HSteamNetConnection sender)
 {
     const u64 wire_owner = rd.r_u64();
     Focus f;
@@ -264,33 +282,26 @@ void receive_focus(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender
     else if (f.kind == FOCUS_TASK)
         f.task = text.c_str();
 
-    if (!mgr->is_host())
-    {
-        if (wire_owner != mgr->get_my_snetid())
-            set_focus(wire_owner, f);
-        return;
-    }
-    const u64 from = mgr->get_player_manager()->netid_by_conn(sender);
-    if (!from)
-        return;
-    set_focus(from, f);
-    send_focus(mgr, from, f, k_HSteamNetConnection_Invalid, sender);
+    if (host)
+        host_relay_focus(*host, f, sender);
+    else if (wire_owner != mgr->get_my_snetid())
+        set_focus(wire_owner, f);
 }
 
 } // namespace
 
-void xrr_map_mark_send_upsert(XrrNetManager* mgr, const SMapMark& m)
+static void host_send_upsert(XrrHost& host, const SMapMark& m)
 {
     XrrWriter w = op_writer(XrrMapMarkOp::UPSERT);
     write_mark(w, m);
-    mgr->send_rpc_all(XrrMsgType::MAP_MARK, w.buf);
+    host.net.send_rpc_all(XrrMsgType::MAP_MARK, w.buf);
 }
 
-void xrr_map_mark_send_remove(XrrNetManager* mgr, u32 id)
+static void host_send_remove(XrrHost& host, u32 id)
 {
     XrrWriter w = op_writer(XrrMapMarkOp::REMOVE);
     w.w_u32(id);
-    mgr->send_rpc_all(XrrMsgType::MAP_MARK, w.buf);
+    host.net.send_rpc_all(XrrMsgType::MAP_MARK, w.buf);
 }
 
 void xrr_map_mark_send_snapshot(XrrNetManager* mgr, HSteamNetConnection conn)
@@ -304,7 +315,8 @@ void xrr_map_mark_send_snapshot(XrrNetManager* mgr, HSteamNetConnection conn)
     mgr->send_rpc_to_conn(conn, XrrMsgType::MAP_MARK, w.buf);
 }
 
-void xrr_map_mark_send_request(XrrNetManager* mgr, const SMapMark& m, bool remove)
+// A new mark goes up with id 0.
+static void peer_send_request(XrrPeer& peer, const SMapMark& m, bool remove)
 {
     XrrWriter w = op_writer(remove ? XrrMapMarkOp::REMOVE : XrrMapMarkOp::UPSERT);
     if (remove)
@@ -315,7 +327,7 @@ void xrr_map_mark_send_request(XrrNetManager* mgr, const SMapMark& m, bool remov
         req.owner = 0;
         write_mark(w, req);
     }
-    mgr->send_to_host_reliable(XrrMsgType::MAP_MARK, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::MAP_MARK, w.buf);
 }
 
 void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
@@ -323,6 +335,7 @@ void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr)
         return;
+    XrrHost* host = xrr_host();
 
     const XrrMapMarkOp op = XrrMapMarkOp(rd.r_u8());
     SMapMark m;
@@ -339,7 +352,7 @@ void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
         break;
     case XrrMapMarkOp::SNAPSHOT:
     {
-        if (mgr->is_host())
+        if (host)
             return;
         const u32 next_id = rd.r_u32();
         const u16 count = rd.r_u16();
@@ -359,15 +372,15 @@ void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
         return;
     }
     case XrrMapMarkOp::FOCUS:
-        receive_focus(mgr, rd, sender);
+        receive_focus(mgr, host, rd, sender);
         return;
     default:
         Msg("![xrRazom][MapMark] unknown op %u", u32(op));
         return;
     }
 
-    if (mgr->is_host())
-        host_handle_request(op, m, sender);
+    if (host)
+        host_handle_request(*host, op, m, sender);
     else if (op == XrrMapMarkOp::REMOVE)
         MapMarks().apply_remove(m.id);
     else
@@ -376,17 +389,23 @@ void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
 
 bool xrr_map_mark_forward(const SMapMark& m, bool remove)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
+    XrrPeer* peer = xrr_peer();
     // Before the join completes the peer is still in its own world, whose board is its own.
-    if (!mgr || mgr->is_host() || !mgr->is_session_active() || !mgr->is_join_complete())
+    if (!peer || !peer->net.is_join_complete())
         return false;
-    xrr_map_mark_send_request(mgr, m, remove);
+    peer_send_request(*peer, m, remove);
     return true;
 }
 
-void xrr_map_focus_update(XrrNetManager* mgr)
+void xrr_map_focus_update(XrrNetManager*)
 {
-    if (!g_pGameLevel || !mgr->is_session_active() || !mgr->is_join_complete())
+    if (!g_pGameLevel)
+        return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer)
+        return;
+    if (peer && !peer->net.is_join_complete())
         return;
 
     const u32 mark = MapMarks().selected();
@@ -401,7 +420,10 @@ void xrr_map_focus_update(XrrNetManager* mgr)
         {
             s_sent = mine;
             s_sent_valid = true;
-            send_focus(mgr, 0, mine, k_HSteamNetConnection_Invalid);
+            if (host)
+                host_send_focus(*host, 0, mine, k_HSteamNetConnection_Invalid);
+            else
+                send_focus_up(peer->net, 0, mine);
         }
     }
     update_markers();
@@ -409,9 +431,16 @@ void xrr_map_focus_update(XrrNetManager* mgr)
 
 void xrr_map_focus_send_join(XrrNetManager* mgr, HSteamNetConnection conn)
 {
-    send_focus(mgr, 0, my_focus(), conn);
+    if (XrrHost* host = xrr_host())
+    {
+        host_send_focus(*host, 0, my_focus(), conn);
+        for (const auto& kv : s_focus)
+            host_send_focus(*host, kv.first, kv.second, conn);
+        return;
+    }
+    send_focus_up(*mgr, 0, my_focus());
     for (const auto& kv : s_focus)
-        send_focus(mgr, kv.first, kv.second, conn);
+        send_focus_up(*mgr, kv.first, kv.second);
 }
 
 void xrr_map_focus_on_peer_left(XrrNetManager* mgr, u64 netid)
@@ -419,7 +448,10 @@ void xrr_map_focus_on_peer_left(XrrNetManager* mgr, u64 netid)
     if (!s_focus.count(netid))
         return;
     set_focus(netid, Focus());
-    send_focus(mgr, netid, Focus(), k_HSteamNetConnection_Invalid);
+    if (XrrHost* host = xrr_host())
+        host_send_focus(*host, netid, Focus(), k_HSteamNetConnection_Invalid);
+    else
+        send_focus_up(*mgr, netid, Focus());
 }
 
 // A peer missed every FOCUS sent while it loaded; the host's join set rebuilds the table.
@@ -445,11 +477,11 @@ void xrr_map_focus_reset()
 
 void xrr_on_map_mark_applied(const SMapMark& m, bool removed)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active())
+    XrrHost* host = xrr_host();
+    if (!host)
         return;
     if (removed)
-        xrr_map_mark_send_remove(mgr, m.id);
+        host_send_remove(*host, m.id);
     else
-        xrr_map_mark_send_upsert(mgr, m);
+        host_send_upsert(*host, m);
 }

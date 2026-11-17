@@ -223,13 +223,13 @@ sub-action byte `XrrMapMarkOp`: `UPSERT`, `REMOVE`, `SNAPSHOT`, `FOCUS` (`sync/x
 The reader is `xrr_dispatch_pda_msg` (`net/xrr_rpc_pda.cpp`) → `xrr_map_mark_receive`. There is no Lua
 handler.
 1. **Peer:** `CMapMarkManager::add`, `change` and `remove` call `xrr_map_mark_forward`. Once the
-   peer's join is complete, that sends a request (`xrr_map_mark_send_request`, owner 0, new mark id 0)
+   peer's join is complete, that sends a request (`peer_send_request`, owner 0, new mark id 0)
    and changes nothing locally. Before the join completes, the edit applies to the peer's own board,
    which the snapshot then overwrites.
 2. **Host:** `host_handle_request` stamps a new mark's owner from the connection (`netid_by_conn`; an
    unknown connection is dropped). `change` keeps the original owner. The host's own owner is 0.
 3. **Host:** every applied edit, its own or a peer's, goes to every ready peer
-   (`xrr_on_map_mark_applied` → `xrr_map_mark_send_upsert` / `xrr_map_mark_send_remove`).
+   (`xrr_on_map_mark_applied` → `host_send_upsert` / `host_send_remove`).
 4. **Peer:** `apply_upsert`, `apply_remove` and `apply_snapshot` validate as `load` does.
 
 Rules:
