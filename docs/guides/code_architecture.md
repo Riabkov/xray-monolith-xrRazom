@@ -341,7 +341,7 @@ the only one whose declaration comment says so). The rest stay without one ([Kno
 
 `XrrRpcDispatcher::dispatch_one` (`net/xrr_net_rpc.cpp`) is a wrapper. It sets the current receive time
 and sequence, builds the reader past the type byte, calls `dispatch_typed`, and logs the message as
-malformed if the handler read past its end. `dispatch_typed` runs in four stages:
+malformed if the handler read past its end. `dispatch_typed` runs in five stages:
 
 1. **Pre-gates.** HELLO is skipped. The peer's actor-state hold (`is_actor_state_msg`) applies. On a peer
    with a boot in flight, `LOAD_LEVEL` is held; `WORLD_CREATE` and `WORLD_ROWS` are held only behind an
@@ -353,10 +353,19 @@ malformed if the handler read past its end. `dispatch_typed` runs in four stages
    and sell to `xrr_handle_trader_intent` (both `net/xrr_rpc_npc_trade.cpp`), add / remove / mutate to
    `xrr_handle_inv_item_op`, ground take and drop to `xrr_handle_player_item_pickup` / `_drop`
    (`net/xrr_rpc_player_sync.cpp`), and give to `handle_peer_give_item`.
-3. **The per-domain dispatchers**, chained. Each returns false for a message that is not its own:
-   `xrr_dispatch_join_msg`, `xrr_dispatch_alife_msg`, `xrr_dispatch_player_sync_msg`,
-   `xrr_dispatch_world_msg`, `xrr_dispatch_pda_msg`, `xrr_dispatch_npc_trade_msg` (in `net/xrr_rpc_*.cpp`).
-4. **A residual switch** for the rest.
+3. **The role, asked once.** Hosting, `dispatch_typed` builds an `XrrUp` (`net/xrr_dispatch_ctx.h`: the
+   host context, the sender's netid resolved from the connection, the connection, the reader, the raw
+   packet, the Lua state) and runs `dispatch_up`; otherwise it builds an `XrrDown` and runs
+   `dispatch_down`.
+4. **The per-domain dispatchers**, chained in each direction. Each returns false for a message that is
+   not its own: `xrr_dispatch_join_up` / `_down`, and the same pair for `alife`, `player_sync`, `world`,
+   `pda` and `npc_trade` (in `net/xrr_rpc_*.cpp`). The alife, PDA and NPC-trade pairs are two switches:
+   a row's case sits in the `_up` switch, the `_down` switch or both by its `dir`, so a message that
+   arrives against its direction has no handler there, and their handlers take the context and test no
+   role. A sub-action byte whose values travel different ways is cut the same way inside the handler
+   (`MAP_SPOT_DELTA`, `MAP_MARK`). The join, player-sync and world pairs still forward both directions to
+   one switch (`xrr_dispatch_join_msg`, `xrr_dispatch_player_sync_msg`, `xrr_dispatch_world_msg`) †.
+5. **A residual switch** for the rest (`dispatch_residual`), reached from either direction †.
 
 Sub-batches such as `NPC_EDGE_BATCH` dispatch their inner types through their own switch. Older docs that
 say "the `dispatch_one` switch case" mean a case in this chain.
