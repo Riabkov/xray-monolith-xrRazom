@@ -947,8 +947,9 @@ cancels the gesture.
   console and pause stay live, as in a dialogue. It applies in first and third person.
 - **At 3 s** it sends `RESCUE_REQUEST` and waits up to 5 s for the answer; one request per hold.
 
-**The owner grants** (`owner_handle_rescue_request`) if it is wounded and `!AlreadyDie()` (not
-`g_Alive()`: a mod's absolute write can leave health below zero until the next tick). It raises health
+**The owner grants** (`owner_grants_rescue`) if it is wounded and `!AlreadyDie()` (not
+`g_Alive()`: a mod's absolute write can leave health below zero until the next tick). Once the answer
+is sent it (`owner_apply_rescue_answer`) raises health
 to `REVIVE_HP` if lower, clears wounds (else the bleed eats the revive), caps radiation at
 `REVIVE_RAD`, calls `ApplyItemEffects(sect)` when the section is not empty, and exits with `RESCUED`.
 The rescuer (`rescuer_handle_result`) accepts a result only from the target it last asked

@@ -176,37 +176,38 @@ void publish_own_edge(u8 sub, u8 code, u64 rescuer)
     }
 }
 
-// A peer sends up; the host's handler forwards on the addressee field. The
-// manager form is the handler's non-host side, wider than a peer with a live link.
-void send_directed(XrrHost& host, u64 addressee, const xr_vector<u8>& payload)
-{
-    host.net.send_rpc_to(addressee, XrrMsgType::WOUNDED_STATE, payload);
-}
-
-void send_directed(XrrPeer& peer, u64, const xr_vector<u8>& payload)
-{
-    peer.net.send_to_host_reliable(XrrMsgType::WOUNDED_STATE, payload);
-}
-
-void send_directed(XrrNetManager& net, u64, const xr_vector<u8>& payload)
-{
-    net.send_to_host_reliable(XrrMsgType::WOUNDED_STATE, payload);
-}
-
-template <class Route>
-void send_rescue_request(Route& route, XrrNetManager& net, u64 target, pcstr medkit_sect)
+xr_vector<u8> rescue_request_payload(XrrNetManager& net, u64 target, pcstr medkit_sect)
 {
     XrrWriter w;
     w.w_u8(XRR_WND_RESCUE_REQUEST);
     w.w_u64(net.get_my_snetid());
     w.w_u64(target);
     w.w_str(medkit_sect);
-    send_directed(route, target, w.buf);
+    return w.buf;
+}
+
+void note_rescue_requested(u64 target, pcstr medkit_sect)
+{
     s_request_pending     = true;
     s_request_target      = target;
     s_request_medkit      = medkit_sect;
     s_request_deadline_ms = Device.dwTimeGlobal + XRR_RESCUE_REPLY_TIMEOUT_MS;
     Msg("[xrRazom][wounded] RESCUE_REQUEST -> %llu (%s)", target, medkit_sect);
+}
+
+void host_send_rescue_request(XrrHost& host, u64 target, pcstr medkit_sect)
+{
+    host.net.send_rpc_to(target, XrrMsgType::WOUNDED_STATE,
+                         rescue_request_payload(host.net, target, medkit_sect));
+    note_rescue_requested(target, medkit_sect);
+}
+
+// The host's handler forwards on the addressee field.
+void peer_send_rescue_request(XrrPeer& peer, u64 target, pcstr medkit_sect)
+{
+    peer.net.send_to_host_reliable(XrrMsgType::WOUNDED_STATE,
+                                   rescue_request_payload(peer.net, target, medkit_sect));
+    note_rescue_requested(target, medkit_sect);
 }
 
 // Local state machine
@@ -262,20 +263,27 @@ void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "")
 }
 
 // First request wins: the grant exits wounded, so !s_wounded denies the rest.
-template <class Route>
-void owner_handle_rescue_request(Route& route, XrrNetManager& net, u64 rescuer, pcstr medkit_sect)
+u8 owner_grants_rescue()
 {
     // AlreadyDie(), not g_Alive(): a mod writing absolute health leaves a downed player
     // below zero until the next condition tick, and the RPC pump can land in between.
-    const u8 granted = (s_wounded && g_actor && !g_actor->AlreadyDie()) ? 1 : 0;
+    return (s_wounded && g_actor && !g_actor->AlreadyDie()) ? 1 : 0;
+}
 
+xr_vector<u8> rescue_result_payload(XrrNetManager& net, u64 rescuer, u8 granted, pcstr medkit_sect)
+{
     XrrWriter w;
     w.w_u8(XRR_WND_RESCUE_RESULT);
     w.w_u64(net.get_my_snetid());
     w.w_u64(rescuer);
     w.w_u8(granted);
     w.w_str(medkit_sect);
-    send_directed(route, rescuer, w.buf);
+    return w.buf;
+}
+
+// Runs once the answer is on the wire.
+void owner_apply_rescue_answer(u64 rescuer, u8 granted, pcstr medkit_sect)
+{
     Msg("[xrRazom][wounded] RESCUE_REQUEST from %llu -> %s", rescuer, granted ? "granted" : "denied");
     if (!granted) return;
 
@@ -614,8 +622,8 @@ void xrr_wounded_frame(lua_State* /*L*/)
 
     if (held_ms >= XRR_RESCUE_HOLD_MS)
     {
-        if (host) send_rescue_request(*host, net, target, medkit);
-        else      send_rescue_request(*peer, net, target, medkit);
+        if (host) host_send_rescue_request(*host, target, medkit);
+        else      peer_send_rescue_request(*peer, target, medkit);
         s_key_held     = false;   // one request per hold
         end_hold();               // the remote copy runs out its own deadline
         s_hud.progress = 0.f;
@@ -672,8 +680,12 @@ void xrr_wounded_handle_msg(XrrReader& rd, u32 sender_conn, const xr_vector<u8>&
             }
             return;
         }
-        if (host) owner_handle_rescue_request(*host, *mgr, rescuer, sect);
-        else      owner_handle_rescue_request(*mgr, *mgr, rescuer, sect);
+        const u8 granted = owner_grants_rescue();
+        const xr_vector<u8> answer = rescue_result_payload(*mgr, rescuer, granted, sect);
+        // Not hosting: up to the host, which forwards on the addressee field.
+        if (host) host->net.send_rpc_to(rescuer, XrrMsgType::WOUNDED_STATE, answer);
+        else      mgr->send_to_host_reliable(XrrMsgType::WOUNDED_STATE, answer);
+        owner_apply_rescue_answer(rescuer, granted, sect);
         return;
     }
     case XRR_WND_RESCUE_RESULT:
