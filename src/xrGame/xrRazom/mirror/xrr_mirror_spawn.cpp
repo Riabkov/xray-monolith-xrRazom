@@ -1012,9 +1012,12 @@ void MirrorRegistry::drain_pending_grenades()
                 if (CExplosive* explosive = smart_cast<CExplosive*>(obj))
                     explosive->SetInitiator(e.initiator_id);
 
-                XrrNetManager* mgr = XrrNetManager::get();
-
-                if (mgr && !mgr->is_host())
+                if (XrrHost* host = xrr_host())
+                {
+                    // Only once the CObject exists, or on_host_tick erases the mark.
+                    host->net.phys_broadcast().mark_interesting(e.entity_id);
+                }
+                else if (XrrNetManager* mgr = XrrNetManager::get())
                 {
                     // Seeding Disable()s the body so host snapshots drive it, not
                     // local ODE.
@@ -1023,11 +1026,6 @@ void MirrorRegistry::drain_pending_grenades()
                     if (psh && psh->PPhysicsShell() && psh->PPhysicsShell()->isActive())
                         mgr->phys_broadcast().seed_kinematic(e.entity_id, psh->PPhysicsShell());
                 }
-                else if (mgr && mgr->is_host())
-                {
-                    // Only once the CObject exists, or on_host_tick erases the mark.
-                    mgr->phys_broadcast().mark_interesting(e.entity_id);
-                }
             }
             return true;
         });
@@ -1035,8 +1033,7 @@ void MirrorRegistry::drain_pending_grenades()
     m_pending_grenades.erase(it, m_pending_grenades.end());
 
     // After the erase: a peer's GE_DESTROY dispatches inline.
-    XrrNetManager* mgr = XrrNetManager::get();
-    const bool host = mgr && mgr->is_host();
+    const bool host = xrr_host() != nullptr;
     for (const u16 id : expired)
     {
         if (host) xrr_release_entity(id);
