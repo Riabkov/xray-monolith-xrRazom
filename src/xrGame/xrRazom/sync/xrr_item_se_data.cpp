@@ -325,8 +325,7 @@ static bool se_object_has_parts(lua_State* L, u16 id)
 
 void xrr_mint_parts_on_look(u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    if (!xrr_host() && !xrr_peer()) return;
 
     // Evaluation reads the live object's condition; an offline entity has none.
     CObject* obj = g_pGameLevel ? Level().Objects.net_Find(item_id) : nullptr;
