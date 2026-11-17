@@ -911,12 +911,13 @@ static void handle_join_stash_spots(XrrDown& c)
     }
 }
 
-void xrr_join_resync_difficulty(XrrNetManager* mgr)
+void xrr_join_resync_difficulty()
 {
-    if (!mgr->is_host() || !mgr->is_session_active()) return;
-    lua_State* const L = mgr->lua_state();
+    XrrHost* host = xrr_host();
+    if (!host) return;
+    lua_State* const L = host->net.lua_state();
     if (!L) return;
-    XrrPlayerManager* players = mgr->get_player_manager();
+    XrrPlayerManager* players = host->net.get_player_manager();
     for (const auto& p : players->peers())
         if (players->is_ready(p.netid))
             XrrJoinSync::difficulty(p.conn, p.netid, L);

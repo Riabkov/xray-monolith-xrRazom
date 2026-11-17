@@ -62,7 +62,7 @@ void xrr_handle_player_item_pickup(XrrUp& c);
 void xrr_handle_player_item_drop  (XrrUp& c);
 void xrr_handle_npc_hit_peer      (XrrDown& c);
 void xrr_handle_peer_npc_hit_echo (XrrReader& rd);
-void xrr_apply_monster_ability_effect(XrrReader& rd);
+void xrr_apply_monster_ability_effect(XrrDown& c);
 void xrr_handle_monster_control_edge(XrrDown& c);
 void xrr_handle_stalker_planner_edge(XrrDown& c);
 
@@ -982,7 +982,7 @@ static void dispatch_residual_down(XrrMsgType type, XrrDown& c)
     case XrrMsgType::WORLD_FIXTURE:        xrr::worldseed::peer_handle_fixture(c.rd); return;
     case XrrMsgType::NPC_HIT_PEER:         xrr_handle_npc_hit_peer(c); return;
     case XrrMsgType::PEER_NPC_HIT_ECHO:    xrr_handle_peer_npc_hit_echo(c.rd); return;
-    case XrrMsgType::MONSTER_ABILITY_EFFECT: xrr_apply_monster_ability_effect(c.rd); return;
+    case XrrMsgType::MONSTER_ABILITY_EFFECT: xrr_apply_monster_ability_effect(c); return;
     case XrrMsgType::DESTROYABLE_DESTROY:  xrr_handle_destroyable_destroy(c.rd); return;
     case XrrMsgType::EXPLOSIVE_EXPLODE:    xrr_handle_explosive_explode(c.rd); return;
     case XrrMsgType::PHYS_STATE_BULK:      xrr_handle_phys_state_bulk(c); return;

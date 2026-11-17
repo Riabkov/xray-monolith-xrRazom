@@ -531,8 +531,7 @@ static void xrr_enable_npc_talk(u32 npc_host_id)
 
 void xrr_host_force_unlock_npc(u32 npc_host_id)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    if (!xrr_host()) return;
 
     xrr_npc_lock_release(npc_host_id);
     xrr_host_forget_trade_lock(static_cast<u16>(npc_host_id));

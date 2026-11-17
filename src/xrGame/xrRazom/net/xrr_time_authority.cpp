@@ -77,7 +77,7 @@ bool xrr_time_advance_blocked(u32 days, u32 hours, u32 mins)
         }
         Msg("[xrRazom][time] forwarding blocked jump +%u min to host (reason=%u)",
             total_min, reason);
-        xrr_world_send_time_advance_request(&peer->net, u16(total_min), reason);
+        xrr_world_send_time_advance_request(*peer, u16(total_min), reason);
         return true;
     }
 

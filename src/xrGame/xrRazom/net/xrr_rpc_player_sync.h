@@ -25,4 +25,4 @@ void xrr_player_send_anim_cancel(XrrNetManager* mgr);
 void xrr_player_send_phased(XrrNetManager* mgr, pcstr base, XrrGestureEdge edge);
 
 // Clamps to the local balance and deducts it; returns the amount sent, 0 = none.
-u32 xrr_player_send_money_transfer(XrrNetManager* mgr, u64 target_netid, u32 amount);
+u32 xrr_player_send_money_transfer(u64 target_netid, u32 amount);

@@ -477,7 +477,7 @@ static void lua_players_send_gift_section(XrrPlayersFacade*, pcstr target_netid_
 
 static u32 lua_players_send_money(XrrPlayersFacade*, pcstr target_netid_str, u32 amount)
 {
-    return xrr_player_send_money_transfer(M(), xrr_str_to_u64(target_netid_str), amount);
+    return xrr_player_send_money_transfer(xrr_str_to_u64(target_netid_str), amount);
 }
 
 // Host only, living players only. "" = none in range, "host" = the host actor, else the
@@ -531,9 +531,9 @@ static float lua_players_nearest_dist_sqr(XrrPlayersFacade*, float x, float y, f
 static bool lua_players_send_script_event(XrrPlayersFacade*, pcstr target, pcstr name, pcstr args)
 {
     if (!target || !*target)
-        return xrr_script_event_send(M(), 0, 0, name, args);
+        return xrr_script_event_send(0, 0, name, args);
     if (0 == xr_strcmp(target, "host"))
-        return xrr_script_event_send(M(), 1, 0, name, args);
+        return xrr_script_event_send(1, 0, name, args);
 
     const u64 netid = xrr_str_to_u64(target);
     if (netid == 0)
@@ -541,7 +541,7 @@ static bool lua_players_send_script_event(XrrPlayersFacade*, pcstr target, pcstr
         Msg("![xrRazom][evt] refused: target '%s' is not a netid", target);
         return false;
     }
-    return xrr_script_event_send(M(), 2, netid, name, args);
+    return xrr_script_event_send(2, netid, name, args);
 }
 
 static pcstr lua_players_get_peer_faction(XrrPlayersFacade*, pcstr nickname)
@@ -739,8 +739,8 @@ static void lua_players_send_transition_pending(XrrPlayersFacade*)
 static void lua_players_force_send_inventory(XrrPlayersFacade*)
 { xrr_player_inventory_send_now(M()); }
 
-static void lua_net_resync_difficulty(XrrNetManager* mgr)
-{ xrr_join_resync_difficulty(mgr); }
+static void lua_net_resync_difficulty(XrrNetManager*)
+{ xrr_join_resync_difficulty(); }
 
 // The actor is already live while this holds, but its inventory still reads empty.
 static bool lua_net_join_settling(XrrNetManager* mgr)
@@ -989,15 +989,15 @@ static void lua_world_send_use_intent(XrrWorldFacade*, pcstr verb, u32 obj_id, u
 { xrr_world_send_use_intent(M(), verb ? verb : "", obj_id, state, args ? args : ""); }
 
 static void lua_world_send_logic_section(XrrWorldFacade*, u16 obj_id, pcstr section)
-{ xrr_world_send_logic_section(M(), obj_id, section ? section : ""); }
+{ xrr_world_send_logic_section(obj_id, section ? section : ""); }
 
 static void lua_world_send_restrictor_effect(XrrWorldFacade*, u16 target_avatar, u16 restrictor_id,
                                              u8 effect, pcstr args)
-{ xrr_world_send_restrictor_effect(M(), target_avatar, restrictor_id, effect, args ? args : ""); }
+{ xrr_world_send_restrictor_effect(target_avatar, restrictor_id, effect, args ? args : ""); }
 
 static void lua_world_send_restrictor_effect_to(XrrWorldFacade*, pcstr netid_str, u16 restrictor_id,
                                                 u8 effect, pcstr args)
-{ xrr_world_send_restrictor_effect_to(M(), xrr_str_to_u64(netid_str), restrictor_id, effect, args ? args : ""); }
+{ xrr_world_send_restrictor_effect_to(xrr_str_to_u64(netid_str), restrictor_id, effect, args ? args : ""); }
 
 static void lua_world_send_radio_channel_state(XrrWorldFacade*, u32 channel, u32 kind, pcstr name)
 { xrr_world_send_radio_channel_state(M(), static_cast<u8>(channel), static_cast<u8>(kind), name ? name : ""); }
@@ -1008,7 +1008,7 @@ static void lua_world_send_emission_psy(XrrWorldFacade*, bool is_psy, bool activ
 { xrr_world_send_emission_psy(M(), is_psy, active, y, mo, d, h, mi, s, delta, ay, amo, ad, ah, ami, as); }
 
 static void lua_world_send_anomaly_zones(XrrWorldFacade*)
-{ xrr_world_send_anomaly_zones_sync(M()); }
+{ xrr_world_send_anomaly_zones_sync(); }
 
 static void lua_world_send_artifact_paths(XrrWorldFacade*)
 { xrr_alife_send_artifact_paths(); }
@@ -1024,7 +1024,7 @@ static void lua_world_send_weather_changed(XrrWorldFacade*, bool changed)
 
 static void lua_world_send_world_effector(XrrWorldFacade*, u8 kind, pcstr name,
                                           u16 id, u8 loop, float param)
-{ xrr_world_send_effector(M(), kind, name ? name : "", id, loop, param); }
+{ xrr_world_send_effector(kind, name ? name : "", id, loop, param); }
 
 static void lua_world_send_peer_stash_deploy(XrrWorldFacade*, pcstr section,
     float x, float y, float z, u32 lvid, u16 gvid, pcstr hint, pcstr spot_type, pcstr item_section)
@@ -1032,7 +1032,7 @@ static void lua_world_send_peer_stash_deploy(XrrWorldFacade*, pcstr section,
 
 static void lua_world_send_peer_mine_plant(XrrWorldFacade*, pcstr section, u8 mode, u8 delay,
                                            float x, float y, float z, u32 lvid, u16 gvid)
-{ xrr_world_send_mine_plant(M(), section, mode, delay, x, y, z, lvid, gvid); }
+{ xrr_world_send_mine_plant(section, mode, delay, x, y, z, lvid, gvid); }
 
 static void lua_world_mark_se_dirty(XrrWorldFacade*, u32 id)
 { xrr_mark_se_object_dirty(static_cast<u16>(id)); }

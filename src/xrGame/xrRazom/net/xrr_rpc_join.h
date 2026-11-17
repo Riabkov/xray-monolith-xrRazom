@@ -31,4 +31,4 @@ void xrr_join_notify_transition_pending(XrrNetManager* mgr,
 void xrr_join_notify_transition_cancel(XrrNetManager* mgr);
 
 // Host-only re-send of the JOIN_DIFFICULTY blob to every ready peer.
-void xrr_join_resync_difficulty(XrrNetManager* mgr);
+void xrr_join_resync_difficulty();
