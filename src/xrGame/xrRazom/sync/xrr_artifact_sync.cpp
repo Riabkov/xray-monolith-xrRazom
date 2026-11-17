@@ -82,13 +82,14 @@ static void ensure_beep_sound()
 
 // Position sync
 
-void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr)
+void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager*)
 {
     s_pos_accum += dt_ms;
     if (s_pos_accum < POS_TICK_MS) return;
     s_pos_accum -= POS_TICK_MS;
 
-    if (!mgr || !mgr->is_host() || !g_pGameLevel) return;
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel) return;
     if (s_known_artifacts.empty()) return;
 
     const u32 now = Device.dwTimeGlobal;
@@ -144,7 +145,7 @@ void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr)
     if (count == 0) return;
 
     w.buf[0] = count;
-    mgr->send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, w.buf);
+    host->net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, w.buf);
 }
 
 static bool is_artifact_id(u32 id)
@@ -216,15 +217,19 @@ void xrr_handle_artifact_pos(XrrReader& rd)
 
 void xrr_on_artifact_revealed(u16 id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     if (xrr_is_remote_reveal(id)) return;
 
     XrrWriter w;
     w.w_u32(id);
 
-    mgr->send_up_or_fanout(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+    if (host)
+        host->net.send_rpc_all(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+    else
+        peer->net.send_to_host_reliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
 }
 
 void xrr_handle_artifact_reveal(XrrReader& rd)
@@ -233,10 +238,9 @@ void xrr_handle_artifact_reveal(XrrReader& rd)
 
     const u32 id32 = rd.r_u32();
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    if (!XrrNetManager::get()) return;
 
-    if (!mgr->is_host() && !is_artifact_id(id32)) return;
+    if (!xrr_host() && !is_artifact_id(id32)) return;
     const u16 id = static_cast<u16>(id32);
 
     mark_remote_reveal(id);
@@ -255,8 +259,9 @@ static constexpr u32 REVEAL_PING_MS = 500;
 
 void xrr_reveal_keepalive(u16 id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     const u32 now = Device.dwTimeGlobal;
     if (now - s_last_reveal_ping < REVEAL_PING_MS) return;
@@ -265,18 +270,19 @@ void xrr_reveal_keepalive(u16 id)
     XrrWriter w;
     w.w_u32(id);
 
-    if (mgr->is_host())
-        mgr->send_rpc_all_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+    if (host)
+        host->net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
     else
-        mgr->send_to_host_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+        peer->net.send_to_host_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
 }
 
 // Detector beep sync
 
 void xrr_on_detector_beep()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     const u32 now = Device.dwTimeGlobal;
     if (now - s_last_beep_send < BEEP_MIN_INTERVAL_MS) return;
@@ -284,12 +290,12 @@ void xrr_on_detector_beep()
 
     // The receiver plays it at this sender's own proxy, not the first dummy.
     XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
+    w.w_u64((host ? host->net : peer->net).get_my_snetid());
 
-    if (mgr->is_host())
-        mgr->send_rpc_all_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
+    if (host)
+        host->net.send_rpc_all_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
     else
-        mgr->send_to_host_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
+        peer->net.send_to_host_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
 }
 
 void xrr_handle_detector_beep(XrrReader& rd)
@@ -302,11 +308,11 @@ void xrr_handle_detector_beep(XrrReader& rd)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    if (mgr->is_host())
+    if (XrrHost* host = xrr_host())
     {
         XrrWriter relay;
         relay.w_u64(sender_netid);
-        for (const auto& p : mgr->get_player_manager()->peers())
+        for (const auto& p : host->net.get_player_manager()->peers())
         {
             if (p.netid == sender_netid) continue;
             XrrRpcDispatcher::send_unreliable(p.conn, XrrMsgType::DETECTOR_BEEP, relay.buf);
