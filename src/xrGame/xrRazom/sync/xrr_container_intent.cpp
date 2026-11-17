@@ -31,8 +31,7 @@ static xr_map<u16, u32> s_suppressed_items;
 
 void xrr_suppress_if_container(u16 from_id, u16 to_id, u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active())
+    if (!xrr_host() && !xrr_peer())
         return;
 
     CObject* from_obj = Level().Objects.net_Find(from_id);
@@ -73,7 +72,7 @@ void xrr_tick_container_suppression()
 
 // Peer PUT intent
 
-static void send_container_put(XrrNetManager* mgr, XrrIntentContKind kind, u32 container_id,
+static void send_container_put(XrrPeer& peer, XrrIntentContKind kind, u32 container_id,
                                CInventoryItem* itm)
 {
     XrrWriter w;
@@ -82,17 +81,14 @@ static void send_container_put(XrrNetManager* mgr, XrrIntentContKind kind, u32 c
     w.w_u32(container_id);   // every container class wears the host's id
     XrrItemSnapshot::from_item(itm).write(w);
 
-    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
 void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active())
-        return;
-
     // The host's own moves are already ITEM_MOVE facts from the ownership seam.
-    if (mgr->is_host())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
         return;
 
     CObject* from_obj = Level().Objects.net_Find(from_id);
@@ -116,7 +112,7 @@ void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
     CInventoryItem* itm = smart_cast<CInventoryItem*>(item_obj);
     if (!itm) return;
 
-    send_container_put(mgr, kind, to_id, itm);
+    send_container_put(*peer, kind, to_id, itm);
 }
 
 // A create into a box or corpse inside the chain window is a lease mint no other
@@ -128,8 +124,9 @@ static constexpr u32 WINDOW_CREATE_WAIT_FRAMES = 120;
 
 CSE_Abstract* xrr_note_client_alife_create(CSE_Abstract* se)
 {
-    if (!se || se->ID_Parent == u16(-1) || !xrr_is_peer_session()) return se;
-    if (!XrrNetManager::get()->peer_chain_window()) return se;
+    if (!se || se->ID_Parent == u16(-1)) return se;
+    XrrPeer* peer = xrr_peer();
+    if (!peer || !peer->net.peer_chain_window()) return se;
     s_window_creates.push_back({ static_cast<u16>(se->ID), se->s_name,
                                  Device.dwFrame + WINDOW_CREATE_WAIT_FRAMES });
     return se;
@@ -145,8 +142,8 @@ static bool window_create_spawn_queued(const WindowCreate& wc)
 void xrr_tick_window_creates()
 {
     if (s_window_creates.empty()) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host() || !g_pGameLevel)
+    XrrPeer* peer = xrr_peer();
+    if (!peer || !g_pGameLevel)
     {
         s_window_creates.clear();
         return;
@@ -168,7 +165,7 @@ void xrr_tick_window_creates()
         const XrrIntentContKind kind = parent ? xrr_container_kind(parent) : XRR_CONT_NONE;
         if (kind != XRR_CONT_NONE)
         {
-            send_container_put(mgr, kind, parent->ID(), itm);
+            send_container_put(*peer, kind, parent->ID(), itm);
             Msg("[xrRazom][route] PUT intent: chain-window create %s(%u) in cont=%u",
                 obj->cNameSect().c_str(), it->id, u32(parent->ID()));
         }
@@ -210,8 +207,8 @@ static void queue_container_take(XrrIntentContKind kind, u32 cont_host_id, u16 i
 void xrr_tick_intent_takes()
 {
     if (s_pending_take_batches.empty()) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
     {
         s_pending_take_batches.clear();
         return;
@@ -228,7 +225,7 @@ void xrr_tick_intent_takes()
             w.w_u16(e.first);
             w.w_str(e.second.c_str());
         }
-        mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
         Msg("[xrRazom][route] TAKE intent: cont=%u kind=%u items=%u",
             b.cont_host_id, b.kind, static_cast<u32>(b.items.size()));
     }
@@ -244,8 +241,7 @@ void xrr_container_intent_session_reset()
 
 bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host()) return false;
+    if (!xrr_peer()) return false;
     if (xrr_verb_applying()) return false;   // a verb-applied fact IS the answer
     if (!g_pGameLevel) return false;
 
@@ -370,8 +366,7 @@ void xrr_apply_container_take(u16 cont_id,
                               const xr_vector<std::pair<u16, xr_string>>& items,
                               u16 taker_avatar_id, u32 sender_conn)
 {
-    XrrNetManager* net = XrrNetManager::get();
-    if (!net || !net->is_host())
+    if (!xrr_host())
         return;
 
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
@@ -426,8 +421,7 @@ void xrr_apply_container_put(u16 cont_id,
                              const XrrItemSnapshot& snap,
                              u16 taker_avatar_id, u32 sender_conn)
 {
-    XrrNetManager* net = XrrNetManager::get();
-    if (!net || !net->is_host())
+    if (!xrr_host())
         return;
 
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
@@ -499,12 +493,8 @@ void xrr_apply_container_put(u16 cont_id,
 
 // Container addon detach (ITEM_INTENT DETACH_ADDON)
 
-void xrr_send_container_detach_addon(u16 cont_id, u16 wpn_id, u8 typ)
+static void peer_send_container_detach_addon(XrrPeer& peer, u16 cont_id, u16 wpn_id, u8 typ)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host())
-        return;
-
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
     const XrrIntentContKind kind = cont_obj ? xrr_container_kind(cont_obj) : XRR_CONT_NONE;
     if (kind == XRR_CONT_NONE)
@@ -527,19 +517,25 @@ void xrr_send_container_detach_addon(u16 cont_id, u16 wpn_id, u8 typ)
     w.w_u32(cont_id);
     w.w_u8(typ);
     XrrItemSnapshot::matcher_of(itm).write(w);
-    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 
     // No optimistic local removal: the answer (ITEM_STATE, or REMOVE + SPAWN for
     // a section swap) is about this very entity.
     xrr_schedule_container_refresh(cont_id);
 }
 
+void xrr_send_container_detach_addon(u16 cont_id, u16 wpn_id, u8 typ)
+{
+    if (XrrPeer* peer = xrr_peer())
+        peer_send_container_detach_addon(*peer, cont_id, wpn_id, typ);
+}
+
 // Container-held field report (ITEM_INTENT CONTAINER_MUTATE)
 
 void xrr_send_container_mutate(u16 cont_id, u16 item_id, u16 mask)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
         return;
 
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
@@ -564,7 +560,7 @@ void xrr_send_container_mutate(u16 cont_id, u16 item_id, u16 mask)
     // se_object capture runs Lua — gated on the mask naming it.
     xrr_write_inv_fields(w, mask,
         XrrItemSnapshot::from_item(itm, /*with_se_data=*/(mask & INV_F_SE_DATA) != 0));
-    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
 void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
@@ -608,12 +604,8 @@ void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
 
 // Container weapon unload (ITEM_INTENT UNLOAD)
 
-void xrr_send_container_unload(u16 cont_id, u16 wpn_id)
+static void peer_send_container_unload(XrrPeer& peer, u16 cont_id, u16 wpn_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host())
-        return;
-
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
     const XrrIntentContKind kind = cont_obj ? xrr_container_kind(cont_obj) : XRR_CONT_NONE;
     if (kind == XRR_CONT_NONE)
@@ -637,26 +629,31 @@ void xrr_send_container_unload(u16 cont_id, u16 wpn_id)
     w.w_u8(kind);
     w.w_u32(cont_id);
     XrrItemSnapshot::matcher_of(itm).write(w);
-    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 
     // No optimistic local unload; the ITEM_STATE answer refreshes the open panel.
 }
 
+void xrr_send_container_unload(u16 cont_id, u16 wpn_id)
+{
+    if (XrrPeer* peer = xrr_peer())
+        peer_send_container_unload(*peer, cont_id, wpn_id);
+}
+
 // The host only empties its copy of a ground weapon and states the count; the
 // rounds are the requester's to mint.
-static void send_ground_unload(CGameObject* wpn)
+static void send_ground_unload(XrrPeer& peer, CGameObject* wpn)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
     CInventoryItem*   itm = smart_cast<CInventoryItem*>(wpn);
     CWeaponMagazined* wm  = smart_cast<CWeaponMagazined*>(wpn);
-    if (!mgr || !itm || !wm || wpn->getDestroy() || wm->GetAmmoElapsed() <= 0) return;
+    if (!itm || !wm || wpn->getDestroy() || wm->GetAmmoElapsed() <= 0) return;
 
     XrrWriter w;
     w.w_u8(XRR_INTENT_UNLOAD);
     w.w_u8(XRR_CONT_GROUND);
     w.w_u32(wpn->ID());
     XrrItemSnapshot::matcher_of(itm).write(w);
-    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
 // Routes the unload only, not what the caller wanted it for: a caller pairing it
@@ -664,25 +661,25 @@ static void send_ground_unload(CGameObject* wpn)
 bool xrr_route_weapon_unload(CGameObject* wpn)
 {
     if (!wpn) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
     const u16 id = u16(wpn->ID());
 
     CObject* parent = wpn->H_Parent();
     if (!parent)
     {
-        XrrNetManager* mgr = XrrNetManager::get();
-        if (!mgr || !mgr->is_session_active() || mgr->is_host()) return false;
         if (!xrr_item_rides_world_channel(xrr_server_entity(id))) return false;
-        send_ground_unload(wpn);
+        send_ground_unload(*peer, wpn);
         Msg("[xrRazom][route] UNLOAD intent: weapon=%u on the ground", id);
         return true;
     }
 
-    if (!xrr_is_host_owned_entity(id)) return false;   // host, solo, own inventory
+    if (!xrr_is_host_owned_entity(id)) return false;   // the peer's own inventory
 
     // Only a box or corpse has an unload channel; a live NPC's weapon is refused.
     const bool routed = xrr_container_kind(parent) != XRR_CONT_NONE;
     if (routed)
-        xrr_send_container_unload(u16(parent->ID()), id);
+        peer_send_container_unload(*peer, u16(parent->ID()), id);
 
     static u32 s_last_ms = 0;
     if (Device.dwTimeGlobal - s_last_ms >= 1000)
@@ -701,8 +698,10 @@ bool xrr_route_container_addon_detach(CWeaponMagazined* wpn, pcstr addon_section
     if (!wpn || !addon_section) return false;
     CObject* parent = wpn->H_Parent();
     if (!parent) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
     const u16 id = u16(wpn->ID());
-    if (!xrr_is_host_owned_entity(id)) return false;   // host, solo, own inventory
+    if (!xrr_is_host_owned_entity(id)) return false;   // the peer's own inventory
 
     // A live holder has no detach channel: refused, like unload.
     if (xrr_container_kind(parent) == XRR_CONT_NONE)
@@ -726,7 +725,7 @@ bool xrr_route_container_addon_detach(CWeaponMagazined* wpn, pcstr addon_section
         typ = 0;
     if (typ == 0xFF) return false;   // not this weapon's addon: let CanDetach say no
 
-    xrr_send_container_detach_addon(u16(parent->ID()), id, typ);
+    peer_send_container_detach_addon(*peer, u16(parent->ID()), id, typ);
     Msg("[xrRazom][route] DETACH_ADDON intent: weapon=%u addon=%s (script thunk)",
         id, addon_section);
     return true;
@@ -791,8 +790,8 @@ void xrr_host_container_unload(HSteamNetConnection sender, XrrIntentContKind kin
 void xrr_send_container_disassemble(u16 cont_id, u16 item_id,
                                     pcstr tool_section)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
         return;
 
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
@@ -817,7 +816,7 @@ void xrr_send_container_disassemble(u16 cont_id, u16 item_id,
     w.w_u16(item_id);
     w.w_str(itm->object().cNameSect().c_str());
     w.w_str(tool_section ? tool_section : "");
-    mgr->send_up_or_fanout(XrrMsgType::ITEM_INTENT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 
     xrr_intent_mark_inflight(item_id);
     Msg("[xrRazom][route] DISASSEMBLE intent: %s(%u) in cont=%u tool=%s",
@@ -872,8 +871,7 @@ void xrr_host_container_disassemble(lua_State* L, HSteamNetConnection sender,
 
 void xrr_on_box_item_added(u16 box_id, u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return;
+    if (!xrr_host()) return;
 
     // The PUT arm already stated this arrival.
     if (xrr_is_container_transfer(item_id)) return;
@@ -885,8 +883,7 @@ void xrr_on_box_item_added(u16 box_id, u16 item_id)
 // xrr_on_world_item_taken, so opening this would send every MOVE twice.
 void xrr_on_npc_item_added(u16 npc_id, u16 item_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active()) return;
+    if (!xrr_host()) return;
     if (!g_pGameLevel) return;
 
     CObject* owner = Level().Objects.net_Find(npc_id);
