@@ -112,7 +112,7 @@ bool over_cap(const xr_string& key, size_t len, pcstr context)
     return true;
 }
 
-void push_if_changed(XrrNetManager* mgr, lua_State* L, const xr_string& key, pcstr context,
+void push_if_changed(XrrHost& host, lua_State* L, const xr_string& key, pcstr context,
                      bool force = false)
 {
     xr_vector<u8> bytes;
@@ -130,7 +130,7 @@ void push_if_changed(XrrNetManager* mgr, lua_State* L, const xr_string& key, pcs
     frame_key(w, key, live ? &bytes : nullptr);
     // send_rpc_all would skip a peer between HELLO and CLIENT_READY; the receiver
     // holds the message until its first update either way.
-    if (!mgr->send_rpc_all_incl_joining(XrrMsgType::WORLD_MDATA, w.buf))
+    if (!host.net.send_rpc_all_incl_joining(XrrMsgType::WORLD_MDATA, w.buf))
         return;   // cache only what went out, so a failure retries
 
     const u32 len = static_cast<u32>(bytes.size());   // 0 B == the key went absent
@@ -141,10 +141,11 @@ void push_if_changed(XrrNetManager* mgr, lua_State* L, const xr_string& key, pcs
 
 }  // namespace
 
-void xrr_world_mdata_tick(XrrNetManager* mgr, lua_State* L)
+void xrr_world_mdata_tick(XrrNetManager*, lua_State* L)
 {
     // Host alone: nothing to mirror, and the join push re-reads live anyway.
-    if (!mgr || !mgr->is_host() || !L || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !L || !host->net.has_active_peers()) return;
     if (!ensure_armed(L) || s_keys.empty()) return;
 
     const u32 now = Device.dwTimeGlobal;
@@ -154,13 +155,13 @@ void xrr_world_mdata_tick(XrrNetManager* mgr, lua_State* L)
     const xr_string& key = s_keys[s_rot];
     if (++s_rot >= s_keys.size()) s_rot = 0;
 
-    push_if_changed(mgr, L, key, "rotation");
+    push_if_changed(*host, L, key, "rotation");
 }
 
 void xrr_world_mdata_touch(pcstr key)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
     if (!key || !key[0]) return;   // luabind hands a Lua nil through as NULL
 
     lua_State* L = ai().script_engine().lua();
@@ -175,13 +176,12 @@ void xrr_world_mdata_touch(pcstr key)
         return;
     }
     // Arming just now seeded the cache with this very value: the diff would be clean.
-    push_if_changed(mgr, L, k, "touch", !was_armed);
+    push_if_changed(*host, L, k, "touch", !was_armed);
 }
 
 void xrr_world_mdata_send_join(HSteamNetConnection conn, lua_State* L)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !L) return;
+    if (!xrr_host() || !L) return;
     if (!ensure_armed(L)) return;
 
     u32 sent = 0;
