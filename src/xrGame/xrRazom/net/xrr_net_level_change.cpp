@@ -913,13 +913,10 @@ void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,
 }
 
 // Injects M_CHANGE_LEVEL so the host runs its own transition path.
-bool xrr_level_handle_peer_request(u16 gvid, u32 lvid,
+bool xrr_level_handle_peer_request(XrrHost& host, u16 gvid, u32 lvid,
                                    const Fvector& pos, const Fvector& angles,
-                                   HSteamNetConnection requester)
+                                   u64 requester_netid)
 {
-    XrrHost* const host = xrr_host();
-    if (!host) return false;
-
     // Catches a second peer at the same changer in the same dispatch batch.
     if (xrr_host_transition().in_flight())
     {
@@ -928,13 +925,12 @@ bool xrr_level_handle_peer_request(u16 gvid, u32 lvid,
     }
 
     xr_string waiting_nick;
-    if (xrr_level_any_peer_in_flight(*host, waiting_nick))
+    if (xrr_level_any_peer_in_flight(host, waiting_nick))
     {
         Msg("! [xrRazom] PEER_LEVEL_REQUEST: transition blocked — waiting for '%s' to finish loading",
             waiting_nick.c_str());
-        const u64 requester_netid = host->net.get_player_manager()->netid_by_conn(requester);
         if (requester_netid)
-            xrr_world_send_peer_screen_msg(&host->net, requester_netid, 2, waiting_nick.c_str());
+            xrr_world_send_peer_screen_msg(&host.net, requester_netid, 2, waiting_nick.c_str());
         return false;
     }
 

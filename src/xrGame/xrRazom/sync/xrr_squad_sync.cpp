@@ -1018,9 +1018,6 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
 
 void recv_join_chunk(XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-
     const u16 count = rd.r_u16();
     for (u16 i = 0; i < count && rd.good(); ++i)
     {

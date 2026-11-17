@@ -35,7 +35,7 @@ void xrr_peer_pstor_tick(XrrNetManager* mgr, lua_State* L);
 void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason);
 
 // Peer: flush + disarm at level-transition start, m_data channel included.
-void xrr_peer_pstor_on_level_change(lua_State* L);
+void xrr_peer_pstor_on_level_change(XrrNetManager& net, lua_State* L);
 
 void xrr_peer_pstor_handle(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
 

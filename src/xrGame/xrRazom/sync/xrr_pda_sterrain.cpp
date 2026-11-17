@@ -112,11 +112,9 @@ void recv_delta_sterrain_remove(u32 srv_id, pcstr spot_type)
     apply_remove_local(static_cast<u16>(srv_id), spot_type);
 }
 
-void recv_join_sterrain(pcstr spot_type, u32 srv_id, pcstr hint)
+void recv_join_sterrain(XrrNetManager& net, pcstr spot_type, u32 srv_id, pcstr hint)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-    apply_add_local(*mgr, static_cast<u16>(srv_id), spot_type, hint);
+    apply_add_local(net, static_cast<u16>(srv_id), spot_type, hint);
 }
 
 void append_sterrain_to_join_bulk(JoinBulkChunker& c)

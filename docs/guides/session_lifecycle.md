@@ -430,7 +430,7 @@ drop](../engine/networking.md#the-inbound-queue-and-the-dispatch-pumps)). Each a
 actor-state messages: they describe the world it replaces, and a union snapshot could not undo a held
 give, such as one a peer on the faction screen held across a host save load †. Every dispatched `LOAD_LEVEL`, of any
 kind, first flushes the peer's pstor and m_data to the host and disarms both
-(`xrr_dispatch_join_msg`, see [Actor pstor and m_data](#actor-pstor-and-m_data)).
+(`xrr_dispatch_join_down`, see [Actor pstor and m_data](#actor-pstor-and-m_data)).
 
 **A refused ChangeLevel rolls back.** If `lua_change_level` does not issue the change, the handler
 clears the pending join and the await flags. Left armed, they would make the next changer contact

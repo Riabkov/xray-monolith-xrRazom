@@ -51,7 +51,7 @@ namespace XrrPdaSync
     void recv_delta_sterrain_add   (XrrNetManager& net, u32 srv_id, pcstr spot_type, pcstr hint);
     void recv_delta_sterrain_remove(u32 srv_id, pcstr spot_type);
 
-    void recv_join_sterrain        (pcstr spot_type, u32 srv_id, pcstr hint);
+    void recv_join_sterrain        (XrrNetManager& net, pcstr spot_type, u32 srv_id, pcstr hint);
 
     void append_sterrain_to_join_bulk(JoinBulkChunker& c);
 

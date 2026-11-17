@@ -12,8 +12,6 @@ class  XrrNetManager;
 // mid-game difficulty re-push.
 
 // False = the message is not ours.
-bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
-                           HSteamNetConnection sender);
 bool xrr_dispatch_join_up  (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& c);
 

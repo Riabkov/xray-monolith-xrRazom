@@ -53,10 +53,10 @@ void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,
                                  const Fvector& pos, const Fvector& angles);
 
 // True when accepted. Only the "another peer still loading" refusal is reported
-// back to `requester`.
-bool xrr_level_handle_peer_request(u16 gvid, u32 lvid,
+// back to `requester_netid` (0 = no player record: not reported).
+bool xrr_level_handle_peer_request(XrrHost& host, u16 gvid, u32 lvid,
                                    const Fvector& pos, const Fvector& angles,
-                                   HSteamNetConnection requester);
+                                   u64 requester_netid);
 
 // True while a peer with a character is not yet live; yields its nickname.
 // Peers still on the faction screen never block.

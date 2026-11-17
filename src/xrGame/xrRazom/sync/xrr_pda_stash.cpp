@@ -267,8 +267,6 @@ bool is_stash_spot(pcstr spot_type)
 
 void recv_stash_add(u32 host_id, pcstr spot, pcstr section, pcstr hint)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
     apply_add(host_id, spot, section, hint);
 }
 

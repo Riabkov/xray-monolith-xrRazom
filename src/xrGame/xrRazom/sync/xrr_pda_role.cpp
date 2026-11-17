@@ -235,8 +235,6 @@ void recv_delta_role_remove(u32 srv_id, pcstr spot_type)
 
 void recv_join_role_marker(pcstr spot_type, u32 srv_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
     apply_add_local(srv_id, spot_type);
 }
 
