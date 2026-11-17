@@ -120,25 +120,19 @@ static void write_object_fields(XrrWriter& w, CSE_Abstract* se)
     w.w_u16(split_bone);
 }
 
-static void broadcast_world_object_spawn(CSE_Abstract* se)
+static void broadcast_world_object_spawn(XrrHost& host, CSE_Abstract* se)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
-
     XrrWriter w;
     write_object_fields(w, se);
-    mgr->send_rpc_world(XrrMsgType::WORLD_OBJECT_SPAWN, w.buf);
+    host.net.send_rpc_world(XrrMsgType::WORLD_OBJECT_SPAWN, w.buf);
 
     // Debris is born moving, so it could escape the 1 Hz proximity scan and
     // leave the peer's mirror frozen at its spawn pose.
-    mgr->phys_broadcast().mark_interesting(static_cast<u16>(se->ID));
+    host.net.phys_broadcast().mark_interesting(static_cast<u16>(se->ID));
 }
 
-static void broadcast_world_object_remove(u16 object_id, XrrReach reach)
+static void broadcast_world_object_remove(XrrHost& host, u16 object_id, XrrReach reach)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
-
     // The peer releases only a local SE wearing this section.
     pcstr section = "";
     if (const CALifeSimulator* alife = ai().get_alife())
@@ -149,9 +143,9 @@ static void broadcast_world_object_remove(u16 object_id, XrrReach reach)
     w.w_u32(static_cast<u32>(object_id));
     w.w_str(section);
     if (reach == XrrReach::World)
-        mgr->send_rpc_world(XrrMsgType::WORLD_OBJECT_REMOVE, w.buf);
+        host.net.send_rpc_world(XrrMsgType::WORLD_OBJECT_REMOVE, w.buf);
     else
-        mgr->send_rpc_all(XrrMsgType::WORLD_OBJECT_REMOVE, w.buf);
+        host.net.send_rpc_all(XrrMsgType::WORLD_OBJECT_REMOVE, w.buf);
 }
 
 static void release_local_object(u16 id)
@@ -266,8 +260,8 @@ static bool try_link_existing_world_object(u32 host_id, const char* section)
 
 void xrr_on_world_object_online(u16 object_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
 
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
@@ -276,13 +270,13 @@ void xrr_on_world_object_online(u16 object_id)
     CSE_ALifeDynamicObject* se = alife->objects().object(object_id, true);
     if (!xrr_is_world_object_se(se) || xrr_rows_carry_root(se)) return;
 
-    broadcast_world_object_spawn(se);
+    broadcast_world_object_spawn(*host, se);
 }
 
 void xrr_on_world_object_destroy(u16 object_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
 
     // Before the level-unload guard and the channel filter: the se_object send state must
     // forget this id on every destroy path, or a stale crc suppresses a recycled id's first mutation.
@@ -291,7 +285,7 @@ void xrr_on_world_object_destroy(u16 object_id)
     // Level unload: no removes for the departing level's ids mid-transition.
     if (!g_pGameLevel) return;
 
-    mgr->phys_broadcast().on_object_destroyed(object_id);
+    host->net.phys_broadcast().on_object_destroyed(object_id);
 
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
@@ -299,17 +293,17 @@ void xrr_on_world_object_destroy(u16 object_id)
     CSE_Abstract* se = alife->objects().object(object_id, true);
     if (!xrr_is_world_object_se(se)) return;
 
-    broadcast_world_object_remove(object_id, XrrReach::World);
+    broadcast_world_object_remove(*host, object_id, XrrReach::World);
 }
 
 void xrr_on_world_object_offline(u16 object_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
 
     if (!g_pGameLevel) return;
 
-    mgr->phys_broadcast().on_object_destroyed(object_id);
+    host->net.phys_broadcast().on_object_destroyed(object_id);
 
     // ALIFE_TELEPORT moves the peers' copy. Released, it would come back as an unsaved
     // WORLD_OBJECT_SPAWN copy that the peer's next transition autosave drops.
@@ -323,7 +317,7 @@ void xrr_on_world_object_offline(u16 object_id)
     CSE_ALifeDynamicObject* se = alife->objects().object(object_id, true);
     if (!xrr_is_world_object_se(se) || xrr_rows_carry_root(se)) return;
 
-    broadcast_world_object_remove(object_id, XrrReach::World);
+    broadcast_world_object_remove(*host, object_id, XrrReach::World);
 }
 
 // Per-frame deferred transform fixup (peer-side)
