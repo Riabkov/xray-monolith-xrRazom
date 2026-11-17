@@ -879,20 +879,6 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
 {
     if (type == XrrMsgType::HELLO) return;
 
-    {
-        const u8   t       = static_cast<u8>(type);
-        const bool hosting = xrr_host() != nullptr;
-        const XrrDir dir   = k_msg_dir.v[t];
-        static bool s_logged[256][2] = {};
-        if (((dir == XrrDir::DOWN && hosting) || (dir == XrrDir::UP && !hosting))
-            && !s_logged[t][hosting])
-        {
-            s_logged[t][hosting] = true;
-            Msg("![xrRazom][RPC] %s arrived against its direction (%s) — log only",
-                xrr_msg_type_name(t), hosting ? "host" : "peer");
-        }
-    }
-
     if (XrrHost* h = xrr_host())
     {
         const u64 netid = h->net.get_player_manager()->netid_by_conn(sender);
@@ -909,6 +895,22 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         return;
     XrrDown down{ net, sender, rd, raw, L };
     dispatch_down(type, down);
+}
+
+// A message this role has no handler for: sent against its row's direction, or a
+// type byte outside the table. Once per type and role, so a stream cannot flood the log.
+// An ANY row landing here is a missing case, not a wrong sender.
+static void note_no_case(XrrMsgType type, bool hosting)
+{
+    const u8 t = static_cast<u8>(type);
+    static bool s_logged[256][2] = {};
+    if (s_logged[t][hosting]) return;
+    s_logged[t][hosting] = true;
+    const XrrDir dir = k_msg_dir.v[t];
+    Msg("![xrRazom][RPC] %s (0x%02X, declared %s) has no case on the %s — dropped",
+        xrr_msg_type_name(t), t,
+        dir == XrrDir::UP ? "UP" : dir == XrrDir::DOWN ? "DOWN" : "ANY",
+        hosting ? "host" : "peer");
 }
 
 static void dispatch_residual_up(XrrMsgType type, XrrUp& c)
@@ -944,10 +946,7 @@ static void dispatch_residual_up(XrrMsgType type, XrrUp& c)
     case XrrMsgType::VEHICLE_SEAT:                xrr_handle_vehicle_seat(c); return;
     case XrrMsgType::VEHICLE_STATE:               xrr_handle_vehicle_state(c); return;
     case XrrMsgType::WOUNDED_STATE:               xrr_wounded_handle_msg(c); return;
-    default:
-        Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
-            xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
-        return;
+    default: note_no_case(type, true); return;
     }
 }
 
@@ -1003,10 +1002,7 @@ static void dispatch_residual_down(XrrMsgType type, XrrDown& c)
     case XrrMsgType::VEHICLE_DAMAGE:       xrr_handle_vehicle_damage(c.rd); return;
     case XrrMsgType::WOUNDED_STATE:        xrr_wounded_handle_msg(c); return;
     case XrrMsgType::NPC_EDGE_BATCH:       xrr_handle_npc_edge_batch(c); return;
-    default:
-        Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
-            xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
-        return;
+    default: note_no_case(type, false); return;
     }
 }
 

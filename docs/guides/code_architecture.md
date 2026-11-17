@@ -303,8 +303,10 @@ design the one message that covers the class, and state that design before addin
    same name in one TU form an overload set, which is how `xrr_send_*` / `xrr_relay_*` / `xrr_on_*` names
    go wrong. It goes on `XrrNetManager` only if it must touch manager-private state, and its declaration
    comment names that state; adding a public accessor so it can leave does not count.
-3. **The reader.** A case in the `dispatch_typed` chain, in `net/xrr_net_rpc.cpp` or the domain's
-   `net/xrr_rpc_*.cpp` ([inbound dispatch](#inbound-dispatch)).
+3. **The reader.** A case in the switch its direction names, in the domain's `net/xrr_rpc_*.cpp` or the
+   residual pair in `net/xrr_net_rpc.cpp`: the `_up` switch for an `UP` row, the `_down` switch for a `DOWN`
+   row, both for `ANY`. The handler is `void handle_x(XrrUp&)` or `void handle_x(XrrDown&)`
+   ([inbound dispatch](#inbound-dispatch)).
 4. **The Lua handler**, if Lua must see it: `xrr_net_client.script` (peer side) or
    `xrr_net_server.script` (host side).
 
@@ -341,35 +343,39 @@ the only one whose declaration comment says so). The rest stay without one ([Kno
 
 `XrrRpcDispatcher::dispatch_one` (`net/xrr_net_rpc.cpp`) is a wrapper. It sets the current receive time
 and sequence, builds the reader past the type byte, calls `dispatch_typed`, and logs the message as
-malformed if the handler read past its end. `dispatch_typed` runs in five stages:
+malformed if the handler read past its end. `dispatch_typed` skips HELLO, then runs in four stages †:
 
-1. **Pre-gates.** HELLO is skipped. The peer's actor-state hold (`is_actor_state_msg`) applies. On a peer
-   with a boot in flight, `LOAD_LEVEL` is held; `WORLD_CREATE` and `WORLD_ROWS` are held only behind an
-   already-held `LOAD_LEVEL`, and otherwise run inline because the boot waits for them. On the host a
-   `CLIENT_READY` first passes the report-discard gate (`client_ready_passes_discard`): from a peer whose
-   reports are being discarded after a save load it is dropped unless it names the loaded level or
-   `fake_start`. The host then defers it while settling or before the m_data prime.
-2. **The `ITEM_INTENT` op switch** routes each op: container ops to `xrr_handle_container_intent` and buy
-   and sell to `xrr_handle_trader_intent` (both `net/xrr_rpc_npc_trade.cpp`), add / remove / mutate to
-   `xrr_handle_inv_item_op`, ground take and drop to `xrr_handle_player_item_pickup` / `_drop`
-   (`net/xrr_rpc_player_sync.cpp`), and give to `handle_peer_give_item`.
-3. **The role, asked once.** Hosting, `dispatch_typed` builds an `XrrUp` (`net/xrr_dispatch_ctx.h`: the
-   host context, the sender's netid resolved from the connection, the connection, the reader, the raw
-   packet, the Lua state) and runs `dispatch_up`; otherwise it builds an `XrrDown` and runs
-   `dispatch_down`.
-4. **The per-domain dispatchers**, chained in each direction. Each returns false for a message that is
-   not its own: `xrr_dispatch_join_up` / `_down`, and the same pair for `alife`, `player_sync`, `world`,
-   `pda` and `npc_trade` (in `net/xrr_rpc_*.cpp`). Each pair is two switches: a row's case sits in the
-   `_up` switch, the `_down` switch or both by its `dir`, so a message that arrives against its
-   direction has no handler there, and the handlers take the context and test no role †. A handler that
-   ran on both machines is a host function and a peer function, usually over a shared apply; a host
-   relay stays in the host function. A sub-action byte whose values travel different ways is cut the
-   same way inside the handler (`MAP_SPOT_DELTA`, `MAP_MARK`, `MONEY_TRANSFER`, `TRANSITION_PENDING`).
-5. **A residual switch** for the rest (`dispatch_residual`), still reached from either direction, as
-   the `ITEM_INTENT` ops of stage 2 are †.
+1. **The role, asked once.** Hosting, `dispatch_typed` resolves the sender's netid from the connection and
+   builds an `XrrUp` (`net/xrr_dispatch_ctx.h`: the host context, that netid, the connection, the reader,
+   the raw packet, the Lua state) for `dispatch_up`; otherwise it builds an `XrrDown` for `dispatch_down`.
+   Every handler takes one of the two and tests no role.
+2. **That role's gates**, before the chain.
+   - Host, `CLIENT_READY` only (`host_holds_client_ready`): the report-discard test
+     (`host_client_ready_passes_discard`) drops one from a peer whose reports are being discarded after a
+     save load unless it names the loaded level or `fake_start`; the host then defers it while settling or
+     before the m_data prime.
+   - Not hosting: the actor-state hold (`peer_holds_actor_state`, `is_actor_state_msg`), and with a boot in
+     flight `LOAD_LEVEL` is held (`peer_defers_boot_msg`); `WORLD_CREATE` and `WORLD_ROWS` are held only
+     behind an already-held `LOAD_LEVEL`, and otherwise run inline because the boot waits for them.
+3. **The `ITEM_INTENT` op switch**, first in each chain. `dispatch_item_intent_up` routes every op:
+   container ops to `xrr_handle_container_intent` and buy and sell to `xrr_handle_trader_intent` (both
+   `net/xrr_rpc_npc_trade.cpp`), add / remove / mutate to `xrr_handle_inv_item_op`, ground take and drop
+   to `xrr_handle_player_item_pickup` / `_drop` (`net/xrr_rpc_player_sync.cpp`), and give to
+   `host_give_item`. `dispatch_item_intent_down` takes a give alone (`peer_receive_gift`).
+4. **The switches, by direction.** The per-domain pairs are chained, each returning false for a message
+   that is not its own: `xrr_dispatch_join_up` / `_down`, and the same pair for `alife`, `player_sync`,
+   `world`, `pda` and `npc_trade` (in `net/xrr_rpc_*.cpp`); `dispatch_residual_up` / `_down`
+   (`net/xrr_net_rpc.cpp`) hold the rest. A row's case sits in an `_up` switch, a `_down` switch or both
+   by its `dir`, so a message that arrives against its direction has no handler: it ends in
+   `note_no_case`, which logs `"![xrRazom][RPC] %s (0x%02X, declared %s) has no case on the %s —
+   dropped"` once per type and role. A handler that ran on both machines is a host function and a peer
+   function, usually over a shared apply; a host relay stays in the host function. A sub-action byte
+   whose values travel different ways is cut the same way inside the handler (`MAP_SPOT_DELTA`,
+   `MAP_MARK`, `MONEY_TRANSFER`, `TRANSITION_PENDING`, `PEER_PSTOR`, `PLAYER_NAME_CHANGE`, `MUTANT_LOOT`),
+   and a sub-action on the wrong side logs there.
 
-Sub-batches such as `NPC_EDGE_BATCH` dispatch their inner types through their own switch. Older docs that
-say "the `dispatch_one` switch case" mean a case in this chain.
+`NPC_EDGE_BATCH` unpacks its three inner types itself and hands each entry an `XrrDown` with no
+connection. Older docs that say "the `dispatch_one` switch case" mean a case in one of these switches.
 
 ## The message table
 
@@ -385,9 +391,8 @@ first byte before that check can run, so it stays row 0. The mechanics:
 - `dir` is an `XrrDir` (`net/xrr_net_rpc.h`): `UP` for a message only a peer sends to the host (`send_to_host_*`),
   `DOWN` for one only the host sends to peers (`send_rpc_*`, the join bulk), `ANY` for one sent both ways or
   through `send_up_or_fanout` / `route_any_to_any`. A row whose sub-actions travel in different directions
-  is `ANY`. `dispatch_typed` logs, once per type and role, an `UP` row received while not hosting or a `DOWN`
-  row received while hosting: `"![xrRazom][RPC] %s arrived against its direction (%s) — log
-  only"`. Nothing is dropped; `ANY` rows are not checked.
+  is `ANY`. The direction decides which switch holds the row's case ([inbound dispatch](#inbound-dispatch));
+  the table itself is read only to name the declared direction in the no-case log line.
 - The file has no include guard. Each expansion site defines and undefines `XRR_MSG`: the enum in
   `net/xrr_net_rpc.h`; the short-name list (`k_all_shorts`), the hash (`xrr_msg_table_hash`), the name
   lookup (`xrr_msg_type_name`), the direction table (`xrr_make_dir_table`) and the join-flow table in
