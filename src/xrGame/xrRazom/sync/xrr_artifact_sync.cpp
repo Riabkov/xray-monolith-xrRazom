@@ -232,7 +232,7 @@ void xrr_on_artifact_revealed(u16 id)
         peer->net.send_to_host_reliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
 }
 
-void xrr_handle_artifact_reveal(XrrReader& rd)
+void xrr_handle_artifact_reveal(XrrReader& rd, HSteamNetConnection sender)
 {
     if (!g_pGameLevel) return;
 
@@ -240,10 +240,20 @@ void xrr_handle_artifact_reveal(XrrReader& rd)
 
     if (!XrrNetManager::get()) return;
 
-    if (!xrr_host() && !is_artifact_id(id32)) return;
+    XrrHost* host = xrr_host();
+    if (!host && !is_artifact_id(id32)) return;
     const u16 id = static_cast<u16>(id32);
 
     mark_remote_reveal(id);
+
+    // The mark keeps the host's own reveal hook quiet, so the other peers hear of a
+    // peer's reveal only from here.
+    if (host)
+    {
+        XrrWriter w;
+        w.w_u32(id32);
+        host->net.send_rpc_all_except(sender, XrrMsgType::ARTIFACT_REVEAL, w.buf);
+    }
 
     CObject* obj = Level().Objects.net_Find(id);
     if (!obj) return;

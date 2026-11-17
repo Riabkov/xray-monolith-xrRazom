@@ -411,7 +411,7 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteam
         xrr_handle_artifact_pos(rd);
         return true;
     case XrrMsgType::ARTIFACT_REVEAL:
-        xrr_handle_artifact_reveal(rd);
+        xrr_handle_artifact_reveal(rd, sender);
         return true;
     case XrrMsgType::DETECTOR_BEEP:
         xrr_handle_detector_beep(rd);

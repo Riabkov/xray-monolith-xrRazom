@@ -568,7 +568,8 @@ path cleared there (`FollowByPath("NULL", …)`), so vanilla's path force never 
 UpdateOnFrame`) on both machines toward the same vertex. The host sends position and vertex at 5 Hz once
 it moved 5 cm (keep-alive 2 s), only for detector artefacts (`CanBeInvisible`); the peer re-binds the
 vertex, ignores an error under 10 cm, nudges up to 50 cm and teleports beyond. Reveal, detector beeps and
-visibility stay on `xrr_artifact_sync` for both kinds.
+visibility stay on `xrr_artifact_sync` for both kinds. The host passes a peer's reveal and its beep on
+to the other peers (`xrr_handle_artifact_reveal`, `xrr_handle_detector_beep`) †.
 
 ## Boxes, corpses and traders
 
