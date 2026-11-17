@@ -161,19 +161,18 @@ void XrrNetManager::clear_level_sync_state()
 // Refused, not queued: a scripted change_level_now refused here is lost.
 bool xrr_level_change_refused()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
+    XrrHost* const host = xrr_host();
     xr_string waiting_nick;
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active()
-        || !xrr_level_any_peer_in_flight(mgr, waiting_nick))
+    if (!host || !xrr_level_any_peer_in_flight(*host, waiting_nick))
         return false;
 
     Msg("! [xrRazom] transition blocked — waiting for '%s' to finish loading",
         waiting_nick.c_str());
-    mgr->queue_join_notice(waiting_nick.c_str(), "waiting", waiting_nick.c_str());
+    host->net.queue_join_notice(waiting_nick.c_str(), "waiting", waiting_nick.c_str());
     // A Lua-accept notice already faded the peers; retract it before the
     // abort clears the latch that records it.
     if (xrr_host_transition().consume_notice_sent())
-        xrr_join_notify_transition_cancel(mgr);
+        xrr_join_notify_transition_cancel(&host->net);
     xrr_host_transition().abort();
     return true;
 }
@@ -185,8 +184,8 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return false;
 
-    if (!mgr->is_host() && mgr->is_session_active()
-        && !mgr->host_directed_level_change())
+    XrrPeer* const peer = xrr_peer();
+    if (peer && !mgr->host_directed_level_change())
     {
         // Behind the load screen a changer contact is the blind actor standing in
         // one. Dropped, not deferred: a queued request would fire a stale group transition.
@@ -195,7 +194,7 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
             Msg("! [xrRazom] PEER_LEVEL_REQUEST suppressed — load-screen hold active");
             return true;
         }
-        xrr_level_send_peer_request(mgr, gvid, lvid, pos, angles);
+        xrr_level_send_peer_request(*peer, gvid, lvid, pos, angles);
         return true;
     }
     mgr->set_host_directed_level_change(false);
@@ -618,23 +617,24 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
 
 bool xrr_block_host_save_load()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active())
+    XrrHost* const host = xrr_host();
+    if (!host)
         return false;
 
     xr_string waiting_nick;
-    if (!xrr_level_any_peer_in_flight(mgr, waiting_nick))
+    if (!xrr_level_any_peer_in_flight(*host, waiting_nick))
         return false;
 
     Msg("! [xrRazom] save load blocked — waiting for '%s' to finish loading",
         waiting_nick.c_str());
-    mgr->queue_join_notice(waiting_nick.c_str(), "waiting", waiting_nick.c_str());
+    host->net.queue_join_notice(waiting_nick.c_str(), "waiting", waiting_nick.c_str());
     return true;
 }
 
-void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
+void xrr_level_on_host_save_load(XrrNetManager*, pcstr save_name)
 {
-    if (!mgr->is_host())
+    XrrHost* const host = xrr_host();
+    if (!host)
         return;
 
     // The load's g_tutorial->Stop() runs the game_over screen's `main_menu on`; a menu
@@ -650,16 +650,16 @@ void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
     // Before any early return: an unflushed previous save-load must not replay here.
     xrr_host_transition().clear_save_load_notify();
 
-    if (mgr->get_player_manager()->peers().empty())
+    if (host->net.get_player_manager()->peers().empty())
     {
         // Even without peers, PeerDb must follow the save or the next joiner
         // is mis-routed to the faction screen.
-        mgr->reset_level_state();
+        host->net.reset_level_state();
         XrrPdaSync::on_world_reload();
         xrr_world_seed_clear();
-        xrr_level_on_alife_load(mgr, save_name, /*loaded_from_save=*/true);
+        xrr_level_on_alife_load(&host->net, save_name, /*loaded_from_save=*/true);
         Msg("[xrRazom] on_host_save_load: no peers — PeerDb refreshed from '%s' (%s)",
-            save_name, mgr->peer_db().empty() ? "no sidecar/empty" : "entries loaded");
+            save_name, host->net.peer_db().empty() ? "no sidecar/empty" : "entries loaded");
         return;
     }
 
@@ -712,13 +712,13 @@ void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
 
     Msg("[xrRazom] on_host_save_load: save='%s' level='%s' gvid=%u lvid=%u  peers=%u  sidecar_entries=%s",
         save_name, level_name, (u32)best_gvid, best_lvid,
-        (u32)mgr->get_player_manager()->peers().size(), save_db.empty() ? "empty" : "present");
+        (u32)host->net.get_player_manager()->peers().size(), save_db.empty() ? "empty" : "present");
 
     int peer_idx = 0;
 
-    for (const auto& peer : mgr->get_player_manager()->peers())
+    for (const auto& peer : host->net.get_player_manager()->peers())
     {
-        xr_string nick = mgr->get_player_manager()->peer_nickname(peer.netid);
+        xr_string nick = host->net.get_player_manager()->peer_nickname(peer.netid);
         PeerPlayerData* pd = save_db.find(nick.c_str());
 
         if (pd)
@@ -740,14 +740,14 @@ void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
             spawn_pos.z += std::sin(angle) * 0.5f;
 
             // No bundle yet: ids minted now would collide with ones the save reclaims.
-            xrr_level_send_load_level(mgr, peer.netid, level_name, best_lvid, best_gvid,
+            xrr_level_send_load_level(&host->net, peer.netid, level_name, best_lvid, best_gvid,
                                       spawn_pos.x, spawn_pos.y, spawn_pos.z, /*yaw=*/0.f,
                                       faction, /*with_cut=*/false,
                                       /*pd=*/nullptr, XRR_LOAD_SAVE_LOAD_DETACH,
                                       pd->health);
             // Its flush at this LOAD_LEVEL, and any report in flight, would land
             // on the record the load is about to reread.
-            mgr->get_player_manager()->begin_report_discard(peer.netid);
+            host->net.get_player_manager()->begin_report_discard(peer.netid);
 
             XrrPendingSaveLoadNotify n;
             n.netid      = peer.netid;
@@ -768,7 +768,7 @@ void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
         {
             // A peer still on the faction screen is kept: its character select
             // is built live against the loaded world.
-            const PeerPlayerData* cur = mgr->peer_db().find(nick.c_str());
+            const PeerPlayerData* cur = host->net.peer_db().find(nick.c_str());
             if (cur && !cur->has_character)
             {
                 Msg("[xrRazom] on_host_save_load: keeping pending peer '%s' (netid=%llu) — no character yet",
@@ -778,14 +778,14 @@ void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
 
             XrrWriter w;
             w.w_u8(1);  // reason: no peer data in loaded save
-            mgr->send_rpc_to(peer.netid, XrrMsgType::SESSION_RESET, w.buf);
+            host->net.send_rpc_to(peer.netid, XrrMsgType::SESSION_RESET, w.buf);
 
             Msg("[xrRazom] on_host_save_load: SESSION_RESET (no data) sent to '%s' (netid=%llu)",
                 nick.c_str(), peer.netid);
         }
     }
 
-    mgr->reset_level_state();
+    host->net.reset_level_state();
 
     // Spots, queued creation rows, squad rows and the se_object send state outlive a transition but
     // not a save load: they are keyed on the discarded world's ids and timeline.
@@ -793,23 +793,23 @@ void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name)
     xrr_world_seed_clear();
 
     // Each peer gets a fresh cut once the save is loaded; nothing until then.
-    for (const auto& peer : mgr->get_player_manager()->peers())
+    for (const auto& peer : host->net.get_player_manager()->peers())
     {
-        mgr->get_player_manager()->clear_ready(peer.netid);
-        mgr->get_player_manager()->clear_world(peer.netid);
+        host->net.get_player_manager()->clear_ready(peer.netid);
+        host->net.get_player_manager()->clear_world(peer.netid);
     }
 
     // Never set game_loaded false here: a same-level QuickLoad never fires
     // actor_on_first_update, so dispatch would stay gated forever.
-    mgr->ai_broadcast().reset();
-    mgr->phys_broadcast().reset();
-    mgr->corpse_broadcast().reset();
+    host->net.ai_broadcast().reset();
+    host->net.phys_broadcast().reset();
+    host->net.corpse_broadcast().reset();
     xrr_player_sync_reset();
     xrr_host_transition().clear_settle_deadline();
-    mgr->set_game_loaded(true);
+    host->net.set_game_loaded(true);
 
     // Rerun once the load has restored its ids; idempotent.
-    xrr_level_on_alife_load(mgr, save_name, /*loaded_from_save=*/true);
+    xrr_level_on_alife_load(&host->net, save_name, /*loaded_from_save=*/true);
 
     Msg("[xrRazom] on_host_save_load: state reset complete for save '%s'.", save_name);
 }
@@ -883,20 +883,20 @@ void xrr_level_flush_save_load_notify(XrrNetManager* mgr)
 
 // Live, not ready: ready flips before the peer applies its gear restore, and a
 // transition in that gap autosaves an actor with no money and nothing equipped.
-bool xrr_level_any_peer_in_flight(XrrNetManager* mgr, xr_string& out_nick)
+bool xrr_level_any_peer_in_flight(XrrHost& host, xr_string& out_nick)
 {
-    for (const XrrPlayerManager::PeerInfo& p : mgr->get_player_manager()->peers())
+    for (const XrrPlayerManager::PeerInfo& p : host.net.get_player_manager()->peers())
     {
-        const PeerPlayerData* pd = mgr->peer_db().find(p.nickname.c_str());
+        const PeerPlayerData* pd = host.net.peer_db().find(p.nickname.c_str());
         if (!pd || !pd->has_character) continue;
-        if (mgr->get_player_manager()->is_live(p.netid)) continue;
+        if (host.net.get_player_manager()->is_live(p.netid)) continue;
         out_nick = p.nickname;
         return true;
     }
     return false;
 }
 
-void xrr_level_send_peer_request(XrrNetManager* mgr, u16 gvid, u32 lvid,
+void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,
                                  const Fvector& pos, const Fvector& angles)
 {
     XrrWriter w;
@@ -904,7 +904,7 @@ void xrr_level_send_peer_request(XrrNetManager* mgr, u16 gvid, u32 lvid,
     w.w_u32(lvid);
     w.w_vec3(pos);
     w.w_vec3(angles);
-    mgr->send_to_host_reliable(XrrMsgType::PEER_LEVEL_REQUEST, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PEER_LEVEL_REQUEST, w.buf);
 
     const CGameGraph::CVertex* gv = ai().game_graph().vertex(gvid);
     LPCSTR level_name = *ai().game_graph().header().level(gv->level_id()).name();
@@ -913,11 +913,12 @@ void xrr_level_send_peer_request(XrrNetManager* mgr, u16 gvid, u32 lvid,
 }
 
 // Injects M_CHANGE_LEVEL so the host runs its own transition path.
-bool xrr_level_handle_peer_request(XrrNetManager* mgr, u16 gvid, u32 lvid,
+bool xrr_level_handle_peer_request(XrrNetManager*, u16 gvid, u32 lvid,
                                    const Fvector& pos, const Fvector& angles,
                                    HSteamNetConnection requester)
 {
-    if (!mgr->is_host()) return false;
+    XrrHost* const host = xrr_host();
+    if (!host) return false;
 
     // Catches a second peer at the same changer in the same dispatch batch.
     if (xrr_host_transition().in_flight())
@@ -927,13 +928,13 @@ bool xrr_level_handle_peer_request(XrrNetManager* mgr, u16 gvid, u32 lvid,
     }
 
     xr_string waiting_nick;
-    if (xrr_level_any_peer_in_flight(mgr, waiting_nick))
+    if (xrr_level_any_peer_in_flight(*host, waiting_nick))
     {
         Msg("! [xrRazom] PEER_LEVEL_REQUEST: transition blocked — waiting for '%s' to finish loading",
             waiting_nick.c_str());
-        const u64 requester_netid = mgr->get_player_manager()->netid_by_conn(requester);
+        const u64 requester_netid = host->net.get_player_manager()->netid_by_conn(requester);
         if (requester_netid)
-            xrr_world_send_peer_screen_msg(mgr, requester_netid, 2, waiting_nick.c_str());
+            xrr_world_send_peer_screen_msg(&host->net, requester_netid, 2, waiting_nick.c_str());
         return false;
     }
 
