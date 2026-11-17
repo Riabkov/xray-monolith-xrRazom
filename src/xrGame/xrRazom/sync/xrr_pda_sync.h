@@ -48,7 +48,7 @@ namespace XrrPdaSync
 
     bool is_sterrain_spot(pcstr spot_type);
 
-    void recv_delta_sterrain_add   (u32 srv_id, pcstr spot_type, pcstr hint);
+    void recv_delta_sterrain_add   (XrrNetManager& net, u32 srv_id, pcstr spot_type, pcstr hint);
     void recv_delta_sterrain_remove(u32 srv_id, pcstr spot_type);
 
     void recv_join_sterrain        (pcstr spot_type, u32 srv_id, pcstr hint);
@@ -77,8 +77,9 @@ namespace XrrPdaSync
 
     // Peer: one stash spot from the join bulk or a live STASH_ADD.
     void recv_stash_add         (u32 host_id, pcstr spot, pcstr section, pcstr hint);
-    // sender_netid: the peer that emptied the stash, credited with the find on the host.
-    void recv_delta_stash_remove(u32 host_id, pcstr spot, pcstr item_section, u64 sender_netid);
+    // sender_netid: the peer that emptied the stash, credited with the find.
+    void host_peer_emptied_stash(XrrHost& host, u32 host_id, pcstr spot, u64 sender_netid);
+    void recv_delta_stash_remove(u32 host_id, pcstr spot, pcstr item_section);
 
     void emit_stash_join_bulk(HSteamNetConnection conn, u64 netid);
 

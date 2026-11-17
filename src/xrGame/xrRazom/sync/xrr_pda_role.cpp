@@ -225,15 +225,11 @@ bool role_spot_on_srv(u32 srv_id)
 
 void recv_delta_role_add(u32 srv_id, pcstr spot_type)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
     apply_add_local(srv_id, spot_type);
 }
 
 void recv_delta_role_remove(u32 srv_id, pcstr spot_type)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
     apply_remove_local(srv_id, spot_type);
 }
 

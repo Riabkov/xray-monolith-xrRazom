@@ -141,8 +141,7 @@ void on_lua_spot_hint_changed(u16 id, pcstr spot_type, pcstr hint)
 
 void recv_delta_spot_hint(u32 host_id, pcstr spot_type, pcstr hint)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !g_pGameLevel) return;
+    if (!g_pGameLevel) return;
     if (!spot_type || !*spot_type) return;
 
     const u16 id = static_cast<u16>(host_id);

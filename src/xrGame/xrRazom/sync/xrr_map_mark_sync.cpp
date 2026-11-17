@@ -6,6 +6,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_roles.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_net_manager.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_roster.h"
@@ -56,9 +57,9 @@ XrrWriter op_writer(XrrMapMarkOp op)
     return w;
 }
 
-void host_handle_request(XrrHost& host, XrrMapMarkOp op, const SMapMark& m, HSteamNetConnection sender)
+void host_handle_request(const XrrUp& c, XrrMapMarkOp op, const SMapMark& m)
 {
-    const u64 from = host.net.get_player_manager()->netid_by_conn(sender);
+    const u64 from = c.sender;
     if (!from)
     {
         Msg("![xrRazom][MapMark] dropped: request from an unknown connection");
@@ -252,23 +253,22 @@ void update_markers()
     sticky_pointers::publish(sticky_pointers::eSourceParty, std::move(entries), false);
 }
 
-void host_relay_focus(XrrHost& host, const Focus& f, HSteamNetConnection sender)
+void host_relay_focus(XrrUp& c, const Focus& f)
 {
-    const u64 from = host.net.get_player_manager()->netid_by_conn(sender);
+    const u64 from = c.sender;
     if (!from)
         return;
     set_focus(from, f);
-    host_send_focus(host, from, f, k_HSteamNetConnection_Invalid, sender);
+    host_send_focus(c.host, from, f, k_HSteamNetConnection_Invalid, c.conn);
 }
 
-void receive_focus(XrrNetManager* mgr, XrrHost* host, XrrReader& rd, HSteamNetConnection sender)
+bool read_focus(XrrReader& rd, u64& wire_owner, Focus& f)
 {
-    const u64 wire_owner = rd.r_u64();
-    Focus f;
+    wire_owner = rd.r_u64();
     f.kind = rd.r_u8();
     const XrrStrView id = rd.r_str();
     if (!rd.good() || f.kind > FOCUS_OBJECT)
-        return;
+        return false;
     const xr_string text(id.ptr, id.len);
     if (f.kind == FOCUS_MARK)
         f.mark = strtoul(text.c_str(), nullptr, 10);
@@ -276,16 +276,12 @@ void receive_focus(XrrNetManager* mgr, XrrHost* host, XrrReader& rd, HSteamNetCo
     {
         const unsigned long object = strtoul(text.c_str(), nullptr, 10);
         if (!object || object >= u16(-1))
-            return;
+            return false;
         f.object = u16(object);
     }
     else if (f.kind == FOCUS_TASK)
         f.task = text.c_str();
-
-    if (host)
-        host_relay_focus(*host, f, sender);
-    else if (wire_owner != mgr->get_my_snetid())
-        set_focus(wire_owner, f);
+    return true;
 }
 
 } // namespace
@@ -330,13 +326,9 @@ static void peer_send_request(XrrPeer& peer, const SMapMark& m, bool remove)
     peer.net.send_to_host_reliable(XrrMsgType::MAP_MARK, w.buf);
 }
 
-void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
+void xrr_map_mark_receive(XrrUp& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr)
-        return;
-    XrrHost* host = xrr_host();
-
+    XrrReader& rd = c.rd;
     const XrrMapMarkOp op = XrrMapMarkOp(rd.r_u8());
     SMapMark m;
     switch (op)
@@ -350,10 +342,46 @@ void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
         if (!rd.good())
             return;
         break;
+    case XrrMapMarkOp::FOCUS:
+    {
+        u64 wire_owner;
+        Focus f;
+        if (read_focus(rd, wire_owner, f))
+            host_relay_focus(c, f);
+        return;
+    }
+    default:
+        Msg("![xrRazom][MapMark] unknown op %u", u32(op));
+        return;
+    }
+
+    host_handle_request(c, op, m);
+}
+
+void xrr_map_mark_receive(XrrDown& c)
+{
+    XrrReader& rd = c.rd;
+    const XrrMapMarkOp op = XrrMapMarkOp(rd.r_u8());
+    switch (op)
+    {
+    case XrrMapMarkOp::UPSERT:
+    {
+        SMapMark m;
+        if (!read_mark(rd, m))
+            return;
+        MapMarks().apply_upsert(m);
+        return;
+    }
+    case XrrMapMarkOp::REMOVE:
+    {
+        const u32 id = rd.r_u32();
+        if (!rd.good())
+            return;
+        MapMarks().apply_remove(id);
+        return;
+    }
     case XrrMapMarkOp::SNAPSHOT:
     {
-        if (host)
-            return;
         const u32 next_id = rd.r_u32();
         const u16 count = rd.r_u16();
         if (!rd.good() || count > CMapMarkManager::max_marks)
@@ -372,19 +400,17 @@ void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender)
         return;
     }
     case XrrMapMarkOp::FOCUS:
-        receive_focus(mgr, host, rd, sender);
+    {
+        u64 wire_owner;
+        Focus f;
+        if (read_focus(rd, wire_owner, f) && wire_owner != c.net.get_my_snetid())
+            set_focus(wire_owner, f);
         return;
+    }
     default:
         Msg("![xrRazom][MapMark] unknown op %u", u32(op));
         return;
     }
-
-    if (host)
-        host_handle_request(*host, op, m, sender);
-    else if (op == XrrMapMarkOp::REMOVE)
-        MapMarks().apply_remove(m.id);
-    else
-        MapMarks().apply_upsert(m);
 }
 
 bool xrr_map_mark_forward(const SMapMark& m, bool remove)

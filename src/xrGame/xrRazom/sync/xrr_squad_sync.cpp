@@ -1033,9 +1033,6 @@ void recv_join_chunk(XrrReader& rd)
 
 void recv_delta(XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-
     const u8  sub   = rd.r_u8();
     const u16 count = rd.r_u16();
     for (u16 i = 0; i < count && rd.good(); ++i)

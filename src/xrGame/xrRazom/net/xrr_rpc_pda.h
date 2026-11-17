@@ -11,8 +11,6 @@ class  XrrNetManager;
 // and ranking, the PDA info blob, PDA-revealed stashes and the RF frequency table.
 
 // false = the message is not ours.
-bool xrr_dispatch_pda_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
-                          HSteamNetConnection sender);
 bool xrr_dispatch_pda_up  (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& c);
 

@@ -2,7 +2,8 @@
 #include <steam/steamnetworkingtypes.h>
 
 class XrrNetManager;
-struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 
 // MAP_MARK: the host owns the map-mark board (CMapMarkManager). A peer's edits are
 // requests; the host applies them, stamping the owner from the connection, and sends
@@ -14,7 +15,8 @@ enum class XrrMapMarkOp : u8 { UPSERT = 0, REMOVE = 1, SNAPSHOT = 2, FOCUS = 3 }
 // Host → one joiner, from sync_join_all.
 void xrr_map_mark_send_snapshot(XrrNetManager* mgr, HSteamNetConnection conn);
 
-void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender);
+void xrr_map_mark_receive(XrrUp& c);
+void xrr_map_mark_receive(XrrDown& c);
 
 // Every frame: sends this player's focus when it changes, keeps the others' markers on their targets.
 void xrr_map_focus_update();

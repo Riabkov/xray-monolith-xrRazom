@@ -220,7 +220,8 @@ travel and guide items where `allow_pin_travel` is on (`mod_patches/xrr_patch_fa
 
 **In co-op the host owns the board.** One message, `MAP_MARK` (join-flow 0), carries a leading
 sub-action byte `XrrMapMarkOp`: `UPSERT`, `REMOVE`, `SNAPSHOT`, `FOCUS` (`sync/xrr_map_mark_sync.*`).
-The reader is `xrr_dispatch_pda_msg` (`net/xrr_rpc_pda.cpp`) → `xrr_map_mark_receive`. There is no Lua
+The readers are `xrr_dispatch_pda_up` / `_down` (`net/xrr_rpc_pda.cpp`) → `xrr_map_mark_receive`, one
+overload per direction; SNAPSHOT has a case only on the peer. There is no Lua
 handler.
 1. **Peer:** `CMapMarkManager::add`, `change` and `remove` call `xrr_map_mark_forward`. Once the
    peer's join is complete, that sends a request (`peer_send_request`, owner 0, new mark id 0)
@@ -315,7 +316,7 @@ followed object, or else their active task. Everyone else sees it on the map in 
    directly, and sends `MAP_MARK` `FOCUS` when the result (`my_focus()`) changes. A FOCUS is
    `u64 owner, u8 kind` (0 none, 1 task, 2 mark, 3 object) and the target id as text. A sender writes owner 0 for its own focus; the host's
    relays and join set carry the owner's netid.
-2. **Host:** `receive_focus` stamps the owner from the connection, stores it and relays it to everyone
+2. **Host:** `host_relay_focus` stamps the owner from the connection, stores it and relays it to everyone
    else. A peer stores every owner but itself.
 3. **Every machine:** `update_markers` draws one `eFocus` point spot of type `xrr_focus_location` per
    other player, in palette order, at the target's current position (`focus_target`: the mark's

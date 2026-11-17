@@ -102,17 +102,13 @@ bool is_sterrain_spot(pcstr spot_type)
     return spot_registered_as(spot_type, SpotFamily::Object);
 }
 
-void recv_delta_sterrain_add(u32 srv_id, pcstr spot_type, pcstr hint)
+void recv_delta_sterrain_add(XrrNetManager& net, u32 srv_id, pcstr spot_type, pcstr hint)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-    apply_add_local(*mgr, static_cast<u16>(srv_id), spot_type, hint);
+    apply_add_local(net, static_cast<u16>(srv_id), spot_type, hint);
 }
 
 void recv_delta_sterrain_remove(u32 srv_id, pcstr spot_type)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
     apply_remove_local(static_cast<u16>(srv_id), spot_type);
 }
 

@@ -272,7 +272,7 @@ void recv_stash_add(u32 host_id, pcstr spot, pcstr section, pcstr hint)
     apply_add(host_id, spot, section, hint);
 }
 
-static void host_peer_emptied_stash(XrrHost& host, u32 host_id, pcstr spot, u64 sender_netid)
+void host_peer_emptied_stash(XrrHost& host, u32 host_id, pcstr spot, u64 sender_netid)
 {
     const u16 uid = static_cast<u16>(host_id);
     const shared_str spot_ss(spot);
@@ -312,15 +312,8 @@ static void host_peer_emptied_stash(XrrHost& host, u32 host_id, pcstr spot, u64 
         host_id, spot, bp_section.c_str());
 }
 
-void recv_delta_stash_remove(u32 host_id, pcstr spot, pcstr item_section, u64 sender_netid)
+void recv_delta_stash_remove(u32 host_id, pcstr spot, pcstr item_section)
 {
-    if (XrrHost* host = xrr_host())
-    {
-        host_peer_emptied_stash(*host, host_id, spot, sender_netid);
-        return;
-    }
-    // Wider than xrr_peer(): still applies after the peer's link has dropped.
-    if (!XrrNetManager::get()) return;
     apply_remove(host_id, spot, item_section);
 }
 
