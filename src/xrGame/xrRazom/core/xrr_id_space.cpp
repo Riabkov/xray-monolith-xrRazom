@@ -518,7 +518,7 @@ void xrr::idspace::peer_prepare_world_ids(const char* tag)
 
     // Before the lease apply, so the lease is stamped with this world's generation.
     peer_note_world_built();
-    if (xrr_is_peer_session())
+    if (xrr_peer())
         Msg("[xrRazom][idspace] world ids prepared at %s: generation %u", tag, s_world_gen);
     // Before the first fresh mint, so every one draws the pool.
     peer_apply_stashed_lease();
@@ -532,10 +532,9 @@ void xrr::idspace::peer_reset_world_ids_latch()
 
 u16 xrr_lease_draw()
 {
-    if (!xrr_is_peer_session())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
         return 0xffff;
-
-    XrrNetManager* mgr = XrrNetManager::get();
 
     if (s_peer_pool.empty())
     {
@@ -553,15 +552,15 @@ u16 xrr_lease_draw()
 
     const bool refill_unanswered = s_peer_refill_in_flight
         && Device.dwFrame - s_peer_refill_asked_frame > REFILL_RETRY_FRAMES;
-    if ((!s_peer_refill_in_flight || refill_unanswered) && s_peer_pool.size() < REFILL_AT && mgr)
+    if ((!s_peer_refill_in_flight || refill_unanswered) && s_peer_pool.size() < REFILL_AT)
     {
         s_peer_refill_in_flight = true;
         s_peer_refill_asked_frame = Device.dwFrame;
         const u16 wanted = static_cast<u16>(xrr::idspace::LEASE_INITIAL - s_peer_pool.size());
         XrrWriter w;
-        w.w_u64(mgr->get_my_snetid());
+        w.w_u64(peer->net.get_my_snetid());
         w.w_u16(wanted);
-        mgr->send_to_host_reliable(XrrMsgType::ID_LEASE_REFILL, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::ID_LEASE_REFILL, w.buf);
         Msg("[xrRazom][idspace] lease pool low (%u) — refill of %u requested",
             (u32)s_peer_pool.size(), u32(wanted));
     }
