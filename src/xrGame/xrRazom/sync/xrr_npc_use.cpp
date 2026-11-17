@@ -17,8 +17,8 @@
 
 bool xrr_relay_mirror_npc_use(CGameObject* target)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !mgr->is_session_active()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
     if (!target) return false;
 
     const u16 tid = static_cast<u16>(target->ID());
@@ -33,9 +33,9 @@ bool xrr_relay_mirror_npc_use(CGameObject* target)
     if (!target->cast_base_monster()) return false;
 
     XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(peer->net.get_my_snetid());
     w.w_u16(tid);
-    mgr->send_to_host_reliable(XrrMsgType::PEER_NPC_USE, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_NPC_USE, w.buf);
 
     Msg("[xrRazom][npc_use] relay use of monster %u to host", tid);
     return true;                                       // caller skips the local use()
@@ -50,13 +50,13 @@ void xrr_handle_peer_npc_use(XrrReader& rd, HSteamNetConnection sender_conn)
     const u16 target_id = rd.r_u16();
     if (!rd.good()) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel) return;
-    if (!mgr->get_player_manager()->sent_by(sender_conn, sender, "PEER_NPC_USE")) return;
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel) return;
+    if (!host->net.get_player_manager()->sent_by(sender_conn, sender, "PEER_NPC_USE")) return;
 
     if (target_id == 0) return;                        // id 0 is the host's own actor
 
-    const u16 proxy_hid = mgr->dummies().avatar_id(sender);
+    const u16 proxy_hid = host->net.dummies().avatar_id(sender);
     if (proxy_hid == u16(-1)) return;
     CEntityAlive* proxy = smart_cast<CEntityAlive*>(Level().Objects.net_Find(proxy_hid));
     if (!proxy || !proxy->g_Alive() || xrr_wounded_is_netid(sender)) return;
