@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "xrr_news_i18n.h"
 #include "../net/xrr_net_manager.h"
+#include "../core/xrr_roles.h"
 #include "../core/xrr_buf.h"
 #include "string_table.h"
 #include "InventoryOwner.h"
@@ -309,9 +310,7 @@ void xrr_note_translation(const shared_str& str_id, const shared_str& value)
 {
     // Records while hosting regardless of peer count: news composed before the
     // first peer joins still needs journaling for the join-bulk capture.
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->is_session_active())
-        return;
+    if (!xrr_host()) return;
     if (value.size() < MIN_PLAIN_LEN) return;
     if (value == str_id)  return;  // untranslated / self-mapping entry
 
