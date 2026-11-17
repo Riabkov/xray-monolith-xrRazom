@@ -345,16 +345,21 @@ the only one whose declaration comment says so). The rest stay without one ([Kno
 and sequence, builds the reader past the type byte, calls `dispatch_typed`, and logs the message as
 malformed if the handler read past its end. `dispatch_typed` skips HELLO, then runs in four stages †:
 
-1. **The role, asked once.** Hosting, `dispatch_typed` resolves the sender's netid from the connection and
-   builds an `XrrUp` (`net/xrr_dispatch_ctx.h`: the host context, that netid, the connection, the reader,
-   the raw packet, the Lua state) for `dispatch_up`; otherwise it builds an `XrrDown` for `dispatch_down`.
-   Every handler takes one of the two and tests no role.
+1. **The role, asked once.** Hosting (`xrr_host()`), `dispatch_typed` resolves the sender's netid from the
+   connection and builds an `XrrUp` (`net/xrr_dispatch_ctx.h`: the host context, that netid, the
+   connection, the reader, the raw packet, the Lua state) for `dispatch_up`. A connection with no player
+   record, which is a peer that left with messages still queued, is dropped there
+   (`note_unknown_sender`), so `XrrUp::sender` is never 0. As a peer with a live link (`xrr_peer()`), it
+   builds an `XrrDown` holding the `XrrPeer` for `dispatch_down`. With neither, which is a peer whose
+   link dropped and has not been torn down yet, the message is dropped (`note_no_session`). Both drops
+   log once per type. Every handler takes one of the two contexts and tests neither the role, the
+   session nor the sender.
 2. **That role's gates**, before the chain.
    - Host, `CLIENT_READY` only (`host_holds_client_ready`): the report-discard test
      (`host_client_ready_passes_discard`) drops one from a peer whose reports are being discarded after a
      save load unless it names the loaded level or `fake_start`; the host then defers it while settling or
      before the m_data prime.
-   - Not hosting: the actor-state hold (`peer_holds_actor_state`, `is_actor_state_msg`), and with a boot in
+   - Peer: the actor-state hold (`peer_holds_actor_state`, `is_actor_state_msg`), and with a boot in
      flight `LOAD_LEVEL` is held (`peer_defers_boot_msg`); `WORLD_CREATE` and `WORLD_ROWS` are held only
      behind an already-held `LOAD_LEVEL`, and otherwise run inline because the boot waits for them.
 3. **The `ITEM_INTENT` op switch**, first in each chain. `dispatch_item_intent_up` routes every op:
