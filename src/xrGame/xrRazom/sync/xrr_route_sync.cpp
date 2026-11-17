@@ -98,7 +98,7 @@ void send_opened(XrrNetManager* mgr, pcstr map1, pcstr map2, bool no_msg, HSteam
 
 void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
 {
-    auto* mgr = XrrNetManager::get();
+    XrrHost* host = xrr_host();
     const u16 count = rd.r_u16();
     if (count == 0) return;
 
@@ -121,19 +121,19 @@ void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
             Msg("![xrRazom] OnRouteOpened: Lua call failed (handler missing?)");
     }
 
-    if (mgr && mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
+    if (host && sender != k_HSteamNetConnection_Invalid)
     {
         for (const auto& pr : pairs)
         {
             char a[64], b[64];
             xrr_copy_strview(a, pr.a);
             xrr_copy_strview(b, pr.b);
-            send_opened(mgr, a, b, pr.no_msg, sender);
+            send_opened(&host->net, a, b, pr.no_msg, sender);
         }
     }
 
     Msg("[xrRazom] RouteOpened: applied %u route(s) (host=%d sender=%u)",
-        count, mgr && mgr->is_host() ? 1 : 0, static_cast<unsigned>(sender));
+        count, host ? 1 : 0, static_cast<unsigned>(sender));
 }
 
 }  // namespace XrrRouteSync
