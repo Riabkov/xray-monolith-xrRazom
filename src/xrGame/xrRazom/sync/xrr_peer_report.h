@@ -19,8 +19,6 @@ void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank
 
 // ~0.5 s poll, no-op on host.
 void xrr_peer_progress_poll(XrrNetManager* mgr);
-// The poll without its cadence: the last report before the link closes.
-void xrr_peer_progress_flush(XrrNetManager* mgr);
 
 void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L);
 

@@ -5,6 +5,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
+#include "../core/xrr_roles.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_data.h"
 #include "Level.h"
@@ -61,13 +62,13 @@ struct PeerReportState
 };
 static PeerReportState s_pr;
 
-static void send_peer_progress_report(XrrNetManager* mgr, s32 rank, s32 rep, u32 money)
+static void send_peer_progress_report(XrrPeer& peer, s32 rank, s32 rep, u32 money)
 {
     XrrWriter w;
     w.w_s32(rank);
     w.w_s32(rep);
     w.w_u32(money);
-    mgr->send_to_host_reliable(XrrMsgType::PEER_PROGRESS, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PEER_PROGRESS, w.buf);
 }
 
 void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank, s32 rep,
@@ -80,11 +81,11 @@ void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank
     mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_PROGRESS, w.buf);
 }
 
-static void send_peer_stats_report(XrrNetManager* mgr, pcstr blob)
+static void send_peer_stats_report(XrrPeer& peer, pcstr blob)
 {
     XrrWriter w;
     w.w_str(blob);
-    mgr->send_to_host_reliable(XrrMsgType::PEER_STATS, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PEER_STATS, w.buf);
 }
 
 void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
@@ -94,11 +95,11 @@ void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
     mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_STATS, w.buf);
 }
 
-static void send_peer_condition_report(XrrNetManager* mgr, pcstr blob)
+static void send_peer_condition_report(XrrPeer& peer, pcstr blob)
 {
     XrrWriter w;
     w.w_str(blob);
-    mgr->send_to_host_reliable(XrrMsgType::PEER_CONDITION, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PEER_CONDITION, w.buf);
 }
 
 void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
@@ -109,15 +110,14 @@ void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr b
 }
 
 // Peer-authored: a dozen local game_statistics sources the host never sees.
-static bool progress_reportable(XrrNetManager* mgr)
+static bool progress_reportable(XrrPeer& peer)
 {
-    if (mgr->is_host() || !mgr->is_session_active()) return false;
     if (!s_pr.progress.armed()) return false;
     // The gear restore sets the money; before it the actor holds a fresh default.
-    return !mgr->pending_restore().has_pending();
+    return !peer.net.pending_restore().has_pending();
 }
 
-static void send_progress_if_changed(XrrNetManager* mgr)
+static void send_progress_if_changed(XrrPeer& peer)
 {
     CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
     if (!iown) return;
@@ -133,20 +133,22 @@ static void send_progress_if_changed(XrrNetManager* mgr)
     s_pr.last_sent_rank  = rank;
     s_pr.last_sent_rep   = rep;
     s_pr.last_sent_money = money;
-    send_peer_progress_report(mgr, rank, rep, money);
+    send_peer_progress_report(peer, rank, rep, money);
 }
 
-void xrr_peer_progress_poll(XrrNetManager* mgr)
+void xrr_peer_progress_poll(XrrNetManager*)
 {
-    if (!progress_reportable(mgr)) return;
+    XrrPeer* peer = xrr_peer();
+    if (!peer || !progress_reportable(*peer)) return;
     if (++s_pr.progress_ctr < 30) return;   // ~0.5 s at 60 fps
     s_pr.progress_ctr = 0;
-    send_progress_if_changed(mgr);
+    send_progress_if_changed(*peer);
 }
 
-void xrr_peer_progress_flush(XrrNetManager* mgr)
+// The poll without its cadence: the last report before the link closes.
+static void peer_progress_flush(XrrPeer& peer)
 {
-    if (progress_reportable(mgr)) send_progress_if_changed(mgr);
+    if (progress_reportable(peer)) send_progress_if_changed(peer);
 }
 
 static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep, u32 money)
@@ -157,14 +159,19 @@ static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep, u32 money)
     s_pr.progress.seed();
 }
 
-void xrr_peer_stats_set(XrrNetManager* mgr, pcstr blob)
+static void peer_stats_set(XrrPeer& peer, pcstr blob)
 {
-    if (mgr->is_host() || !mgr->is_session_active()) return;
     if (!s_pr.stats.armed()) return;
     if (!blob || !blob[0] || s_pr.last_sent_stats_blob == blob) return;
 
     s_pr.last_sent_stats_blob = blob;
-    send_peer_stats_report(mgr, blob);
+    send_peer_stats_report(peer, blob);
+}
+
+void xrr_peer_stats_set(XrrNetManager*, pcstr blob)
+{
+    if (XrrPeer* peer = xrr_peer())
+        peer_stats_set(*peer, blob);
 }
 
 static void xrr_seed_peer_stats_baseline(pcstr blob)
@@ -173,14 +180,19 @@ static void xrr_seed_peer_stats_baseline(pcstr blob)
     s_pr.stats.seed();
 }
 
-void xrr_peer_condition_set(XrrNetManager* mgr, pcstr blob)
+static void peer_condition_set(XrrPeer& peer, pcstr blob)
 {
-    if (mgr->is_host() || !mgr->is_session_active()) return;
     if (!s_pr.condition.armed()) return;
     if (!blob || !blob[0] || s_pr.last_sent_condition_blob == blob) return;
 
     s_pr.last_sent_condition_blob = blob;
-    send_peer_condition_report(mgr, blob);
+    send_peer_condition_report(peer, blob);
+}
+
+void xrr_peer_condition_set(XrrNetManager*, pcstr blob)
+{
+    if (XrrPeer* peer = xrr_peer())
+        peer_condition_set(*peer, blob);
 }
 
 static void xrr_seed_peer_condition_baseline(pcstr blob)
@@ -189,21 +201,27 @@ static void xrr_seed_peer_condition_baseline(pcstr blob)
     s_pr.condition.seed();
 }
 
-static void push_collected_blob(XrrNetManager* mgr, lua_State* L, pcstr collector,
-                                void (*set)(XrrNetManager*, pcstr))
+static bool collect_blob(lua_State* L, pcstr collector, xr_string& blob)
 {
     lua_getglobal(L, collector);
-    if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return; }
-    if (!xrr_lua_pcall(L, 0, 1, collector)) return;
-    if (lua_isstring(L, -1)) set(mgr, lua_tostring(L, -1));
+    if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return false; }
+    if (!xrr_lua_pcall(L, 0, 1, collector)) return false;
+    const bool got = lua_isstring(L, -1) != 0;
+    if (got) blob = lua_tostring(L, -1);
     lua_pop(L, 1);
+    return got;
 }
 
-void xrr_peer_reports_final_flush(XrrNetManager* mgr, lua_State* L)
+// The collectors run without a peer link too; only their push needs one.
+void xrr_peer_reports_final_flush(XrrNetManager*, lua_State* L)
 {
-    push_collected_blob(mgr, L, "xrr_collect_condition_blob", &xrr_peer_condition_set);
-    push_collected_blob(mgr, L, "xrr_collect_stats_blob", &xrr_peer_stats_set);
-    xrr_peer_progress_flush(mgr);
+    XrrPeer* peer = xrr_peer();
+    xr_string blob;
+    if (collect_blob(L, "xrr_collect_condition_blob", blob) && peer)
+        peer_condition_set(*peer, blob.c_str());
+    if (collect_blob(L, "xrr_collect_stats_blob", blob) && peer)
+        peer_stats_set(*peer, blob.c_str());
+    if (peer) peer_progress_flush(*peer);
 }
 
 static std::map<xr_string, xr_string> s_local_peer_vars;
@@ -239,7 +257,7 @@ void xrr_peer_report_session_reset()
 
 // Engine cascades (per-hit ATTACK rep, per-kill rep, fight-help rep) credit the
 // PROXY, which the peer can't run locally.
-static void forward_progress_delta(XrrNetManager* mgr, u64 netid,
+static void forward_progress_delta(XrrHost& host, u64 netid,
                                    PeerPlayerData* pd, CInventoryOwner* iown)
 {
     const s32 cur_rank = iown->Rank();
@@ -268,13 +286,13 @@ static void forward_progress_delta(XrrNetManager* mgr, u64 netid,
     XrrWriter w;
     w.w_s32(dr);
     w.w_s32(dp);
-    mgr->send_rpc_to(netid, XrrMsgType::PEER_PROGRESS_DELTA, w.buf);
+    host.net.send_rpc_to(netid, XrrMsgType::PEER_PROGRESS_DELTA, w.buf);
 }
 
 void xrr_peer_progress_delta_tick()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
     if (!g_pGameLevel) return;
 
     static u32 s_next_tg = 0;
@@ -282,17 +300,17 @@ void xrr_peer_progress_delta_tick()
     if (tg < s_next_tg) return;
     s_next_tg = tg + 500;   // matches the peer's own PEER_PROGRESS report cadence
 
-    for (u32 hid : mgr->dummies().ids())
+    for (u32 hid : host->net.dummies().ids())
     {
         if (hid == 0 || hid == 0xFFFFFFFFu) continue;
         PeerPlayerData* pd = xrr_peer_data_for_proxy(hid);
         if (!pd) continue;
-        const u64 netid = mgr->dummies().peer_netid(static_cast<u16>(hid));
+        const u64 netid = host->net.dummies().peer_netid(static_cast<u16>(hid));
         if (netid == 0) continue;
         CInventoryOwner* iown =
             smart_cast<CInventoryOwner*>(Level().Objects.net_Find(static_cast<u16>(hid)));
         if (!iown) continue;
-        forward_progress_delta(mgr, netid, pd, iown);
+        forward_progress_delta(*host, netid, pd, iown);
     }
 }
 
@@ -330,6 +348,53 @@ void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L)
         rank_delta, rep_delta, iown->Rank(), iown->Reputation());
 }
 
+static void host_store_peer_progress(XrrHost& host, HSteamNetConnection sender,
+                                     s32 rank, s32 rep, u32 money)
+{
+    // The PeerDb write must precede the forward below, which banks credit
+    // the peer hasn't seen yet on top of it.
+    u64 netid = 0;
+    PeerPlayerData* pd = xrr_peer_data_for_conn(&host.net, sender, &netid);
+    if (pd)
+    {
+        pd->rank       = rank;
+        pd->reputation = rep;
+        pd->money      = money;
+    }
+    if (netid == 0) return;
+
+    const u16 proxy_id = host.net.dummies().avatar_id(netid);
+    if (proxy_id == u16(-1)) return;
+
+    CObject* obj = Level().Objects.net_Find(proxy_id);
+    if (CInventoryOwner* iown = smart_cast<CInventoryOwner*>(obj))
+    {
+        // Cascade credit that landed since the last delta tick would be
+        // erased by the absolute write below — forward it first.
+        if (pd)
+            forward_progress_delta(host, netid, pd, iown);
+        iown->SetRank(rank);
+        iown->SetReputation(rep);
+        if (pd)
+        {
+            // The absolute write is the new baseline.
+            pd->fwd_rank_base  = rank;
+            pd->fwd_rep_base   = rep;
+            pd->fwd_base_valid = true;
+        }
+    }
+    // SetRank writes the CSE only for an online object; net_Spawn reads it back.
+    else if (const CALifeSimulator* alife = ai().get_alife())
+    {
+        CSE_Abstract* se = alife->objects().object(proxy_id, true);
+        if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
+        {
+            trader->m_rank       = rank;
+            trader->m_reputation = rep;
+        }
+    }
+}
+
 void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
 {
     const s32 rank  = rd.r_s32();
@@ -340,51 +405,9 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    if (mgr->is_host())
+    if (XrrHost* host = xrr_host())
     {
-        // The PeerDb write must precede the forward below, which banks credit
-        // the peer hasn't seen yet on top of it.
-        u64 netid = 0;
-        PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender, &netid);
-        if (pd)
-        {
-            pd->rank       = rank;
-            pd->reputation = rep;
-            pd->money      = money;
-        }
-        if (netid == 0) return;
-
-        const u16 proxy_id = mgr->dummies().avatar_id(netid);
-        if (proxy_id != u16(-1))
-        {
-            CObject* obj = Level().Objects.net_Find(proxy_id);
-            if (CInventoryOwner* iown = smart_cast<CInventoryOwner*>(obj))
-            {
-                // Cascade credit that landed since the last delta tick would be
-                // erased by the absolute write below — forward it first.
-                if (pd)
-                    forward_progress_delta(mgr, netid, pd, iown);
-                iown->SetRank(rank);
-                iown->SetReputation(rep);
-                if (pd)
-                {
-                    // The absolute write is the new baseline.
-                    pd->fwd_rank_base  = rank;
-                    pd->fwd_rep_base   = rep;
-                    pd->fwd_base_valid = true;
-                }
-            }
-            // SetRank writes the CSE only for an online object; net_Spawn reads it back.
-            else if (const CALifeSimulator* alife = ai().get_alife())
-            {
-                CSE_Abstract* se = alife->objects().object(proxy_id, true);
-                if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
-                {
-                    trader->m_rank       = rank;
-                    trader->m_reputation = rep;
-                }
-            }
-        }
+        host_store_peer_progress(*host, sender, rank, rep, money);
         return;
     }
 
@@ -411,13 +434,12 @@ void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State*
 {
     XrrStrView blob = rd.r_str();
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    if (!XrrNetManager::get()) return;
 
-    if (mgr->is_host())
+    if (XrrHost* host = xrr_host())
     {
         // Opaque blob: the format is the Lua collector's private contract.
-        if (PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender))
+        if (PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender))
             pd->stats_blob.assign(blob.ptr, blob.len);
         return;
     }
@@ -436,13 +458,12 @@ void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_St
 {
     XrrStrView blob = rd.r_str();
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    if (!XrrNetManager::get()) return;
 
-    if (mgr->is_host())
+    if (XrrHost* host = xrr_host())
     {
         // Opaque blob: the format is the Lua collector's private contract.
-        if (PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender))
+        if (PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender))
             pd->condition_blob.assign(blob.ptr, blob.len);
         return;
     }
@@ -485,15 +506,14 @@ void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
         return;
     }
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    if (!XrrNetManager::get()) return;
 
     const xr_string k(key.ptr, key.len);
     const xr_string v(val.ptr, val.len);
 
-    if (mgr->is_host())
+    if (XrrHost* host = xrr_host())
     {
-        PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender);
+        PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender);
         if (!pd) return;
         if (v.empty())
             pd->vars.erase(k);
