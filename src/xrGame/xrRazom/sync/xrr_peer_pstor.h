@@ -6,6 +6,8 @@ struct lua_State;
 struct XrrWriter;
 class  XrrNetManager;
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 
 // Key → opaque PSTOR-codec bytes, as both PEER_PSTOR buckets store them.
 using XrrPstorByteMap = std::map<xr_string, xr_vector<u8>>;
@@ -37,7 +39,9 @@ void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason);
 // Peer: flush + disarm at level-transition start, m_data channel included.
 void xrr_peer_pstor_on_level_change(XrrNetManager& net, lua_State* L);
 
-void xrr_peer_pstor_handle(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+// Host: DELTA and MDATA. Peer: RESTORE and SNAPSHOT_END.
+void xrr_peer_pstor_handle(XrrUp& c);
+void xrr_peer_pstor_handle(XrrDown& c);
 
 // Host: always ends with a count==0 terminator, so the peer arms even on an empty bucket.
 void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid);

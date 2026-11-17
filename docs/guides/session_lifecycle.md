@@ -540,7 +540,7 @@ every host load:
 4. It clears every peer's ready and world flags: each gets a fresh cut once the save is loaded.
    Each detached peer's reports are discarded until its `CLIENT_READY` for the loaded world: the peer's
    flush at the `LOAD_LEVEL`, and any periodic report in flight, describe the discarded timeline and
-   would land on the reloaded record. `xrr_peer_data_for_conn` returns null meanwhile, which covers
+   would land on the reloaded record. `xrr_peer_data_for` (`player/xrr_player_manager.cpp`) returns null meanwhile, which covers
    pstor, m_data, progress, stats, condition, PeerVar, faction and disguise; the host's join pump keeps
    that peer's messages in wire order behind the `CLIENT_READY` (`keeps_wire_order`;
    `tools/xrr_test/tests/save_load_cut.lua`).

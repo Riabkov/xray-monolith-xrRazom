@@ -508,16 +508,14 @@ void XrrRpcDispatcher::broadcast_unreliable(const xr_vector<HSteamNetConnection>
 
 // Peer-delegated save/load
 
-static bool check_peer_save_load_allowed(XrrNetManager* mgr, const char* tag)
+static bool check_peer_save_load_allowed(XrrHost& host, const char* tag)
 {
-    if (!mgr || !mgr->is_host()) return false;
-
     if (!xrr_setting(XRR_SET_ALLOW_PEER_SAVE_LOAD)) {
         Msg("[xrRazom] %s denied by the host's settings", tag);
         return false;
     }
 
-    if (!mgr->check_peer_save_load_cooldown()) {
+    if (!host.net.check_peer_save_load_cooldown()) {
         Msg("[xrRazom] %s throttled (cooldown)", tag);
         return false;
     }
@@ -525,17 +523,17 @@ static bool check_peer_save_load_allowed(XrrNetManager* mgr, const char* tag)
     return true;
 }
 
-static void handle_peer_quicksave_request(lua_State* L, HSteamNetConnection sender)
+static void handle_peer_quicksave_request(XrrUp& c)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!check_peer_save_load_allowed(mgr, "PEER_QUICKSAVE_REQUEST")) return;
-    const u64 requester = mgr->get_player_manager()->netid_by_conn(sender);
+    if (!check_peer_save_load_allowed(c.host, "PEER_QUICKSAVE_REQUEST")) return;
+    const u64 requester = c.sender;
     if (requester == 0)
     {
         Msg("[xrRazom] PEER_QUICKSAVE_REQUEST dropped: unregistered sender");
         return;
     }
 
+    lua_State* L = c.L;
     lua_getglobal(L, "OnPeerQuicksaveRequest");
     if (!lua_isfunction(L, -1))
     {
@@ -548,14 +546,13 @@ static void handle_peer_quicksave_request(lua_State* L, HSteamNetConnection send
     if (!xrr_lua_pcall(L, 1, 1, "OnPeerQuicksaveRequest")) return;
     const bool saved = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
-    if (saved) mgr->stamp_peer_save_load_cooldown();
+    if (saved) c.host.net.stamp_peer_save_load_cooldown();
 }
 
-static void handle_peer_load_last_save_request()
+static void handle_peer_load_last_save_request(XrrUp& c)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!check_peer_save_load_allowed(mgr, "PEER_LOAD_LAST_SAVE_REQUEST")) return;
-    mgr->stamp_peer_save_load_cooldown();
+    if (!check_peer_save_load_allowed(c.host, "PEER_LOAD_LAST_SAVE_REQUEST")) return;
+    c.host.net.stamp_peer_save_load_cooldown();
     Msg("[xrRazom] PEER_LOAD_LAST_SAVE_REQUEST accepted — executing load_last_save");
     // A menu opened mid-load (a dead host pressing Space) has its scripted page freed by
     // the Lua-VM reset under a live input-stack pointer. Close any open one now, while valid.
@@ -564,57 +561,34 @@ static void handle_peer_load_last_save_request()
     Console->Execute("load_last_save");
 }
 
-static void handle_peer_sleep_request(lua_State* L, XrrReader& rd)
+static void handle_peer_sleep_request(XrrUp& c)
 {
-    const u8 hours = rd.r_u8();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host())
-    {
-        Msg("![xrRazom] SLEEP_REQUEST: ignored on non-host");
-        return;
-    }
-    lua_pushinteger(L, hours);
-    if (!xrr_lua_call_safe(L, "OnPeerSleepRequest", 1))
+    const u8 hours = c.rd.r_u8();
+    lua_pushinteger(c.L, hours);
+    if (!xrr_lua_call_safe(c.L, "OnPeerSleepRequest", 1))
         Msg("![xrRazom] SLEEP_REQUEST: Lua call failed (function missing or error)");
 }
 
-static void handle_sleep_begin(lua_State* L, XrrReader& rd)
+static void handle_sleep_begin(XrrDown& c)
 {
-    const u8 hours = rd.r_u8();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host())
-    {
-        Msg("![xrRazom] SLEEP_BEGIN: ignored on host");
-        return;
-    }
-    lua_pushinteger(L, hours);
-    if (!xrr_lua_call_safe(L, "OnSleepBegin", 1))
+    const u8 hours = c.rd.r_u8();
+    lua_pushinteger(c.L, hours);
+    if (!xrr_lua_call_safe(c.L, "OnSleepBegin", 1))
         Msg("![xrRazom] SLEEP_BEGIN: Lua call failed (function missing or error)");
 }
 
 // Teleport
 
-static void handle_peer_teleport_request(XrrReader& rd, HSteamNetConnection sender)
-{
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host())
-    {
-        Msg("![xrRazom][tp] PEER_TELEPORT_REQUEST: ignored on non-host");
-        return;
-    }
-    xrr_teleport_handle_request(rd, sender);
-}
-
-static void handle_teleport_all(XrrReader& rd)
+static void handle_teleport_all(XrrDown& c)
 {
     XrrTeleportWire tp;
-    if (tp.read(rd))
+    if (tp.read(c.rd))
         xrr_teleport_apply_filtered(tp);
 }
 
-static void handle_host_game_saved(XrrReader& rd)
+static void handle_host_game_saved(XrrDown& c)
 {
-    XrrStrView name = rd.r_str();
+    XrrStrView name = c.rd.r_str();
     xr_string s_name(name.ptr, name.len);
 
     if (CurrentGameUI())
@@ -942,10 +916,6 @@ static void dispatch_residual(lua_State* L, XrrMsgType type, XrrReader& rd, HSte
     case XrrMsgType::MONSTER_ABILITY_EFFECT:  xrr_apply_monster_ability_effect(rd); break;
     case XrrMsgType::PEER_DESTROYABLE_HIT:   xrr_handle_peer_destroyable_hit(rd); break;
     case XrrMsgType::DESTROYABLE_DESTROY:    xrr_handle_destroyable_destroy(rd); break;
-    case XrrMsgType::ID_LEASE_GRANT:         xrr_handle_id_lease_grant(rd); break;
-    case XrrMsgType::ID_LEASE_REFILL:        xrr_handle_id_lease_refill(rd, sender); break;
-    case XrrMsgType::STATIC_RELEASED:        xrr_handle_static_released(rd); break;
-    case XrrMsgType::WORLD_FIXTURE:          xrr::worldseed::peer_handle_fixture(rd); break;
     case XrrMsgType::EXPLOSIVE_EXPLODE:      xrr_handle_explosive_explode(rd); break;
     case XrrMsgType::PHYS_STATE_BULK:        xrr_handle_phys_state_bulk(rd); break;
     case XrrMsgType::PHYS_IMPULSE:           xrr_handle_phys_impulse(rd, sender); break;
@@ -954,37 +924,8 @@ static void dispatch_residual(lua_State* L, XrrMsgType type, XrrReader& rd, HSte
     case XrrMsgType::PEER_NPC_USE:           xrr_handle_peer_npc_use(rd, sender); break;
     case XrrMsgType::TELE_GRAB:              xrr_handle_tele_grab(rd); break;
     case XrrMsgType::TELE_RELEASE:           xrr_handle_tele_release(rd); break;
-    case XrrMsgType::PEER_QUICKSAVE_REQUEST:      handle_peer_quicksave_request(L, sender); break;
-    case XrrMsgType::PEER_LOAD_LAST_SAVE_REQUEST: handle_peer_load_last_save_request(); break;
-    case XrrMsgType::HOST_GAME_SAVED:             handle_host_game_saved(rd); break;
-    case XrrMsgType::RELATION_SYNC:               xrr_handle_relation_sync(rd); break;
-    case XrrMsgType::PEER_GOODWILL:               xrr_handle_peer_goodwill(rd, sender); break;
-    case XrrMsgType::COMMUNITY_RELATIONS:         xrr_handle_community_relations(rd); break;
-    case XrrMsgType::NPC_COMMUNITY_CHANGE:        xrr_handle_npc_community_change(rd); break;
-    case XrrMsgType::PEER_PROGRESS:               xrr_handle_peer_progress(rd, sender, L); break;
-    case XrrMsgType::PEER_STATS:                  xrr_handle_peer_stats(rd, sender, L); break;
-    case XrrMsgType::PEER_CONDITION:              xrr_handle_peer_condition(rd, sender, L); break;
-    case XrrMsgType::PEER_VAR:                    xrr_handle_peer_var(rd, sender); break;
-    case XrrMsgType::PEER_PSTOR:                  xrr_peer_pstor_handle(rd, sender, L); break;
-    case XrrMsgType::PEER_DISGUISE:               xrr_handle_peer_disguise(rd, sender); break;
-    case XrrMsgType::PEER_FACTION_CHANGE:         xrr_handle_peer_faction_change(rd, sender); break;
-    case XrrMsgType::PLAYER_NAME_CHANGE:          xrr_handle_player_name_change(L, rd, sender); break;
-    case XrrMsgType::PLAYER_ROSTER:               xrr_player_roster_receive(rd); break;
-    case XrrMsgType::HOST_FACTION_SET:            xrr_handle_host_faction_set(rd, L); break;
-    case XrrMsgType::PEER_DISGUISE_INPUT:         xrr_handle_peer_disguise_input(rd, sender); break;
-    case XrrMsgType::DISGUISE_EXPOSE:             xrr_handle_disguise_expose(rd, L); break;
-    case XrrMsgType::DISGUISE_SUSPICION:          xrr_handle_disguise_suspicion(rd); break;
-    case XrrMsgType::DISGUISE_MIRROR:             xrr_handle_disguise_mirror(rd); break;
-    case XrrMsgType::DISGUISE_RESTORE:            xrr_handle_disguise_restore(rd, L); break;
-    case XrrMsgType::SLEEP_REQUEST:               handle_peer_sleep_request(L, rd); break;
-    case XrrMsgType::SLEEP_BEGIN:                 handle_sleep_begin(L, rd); break;
-    case XrrMsgType::PEER_TELEPORT_REQUEST:       handle_peer_teleport_request(rd, sender); break;
-    case XrrMsgType::TELEPORT_ALL:                handle_teleport_all(rd); break;
     case XrrMsgType::ALIFE_TELEPORT:              xrr_handle_alife_teleport(rd); break;
     case XrrMsgType::MUTANT_LOOT:                 xrr_handle_mutant_loot(L, rd, sender); break;
-    case XrrMsgType::ACHIEVEMENT_EARNED:          XrrAchievementSync::handle_earned(rd, L, sender); break;
-    case XrrMsgType::ROUTE_OPENED:                XrrRouteSync::handle_opened(rd, L, sender); break;
-    case XrrMsgType::ENCYCLOPEDIA_UNLOCKED:       XrrEncyclopediaSync::handle_unlocked(rd, L, sender); break;
     case XrrMsgType::MONSTER_CONTROL_EDGE:        xrr_handle_monster_control_edge(rd); break;
     case XrrMsgType::STALKER_PLANNER_EDGE:        xrr_handle_stalker_planner_edge(rd); break;
     case XrrMsgType::HELI_STATE:                  xrr_handle_heli_state(rd); break;
@@ -996,8 +937,6 @@ static void dispatch_residual(lua_State* L, XrrMsgType type, XrrReader& rd, HSte
     case XrrMsgType::VEHICLE_DAMAGE:              xrr_handle_vehicle_damage(rd); break;
     case XrrMsgType::WOUNDED_STATE:               xrr_wounded_handle_msg(rd, sender, raw); break;
     case XrrMsgType::NPC_EDGE_BATCH:              xrr_handle_npc_edge_batch(L, rd); break;
-    case XrrMsgType::PEER_PROGRESS_DELTA:         xrr_handle_peer_progress_delta(rd, L); break;
-    case XrrMsgType::WORLD_MDATA:                 xrr_world_mdata_handle(rd, L); break;
     default:
         Msg("[xrRazom][RPC] Unhandled message type %s (0x%02X)",
             xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
@@ -1007,12 +946,62 @@ static void dispatch_residual(lua_State* L, XrrMsgType type, XrrReader& rd, HSte
 
 static void dispatch_residual_up(XrrMsgType type, XrrUp& c)
 {
-    dispatch_residual(c.L, type, c.rd, c.conn, c.raw);
+    switch (type)
+    {
+    case XrrMsgType::PEER_QUICKSAVE_REQUEST:      handle_peer_quicksave_request(c); return;
+    case XrrMsgType::PEER_LOAD_LAST_SAVE_REQUEST: handle_peer_load_last_save_request(c); return;
+    case XrrMsgType::SLEEP_REQUEST:               handle_peer_sleep_request(c); return;
+    case XrrMsgType::PEER_TELEPORT_REQUEST:       xrr_teleport_handle_request(c); return;
+    case XrrMsgType::PEER_GOODWILL:               xrr_handle_peer_goodwill(c); return;
+    case XrrMsgType::PEER_PROGRESS:               xrr_handle_peer_progress(c); return;
+    case XrrMsgType::PEER_STATS:                  xrr_handle_peer_stats(c); return;
+    case XrrMsgType::PEER_CONDITION:              xrr_handle_peer_condition(c); return;
+    case XrrMsgType::PEER_VAR:                    xrr_handle_peer_var(c); return;
+    case XrrMsgType::PEER_PSTOR:                  xrr_peer_pstor_handle(c); return;
+    case XrrMsgType::PEER_DISGUISE:               xrr_handle_peer_disguise(c); return;
+    case XrrMsgType::PEER_FACTION_CHANGE:         xrr_handle_peer_faction_change(c); return;
+    case XrrMsgType::PEER_DISGUISE_INPUT:         xrr_handle_peer_disguise_input(c); return;
+    case XrrMsgType::PLAYER_NAME_CHANGE:          xrr_handle_player_name_change(c); return;
+    case XrrMsgType::ACHIEVEMENT_EARNED:          XrrAchievementSync::handle_earned(c); return;
+    case XrrMsgType::ROUTE_OPENED:                XrrRouteSync::handle_opened(c); return;
+    case XrrMsgType::ENCYCLOPEDIA_UNLOCKED:       XrrEncyclopediaSync::handle_unlocked(c); return;
+    case XrrMsgType::ID_LEASE_REFILL:             xrr_handle_id_lease_refill(c); return;
+    default: dispatch_residual(c.L, type, c.rd, c.conn, c.raw); return;
+    }
 }
 
 static void dispatch_residual_down(XrrMsgType type, XrrDown& c)
 {
-    dispatch_residual(c.L, type, c.rd, c.conn, c.raw);
+    switch (type)
+    {
+    case XrrMsgType::HOST_GAME_SAVED:      handle_host_game_saved(c); return;
+    case XrrMsgType::SLEEP_BEGIN:          handle_sleep_begin(c); return;
+    case XrrMsgType::TELEPORT_ALL:         handle_teleport_all(c); return;
+    case XrrMsgType::RELATION_SYNC:        xrr_handle_relation_sync(c); return;
+    case XrrMsgType::COMMUNITY_RELATIONS:  xrr_handle_community_relations(c.rd); return;
+    case XrrMsgType::NPC_COMMUNITY_CHANGE: xrr_handle_npc_community_change(c.rd); return;
+    case XrrMsgType::PEER_PROGRESS:        xrr_handle_peer_progress(c); return;
+    case XrrMsgType::PEER_STATS:           xrr_handle_peer_stats(c); return;
+    case XrrMsgType::PEER_CONDITION:       xrr_handle_peer_condition(c); return;
+    case XrrMsgType::PEER_VAR:             xrr_handle_peer_var(c); return;
+    case XrrMsgType::PEER_PSTOR:           xrr_peer_pstor_handle(c); return;
+    case XrrMsgType::PEER_PROGRESS_DELTA:  xrr_handle_peer_progress_delta(c.rd, c.L); return;
+    case XrrMsgType::HOST_FACTION_SET:     xrr_handle_host_faction_set(c.rd, c.L); return;
+    case XrrMsgType::DISGUISE_EXPOSE:      xrr_handle_disguise_expose(c.rd, c.L); return;
+    case XrrMsgType::DISGUISE_SUSPICION:   xrr_handle_disguise_suspicion(c.rd); return;
+    case XrrMsgType::DISGUISE_MIRROR:      xrr_handle_disguise_mirror(c); return;
+    case XrrMsgType::DISGUISE_RESTORE:     xrr_handle_disguise_restore(c.rd, c.L); return;
+    case XrrMsgType::PLAYER_NAME_CHANGE:   xrr_handle_player_name_change(c); return;
+    case XrrMsgType::PLAYER_ROSTER:        xrr_player_roster_receive(c); return;
+    case XrrMsgType::ACHIEVEMENT_EARNED:   XrrAchievementSync::handle_earned(c); return;
+    case XrrMsgType::ROUTE_OPENED:         XrrRouteSync::handle_opened(c); return;
+    case XrrMsgType::ENCYCLOPEDIA_UNLOCKED: XrrEncyclopediaSync::handle_unlocked(c); return;
+    case XrrMsgType::WORLD_MDATA:          xrr_world_mdata_handle(c.rd, c.L); return;
+    case XrrMsgType::ID_LEASE_GRANT:       xrr_handle_id_lease_grant(c.rd); return;
+    case XrrMsgType::STATIC_RELEASED:      xrr_handle_static_released(c.rd); return;
+    case XrrMsgType::WORLD_FIXTURE:        xrr::worldseed::peer_handle_fixture(c.rd); return;
+    default: dispatch_residual(c.L, type, c.rd, c.conn, c.raw); return;
+    }
 }
 
 // The op byte is consumed here; each handler parses only its own body.

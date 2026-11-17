@@ -3,6 +3,8 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 struct lua_State;
 class CSE_Abstract;
 
@@ -12,7 +14,7 @@ class CSE_Abstract;
 // too because it writes the same community field.
 
 // Records PeerPlayerData::disguise_faction, which PeerDb saves apart from the true faction.
-void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_peer_disguise(XrrUp& c);
 
 // No-op on the host and off a session.
 void xrr_send_peer_disguise_report(pcstr community, bool is_disguised);
@@ -25,7 +27,7 @@ void xrr_apply_disguise_community(u16 obj_id, pcstr bare_community);
 void xrr_seed_cse_community(CSE_Abstract* se, pcstr bare_community);
 
 // Writes the persisted PeerPlayerData::faction, unlike the disguise field.
-void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_peer_faction_change(XrrUp& c);
 
 void xrr_send_peer_faction_change(pcstr community);
 
@@ -35,7 +37,7 @@ void xrr_send_host_faction_set(u64 peer_netid, pcstr community);
 
 // Host-authoritative suspicion and exposure
 
-void xrr_handle_peer_disguise_input(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_peer_disguise_input(XrrUp& c);
 
 void xrr_send_peer_disguise_input(u8 item_factor, u8 spike);
 
@@ -61,7 +63,7 @@ u8   xrr_peer_disguise_suspicion();
 // Session end: back to the solo meter's 0.
 void xrr_disguise_session_reset();
 
-void xrr_handle_disguise_mirror(XrrReader& rd);
+void xrr_handle_disguise_mirror(XrrDown& c);
 
 // Every peer except player_netid: a client swaps its own actor community locally.
 void xrr_send_disguise_mirror(u64 player_netid, pcstr community);

@@ -92,6 +92,7 @@ namespace idspace
 u16 xrr_lease_draw();
 
 struct XrrReader;
+struct XrrUp;
 void xrr_handle_id_lease_grant(XrrReader& rd);    // peer
-// sender_conn is the authenticated identity; the payload netid is only a claim.
-void xrr_handle_id_lease_refill(XrrReader& rd, u32 sender_conn);   // host
+// The sending connection is the identity; the payload netid is only a claim.
+void xrr_handle_id_lease_refill(XrrUp& c);

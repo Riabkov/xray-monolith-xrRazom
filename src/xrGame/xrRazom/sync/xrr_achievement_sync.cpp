@@ -3,6 +3,7 @@
 #include "xrr_achievement_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "xrr_lua_string_list.h"
@@ -54,43 +55,58 @@ void send_earned(XrrNetManager* mgr, pcstr name, HSteamNetConnection originator)
     mgr->route_any_to_any(XrrMsgType::ACHIEVEMENT_EARNED, w.buf, originator);
 }
 
-void handle_earned(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
+static void apply_earned(XrrReader& rd, lua_State* L, u16 count, const char* fn,
+                         xr_vector<XrrStrView>& names)
 {
-    XrrHost* host = xrr_host();
-    const u16 count = rd.r_u16();
+    names.reserve(count);
+
+    AchievementApplyScope scope;
+    for (u16 i = 0; i < count && rd.good(); ++i)
+    {
+        XrrStrView name = rd.r_str();
+        names.push_back(name);
+
+        lua_pushlstring(L, name.ptr, name.len);
+        if (!xrr_lua_call_safe(L, fn, 1))
+            Msg("![xrRazom] %s: Lua call failed (handler missing?)", fn);
+    }
+}
+
+void handle_earned(XrrUp& c)
+{
+    const u16 count = c.rd.r_u16();
     if (count == 0) return;
 
     // Re-broadcast waits until the apply scope ends: send_earned is muted inside it.
     xr_vector<XrrStrView> names;
-    names.reserve(count);
+    apply_earned(c.rd, c.L, count, "OnPeerAchievementEarned", names);
 
-    {
-        AchievementApplyScope scope;
-        for (u16 i = 0; i < count && rd.good(); ++i)
-        {
-            XrrStrView name = rd.r_str();
-            names.push_back(name);
-
-            const char* fn = host ? "OnPeerAchievementEarned" : "OnAchievementEarned";
-            lua_pushlstring(L, name.ptr, name.len);
-            if (!xrr_lua_call_safe(L, fn, 1))
-                Msg("![xrRazom] %s: Lua call failed (handler missing?)", fn);
-        }
-    }
-
-    if (host && sender != k_HSteamNetConnection_Invalid)
+    if (c.conn != k_HSteamNetConnection_Invalid)
     {
         for (const auto& n : names)
         {
             char buf[256];
             xrr_copy_strview(buf, n);
-            send_earned(&host->net, buf, sender);
+            send_earned(&c.host.net, buf, c.conn);
         }
     }
 
     Msg("[xrRazom] AchievementEarned: applied %u name(s) (host=%d sender=%u)",
-        count, host ? 1 : 0,
-        static_cast<unsigned>(sender));
+        count, 1,
+        static_cast<unsigned>(c.conn));
+}
+
+void handle_earned(XrrDown& c)
+{
+    const u16 count = c.rd.r_u16();
+    if (count == 0) return;
+
+    xr_vector<XrrStrView> names;
+    apply_earned(c.rd, c.L, count, "OnAchievementEarned", names);
+
+    Msg("[xrRazom] AchievementEarned: applied %u name(s) (host=%d sender=%u)",
+        count, 0,
+        static_cast<unsigned>(c.conn));
 }
 
 }  // namespace XrrAchievementSync

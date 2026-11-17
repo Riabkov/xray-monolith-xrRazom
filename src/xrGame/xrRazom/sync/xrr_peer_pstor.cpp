@@ -7,6 +7,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_world_entry.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_db.h"
 #include "../core/xrr_lua_call.h"
@@ -348,13 +349,13 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     s_baseline = std::move(next);
 }
 
-void handle_delta(XrrHost& host, XrrReader& rd, HSteamNetConnection sender)
+void handle_delta(XrrUp& c)
 {
-    PeerPlayerData* pd = xrr_peer_data_for_conn(&host.net, sender);
+    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender);
     if (!pd) return;
 
     const XrrPstorStoreStats st = xrr_pstor_store_delta_entries(
-        rd, pd->pstor, XRR_PEER_PSTOR_CAPS, pd->nickname.c_str(), "PeerPstor");
+        c.rd, pd->pstor, XRR_PEER_PSTOR_CAPS, pd->nickname.c_str(), "PeerPstor");
     if (st.stored || st.erased)
         Msg("[xrRazom][PeerPstor] %s: stored %u keys, %u deleted (%u held)",
             pd->nickname.c_str(), st.stored, st.erased, static_cast<u32>(pd->pstor.size()));
@@ -612,22 +613,36 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     return true;
 }
 
-void xrr_peer_pstor_handle(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
+void xrr_peer_pstor_handle(XrrUp& c)
 {
-    if (!XrrNetManager::get()) return;
+    const u8 sub = c.rd.r_u8();
+    if (!c.rd.good()) return;
 
-    const u8 sub = rd.r_u8();
-    if (!rd.good()) return;
+    switch (sub)
+    {
+    case XRR_PSTOR_DELTA: handle_delta(c); return;
+    case XRR_PSTOR_MDATA: xrr_peer_mdata_handle(c); return;
+    default:
+        Msg("![xrRazom][RPC] %s sub %u has no case on the %s — dropped", "PEER_PSTOR", sub, "host");
+        return;
+    }
+}
 
-    XrrHost* host = xrr_host();
-    if (sub == XRR_PSTOR_DELTA && host)
-        handle_delta(*host, rd, sender);
-    else if (sub == XRR_PSTOR_RESTORE && !host)
-        handle_restore(rd, L);
-    else if (sub == XRR_PSTOR_MDATA && host)
-        xrr_peer_mdata_handle(&host->net, rd, sender);
-    else if (sub == XRR_PSTOR_SNAPSHOT_END && !host)
+void xrr_peer_pstor_handle(XrrDown& c)
+{
+    const u8 sub = c.rd.r_u8();
+    if (!c.rd.good()) return;
+
+    switch (sub)
+    {
+    case XRR_PSTOR_RESTORE: handle_restore(c.rd, c.L); return;
+    case XRR_PSTOR_SNAPSHOT_END:
         Msg("[xrRazom] SNAPSHOT_END received — actor snapshot complete");
+        return;
+    default:
+        Msg("![xrRazom][RPC] %s sub %u has no case on the %s — dropped", "PEER_PSTOR", sub, "peer");
+        return;
+    }
 }
 
 void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid)

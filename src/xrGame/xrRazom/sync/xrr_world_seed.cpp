@@ -316,9 +316,6 @@ namespace
 
 void xrr::worldseed::peer_handle_fixture(XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-
     const u16 lead = rd.r_u16();
     if (!rd.good()) return;
 

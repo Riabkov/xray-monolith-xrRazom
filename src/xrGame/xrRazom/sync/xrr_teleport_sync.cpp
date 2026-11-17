@@ -3,6 +3,7 @@
 #include "xrr_teleport_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_settings.h"
 #include "Actor.h"
@@ -117,19 +118,17 @@ void xrr_teleport_send_request(XrrNetManager* mgr, const Fvector& dest, float he
         dest.x, dest.y, dest.z, tp.radius);
 }
 
-void xrr_teleport_handle_request(XrrReader& rd, HSteamNetConnection sender)
+void xrr_teleport_handle_request(XrrUp& c)
 {
-    XrrHost* host = xrr_host();
-    if (!host) return;
     XrrTeleportWire tp;
-    if (!tp.read(rd)) return;
+    if (!tp.read(c.rd)) return;
 
     // The peer's overlay can lag the host's switch (a console flip pushes nothing).
     if (!xrr_setting(XRR_SET_SYNC_TELEPORT))
     {
         XrrWriter w;
         tp.write(w);
-        XrrRpcDispatcher::send_reliable(sender, XrrMsgType::TELEPORT_ALL, w.buf);
+        XrrRpcDispatcher::send_reliable(c.conn, XrrMsgType::TELEPORT_ALL, w.buf);
         Msg("[xrRazom][tp] PEER_TELEPORT_REQUEST: sync teleport is off on the host — requester moves alone");
         return;
     }
@@ -140,5 +139,5 @@ void xrr_teleport_handle_request(XrrReader& rd, HSteamNetConnection sender)
     // The originator is included: it skipped its local move and waits for this echo.
     XrrWriter w;
     tp.write(w);
-    host->net.send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);
+    c.host.net.send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);
 }

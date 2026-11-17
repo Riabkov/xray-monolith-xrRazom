@@ -3,6 +3,8 @@
 
 struct lua_State;
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 class  XrrNetManager;
 
 // Team-shared PDA encyclopedia: notes (which gate craft recipes) and articles.
@@ -17,8 +19,9 @@ namespace XrrEncyclopediaSync
     void handle_join_bulk(XrrReader& rd, lua_State* L);
 
     // Calls _G.OnEncyclopediaUnlocked(section) per entry; the host re-broadcasts
-    // each to every peer except `sender`.
-    void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender);
+    // each to every peer except the sender.
+    void handle_unlocked(XrrUp& c);
+    void handle_unlocked(XrrDown& c);
 
     // No reflexive guard needed: the Lua apply calls the saved original
     // unlock fn, so it never re-enters this outbound path.

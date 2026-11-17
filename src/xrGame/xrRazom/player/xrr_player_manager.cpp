@@ -247,16 +247,14 @@ void XrrPlayerManager::reset()
     m_report_discard.clear();
 }
 
-PeerPlayerData* xrr_peer_data_for_conn(XrrNetManager* mgr, HSteamNetConnection conn, u64* out_netid)
+PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid)
 {
     if (out_netid) *out_netid = 0;
-    if (!mgr) return nullptr;
-    const u64 netid = mgr->get_player_manager()->netid_by_conn(conn);
-    if (netid == 0) return nullptr;
-    if (mgr->get_player_manager()->drop_report(netid)) return nullptr;
-    if (out_netid) *out_netid = netid;
-    const xr_string nick = mgr->get_player_manager()->peer_nickname(netid);
-    return mgr->peer_db().find(nick.c_str());
+    if (sender == 0) return nullptr;
+    if (host.net.get_player_manager()->drop_report(sender)) return nullptr;
+    if (out_netid) *out_netid = sender;
+    const xr_string nick = host.net.get_player_manager()->peer_nickname(sender);
+    return host.net.peer_db().find(nick.c_str());
 }
 
 PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id)

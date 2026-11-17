@@ -4,14 +4,16 @@
 
 #include <steam/steamnetworkingtypes.h>
 
-struct lua_State;
-struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 
 // Called by the xrr_player_name applier; no-op off a session. The host applies at
 // once and fires the Lua result synchronously; a peer's REQUEST gets NOTIFY/REJECT.
 void xrr_request_name_change(pcstr new_name);
 
-void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
+// Host: REQUEST. Peer: NOTIFY and REJECT.
+void xrr_handle_player_name_change(XrrUp& c);
+void xrr_handle_player_name_change(XrrDown& c);
 
 // The one canonical form of a player name, at every source and on the host's
 // checks; empty when nothing printable is left.

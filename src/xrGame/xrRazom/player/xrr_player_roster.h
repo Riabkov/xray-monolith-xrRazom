@@ -1,7 +1,7 @@
 #pragma once
 
 class XrrNetManager;
-struct XrrReader;
+struct XrrDown;
 
 // PLAYER_ROSTER: every player's palette colour (CMapMarkManager::palette_color). The host
 // is index 0; a peer gets the lowest free index on its first join and keeps it in its
@@ -14,7 +14,7 @@ u32 xrr_player_color(u64 netid);
 
 // Host, from sync_join_all once the peer is ready.
 void xrr_player_roster_on_join(XrrNetManager* mgr, u64 netid);
-void xrr_player_roster_receive(XrrReader& rd);
+void xrr_player_roster_receive(XrrDown& c);
 void xrr_player_roster_reset();
 
 // The other players' map arrows in their colour: on a roster change and on each new arrow.

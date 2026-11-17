@@ -3,6 +3,7 @@
 #include "xrr_encyclopedia_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "xrr_lua_string_list.h"
@@ -35,30 +36,45 @@ void send_unlocked(XrrNetManager* mgr, pcstr section, HSteamNetConnection origin
     mgr->route_any_to_any(XrrMsgType::ENCYCLOPEDIA_UNLOCKED, w.buf, originator);
 }
 
-void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
+static void apply_unlocked(lua_State* L, const XrrStrView& s)
 {
-    XrrHost* host = xrr_host();
-    const u16 count = rd.r_u16();
+    lua_pushlstring(L, s.ptr, s.len);
+    if (!xrr_lua_call_safe(L, "OnEncyclopediaUnlocked", 1))
+        Msg("![xrRazom] OnEncyclopediaUnlocked: Lua call failed (handler missing?)");
+}
+
+void handle_unlocked(XrrUp& c)
+{
+    const u16 count = c.rd.r_u16();
     if (count == 0) return;
 
-    for (u16 i = 0; i < count && rd.good(); ++i)
+    for (u16 i = 0; i < count && c.rd.good(); ++i)
     {
-        XrrStrView s = rd.r_str();
+        XrrStrView s = c.rd.r_str();
+        apply_unlocked(c.L, s);
 
-        lua_pushlstring(L, s.ptr, s.len);
-        if (!xrr_lua_call_safe(L, "OnEncyclopediaUnlocked", 1))
-            Msg("![xrRazom] OnEncyclopediaUnlocked: Lua call failed (handler missing?)");
-
-        if (host && sender != k_HSteamNetConnection_Invalid)
+        if (c.conn != k_HSteamNetConnection_Invalid)
         {
             char sec[128];
             xrr_copy_strview(sec, s);
-            send_unlocked(&host->net, sec, sender);
+            send_unlocked(&c.host.net, sec, c.conn);
         }
     }
 
     Msg("[xrRazom] EncyclopediaUnlocked: applied %u section(s) (host=%d sender=%u)",
-        count, host ? 1 : 0, static_cast<unsigned>(sender));
+        count, 1, static_cast<unsigned>(c.conn));
+}
+
+void handle_unlocked(XrrDown& c)
+{
+    const u16 count = c.rd.r_u16();
+    if (count == 0) return;
+
+    for (u16 i = 0; i < count && c.rd.good(); ++i)
+        apply_unlocked(c.L, c.rd.r_str());
+
+    Msg("[xrRazom] EncyclopediaUnlocked: applied %u section(s) (host=%d sender=%u)",
+        count, 0, static_cast<unsigned>(c.conn));
 }
 
 }  // namespace XrrEncyclopediaSync

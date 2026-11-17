@@ -3,6 +3,7 @@
 #include "xrr_rename_sync.h"
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_settings.h"
@@ -231,22 +232,19 @@ void xrr_request_name_change(pcstr new_name)
         send_request(*peer, new_name ? new_name : "");
 }
 
-void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_player_name_change(XrrUp& c)
 {
-    const u8 sub = rd.r_u8();
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    const u8 sub = c.rd.r_u8();
 
     switch (sub)
     {
-    case XRR_NAME_REQUEST:  // host side
+    case XRR_NAME_REQUEST:
     {
-        XrrStrView name = rd.r_str();
-        XrrHost* host = rd.good() ? xrr_host() : nullptr;
-        if (!host) return;
+        XrrStrView name = c.rd.r_str();
+        if (!c.rd.good()) return;
 
-        XrrPlayerManager& players = *host->net.get_player_manager();
-        const u64 netid = players.netid_by_conn(sender);
+        XrrPlayerManager& players = *c.host.net.get_player_manager();
+        const u64 netid = c.sender;
         if (netid == 0 || !players.is_ready(netid))
         {
             // The peer-side applier gates on is_join_complete(), so this is a
@@ -255,26 +253,38 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
             return;
         }
         const xr_string requested(name.ptr, name.len);
-        host_apply_name_change(*host, L, netid, sender, requested.c_str());
+        host_apply_name_change(c.host, c.L, netid, c.conn, requested.c_str());
         return;
     }
 
-    case XRR_NAME_NOTIFY:  // peer side
+    default:
+        Msg("![xrRazom][rename] unknown sub-action %u", sub);
+        return;
+    }
+}
+
+void xrr_handle_player_name_change(XrrDown& c)
+{
+    const u8 sub = c.rd.r_u8();
+
+    switch (sub)
     {
-        const u64  netid = rd.r_u64();
-        XrrStrView oldv  = rd.r_str();
-        XrrStrView newv  = rd.r_str();
-        if (!rd.good() || mgr->is_host()) return;
+    case XRR_NAME_NOTIFY:
+    {
+        const u64  netid = c.rd.r_u64();
+        XrrStrView oldv  = c.rd.r_str();
+        XrrStrView newv  = c.rd.r_str();
+        if (!c.rd.good()) return;
 
         const xr_string old_name(oldv.ptr, oldv.len);
         const xr_string new_name(newv.ptr, newv.len);
-        const bool is_self = (netid == mgr->get_my_snetid());
+        const bool is_self = (netid == c.net.get_my_snetid());
 
         if (is_self)
         {
             // Persisted now: the next HELLO must carry the accepted name, or the
             // re-keyed sidecar entry is orphaned.
-            mgr->set_nickname(new_name.c_str());
+            c.net.set_nickname(new_name.c_str());
             xrr_settings_persist_player_name(new_name.c_str());
             set_local_actor_display_name(new_name.c_str());
         }
@@ -282,23 +292,23 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
         {
             // Best-effort: if the clone isn't spawned yet, its spawn reads the
             // current (already renamed) name from the host anyway.
-            set_player_display_name(mgr->dummies().avatar_id(netid), new_name.c_str());
+            set_player_display_name(c.net.dummies().avatar_id(netid), new_name.c_str());
         }
 
-        fire_on_name_changed(L, netid, old_name.c_str(), new_name.c_str(), is_self);
+        fire_on_name_changed(c.L, netid, old_name.c_str(), new_name.c_str(), is_self);
         return;
     }
 
-    case XRR_NAME_REJECT:  // peer side (requester only)
+    case XRR_NAME_REJECT:  // the requester only
     {
-        const u8   reason = rd.r_u8();
-        XrrStrView att    = rd.r_str();
-        if (!rd.good() || mgr->is_host()) return;
+        const u8   reason = c.rd.r_u8();
+        XrrStrView att    = c.rd.r_str();
+        if (!c.rd.good()) return;
 
         const xr_string attempted(att.ptr, att.len);
         // As on the host: roll xrr_player_name back to the name in use.
-        xrr_settings_persist_player_name(mgr->get_nickname());
-        fire_on_name_rejected(L, reason, attempted.c_str());
+        xrr_settings_persist_player_name(c.net.get_nickname());
+        fire_on_name_rejected(c.L, reason, attempted.c_str());
         return;
     }
 

@@ -3,6 +3,8 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 struct PeerPlayerData;
 
 // Relations and goodwill between host NPCs and a peer's proxy.
@@ -27,7 +29,7 @@ void xrr_relation_sync_flush_tick();
 // Session end: the throttle slots are keyed by the ending session's proxy ids.
 void xrr_relation_sync_reset();
 
-void xrr_handle_relation_sync(XrrReader& rd);
+void xrr_handle_relation_sync(XrrDown& c);
 
 // Push one late-online stalker's effective personal goodwill to every peer's
 // proxy: the proxy-spawn RELATION_SYNC only covers NPCs already online.
@@ -47,7 +49,7 @@ void xrr_restore_proxy_relations(u16 new_proxy_id, const PeerPlayerData& pd);
 
 // A peer's community-goodwill write toward its own actor. Shared goes onto the
 // host actor (and from there to every peer); own goes to the sender alone.
-void xrr_handle_peer_goodwill(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_peer_goodwill(XrrUp& c);
 
 // The peer's crosshair colour comes from mirror->actor data on the PEER, while
 // the attack decision is the HOST's npc->proxy attitude; this logs the host half.

@@ -3,6 +3,8 @@
 
 struct lua_State;
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 class  XrrNetManager;
 
 // Level-transition route accessibility. ui_sr_teleport needs the opened_routes
@@ -18,8 +20,9 @@ namespace XrrRouteSync
     void handle_join_bulk(XrrReader& rd, lua_State* L);
 
     // Either side; applies via _G.OnRouteOpened(map1, map2, no_msg), and the host
-    // relays each pair to every peer but `sender`.
-    void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender);
+    // relays each pair to every peer but the sender.
+    void handle_opened(XrrUp& c);
+    void handle_opened(XrrDown& c);
 
     // No re-entry guard needed: the Lua apply path calls the saved original
     // open_route, never the wrapper that sends this. `no_msg` keeps the receiver's news silent.

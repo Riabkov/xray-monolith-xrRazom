@@ -3,6 +3,7 @@
 #include "xrr_relation_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../player/xrr_player_manager.h"
@@ -355,14 +356,15 @@ void xrr_on_community_goodwill_written(int community, u16 to, int value, bool is
 }
 
 // Shared goes onto the host actor, whose hook re-shares it to every peer, sender included.
-void xrr_handle_peer_goodwill(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_peer_goodwill(XrrUp& c)
 {
-    XrrHost* host = xrr_host();
-    if (!host || !g_pGameLevel) return;
+    if (!g_pGameLevel) return;
 
-    const u64 netid = host->net.get_player_manager()->netid_by_conn(sender);
+    XrrHost& host = c.host;
+    XrrReader& rd = c.rd;
+    const u64 netid = c.sender;
     if (netid == 0) return;
-    const xr_string nick = host->net.get_player_manager()->peer_nickname(netid);
+    const xr_string nick = host.net.get_player_manager()->peer_nickname(netid);
     CActor* actor = Actor();
 
     const u8 count = rd.r_u8();
@@ -377,7 +379,7 @@ void xrr_handle_peer_goodwill(XrrReader& rd, HSteamNetConnection sender)
         const char* outcome;
         if (kind & GW_KIND_OWN)
         {
-            switch (apply_to_peer(*host, netid, nick.c_str(), community, value, is_delta))
+            switch (apply_to_peer(host, netid, nick.c_str(), community, value, is_delta))
             {
             case PeerApplied::AVATAR:    outcome = "own, avatar";          break;
             case PeerApplied::SAVED_ROW: outcome = "own, saved row";       break;
@@ -635,9 +637,6 @@ void xrr_on_community_relation_set(int from, int to, int goodwill)
 
 void xrr_handle_community_relations(XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;   // host → peer only
-
     const int n_local = CHARACTER_COMMUNITY::GetMaxIndex() + 1;
     const u8 sub = rd.r_u8();
     if (sub == 0)
@@ -693,9 +692,6 @@ void xrr_on_npc_community_change(u16 npc_id, pcstr bare_community)
 
 void xrr_handle_npc_community_change(XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;   // host → peer only
-
     const u16  npc_id = rd.r_u16();
     XrrStrView comm   = rd.r_str();
     const xr_string bare(comm.ptr, comm.len);
@@ -734,8 +730,9 @@ void xrr_handle_npc_community_change(XrrReader& rd)
     Msg("[xrRazom] npc community change applied: id=%u -> %s", npc_id, bare.c_str());
 }
 
-void xrr_handle_relation_sync(XrrReader& rd)
+void xrr_handle_relation_sync(XrrDown& c)
 {
+    XrrReader& rd = c.rd;
     u8 comm_count = rd.r_u8();
 
     CActor* actor = Actor();
@@ -756,13 +753,12 @@ void xrr_handle_relation_sync(XrrReader& rd)
     }
 
     // Host-authoritative npc->proxy relation, applied as mirror->actor.
-    XrrNetManager* mgr = XrrNetManager::get();
     u16 pers_count = rd.r_u16();
     for (u16 i = 0; i < pers_count; ++i)
     {
         u16 npc_id = rd.r_u16();
         s32 gw     = rd.r_s32();
-        if (mgr) mgr->mirrors().set_actor_goodwill(npc_id, gw);
+        c.net.mirrors().set_actor_goodwill(npc_id, gw);
     }
 }
 

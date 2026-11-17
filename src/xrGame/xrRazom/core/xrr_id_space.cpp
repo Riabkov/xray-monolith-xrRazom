@@ -12,6 +12,7 @@
 
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../player/xrr_player_manager.h"
 #include "../sync/xrr_possession.h"
 #include "xrr_buf.h"
@@ -578,16 +579,14 @@ void xrr_handle_id_lease_grant(XrrReader& rd)
         xrr::idspace::peer_apply_lease_grant(ids.data(), (u32)ids.size());
 }
 
-void xrr_handle_id_lease_refill(XrrReader& rd, u32 sender_conn)
+void xrr_handle_id_lease_refill(XrrUp& c)
 {
-    const u64 claimed = rd.r_u64();
-    const u16 wanted  = rd.r_u16();
-    if (!rd.good()) return;
+    const u64 claimed = c.rd.r_u64();
+    const u16 wanted  = c.rd.r_u16();
+    if (!c.rd.good()) return;
 
     // The connection is the identity; the payload netid is only a claim.
-    XrrNetManager* mgr = XrrNetManager::get();
-    XrrPlayerManager* pm = mgr ? mgr->get_player_manager() : nullptr;
-    const u64 sender_netid = pm ? pm->netid_by_conn(sender_conn) : 0;
+    const u64 sender_netid = c.sender;
     if (!sender_netid)
     {
         Msg("![xrRazom][idspace] lease refill from an unregistered connection — ignored");

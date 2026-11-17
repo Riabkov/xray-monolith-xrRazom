@@ -3,6 +3,7 @@
 #include "xrr_peer_report.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_roles.h"
@@ -335,9 +336,6 @@ void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L)
     const s32 rank_delta = rd.r_s32();
     const s32 rep_delta  = rd.r_s32();
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;   // host → peer only
-
     // C++ setters, not game_statistics.increment_rank: a mod scaling its own Lua
     // gains (GAMMA quarters increment_rank) must not scale engine cascade credit.
     CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
@@ -348,13 +346,13 @@ void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L)
         rank_delta, rep_delta, iown->Rank(), iown->Reputation());
 }
 
-static void host_store_peer_progress(XrrHost& host, HSteamNetConnection sender,
+static void host_store_peer_progress(XrrHost& host, u64 sender,
                                      s32 rank, s32 rep, u32 money)
 {
     // The PeerDb write must precede the forward below, which banks credit
     // the peer hasn't seen yet on top of it.
     u64 netid = 0;
-    PeerPlayerData* pd = xrr_peer_data_for_conn(&host.net, sender, &netid);
+    PeerPlayerData* pd = xrr_peer_data_for(host, sender, &netid);
     if (pd)
     {
         pd->rank       = rank;
@@ -395,23 +393,24 @@ static void host_store_peer_progress(XrrHost& host, HSteamNetConnection sender,
     }
 }
 
-void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
+void xrr_handle_peer_progress(XrrUp& c)
 {
-    const s32 rank  = rd.r_s32();
-    const s32 rep   = rd.r_s32();
-    const u32 money = rd.r_u32();
-    if (!rd.good()) return;
+    const s32 rank  = c.rd.r_s32();
+    const s32 rep   = c.rd.r_s32();
+    const u32 money = c.rd.r_u32();
+    if (!c.rd.good()) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    host_store_peer_progress(c.host, c.sender, rank, rep, money);
+}
 
-    if (XrrHost* host = xrr_host())
-    {
-        host_store_peer_progress(*host, sender, rank, rep, money);
-        return;
-    }
+// Spawn restore.
+void xrr_handle_peer_progress(XrrDown& c)
+{
+    const s32 rank  = c.rd.r_s32();
+    const s32 rep   = c.rd.r_s32();
+    const u32 money = c.rd.r_u32();
+    if (!c.rd.good()) return;
 
-    // Peer: spawn restore.
     CInventoryOwner* iown = smart_cast<CInventoryOwner*>(Actor());
     if (!iown) return;
 
@@ -420,59 +419,57 @@ void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_Sta
     iown->SetReputation(rep);
     // The gear bundle carries money only with a non-empty inventory, and is older.
     iown->set_money(money, false);
-    mgr->pending_restore().drop_money();
+    c.net.pending_restore().drop_money();
     xrr_seed_peer_progress_baseline(rank, rep, money);
 
     // The peer never loads a save, so game_statistics' notification baseline sits
     // at new-game defaults and the first increment would pop a spurious PDA news.
-    if (L) xrr_lua_call_safe(L, "OnPeerProgressRestore", 0);
+    if (c.L) xrr_lua_call_safe(c.L, "OnPeerProgressRestore", 0);
 }
 
 // PEER_STATS: peer-authored PDA game_statistics counts, host-persisted
 
-void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
+void xrr_handle_peer_stats(XrrUp& c)
 {
-    XrrStrView blob = rd.r_str();
+    XrrStrView blob = c.rd.r_str();
 
-    if (!XrrNetManager::get()) return;
+    // Opaque blob: the format is the Lua collector's private contract.
+    if (PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender))
+        pd->stats_blob.assign(blob.ptr, blob.len);
+}
 
-    if (XrrHost* host = xrr_host())
-    {
-        // Opaque blob: the format is the Lua collector's private contract.
-        if (PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender))
-            pd->stats_blob.assign(blob.ptr, blob.len);
-        return;
-    }
+// Spawn restore: the Lua applier SETs counts (never increments), so the
+// seeded baseline only ships genuine post-restore changes afterward.
+void xrr_handle_peer_stats(XrrDown& c)
+{
+    XrrStrView blob = c.rd.r_str();
 
-    // Spawn restore: the Lua applier SETs counts (never increments), so the
-    // seeded baseline only ships genuine post-restore changes afterward.
     const xr_string blob_str(blob.ptr, blob.len);
-    lua_pushlstring(L, blob.ptr, blob.len);
-    xrr_lua_call_safe(L, "OnPeerStatsRestore", 1);
+    lua_pushlstring(c.L, blob.ptr, blob.len);
+    xrr_lua_call_safe(c.L, "OnPeerStatsRestore", 1);
     xrr_seed_peer_stats_baseline(blob_str.c_str());
 }
 
 // PEER_CONDITION: peer-authored survival condition, host-persisted
 
-void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_State* L)
+void xrr_handle_peer_condition(XrrUp& c)
 {
-    XrrStrView blob = rd.r_str();
+    XrrStrView blob = c.rd.r_str();
 
-    if (!XrrNetManager::get()) return;
+    // Opaque blob: the format is the Lua collector's private contract.
+    if (PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender))
+        pd->condition_blob.assign(blob.ptr, blob.len);
+}
 
-    if (XrrHost* host = xrr_host())
-    {
-        // Opaque blob: the format is the Lua collector's private contract.
-        if (PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender))
-            pd->condition_blob.assign(blob.ptr, blob.len);
-        return;
-    }
+// Spawn restore: SETs satiety/thirst/sleep onto the recreated actor
+// (checkpoints re-baseline to now), then seeds the report baseline.
+void xrr_handle_peer_condition(XrrDown& c)
+{
+    XrrStrView blob = c.rd.r_str();
 
-    // Spawn restore: SETs satiety/thirst/sleep onto the recreated actor
-    // (checkpoints re-baseline to now), then seeds the report baseline.
     const xr_string blob_str(blob.ptr, blob.len);
-    lua_pushlstring(L, blob.ptr, blob.len);
-    xrr_lua_call_safe(L, "OnPeerConditionRestore", 1);
+    lua_pushlstring(c.L, blob.ptr, blob.len);
+    xrr_lua_call_safe(c.L, "OnPeerConditionRestore", 1);
     xrr_seed_peer_condition_baseline(blob_str.c_str());
 }
 
@@ -494,7 +491,7 @@ void xrr_send_peer_var_push(XrrNetManager* mgr, u64 peer_netid, pcstr key, pcstr
     mgr->send_rpc_to(peer_netid, XrrMsgType::PEER_VAR, w.buf);
 }
 
-void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
+static bool read_peer_var(XrrReader& rd, xr_string& k, xr_string& v)
 {
     XrrStrView key = rd.r_str();
     XrrStrView val = rd.r_str();
@@ -503,27 +500,33 @@ void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender)
     {
         Msg("![xrRazom][PeerVar] malformed/oversized (key=%u val=%u) — dropped",
             key.len, val.len);
-        return;
+        return false;
     }
+    k.assign(key.ptr, key.len);
+    v.assign(val.ptr, val.len);
+    return true;
+}
 
-    if (!XrrNetManager::get()) return;
+void xrr_handle_peer_var(XrrUp& c)
+{
+    xr_string k, v;
+    if (!read_peer_var(c.rd, k, v)) return;
 
-    const xr_string k(key.ptr, key.len);
-    const xr_string v(val.ptr, val.len);
+    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender);
+    if (!pd) return;
+    if (v.empty())
+        pd->vars.erase(k);
+    else if (pd->vars.count(k) || pd->vars.size() < XRR_PEER_VAR_COUNT_MAX)
+        pd->vars[k] = v;
+    else
+        Msg("![xrRazom][PeerVar] %s: var cap reached, '%s' dropped",
+            pd->nickname.c_str(), k.c_str());
+}
 
-    if (XrrHost* host = xrr_host())
-    {
-        PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender);
-        if (!pd) return;
-        if (v.empty())
-            pd->vars.erase(k);
-        else if (pd->vars.count(k) || pd->vars.size() < XRR_PEER_VAR_COUNT_MAX)
-            pd->vars[k] = v;
-        else
-            Msg("![xrRazom][PeerVar] %s: var cap reached, '%s' dropped",
-                pd->nickname.c_str(), k.c_str());
-        return;
-    }
+void xrr_handle_peer_var(XrrDown& c)
+{
+    xr_string k, v;
+    if (!read_peer_var(c.rd, k, v)) return;
 
     xrr_local_peer_var_store(k.c_str(), v.c_str());
 }

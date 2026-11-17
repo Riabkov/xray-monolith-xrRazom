@@ -7,6 +7,7 @@
 
 #include "../core/xrr_buf.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_dispatch_ctx.h"
 
 #include "Level.h"
 #include "map_manager.h"
@@ -95,12 +96,9 @@ void xrr_player_roster_on_join(XrrNetManager* mgr, u64 netid)
     send_table(mgr);
 }
 
-void xrr_player_roster_receive(XrrReader& rd)
+void xrr_player_roster_receive(XrrDown& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host())
-        return;
-
+    XrrReader& rd = c.rd;
     const u8 count = rd.r_u8();
     xr_vector<RosterEntry> table(count);
     for (RosterEntry& e : table)
@@ -114,7 +112,7 @@ void xrr_player_roster_receive(XrrReader& rd)
         return;
     }
     s_table.swap(table);
-    xrr_player_roster_tint_arrows(mgr);
+    xrr_player_roster_tint_arrows(&c.net);
 }
 
 void xrr_player_roster_reset()

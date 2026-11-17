@@ -3,6 +3,7 @@
 #include "xrr_route_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 
@@ -96,15 +97,11 @@ void send_opened(XrrNetManager* mgr, pcstr map1, pcstr map2, bool no_msg, HSteam
     mgr->route_any_to_any(XrrMsgType::ROUTE_OPENED, w.buf, originator);
 }
 
-void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
-{
-    XrrHost* host = xrr_host();
-    const u16 count = rd.r_u16();
-    if (count == 0) return;
+// XrrStrView points into the inbound packet: valid for this frame only.
+struct OpenedPair { XrrStrView a, b; bool no_msg; };
 
-    // XrrStrView points into the inbound packet: valid for this frame only.
-    struct Pair { XrrStrView a, b; bool no_msg; };
-    xr_vector<Pair> pairs;
+static void apply_opened(XrrReader& rd, lua_State* L, u16 count, xr_vector<OpenedPair>& pairs)
+{
     pairs.reserve(count);
 
     for (u16 i = 0; i < count && rd.good(); ++i)
@@ -120,20 +117,41 @@ void handle_opened(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         if (!xrr_lua_call_safe(L, "OnRouteOpened", 3))
             Msg("![xrRazom] OnRouteOpened: Lua call failed (handler missing?)");
     }
+}
 
-    if (host && sender != k_HSteamNetConnection_Invalid)
+void handle_opened(XrrUp& c)
+{
+    const u16 count = c.rd.r_u16();
+    if (count == 0) return;
+
+    xr_vector<OpenedPair> pairs;
+    apply_opened(c.rd, c.L, count, pairs);
+
+    if (c.conn != k_HSteamNetConnection_Invalid)
     {
         for (const auto& pr : pairs)
         {
             char a[64], b[64];
             xrr_copy_strview(a, pr.a);
             xrr_copy_strview(b, pr.b);
-            send_opened(&host->net, a, b, pr.no_msg, sender);
+            send_opened(&c.host.net, a, b, pr.no_msg, c.conn);
         }
     }
 
     Msg("[xrRazom] RouteOpened: applied %u route(s) (host=%d sender=%u)",
-        count, host ? 1 : 0, static_cast<unsigned>(sender));
+        count, 1, static_cast<unsigned>(c.conn));
+}
+
+void handle_opened(XrrDown& c)
+{
+    const u16 count = c.rd.r_u16();
+    if (count == 0) return;
+
+    xr_vector<OpenedPair> pairs;
+    apply_opened(c.rd, c.L, count, pairs);
+
+    Msg("[xrRazom] RouteOpened: applied %u route(s) (host=%d sender=%u)",
+        count, 0, static_cast<unsigned>(c.conn));
 }
 
 }  // namespace XrrRouteSync

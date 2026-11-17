@@ -4,6 +4,7 @@
 
 struct lua_State;
 struct PeerPlayerData;
+struct XrrHost;
 class XrrNetManager;
 
 // Per-player routing state and the join-time sync (Lua: XrrPlayers()).
@@ -88,10 +89,9 @@ private:
     xr_vector<ReportDiscard> m_report_discard;
 };
 
-// nullptr, with out_netid 0, for an unknown sender or one whose reports a host
+// nullptr, with out_netid 0, for an unknown sender (0) or one whose reports a host
 // save load discards; nullptr alone for a sender with no PeerDb record.
-PeerPlayerData* xrr_peer_data_for_conn(XrrNetManager* mgr, HSteamNetConnection conn,
-                                       u64* out_netid = nullptr);
+PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid = nullptr);
 
 // Host-only; nullptr elsewhere.
 PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id);

@@ -6,6 +6,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_world_entry.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../ai/xrr_ai_broadcast.h"
@@ -455,14 +456,14 @@ void xrr_peer_mdata_reset()
 
 // Host
 
-void xrr_peer_mdata_handle(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
+void xrr_peer_mdata_handle(XrrUp& c)
 {
-    PeerPlayerData* pd = xrr_peer_data_for_conn(mgr, sender);
+    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender);
     if (!pd) return;
 
     const size_t held_before = pd->mdata.size();
     const XrrPstorStoreStats st = xrr_pstor_store_delta_entries(
-        rd, pd->mdata, XRR_PEER_MDATA_CAPS, pd->nickname.c_str(), "PeerMData");
+        c.rd, pd->mdata, XRR_PEER_MDATA_CAPS, pd->nickname.c_str(), "PeerMData");
     // Plain 5 s updates repeat the peer's own send line; only a shape change logs.
     if (st.erased || pd->mdata.size() != held_before)
         Msg("[xrRazom][PeerMData] %s: stored %u keys, %u deleted (%u held)",

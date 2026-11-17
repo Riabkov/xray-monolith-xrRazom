@@ -5,6 +5,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_rpc_pda.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../player/xrr_player_manager.h"
@@ -86,16 +87,13 @@ void xrr_send_peer_disguise_report(pcstr community, bool is_disguised)
     peer->net.send_to_host_reliable(XrrMsgType::PEER_DISGUISE, w.buf);
 }
 
-void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_peer_disguise(XrrUp& c)
 {
-    const u8   is_disguised = rd.r_u8();
-    XrrStrView comm         = rd.r_str();
-
-    XrrHost* host = xrr_host();
-    if (!host) return;
+    const u8   is_disguised = c.rd.r_u8();
+    XrrStrView comm         = c.rd.r_str();
 
     u64 netid = 0;
-    PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender, &netid);
+    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender, &netid);
     if (netid == 0) return;
 
     const xr_string bare(comm.ptr, comm.len);
@@ -104,11 +102,11 @@ void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
     if (pd)
         pd->disguise_faction = is_disguised ? bare : xr_string();
 
-    const u16 proxy_id = host->net.dummies().avatar_id(netid);
+    const u16 proxy_id = c.host.net.dummies().avatar_id(netid);
     if (proxy_id != u16(-1) && !bare.empty())
         xrr_apply_disguise_community(proxy_id, bare.c_str());
 
-    host_send_disguise_mirror(*host, netid, bare.c_str());
+    host_send_disguise_mirror(c.host, netid, bare.c_str());
 }
 
 void xrr_send_peer_faction_change(pcstr community)
@@ -121,15 +119,12 @@ void xrr_send_peer_faction_change(pcstr community)
     peer->net.send_to_host_reliable(XrrMsgType::PEER_FACTION_CHANGE, w.buf);
 }
 
-void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_peer_faction_change(XrrUp& c)
 {
-    XrrStrView comm = rd.r_str();
-
-    XrrHost* host = xrr_host();
-    if (!host) return;
+    XrrStrView comm = c.rd.r_str();
 
     u64 netid = 0;
-    PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender, &netid);
+    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender, &netid);
     if (netid == 0) return;
 
     const xr_string bare(comm.ptr, comm.len);
@@ -140,11 +135,11 @@ void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
     pd->faction = bare;
 
     // A disguise owns the live community until its revert, which re-asserts pd->faction.
-    const u16 proxy_id = host->net.dummies().avatar_id(netid);
+    const u16 proxy_id = c.host.net.dummies().avatar_id(netid);
     if (proxy_id != u16(-1) && pd->disguise_faction.empty())
     {
         xrr_apply_disguise_community(proxy_id, bare.c_str());
-        host_send_disguise_mirror(*host, netid, bare.c_str());
+        host_send_disguise_mirror(c.host, netid, bare.c_str());
     }
 }
 
@@ -176,15 +171,12 @@ void xrr_send_peer_disguise_input(u8 item_factor, u8 spike)
     peer->net.send_to_host_unreliable(XrrMsgType::PEER_DISGUISE_INPUT, w.buf);
 }
 
-void xrr_handle_peer_disguise_input(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_peer_disguise_input(XrrUp& c)
 {
-    const u8 item_factor = rd.r_u8();
-    const u8 spike       = rd.r_u8();
+    const u8 item_factor = c.rd.r_u8();
+    const u8 spike       = c.rd.r_u8();
 
-    XrrHost* host = xrr_host();
-    if (!host) return;
-
-    if (PeerPlayerData* pd = xrr_peer_data_for_conn(&host->net, sender))
+    if (PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender))
     {
         pd->disguise_item_factor = item_factor;
         pd->disguise_spike       = spike;
@@ -706,22 +698,19 @@ void xrr_send_my_disguise(pcstr community)
     host_send_disguise_mirror(*host, host->net.get_my_snetid(), community);
 }
 
-void xrr_handle_disguise_mirror(XrrReader& rd)
+void xrr_handle_disguise_mirror(XrrDown& c)
 {
-    const u64  player_netid = rd.r_u64();
-    XrrStrView comm         = rd.r_str();
-
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
+    const u64  player_netid = c.rd.r_u64();
+    XrrStrView comm         = c.rd.r_str();
 
     const xr_string bare(comm.ptr, comm.len);
     if (bare.empty()) return;
 
     // Stored per netid even without a local avatar: the join seed can land before the
     // avatars spawn, and the party HUD reads this map rather than the entity.
-    mgr->dummies().set_community(player_netid, bare.c_str());
+    c.net.dummies().set_community(player_netid, bare.c_str());
 
-    const u16 avatar_id = mgr->dummies().avatar_id(player_netid);
+    const u16 avatar_id = c.net.dummies().avatar_id(player_netid);
     if (avatar_id == u16(-1)) return;
     if (CActor* a = Actor(); a && a->ID() == avatar_id) return;
 

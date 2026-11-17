@@ -2,17 +2,21 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
+struct XrrUp;
+struct XrrDown;
 class XrrNetManager;
 struct lua_State;
 struct PeerPlayerData;
 
 // Peer-authored state the HOST persists: rank/reputation, PDA game_statistics
 // counts, survival condition and a key->value var store. The host stores it in
-// PeerDb and pushes it back at the next proxy spawn.
+// PeerDb and pushes it back at the next proxy spawn. Each message has one layout
+// both ways: a report up (stored), a restore down (applied).
 
 // PEER_PROGRESS: peer-authored rank/rep and money
 
-void xrr_handle_peer_progress(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+void xrr_handle_peer_progress(XrrUp& c);
+void xrr_handle_peer_progress(XrrDown& c);
 
 void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank, s32 rep,
                                     u32 money);
@@ -33,7 +37,8 @@ void xrr_absorb_proxy_progress_drift(u16 proxy_id, PeerPlayerData& pd);
 
 // PDA game_statistics counts. Host persists the opaque blob; peer restore
 // applies it with a SET (never increments), so it can't re-award rank/rep.
-void xrr_handle_peer_stats(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+void xrr_handle_peer_stats(XrrUp& c);
+void xrr_handle_peer_stats(XrrDown& c);
 void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob);
 
 // Lua pushes the freshly serialized blob (~1 s, plus a final flush on level
@@ -41,7 +46,8 @@ void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
 void xrr_peer_stats_set(pcstr blob);
 
 // Survival condition (satiety/thirst/sleep).
-void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
+void xrr_handle_peer_condition(XrrUp& c);
+void xrr_handle_peer_condition(XrrDown& c);
 void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob);
 
 void xrr_peer_condition_set(pcstr blob);
@@ -61,7 +67,8 @@ void xrr_peer_report_session_reset();
 constexpr u32 XRR_PEER_VAR_KEY_MAX   = 64;
 constexpr u32 XRR_PEER_VAR_VALUE_MAX = 4096;
 constexpr u32 XRR_PEER_VAR_COUNT_MAX = 32;
-void xrr_handle_peer_var(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_peer_var(XrrUp& c);
+void xrr_handle_peer_var(XrrDown& c);
 
 void xrr_send_peer_var_set(XrrNetManager* mgr, pcstr key, pcstr value);
 void xrr_send_peer_var_push(XrrNetManager* mgr, u64 peer_netid, pcstr key, pcstr value);

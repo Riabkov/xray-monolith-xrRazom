@@ -4,6 +4,7 @@
 
 struct XrrReader;
 struct XrrWriter;
+struct XrrUp;
 class  XrrNetManager;
 
 // Intra-level teleport sync. The patched xr_effects.teleport_actor routes its
@@ -35,7 +36,7 @@ void xrr_teleport_send_request(XrrNetManager* mgr, const Fvector& dest, float he
 
 // Host: sync teleport and its radius are the host's session rules. While the host's own
 // xrr_sync_teleport is off the requester alone is moved: it skipped its local move.
-void xrr_teleport_handle_request(XrrReader& rd, HSteamNetConnection sender);
+void xrr_teleport_handle_request(XrrUp& c);
 
 // Moves the local actor only when dest is on this level,
 // the actor is within radius of origin, and it is not a repeat of the last teleport.

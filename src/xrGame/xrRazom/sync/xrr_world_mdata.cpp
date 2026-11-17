@@ -206,8 +206,7 @@ void xrr_world_mdata_send_join(HSteamNetConnection conn, lua_State* L)
 
 void xrr_world_mdata_handle(XrrReader& rd, lua_State* L)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !L) return;
+    if (!L) return;
 
     const XrrStrView key = rd.r_str();
     if (!rd.good() || !key.len || key.len > XRR_PEER_PSTOR_KEY_MAX) return;
