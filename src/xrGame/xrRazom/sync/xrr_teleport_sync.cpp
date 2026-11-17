@@ -90,15 +90,16 @@ void xrr_teleport_apply_filtered(const XrrTeleportWire& tp)
 void xrr_teleport_send_all(XrrNetManager* mgr, const Fvector& dest, float heading,
                            bool has_dir, const Fvector& origin, u16 gvid)
 {
-    if (!mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
     const XrrTeleportWire tp{ dest, heading, has_dir, origin, gvid,
                               float(g_xrr_teleport_radius) };
     // origin is the host's own position, so the radius gate passes for itself.
     xrr_teleport_apply_filtered(tp);
-    if (mgr->get_player_manager()->peers().empty()) return;
+    if (host->net.get_player_manager()->peers().empty()) return;
     XrrWriter w;
     tp.write(w);
-    mgr->send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);
+    host->net.send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);
     Msg("[xrRazom][tp] host TELEPORT_ALL dest=(%.1f,%.1f,%.1f) r=%.0f",
         dest.x, dest.y, dest.z, tp.radius);
 }
@@ -118,7 +119,8 @@ void xrr_teleport_send_request(XrrNetManager* mgr, const Fvector& dest, float he
 
 void xrr_teleport_handle_request(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
 {
-    if (!mgr->is_host()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
     XrrTeleportWire tp;
     if (!tp.read(rd)) return;
 
@@ -138,5 +140,5 @@ void xrr_teleport_handle_request(XrrNetManager* mgr, XrrReader& rd, HSteamNetCon
     // The originator is included: it skipped its local move and waits for this echo.
     XrrWriter w;
     tp.write(w);
-    mgr->send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);
+    host->net.send_rpc_all(XrrMsgType::TELEPORT_ALL, w.buf);
 }
