@@ -35,15 +35,15 @@ namespace
     bool is_npcx(pcstr name) { return name && 0 == std::strncmp(name, kPrefix, sizeof(kPrefix) - 1); }
 
     // An avatar's infos are its owner's, like a mirror's, dead or alive.
-    bool remote_owned(XrrNetManager* mgr, u16 id)
+    bool remote_owned(XrrNetManager& net, u16 id)
     {
-        return xrr_host_creature_at(id) || mgr->dummies().is_dummy(id);
+        return xrr_host_creature_at(id) || net.dummies().is_dummy(id);
     }
 
     CInventoryOwner* online_mirror(u16 id)
     {
         auto* mgr = XrrNetManager::get();
-        if (!mgr || !g_pGameLevel || !remote_owned(mgr, id)) return nullptr;
+        if (!mgr || !g_pGameLevel || !remote_owned(*mgr, id)) return nullptr;
         return smart_cast<CInventoryOwner*>(Level().Objects.net_Find(id));
     }
 
@@ -76,20 +76,20 @@ namespace
 void xrr_on_npc_info_portion(u16 id, const char* info_id, bool add)
 {
     if (!is_npcx(info_id)) return;
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
 
     XrrWriter w;
     w.w_u16(1);
     write_entry(w, id, info_id, add);
-    mgr->send_rpc_all_incl_joining(XrrMsgType::NPC_INFO_PORTION, w.buf);
+    host->net.send_rpc_all_incl_joining(XrrMsgType::NPC_INFO_PORTION, w.buf);
 }
 
 bool xrr_npc_info_write_blocked(u16 id, const char* info_id)
 {
     if (s_applying || !is_npcx(info_id)) return false;
-    auto* mgr = XrrNetManager::get();
-    return mgr && !mgr->is_host() && mgr->is_session_active() && remote_owned(mgr, id);
+    XrrPeer* peer = xrr_peer();
+    return peer && remote_owned(peer->net, id);
 }
 
 void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
@@ -155,9 +155,9 @@ void XrrNpcInfoSync::on_mirror_net_spawn(CGameObject* obj)
 {
     const auto infos = s_peer_infos.find(obj->ID());
     if (infos == s_peer_infos.end()) return;
-    auto* mgr = XrrNetManager::get();
+    XrrPeer* peer = xrr_peer();
     CInventoryOwner* io = smart_cast<CInventoryOwner*>(obj);
-    if (!io || !mgr || !remote_owned(mgr, obj->ID())) return;
+    if (!io || !peer || !remote_owned(peer->net, obj->ID())) return;
     for (const auto& name : infos->second)
         apply(io, name, true);
 }
