@@ -166,12 +166,9 @@ void XrrMcmSync::remove(pcstr path)
     s_pending_remove.insert(key);
 }
 
-void XrrMcmSync::flush()
+static void host_send_pending(XrrHost& host)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    const bool sendable = mgr && mgr->is_host() && mgr->is_session_active();
-
-    if (sendable && !s_pending_upsert.empty())
+    if (!s_pending_upsert.empty())
     {
         XrrWriter w;
         w.w_u8(XRR_MCM_DELTA);
@@ -183,20 +180,25 @@ void XrrMcmSync::flush()
         }
         // incl_joining: a peer mid-world-build must get the change too, or it
         // diverges; its handler fills the map without a world.
-        mgr->send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
+        host.net.send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
         Msg("[xrRazom] mcm authority: delta %u keys → peers", (u32)s_pending_upsert.size());
     }
 
-    if (sendable && !s_pending_remove.empty())
+    if (!s_pending_remove.empty())
     {
         XrrWriter w;
         w.w_u8(XRR_MCM_REMOVE);
         w.w_u16(u16(s_pending_remove.size()));
         for (const auto& path : s_pending_remove)
             w.w_str(path.c_str());
-        mgr->send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
+        host.net.send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
         Msg("[xrRazom] mcm authority: remove %u keys → peers", (u32)s_pending_remove.size());
     }
+}
+
+void XrrMcmSync::flush()
+{
+    if (XrrHost* host = xrr_host()) host_send_pending(*host);
 
     // Cleared either way: a peer that joins later gets the map itself.
     s_pending_upsert.clear();
@@ -219,8 +221,7 @@ void XrrMcmSync::send_snapshot(HSteamNetConnection conn, u64 netid)
 
 void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr && mgr->is_host())
+    if (xrr_host())
     {
         Msg("![xrRazom] mcm overlay: MCM_AUTHORITY reached a host — dropped");
         return;
