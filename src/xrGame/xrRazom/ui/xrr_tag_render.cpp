@@ -145,8 +145,7 @@ void xrr_render_tags()
         return;
     }
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    if (!xrr_host() && !xrr_peer()) return;
     if (!g_pGameLevel) return;
 
     // pFontArial14's atlas is uppercase-only.
