@@ -37,7 +37,7 @@ void send_unlocked(XrrNetManager* mgr, pcstr section, HSteamNetConnection origin
 
 void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
 {
-    auto* mgr = XrrNetManager::get();
+    XrrHost* host = xrr_host();
     const u16 count = rd.r_u16();
     if (count == 0) return;
 
@@ -49,16 +49,16 @@ void handle_unlocked(XrrReader& rd, lua_State* L, HSteamNetConnection sender)
         if (!xrr_lua_call_safe(L, "OnEncyclopediaUnlocked", 1))
             Msg("![xrRazom] OnEncyclopediaUnlocked: Lua call failed (handler missing?)");
 
-        if (mgr && mgr->is_host() && sender != k_HSteamNetConnection_Invalid)
+        if (host && sender != k_HSteamNetConnection_Invalid)
         {
             char sec[128];
             xrr_copy_strview(sec, s);
-            send_unlocked(mgr, sec, sender);
+            send_unlocked(&host->net, sec, sender);
         }
     }
 
     Msg("[xrRazom] EncyclopediaUnlocked: applied %u section(s) (host=%d sender=%u)",
-        count, mgr && mgr->is_host() ? 1 : 0, static_cast<unsigned>(sender));
+        count, host ? 1 : 0, static_cast<unsigned>(sender));
 }
 
 }  // namespace XrrEncyclopediaSync
