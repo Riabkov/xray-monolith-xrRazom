@@ -8,9 +8,7 @@ struct XrrItemSnapshot;
 
 // Outbound sends (peer → host)
 
-void xrr_request_trader_stock(u16 npc_id);
 void xrr_send_trader_buy(u32 npc_host_id, const XrrItemSnapshot& snap);
-void xrr_send_trader_sell(u32 npc_host_id, const XrrItemSnapshot& snap);
 
 // Peer: the host's trader is ready. Applies its trade profile and money, and opens
 // the trade window this machine asked for.

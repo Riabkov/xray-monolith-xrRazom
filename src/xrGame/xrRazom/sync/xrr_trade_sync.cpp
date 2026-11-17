@@ -10,6 +10,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
+#include "../core/xrr_roles.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Inventory_item.h"
@@ -164,9 +165,7 @@ void xrr_host_process_buy(u32 npc_host_id, const XrrItemSnapshot& snap,
                           HSteamNetConnection buyer, u16 buyer_avatar_id)
 {
     if (!g_pGameLevel) return;
-
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    if (!xrr_host()) return;
 
     const u16 npc_id = static_cast<u16>(npc_host_id);
     CObject* obj = Level().Objects.net_Find(npc_id);
@@ -213,9 +212,7 @@ void xrr_host_process_sell(u32 npc_host_id, const XrrItemSnapshot& snap,
                            HSteamNetConnection seller, u16 seller_avatar_id)
 {
     if (!g_pGameLevel) return;
-
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    if (!xrr_host()) return;
 
     const u16 npc_id = static_cast<u16>(npc_host_id);
     CObject* obj = Level().Objects.net_Find(npc_id);
@@ -282,13 +279,42 @@ bool xrr_is_trade_transfer(u16 item_id)
     return false;
 }
 
+// Outbound sends (peer → host)
+
+static void peer_request_trader_stock(XrrPeer& peer, u16 npc_id)
+{
+    Msg("[xrRazom] request_trader_stock: id=%u", u32(npc_id));
+
+    XrrWriter w;
+    w.w_u8(static_cast<u8>(XrrSnapKind::Npc));
+    // The caller's id, not the pending lock's: a lock can be re-pointed mid-request.
+    w.w_u32(npc_id);
+    peer.net.send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, w.buf);
+}
+
+static void peer_send_trade_intent(XrrPeer& peer, u8 intent, u32 npc_host_id,
+                                   const XrrItemSnapshot& snap)
+{
+    XrrWriter w;
+    w.w_u8(intent);
+    w.w_u32(npc_host_id);
+    snap.write(w);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+}
+
+void xrr_send_trader_buy(u32 npc_host_id, const XrrItemSnapshot& snap)
+{
+    if (XrrPeer* peer = xrr_peer())
+        peer_send_trade_intent(*peer, XRR_INTENT_BUY, npc_host_id, snap);
+}
+
 // Trade transfer notification
 
 void xrr_notify_trade_transfer(u16 from_id, u16 to_id, u16 item_id)
 {
     if (!g_pGameLevel) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrPeer* peer = xrr_peer();
+    if (!xrr_host() && !peer) return;
 
     CObject* from_obj = Level().Objects.net_Find(from_id);
     CObject* to_obj   = Level().Objects.net_Find(to_id);
@@ -333,12 +359,12 @@ void xrr_notify_trade_transfer(u16 from_id, u16 to_id, u16 item_id)
     const u32 npc_host_id = npc_id;
 
     // The host's own trade is stated by the ownership seam as ITEM_MOVE.
-    if (!mgr->is_host())
+    if (peer)
     {
         if (item_removed_from_npc)
-            xrr_send_trader_buy(npc_host_id, XrrItemSnapshot::matcher_of(itm));
+            peer_send_trade_intent(*peer, XRR_INTENT_BUY, npc_host_id, XrrItemSnapshot::matcher_of(itm));
         else
-            xrr_send_trader_sell(npc_host_id, XrrItemSnapshot::from_item(itm));
+            peer_send_trade_intent(*peer, XRR_INTENT_SELL, npc_host_id, XrrItemSnapshot::from_item(itm));
     }
 }
 
@@ -350,8 +376,8 @@ bool xrr_trade_request_stock_if_needed(u16 npc_id)
 {
     if (xrr_trade_is_open_pending()) return false;   // response-driven reopen in flight
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
 
     xrr_note_open_partner(npc_id);
 
@@ -364,7 +390,7 @@ bool xrr_trade_request_stock_if_needed(u16 npc_id)
 
     s_stock_pending_npc     = npc_id;
     s_stock_request_sent_ms = Device.dwTimeGlobal;
-    xrr_request_trader_stock(npc_id);
+    peer_request_trader_stock(*peer, npc_id);
     return true;
 }
 
@@ -373,46 +399,6 @@ void xrr_trade_open_after_lock(u16 npc_id)
     if (xrr_trade_request_stock_if_needed(npc_id))
         return;                              // the stock response opens the window
     xrr_schedule_trade_open(npc_id);
-}
-
-// Outbound sends (peer → host)
-
-void xrr_request_trader_stock(u16 npc_id)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-
-    Msg("[xrRazom] request_trader_stock: id=%u", u32(npc_id));
-
-    XrrWriter w;
-    w.w_u8(static_cast<u8>(XrrSnapKind::Npc));
-    // The caller's id, not the pending lock's: a lock can be re-pointed mid-request.
-    w.w_u32(npc_id);
-    mgr->send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, w.buf);
-}
-
-void xrr_send_trader_buy(u32 npc_host_id, const XrrItemSnapshot& snap)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_BUY);
-    w.w_u32(npc_host_id);
-    snap.write(w);
-    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
-}
-
-void xrr_send_trader_sell(u32 npc_host_id, const XrrItemSnapshot& snap)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_SELL);
-    w.w_u32(npc_host_id);
-    snap.write(w);
-    mgr->send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
 // Cleanup
