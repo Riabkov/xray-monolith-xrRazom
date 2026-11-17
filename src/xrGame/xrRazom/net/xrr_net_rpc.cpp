@@ -54,7 +54,7 @@
 #include "xrr_dispatch_ctx.h"
 #include <unordered_map>
 
-bool xrr_dispatch_alife_msg       (lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_npc_weapon_change (XrrReader& rd);
 bool xrr_dispatch_alife_up        (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_alife_down      (XrrMsgType type, XrrDown& c);
 void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
@@ -754,7 +754,7 @@ static void xrr_handle_npc_edge_batch(lua_State* L, XrrReader& rd)
         case XrrMsgType::MONSTER_CONTROL_EDGE:    xrr_handle_monster_control_edge(sub); break;
         case XrrMsgType::STALKER_PLANNER_EDGE:    xrr_handle_stalker_planner_edge(sub); break;
         case XrrMsgType::ALIFE_NPC_WEAPON_CHANGE:
-            xrr_dispatch_alife_msg(L, XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, sub, k_HSteamNetConnection_Invalid);
+            xrr_handle_npc_weapon_change(sub);
             break;
         default:
             Msg("![xrRazom][RPC] NPC_EDGE_BATCH: unknown inner type 0x%02X — skipped", inner);

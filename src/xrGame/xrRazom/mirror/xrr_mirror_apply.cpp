@@ -5,6 +5,7 @@
 #include "../ai/xrr_ai_flags.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
@@ -560,10 +561,11 @@ CObject* xrr_resolve_aim_target(u16 host_id)
     return Level().Objects.net_Find(host_id);
 }
 
-void xrr_apply_npc_state_bulk(lua_State* L, XrrReader& rd)
+void xrr_apply_npc_state_bulk(XrrDown& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !g_pGameLevel) return;
+    XrrNetManager* const mgr = &c.net;
+    XrrReader& rd = c.rd;
+    if (!g_pGameLevel) return;
 
     u32 server_tick = rd.r_u32();
     u32 host_ms     = rd.r_u32();   // host timeServer at sample time
@@ -735,10 +737,11 @@ void xrr_apply_npc_state_bulk(lua_State* L, XrrReader& rd)
     }
 }
 
-void xrr_apply_npc_shots(XrrReader& rd)
+void xrr_apply_npc_shots(XrrDown& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !g_pGameLevel) return;
+    XrrNetManager* const mgr = &c.net;
+    XrrReader& rd = c.rd;
+    if (!g_pGameLevel) return;
 
     u16 count = rd.r_u16();
     for (u16 i = 0; i < count; ++i)
@@ -767,10 +770,11 @@ void xrr_mirror_add_script_anim(CAI_Stalker* st, pcstr anim, bool hand_usage, bo
     st->animation().add_script_animation(anim, hand_usage, use_movement_ctrl);
 }
 
-void xrr_apply_npc_script_anim(XrrReader& rd)
+void xrr_apply_npc_script_anim(XrrDown& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !g_pGameLevel) return;
+    XrrNetManager* const mgr = &c.net;
+    XrrReader& rd = c.rd;
+    if (!g_pGameLevel) return;
 
     u16 npc_id   = rd.r_u16();
     u8  flags    = rd.r_u8();

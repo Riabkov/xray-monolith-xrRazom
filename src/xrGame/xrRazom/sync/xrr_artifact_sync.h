@@ -1,8 +1,9 @@
 #pragma once
-#include <steam/steamnetworkingtypes.h>
 #include "../core/xrr_buf.h"
 
 struct lua_State;
+struct XrrUp;
+struct XrrDown;
 
 void xrr_artifact_pos_host_tick(u32 dt_ms);
 void xrr_handle_artifact_pos(XrrReader& rd);
@@ -11,11 +12,13 @@ void xrr_artifact_register(u16 id);
 void xrr_artifact_unregister(u16 id);
 
 void xrr_on_artifact_revealed(u16 id);
-void xrr_handle_artifact_reveal(XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_artifact_reveal_up(XrrUp& c);
+void xrr_handle_artifact_reveal_down(XrrDown& c);
 void xrr_reveal_keepalive(u16 id);
 
 void xrr_on_detector_beep();
-void xrr_handle_detector_beep(XrrReader& rd);
+void xrr_handle_detector_beep_up(XrrUp& c);
+void xrr_handle_detector_beep_down(XrrDown& c);
 
 void xrr_artifact_sync_clear();
 void xrr_artifact_release_sound();

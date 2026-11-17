@@ -3,6 +3,7 @@
 #include "xrr_artifact_sync.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
@@ -232,29 +233,8 @@ void xrr_on_artifact_revealed(u16 id)
         peer->net.send_to_host_reliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
 }
 
-void xrr_handle_artifact_reveal(XrrReader& rd, HSteamNetConnection sender)
+static void reveal_local_artifact(u16 id)
 {
-    if (!g_pGameLevel) return;
-
-    const u32 id32 = rd.r_u32();
-
-    if (!XrrNetManager::get()) return;
-
-    XrrHost* host = xrr_host();
-    if (!host && !is_artifact_id(id32)) return;
-    const u16 id = static_cast<u16>(id32);
-
-    mark_remote_reveal(id);
-
-    // The mark keeps the host's own reveal hook quiet, so the other peers hear of a
-    // peer's reveal only from here.
-    if (host)
-    {
-        XrrWriter w;
-        w.w_u32(id32);
-        host->net.send_rpc_all_except(sender, XrrMsgType::ARTIFACT_REVEAL, w.buf);
-    }
-
     CObject* obj = Level().Objects.net_Find(id);
     if (!obj) return;
 
@@ -262,6 +242,38 @@ void xrr_handle_artifact_reveal(XrrReader& rd, HSteamNetConnection sender)
     if (!af) return;
 
     af->SwitchVisibility(true);
+}
+
+void xrr_handle_artifact_reveal_up(XrrUp& c)
+{
+    if (!g_pGameLevel) return;
+
+    const u32 id32 = c.rd.r_u32();
+    const u16 id = static_cast<u16>(id32);
+
+    mark_remote_reveal(id);
+
+    // The mark keeps the host's own reveal hook quiet, so the other peers hear of a
+    // peer's reveal only from here.
+    XrrWriter w;
+    w.w_u32(id32);
+    c.host.net.send_rpc_all_except(c.conn, XrrMsgType::ARTIFACT_REVEAL, w.buf);
+
+    reveal_local_artifact(id);
+}
+
+void xrr_handle_artifact_reveal_down(XrrDown& c)
+{
+    if (!g_pGameLevel) return;
+
+    const u32 id32 = c.rd.r_u32();
+
+    if (!is_artifact_id(id32)) return;
+    const u16 id = static_cast<u16>(id32);
+
+    mark_remote_reveal(id);
+
+    reveal_local_artifact(id);
 }
 
 static u32 s_last_reveal_ping = 0;
@@ -308,28 +320,9 @@ void xrr_on_detector_beep()
         peer->net.send_to_host_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
 }
 
-void xrr_handle_detector_beep(XrrReader& rd)
+static void play_beep_at_avatar(XrrNetManager& net, u64 sender_netid)
 {
-    if (!g_pGameLevel) return;
-
-    const u64 sender_netid = rd.r_u64();
-    if (!rd.good()) return;
-
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    if (XrrHost* host = xrr_host())
-    {
-        XrrWriter relay;
-        relay.w_u64(sender_netid);
-        for (const auto& p : host->net.get_player_manager()->peers())
-        {
-            if (p.netid == sender_netid) continue;
-            XrrRpcDispatcher::send_unreliable(p.conn, XrrMsgType::DETECTOR_BEEP, relay.buf);
-        }
-    }
-
-    const u16 avatar_id = mgr->dummies().avatar_id(sender_netid);
+    const u16 avatar_id = net.dummies().avatar_id(sender_netid);
     if (avatar_id == u16(-1))
     {
         Msg("![xrRazom] DETECTOR_BEEP: no dummy mapping for netid=%llu", sender_netid);
@@ -352,6 +345,34 @@ void xrr_handle_detector_beep(XrrReader& rd)
     ensure_beep_sound();
     if (s_beep_snd._handle())
         s_beep_snd.play_at_pos(nullptr, proxy_pos, 0);
+}
+
+void xrr_handle_detector_beep_up(XrrUp& c)
+{
+    if (!g_pGameLevel) return;
+
+    const u64 sender_netid = c.rd.r_u64();
+    if (!c.rd.good()) return;
+
+    XrrWriter relay;
+    relay.w_u64(sender_netid);
+    for (const auto& p : c.host.net.get_player_manager()->peers())
+    {
+        if (p.netid == sender_netid) continue;
+        XrrRpcDispatcher::send_unreliable(p.conn, XrrMsgType::DETECTOR_BEEP, relay.buf);
+    }
+
+    play_beep_at_avatar(c.host.net, sender_netid);
+}
+
+void xrr_handle_detector_beep_down(XrrDown& c)
+{
+    if (!g_pGameLevel) return;
+
+    const u64 sender_netid = c.rd.r_u64();
+    if (!c.rd.good()) return;
+
+    play_beep_at_avatar(c.net, sender_netid);
 }
 
 void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w)

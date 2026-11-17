@@ -574,7 +574,7 @@ false or nil (`if (!funct(...)) return;`).
 - Only those two dispatchers are wrapped. `CActor__BeforeHitCallback` (`CActor::Hit`, `Actor.cpp`) is
   left out on purpose: a hit on an avatar never reaches it on the host, because `CXrrPeerAvatar::Hit`
   relays instead of calling the inherited `Hit`, and a PvP hit is applied on the victim's machine with
-  the victim as attacker (`xrr_handle_peer_actor_hit`), so a swap there would turn an external hit into
+  the victim as attacker (`xrr_handle_peer_actor_hit_up` / `_down`), so a swap there would turn an external hit into
   a self-hit. `CPseudoGigant__BeforeHitCallback` (`CPseudoGigant::on_threaten_execute`,
   `pseudo_gigant.cpp`) has the gigant as attacker by construction.
 - The install logs `[xrRazom][common] before-hit dispatch: peer hits judged as player hits`, or

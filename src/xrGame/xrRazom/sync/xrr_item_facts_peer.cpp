@@ -7,6 +7,7 @@
 #include "xrr_mirror_map.h"
 #include "xrr_possession.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../player/xrr_peer_proxy.h"
@@ -757,11 +758,11 @@ void xrr_apply_host_move(u16 item_id, u16 dest, const XrrItemPlacement& pl)
     s_pending_moves.push_back(mv);
 }
 
-void xrr_handle_item_remove(XrrReader& rd)
+void xrr_handle_item_remove(XrrDown& c)
 {
-    const u16 item_id = rd.r_u16();
-    const u8  reason  = rd.r_u8();
-    if (!rd.good() || !g_pGameLevel) return;
+    const u16 item_id = c.rd.r_u16();
+    const u8  reason  = c.rd.r_u8();
+    if (!c.rd.good() || !g_pGameLevel) return;
 
     xrr_intent_clear_inflight(item_id);
 
@@ -782,9 +783,6 @@ void xrr_handle_item_remove(XrrReader& rd)
     // Released wherever it sits, our own inventory included: the host decided from the
     // authoritative view, and a second opinion from this laggier side can only drop a
     // true fact.
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
     const u16 holder = se->ID_Parent;
     if (!smart_cast<CSE_ALifeItem*>(se))
     {
@@ -798,7 +796,7 @@ void xrr_handle_item_remove(XrrReader& rd)
     Msg("[xrRazom] ItemRemove: id=%u sec=%s destroyed inside %u reason=%u%s — releasing "
         "the local copy", item_id, se->s_name.c_str(), holder, reason,
         (me && holder == me->ID()) ? " (OUR OWN inventory — host-stated)" : "");
-    mgr->phys_broadcast().on_object_destroyed(item_id);
+    c.net.phys_broadcast().on_object_destroyed(item_id);
     xrr_release_entity(item_id);
     refresh_if_container(holder);
 }

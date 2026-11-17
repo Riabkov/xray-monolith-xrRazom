@@ -670,7 +670,7 @@ travels in the message: it is the placer's own value.
 - Host-evaluated, so the peer's copy is never read: `xrr_allow_peer_save_load`
   (`check_peer_save_load_allowed`), `xrr_max_players` (the `HELLO` check and
   `xrr_gear_reserve_floor`, `sync/xrr_possession.cpp`), `xrr_skip_mod_check`, and `xrr_friendly_fire`.
-  The host sits on every PvP path: `xrr_handle_peer_actor_hit` returns on the host's
+  The host sits on every PvP path: `xrr_handle_peer_actor_hit_up` returns on the host's
   `!xrr_friendly_fire()`, and `xrr_relay_npc_hit_to_peer` runs on the host only
   (`net/xrr_rpc_npc_hit.cpp`).
 - Carried per event, the initiator's value in the message: `xrr_tag_duration` (`sync/xrr_tag_sync.cpp`).

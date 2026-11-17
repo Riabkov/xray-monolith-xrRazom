@@ -119,7 +119,7 @@ About a hundred engine sites test it, and they ask five different questions:
 
 **xrRazom: the bit is never cleared, and each question gets its own predicate.** A mirror needs
 "remote" for the first question and "local" for the third: its death is applied on the peer by the
-`NPC_DIED` case of `xrr_dispatch_alife_msg` (`net/xrr_rpc_alife.cpp`) calling `Die()`, and the items it
+`NPC_DIED` handler `handle_npc_died` (`net/xrr_rpc_alife.cpp`) calling `Die()`, and the items it
 carries are registered in the peer's own a-life. One bit cannot say both, so clearing it would put a
 mirror on the import side of the asserts and stop it destroying what it owns †.
 

@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
+#include "xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_hit_wire.h"
 #include "../core/xrr_engine_bridge.h"
@@ -111,21 +112,21 @@ float xrr_hit_scale_relayed(pcstr key)
 
 // PEER_NPC_HIT, host side: the peer's proxy is the attacker, so damage and the
 // goodwill cascade run on the host.
-void xrr_handle_peer_npc_hit(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_peer_npc_hit(XrrUp& c)
 {
     if (!g_pGameLevel) return;
 
+    XrrReader& rd = c.rd;
     const u64 sender_netid   = rd.r_u64();
     const u16 target_id      = rd.r_u16();
     const XrrHitWire wire    = XrrHitWire::read(rd);
     const HitScales scales   = HitScales::read(rd);
     if (!rd.good()) return;   // a short read hands back a zero direction
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-    if (!mgr->get_player_manager()->sent_by(sender, sender_netid, "PEER_NPC_HIT")) return;
+    XrrNetManager& net = c.host.net;
+    if (!net.get_player_manager()->sent_by(c.conn, sender_netid, "PEER_NPC_HIT")) return;
 
-    const u16 attacker_host_id = mgr->dummies().avatar_id(sender_netid);
+    const u16 attacker_host_id = net.dummies().avatar_id(sender_netid);
     if (attacker_host_id == u16(-1))
     {
         Msg("![xrRazom] PEER_NPC_HIT: no proxy for peer %llu (pre-CLIENT_READY?)", sender_netid);
@@ -201,40 +202,15 @@ void xrr_handle_peer_npc_hit(XrrReader& rd, HSteamNetConnection sender)
         echo.w_f32(target->GetfHealth());
         echo.w_f32(_max(target->conditions().GetHealthLost(), 0.f));
         wire.write(echo);
-        mgr->send_rpc_to(sender_netid, XrrMsgType::PEER_NPC_HIT_ECHO, echo.buf);
+        net.send_rpc_to(sender_netid, XrrMsgType::PEER_NPC_HIT_ECHO, echo.buf);
     }
 
     // Coalesced: this runs once per bullet under sustained fire.
     xrr_request_relation_sync(attacker_host_id);
 }
 
-// PEER_ACTOR_HIT (PvP): arrives at the host first; the host forwards it to the
-// victim's peer unless the victim is the host.
-void xrr_handle_peer_actor_hit(XrrReader& rd)
+static void apply_actor_hit(const XrrHitWire& wire)
 {
-    if (!g_pGameLevel) return;
-
-    const u64 sender_netid = rd.r_u64();
-    const u64 target_netid = rd.r_u64();
-    const XrrHitWire wire  = XrrHitWire::read(rd);
-    if (!rd.good()) return;
-
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    // The host sits on every PvP path, so its cvar is the whole friendly-fire rule.
-    if (mgr->is_host() && !xrr_friendly_fire()) return;
-
-    if (mgr->is_host() && target_netid != mgr->get_my_snetid())
-    {
-        XrrWriter w;
-        w.w_u64(sender_netid);
-        w.w_u64(target_netid);
-        wire.write(w);
-        mgr->send_rpc_to(target_netid, XrrMsgType::PEER_ACTOR_HIT, w.buf);
-        return;
-    }
-
     CObject* actor = Level().CurrentEntity();
     CEntityAlive* ea = smart_cast<CEntityAlive*>(actor);
     if (!ea || !ea->g_Alive()) return;
@@ -242,6 +218,45 @@ void xrr_handle_peer_actor_hit(XrrReader& rd)
     // Self as attacker: Hit skips the goodwill cascade when whoID == ID().
     SHit hit = wire.to_shit(ea);
     ea->Hit(&hit);
+}
+
+// PEER_ACTOR_HIT (PvP): arrives at the host first; the host forwards it to the
+// victim's peer unless the victim is the host.
+void xrr_handle_peer_actor_hit_up(XrrUp& c)
+{
+    if (!g_pGameLevel) return;
+
+    const u64 sender_netid = c.rd.r_u64();
+    const u64 target_netid = c.rd.r_u64();
+    const XrrHitWire wire  = XrrHitWire::read(c.rd);
+    if (!c.rd.good()) return;
+
+    // The host sits on every PvP path, so its cvar is the whole friendly-fire rule.
+    if (!xrr_friendly_fire()) return;
+
+    if (target_netid != c.host.net.get_my_snetid())
+    {
+        XrrWriter w;
+        w.w_u64(sender_netid);
+        w.w_u64(target_netid);
+        wire.write(w);
+        c.host.net.send_rpc_to(target_netid, XrrMsgType::PEER_ACTOR_HIT, w.buf);
+        return;
+    }
+
+    apply_actor_hit(wire);
+}
+
+void xrr_handle_peer_actor_hit_down(XrrDown& c)
+{
+    if (!g_pGameLevel) return;
+
+    c.rd.r_u64();   // attacker
+    c.rd.r_u64();   // target
+    const XrrHitWire wire = XrrHitWire::read(c.rd);
+    if (!c.rd.good()) return;
+
+    apply_actor_hit(wire);
 }
 
 // The CBaseMonster::HitEntity effects that only run on the monster's machine.
