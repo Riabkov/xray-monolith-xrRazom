@@ -68,23 +68,27 @@ void xrr_chat_send(const char* text)
 {
     if (!text || !*text) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     char clamped[MAX_TEXT + 1];
     strncpy_s(clamped, sizeof(clamped), text, _TRUNCATE);
     if (!clamped[0]) return;
 
-    const char* nick = mgr->get_nickname();
+    const char* nick = (host ? host->net : peer->net).get_nickname();
 
     // Local echo first: the host relay excludes the originator.
     push_line(nick, clamped);
 
     XrrWriter w;
-    w.w_u64(mgr->is_host() ? 0 : mgr->get_my_snetid());
+    w.w_u64(host ? 0 : peer->net.get_my_snetid());
     w.w_str(nick);
     w.w_str(clamped);
-    mgr->route_any_to_any(XrrMsgType::PLAYER_CHAT, w.buf);
+    if (host)
+        host->net.send_rpc_all(XrrMsgType::PLAYER_CHAT, w.buf);
+    else
+        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_CHAT, w.buf);
 }
 
 bool xrr_chat_apply_wire(XrrReader& rd)
@@ -121,8 +125,7 @@ void xrr_chat_clear()
 
 void xrr_chat_toggle_input()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;   // vanilla key path unchanged
+    if (!xrr_host() && !xrr_peer()) return;   // vanilla key path unchanged
 
     // Not a DLL->Lua->DLL loop: the box's SendChat comes later, user-initiated.
     lua_State* L = ai().script_engine().lua();
