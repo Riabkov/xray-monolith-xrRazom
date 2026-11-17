@@ -58,7 +58,8 @@ bool xrr_time_advance_blocked(u32 days, u32 hours, u32 mins)
     if (s_time_sync_apply)
         return false;
 
-    if (!xrr_is_peer_session())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
         return false;
 
     if (s_armed_reason)
@@ -76,8 +77,7 @@ bool xrr_time_advance_blocked(u32 days, u32 hours, u32 mins)
         }
         Msg("[xrRazom][time] forwarding blocked jump +%u min to host (reason=%u)",
             total_min, reason);
-        if (XrrNetManager* mgr = XrrNetManager::get())
-            xrr_world_send_time_advance_request(mgr, u16(total_min), reason);
+        xrr_world_send_time_advance_request(&peer->net, u16(total_min), reason);
         return true;
     }
 
@@ -126,19 +126,23 @@ u64 xrr_game_time_now_ms()
          + u64(double(alife->time_manager().time_factor()) * double(frame_ms));
 }
 
+static void host_send_time_changed(XrrHost& host)
+{
+    if (host.net.has_active_peers())
+        xrr_world_send_time_changed(&host.net);
+}
+
 void xrr_on_engine_time_advanced()
 {
-    if (!xrr_is_host_session() || !xrr_has_active_peers())
-        return;
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        xrr_world_send_time_changed(mgr);
+    if (XrrHost* host = xrr_host())
+        host_send_time_changed(*host);
 }
 
 bool xrr_time_factor_blocked(float tf)
 {
     if (s_time_sync_apply)
         return false;
-    if (!xrr_is_peer_session())
+    if (!xrr_peer())
         return false;
 
     if (Device.dwTimeGlobal >= s_next_tf_block_log_ms)
@@ -152,15 +156,15 @@ bool xrr_time_factor_blocked(float tf)
 
 void xrr_on_engine_time_factor_changed(float prev)
 {
-    if (!xrr_is_host_session() || !xrr_has_active_peers())
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers())
         return;
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife)
         return;
     if (fsimilar(prev, alife->time_manager().time_factor()))
         return;  // watchdog & restores re-set the same value constantly
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        xrr_world_send_time_changed(mgr);
+    xrr_world_send_time_changed(&host->net);
 }
 
 bool xrr_device_time_factor_blocked(float requested)
@@ -175,7 +179,8 @@ bool xrr_device_time_factor_blocked(float requested)
 
 bool xrr_time_advance_host_apply(u32 sender_conn, u16 minutes, u8 reason)
 {
-    if (!xrr_is_host_session())
+    XrrHost* host = xrr_host();
+    if (!host)
         return false;
     const bool known_reason =
         reason == XRR_TIME_ADV_FAST_TRAVEL || reason == XRR_TIME_ADV_WAIT_ITEM;
@@ -204,6 +209,6 @@ bool xrr_time_advance_host_apply(u32 sender_conn, u16 minutes, u8 reason)
     xrr_apply_clock_delta_ms(u64(minutes) * 60000ull);
     Msg("[xrRazom][time] peer time advance applied +%u min (reason=%u)", minutes, reason);
 
-    xrr_on_engine_time_advanced();
+    host_send_time_changed(*host);
     return true;
 }
