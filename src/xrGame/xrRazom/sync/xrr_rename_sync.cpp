@@ -101,44 +101,38 @@ void fire_on_name_rejected(lua_State* L, u8 reason, pcstr attempted)
     xrr_lua_call_safe(L, "OnNameRejected", 2);
 }
 
-void send_request(XrrNetManager* mgr, pcstr new_name)
+void send_request(XrrPeer& peer, pcstr new_name)
 {
-    if (mgr->is_host() || !mgr->is_connected_to_host()) return;
-
     XrrWriter w;
     w.w_u8(XRR_NAME_REQUEST);
     w.w_str(new_name ? new_name : "");
-    mgr->send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
 }
 
 // Every ready peer, the renamed one included. A joining peer is skipped safely:
 // its join bulk is built from the re-keyed PeerDb and carries the new name.
-void send_notify(XrrNetManager* mgr, u64 netid, pcstr old_name, pcstr new_name)
+void send_notify(XrrHost& host, u64 netid, pcstr old_name, pcstr new_name)
 {
-    if (!mgr->is_host()) return;
-
     XrrWriter w;
     w.w_u8(XRR_NAME_NOTIFY);
     w.w_u64(netid);
     w.w_str(old_name ? old_name : "");
     w.w_str(new_name ? new_name : "");
-    mgr->send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+    host.net.send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
 }
 
-void send_reject(XrrNetManager* mgr, HSteamNetConnection conn, u8 reason, pcstr attempted)
+void send_reject(XrrHost& host, HSteamNetConnection conn, u8 reason, pcstr attempted)
 {
-    if (!mgr->is_host()) return;
-
     XrrWriter w;
     w.w_u8(XRR_NAME_REJECT);
     w.w_u8(reason);
     w.w_str(attempted ? attempted : "");
-    mgr->send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+    host.net.send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
 }
 
 // Stricter than the HELLO check, which reuses offline peer_db entries so a
 // reconnect restores its identity; a rename must not take one over.
-u8 validate_name_collision(XrrNetManager* mgr, u64 requester_netid,
+u8 validate_name_collision(XrrHost& host, u64 requester_netid,
                            bool requester_is_host,
                            const xr_string& current, const xr_string& new_name)
 {
@@ -148,15 +142,15 @@ u8 validate_name_collision(XrrNetManager* mgr, u64 requester_netid,
     if (new_key == XrrPeerDb::to_lower(current.c_str()))
         return XRR_NAME_OK;
 
-    for (const auto& p : mgr->get_player_manager()->peers())
+    for (const auto& p : host.net.get_player_manager()->peers())
         if (p.netid != requester_netid && XrrPeerDb::to_lower(p.nickname.c_str()) == new_key)
             return XRR_NAME_TAKEN_ACTIVE;
 
     if (!requester_is_host &&
-        XrrPeerDb::to_lower(mgr->get_nickname()) == new_key)
+        XrrPeerDb::to_lower(host.net.get_nickname()) == new_key)
         return XRR_NAME_TAKEN_HOST;
 
-    for (const auto& kv : mgr->peer_db())
+    for (const auto& kv : host.net.peer_db())
         if (kv.first == new_key)
             return kv.second.connected ? XRR_NAME_TAKEN_ACTIVE : XRR_NAME_TAKEN_OFFLINE;
 
@@ -164,20 +158,20 @@ u8 validate_name_collision(XrrNetManager* mgr, u64 requester_netid,
 }
 
 // Single-threaded on the dispatch tick, so netid → nick → db stays consistent.
-void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
+void host_apply_name_change(XrrHost& host, lua_State* L, u64 netid,
                             HSteamNetConnection reply_conn, pcstr requested)
 {
-    XrrPlayerManager& players = *mgr->get_player_manager();
-    const bool is_self = (netid == mgr->get_my_snetid());
+    XrrPlayerManager& players = *host.net.get_player_manager();
+    const bool is_self = (netid == host.net.get_my_snetid());
 
-    const xr_string current = is_self ? xr_string(mgr->get_nickname())
+    const xr_string current = is_self ? xr_string(host.net.get_nickname())
                                       : players.peer_nickname(netid);
     if (current.empty()) return;  // requester vanished mid-flight — drop silently
 
     const xr_string new_name = xrr_sanitize_player_name(requested);
     const u8 verdict = new_name.empty()
         ? u8(XRR_NAME_INVALID)
-        : validate_name_collision(mgr, netid, is_self, current, new_name);
+        : validate_name_collision(host, netid, is_self, current, new_name);
 
     if (verdict != XRR_NAME_OK)
     {
@@ -190,12 +184,12 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
         Msg("[xrRazom][rename] rejected '%s' → '%s' (reason %u)",
             current.c_str(), attempted.c_str(), verdict);
         if (reply_conn != k_HSteamNetConnection_Invalid)
-            send_reject(mgr, reply_conn, verdict, attempted.c_str());
+            send_reject(host, reply_conn, verdict, attempted.c_str());
         else
         {
             // Roll xrr_player_name back to the name in use, or Options keeps
             // offering one the host refuses on every Apply.
-            xrr_settings_persist_player_name(mgr->get_nickname());
+            xrr_settings_persist_player_name(host.net.get_nickname());
             fire_on_name_rejected(L, verdict, attempted.c_str());
         }
         return;
@@ -205,24 +199,24 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
     {
         // The host has no peer_db entry and no PeerInfo; its avatar clones on the
         // peers refresh via NOTIFY.
-        mgr->set_nickname(new_name.c_str());
+        host.net.set_nickname(new_name.c_str());
         xrr_settings_persist_player_name(new_name.c_str());
         set_local_actor_display_name(new_name.c_str());
     }
     else
     {
         // HELLO accept ensures the entry exists, so a false means the identity model broke.
-        if (!mgr->peer_db().rename(current.c_str(), new_name.c_str()))
+        if (!host.net.peer_db().rename(current.c_str(), new_name.c_str()))
             Msg("![xrRazom][rename] peer_db has no entry for '%s' — identity not re-keyed",
                 current.c_str());
         players.rename_peer(netid, new_name.c_str());
-        set_player_display_name(mgr->dummies().avatar_id(netid), new_name.c_str());
+        set_player_display_name(host.net.dummies().avatar_id(netid), new_name.c_str());
     }
 
     Msg("[xrRazom][rename] '%s' → '%s' (netid=%llu%s)",
         current.c_str(), new_name.c_str(), netid, is_self ? ", host" : "");
 
-    send_notify(mgr, netid, current.c_str(), new_name.c_str());
+    send_notify(host, netid, current.c_str(), new_name.c_str());
     fire_on_name_changed(L, netid, current.c_str(), new_name.c_str(), is_self);
 }
 
@@ -230,14 +224,11 @@ void host_apply_name_change(XrrNetManager* mgr, lua_State* L, u64 netid,
 
 void xrr_request_name_change(pcstr new_name)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;  // solo assigns the name directly
-
-    if (mgr->is_host())
-        host_apply_name_change(mgr, mgr->lua_state(), mgr->get_my_snetid(),
+    if (XrrHost* host = xrr_host())
+        host_apply_name_change(*host, host->net.lua_state(), host->net.get_my_snetid(),
                                k_HSteamNetConnection_Invalid, new_name ? new_name : "");
-    else
-        send_request(mgr, new_name ? new_name : "");
+    else if (XrrPeer* peer = xrr_peer())
+        send_request(*peer, new_name ? new_name : "");
 }
 
 void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
@@ -251,9 +242,10 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
     case XRR_NAME_REQUEST:  // host side
     {
         XrrStrView name = rd.r_str();
-        if (!rd.good() || !mgr->is_host()) return;
+        XrrHost* host = rd.good() ? xrr_host() : nullptr;
+        if (!host) return;
 
-        XrrPlayerManager& players = *mgr->get_player_manager();
+        XrrPlayerManager& players = *host->net.get_player_manager();
         const u64 netid = players.netid_by_conn(sender);
         if (netid == 0 || !players.is_ready(netid))
         {
@@ -263,7 +255,7 @@ void xrr_handle_player_name_change(lua_State* L, XrrReader& rd, HSteamNetConnect
             return;
         }
         const xr_string requested(name.ptr, name.len);
-        host_apply_name_change(mgr, L, netid, sender, requested.c_str());
+        host_apply_name_change(*host, L, netid, sender, requested.c_str());
         return;
     }
 
