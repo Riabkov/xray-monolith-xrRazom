@@ -11,13 +11,6 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Items.h"
 
-static const CALifeSimulator* host_alife()
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel) return nullptr;
-    return ai().get_alife();
-}
-
 static u32 send_player_item_facts(HSteamNetConnection conn, const CALifeSimulator* alife,
                                   u16 player_id)
 {
@@ -43,17 +36,18 @@ static u32 send_player_item_facts(HSteamNetConnection conn, const CALifeSimulato
 
 void xrr_send_join_player_items(HSteamNetConnection conn, u64 joiner_netid)
 {
-    const CALifeSimulator* alife = host_alife();
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel) return;
+    const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
-    XrrNetManager* mgr = XrrNetManager::get();
 
     xr_vector<u16> players;
     if (CObject* actor = Level().CurrentEntity())
         players.push_back(static_cast<u16>(actor->ID()));
-    for (const auto& p : mgr->get_player_manager()->peers())
+    for (const auto& p : host->net.get_player_manager()->peers())
     {
         if (p.netid == joiner_netid) continue;
-        const u16 avatar_h = mgr->dummies().avatar_id(p.netid);
+        const u16 avatar_h = host->net.dummies().avatar_id(p.netid);
         if (avatar_h != u16(-1)) players.push_back(avatar_h);
     }
 
