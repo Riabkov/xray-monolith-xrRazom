@@ -14,21 +14,24 @@
 // MUTANT_LOOT: host-locked loot from a dead mutant. The host open-locks the corpse
 // and returns its stored remainder; a fresh corpse is rolled by the peer's vanilla
 // code, so the looter's own hunt kit applies. The table itself is Lua-owned.
+// The sends keep their manager parameter for the Lua binds and ask the role themselves.
 
-bool xrr_mutant_loot_send_request(XrrNetManager* mgr, u16 corpse_id)
+bool xrr_mutant_loot_send_request(XrrNetManager*, u16 corpse_id)
 {
-    if (mgr->is_host() || !mgr->is_session_active()) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
     if (!xrr_host_creature_at(corpse_id)) return false;
     XrrWriter w;
     w.w_u8(XRR_MLOOT_REQUEST);
     w.w_u16(corpse_id);
-    mgr->send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
     return true;
 }
 
-void xrr_mutant_loot_send_close(XrrNetManager* mgr, u16 corpse_id, bool more_loot)
+void xrr_mutant_loot_send_close(XrrNetManager*, u16 corpse_id, bool more_loot)
 {
-    if (mgr->is_host() || !mgr->is_session_active()) return;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return;
     if (!xrr_host_creature_at(corpse_id)) return;
     lua_State* L = ai().script_engine().lua();
     if (!L) return;
@@ -49,17 +52,18 @@ void xrr_mutant_loot_send_close(XrrNetManager* mgr, u16 corpse_id, bool more_loo
         lua_pop(L, 1);          // non-function or pcall error string
         w.w_u8(PSTOR_NIL);
     }
-    mgr->send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
 }
 
-void xrr_mutant_loot_send_looted_edge(XrrNetManager* mgr, u16 host_corpse_id, bool looted)
+void xrr_mutant_loot_send_looted_edge(XrrNetManager*, u16 host_corpse_id, bool looted)
 {
-    if (!mgr->is_host() || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    if (!host) return;
     XrrWriter w;
     w.w_u8(XRR_MLOOT_LOOTED);
     w.w_u16(host_corpse_id);
     w.w_u8(looted ? 1 : 0);
-    mgr->send_rpc_all(XrrMsgType::MUTANT_LOOT, w.buf);
+    host->net.send_rpc_all(XrrMsgType::MUTANT_LOOT, w.buf);
 }
 
 void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
@@ -72,9 +76,10 @@ void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sen
     {
     case XRR_MLOOT_REQUEST:   // host: take lock + roll, reply STATE to sender
     {
-        if (!mgr->is_host()) return;
+        XrrHost* host = xrr_host();
+        if (!host) return;
         const u16 host_id = rd.r_u16();
-        const u64 netid   = mgr->get_player_manager()->netid_by_conn(sender);
+        const u64 netid   = host->net.get_player_manager()->netid_by_conn(sender);
 
         lua_getglobal(L, "OnMutantLootRequest");
         if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return; }
@@ -95,7 +100,7 @@ void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sen
         if (verdict == 0)
             pstor_write_value(w, L, -1, 3);
         lua_pop(L, 2);
-        mgr->send_rpc_to_conn(sender, XrrMsgType::MUTANT_LOOT, w.buf);
+        host->net.send_rpc_to_conn(sender, XrrMsgType::MUTANT_LOOT, w.buf);
         return;
     }
     case XRR_MLOOT_STATE:     // peer: verdict + table for our pending open
@@ -121,10 +126,11 @@ void xrr_handle_mutant_loot(lua_State* L, XrrReader& rd, HSteamNetConnection sen
     }
     case XRR_MLOOT_CLOSE:     // host: write remaining table back, release lock
     {
-        if (!mgr->is_host()) return;
+        XrrHost* host = xrr_host();
+        if (!host) return;
         const u16 host_id = rd.r_u16();
         const u8  more    = rd.r_u8();
-        const u64 netid   = mgr->get_player_manager()->netid_by_conn(sender);
+        const u64 netid   = host->net.get_player_manager()->netid_by_conn(sender);
         lua_pushnumber(L, host_id);
         lua_pushboolean(L, more != 0);
         pstor_read_value(rd, L);   // remaining loot table (or nil)
