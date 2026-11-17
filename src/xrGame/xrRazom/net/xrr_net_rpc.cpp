@@ -772,15 +772,13 @@ static bool is_actor_state_msg(XrrMsgType type)
     }
 }
 
-// Host, before the settle deferral, so the peer's reports behind it are kept: a
-// detached peer's CLIENT_READY for the loaded world ends the report discard. One for
-// another level is stale; its redirect would be held behind the DETACH and replace it.
-static bool client_ready_passes_discard(XrrReader rd, HSteamNetConnection sender)
+// Before the settle deferral, so the peer's reports behind it are kept: a detached
+// peer's CLIENT_READY for the loaded world ends the report discard. One for another
+// level is stale; its redirect would be held behind the DETACH and replace it.
+static bool host_client_ready_passes_discard(XrrHost& host, u64 netid, XrrReader rd)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel) return true;
-    XrrPlayerManager* players = mgr->get_player_manager();
-    const u64 netid = players->netid_by_conn(sender);
+    if (!g_pGameLevel) return true;
+    XrrPlayerManager* players = host.net.get_player_manager();
     if (!players->discards_reports(netid)) return true;
 
     rd.r_u64();                                 // snetid
@@ -811,6 +809,69 @@ static bool client_ready_passes_discard(XrrReader rd, HSteamNetConnection sender
     return false;
 }
 
+// The actor snapshot lands before db.actor exists. Held in arrival order; the binder's
+// first update replays it. g_pGameLevel too: a late first update can leave
+// m_game_loaded raised at the menu.
+static bool peer_holds_actor_state(XrrNetManager& net, XrrMsgType type, HSteamNetConnection sender,
+                                   const xr_vector<u8>& raw)
+{
+    if ((net.is_game_loaded() && g_pGameLevel) || !is_actor_state_msg(type))
+        return false;
+
+    // Behind a held LOAD_LEVEL it belongs to that next world, not the one being finished.
+    if (xrr_world_entry().has_deferred_load_level())
+    {
+        xrr_world_entry().defer_load_level(sender, raw, s_cur_seq);
+        return true;
+    }
+    xrr_world_entry().hold_actor_state(sender, raw);
+    // Every boot hold waits for this terminator.
+    if (type == XrrMsgType::PEER_PSTOR && raw.size() >= 2 && raw[1] == XRR_PSTOR_SNAPSHOT_END)
+    {
+        xrr_world_entry().clear_await_group();
+        Msg("[xrRazom] SNAPSHOT_END held — actor snapshot complete");
+    }
+    return true;
+}
+
+// handle_load_level assumes a settled state, so mid-build it is held until world-ready.
+// WORLD_CREATE runs inline (the boot hold waits for it) unless a LOAD_LEVEL is held ahead.
+// The held boot's world cut goes with it: its BEGIN would reset this boot's.
+static bool peer_defers_boot_msg(XrrMsgType type, HSteamNetConnection sender, const xr_vector<u8>& raw)
+{
+    const bool cut_msg = type == XrrMsgType::WORLD_ROWS;
+    if (type != XrrMsgType::LOAD_LEVEL && type != XrrMsgType::WORLD_CREATE && !cut_msg)
+        return false;
+    if (!xrr_world_entry().boot_in_flight()
+        || (type != XrrMsgType::LOAD_LEVEL && !xrr_world_entry().has_deferred_load_level()))
+        return false;
+
+    xrr_world_entry().defer_load_level(sender, raw, s_cur_seq);
+    if (!cut_msg)
+        Msg("[xrRazom] deferring %s (boot in flight)",
+            type == XrrMsgType::LOAD_LEVEL ? "LOAD_LEVEL" : "WORLD_CREATE");
+    return true;
+}
+
+// The join snapshot must not be built while the loaded level is still placing entities,
+// nor before the per-item m_data prime. A held one is replayed from update().
+static bool host_holds_client_ready(XrrHost& host, u64 netid, XrrReader& rd, HSteamNetConnection sender,
+                                    const xr_vector<u8>& raw)
+{
+    if (!host_client_ready_passes_discard(host, netid, rd)) return true;
+
+    const char* held = nullptr;
+    if (host.net.host_broadcast_settling())
+        held = "post-transition settle";
+    else if (!xrr_item_mdata_ready())
+        held = "m_data prime pending";
+    if (!held) return false;
+
+    xrr_host_transition().defer_client_ready(sender, raw);
+    Msg("[xrRazom] HOST: CLIENT_READY deferred (%s)", held);
+    return true;
+}
+
 static void dispatch_up(XrrMsgType type, XrrUp& c);
 static void dispatch_down(XrrMsgType type, XrrDown& c);
 
@@ -832,78 +893,21 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    // Peer: the actor snapshot lands before db.actor exists. Hold it in arrival order;
-    // the binder's first update replays it. The host applies these types at once.
-    // g_pGameLevel too: a late first update can leave m_game_loaded raised at the menu.
-    {
-        auto* mgr = XrrNetManager::get();
-        if (mgr && !mgr->is_host() && !(mgr->is_game_loaded() && g_pGameLevel)
-            && is_actor_state_msg(type))
-        {
-            // Behind a held LOAD_LEVEL it belongs to that next world, not the one
-            // being finished.
-            if (xrr_world_entry().has_deferred_load_level())
-            {
-                xrr_world_entry().defer_load_level(sender, raw, s_cur_seq);
-                return;
-            }
-            xrr_world_entry().hold_actor_state(sender, raw);
-            // Every boot hold waits for this terminator.
-            if (type == XrrMsgType::PEER_PSTOR && raw.size() >= 2
-                && raw[1] == XRR_PSTOR_SNAPSHOT_END)
-            {
-                xrr_world_entry().clear_await_group();
-                Msg("[xrRazom] SNAPSHOT_END held — actor snapshot complete");
-            }
-            return;
-        }
-    }
-
-    // handle_load_level assumes a settled state, so mid-build it is held until world-ready.
-    // WORLD_CREATE runs inline (the boot hold waits for it) unless a LOAD_LEVEL is held ahead.
-    // The held boot's world cut goes with it: its BEGIN would reset this boot's.
-    const bool cut_msg = type == XrrMsgType::WORLD_ROWS;
-    if (type == XrrMsgType::LOAD_LEVEL || type == XrrMsgType::WORLD_CREATE || cut_msg)
-    {
-        auto* mgr = XrrNetManager::get();
-        if (mgr && !mgr->is_host() && xrr_world_entry().boot_in_flight()
-            && (type == XrrMsgType::LOAD_LEVEL || xrr_world_entry().has_deferred_load_level()))
-        {
-            xrr_world_entry().defer_load_level(sender, raw, s_cur_seq);
-            if (!cut_msg)
-                Msg("[xrRazom] deferring %s (boot in flight)",
-                    type == XrrMsgType::LOAD_LEVEL ? "LOAD_LEVEL" : "WORLD_CREATE");
-            return;
-        }
-    }
-
-    // Host: the join snapshot must not be built while the loaded level is still placing
-    // entities, nor before the per-item m_data prime. Replayed from update().
-    if (type == XrrMsgType::CLIENT_READY)
-    {
-        if (!client_ready_passes_discard(rd, sender)) return;
-        auto* mgr = XrrNetManager::get();
-        const char* held = nullptr;
-        if (mgr && mgr->host_broadcast_settling())   // already includes is_host
-            held = "post-transition settle";
-        else if (mgr && mgr->is_host() && !xrr_item_mdata_ready())
-            held = "m_data prime pending";
-        if (held)
-        {
-            xrr_host_transition().defer_client_ready(sender, raw);
-            Msg("[xrRazom] HOST: CLIENT_READY deferred (%s)", held);
-            return;
-        }
-    }
-
     if (XrrHost* h = xrr_host())
     {
-        XrrUp up{ *h, h->net.get_player_manager()->netid_by_conn(sender), sender, rd, raw, L };
+        const u64 netid = h->net.get_player_manager()->netid_by_conn(sender);
+        if (type == XrrMsgType::CLIENT_READY && host_holds_client_ready(*h, netid, rd, sender, raw))
+            return;
+        XrrUp up{ *h, netid, sender, rd, raw, L };
         dispatch_up(type, up);
         return;
     }
+
     // dispatch_one is a member of the manager's m_rpc, so the manager exists here.
-    XrrDown down{ *XrrNetManager::get(), sender, rd, raw, L };
+    XrrNetManager& net = *XrrNetManager::get();
+    if (peer_holds_actor_state(net, type, sender, raw) || peer_defers_boot_msg(type, sender, raw))
+        return;
+    XrrDown down{ net, sender, rd, raw, L };
     dispatch_down(type, down);
 }
 
@@ -1102,9 +1106,9 @@ static bool is_join_flow_candidate(u8 type_byte)
 // CLIENT_READY that ends the discard, which this pump does not dispatch.
 static bool keeps_wire_order(HSteamNetConnection sender)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return false;
-    XrrPlayerManager* players = mgr->get_player_manager();
+    XrrHost* host = xrr_host();
+    if (!host) return false;
+    XrrPlayerManager* players = host->net.get_player_manager();
     return players->discards_reports(players->netid_by_conn(sender));
 }
 
