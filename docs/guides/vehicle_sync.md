@@ -43,7 +43,7 @@ owns car guns. Both keep their messages in the `// Vehicles` and `// Mounted gun
 `net/xrr_msg_table.h`, with readers in `net/xrr_net_rpc.cpp`.
 
 `xrr_vehicle_tick` runs once per live frame from `XrrNetManager::update`, after `dispatch_pending`
-and `drain_mirror_queues`: seats first (`seat_tick`), then motion (`motion_tick`). It returns at once
+and `drain_mirror_queues`: seats first (`host_seat_tick` / `peer_seat_tick`), then motion (`host_motion_tick` / `peer_motion_tick`). It returns at once
 with no session. `xrr_mounted_gun_replay_tick` runs right after it.
 
 Per-car state is a `VehicleNet` entry in `s_cars`, created by `xrr_vehicle_on_car_spawned` and erased
@@ -76,7 +76,7 @@ reports it. A peer's own attach or detach sends `VEHICLE_SEAT(car, my_netid or 0
 host. On the host every attach and detach, of its own actor or of an avatar it seated, is broadcast.
 A peer never reports a remote avatar's edge.
 
-`VEHICLE_SEAT` (`xrr_vehicle_seat_send`): `u16 car`, `u64 occupant` (0 = vacant, `u64(-1)` =
+`VEHICLE_SEAT` (`host_seat_send`, `peer_seat_send`): `u16 car`, `u64 occupant` (0 = vacant, `u64(-1)` =
 refused), `u8 seat` (0 = driver). Reliable. Peer → host for a claim or an exit; host → all for an
 edge; host → one connection for a refusal or a join.
 
@@ -101,12 +101,12 @@ edge; host → one connection for a refusal or a join.
   seats every remote avatar. If the local actor holds that seat it lost the entry race and is
   ejected first.
 
-**`reconcile`** runs every tick for every avatar (`seat_tick`): a dead avatar wants nothing; a held
+**`reconcile`** runs every tick for every avatar (`reconcile_avatars`, from both seat ticks): a dead avatar wants nothing; a held
 seat that differs from the want is left (`CXrrPeerAvatar::leave_seat`); a free wanted seat is taken
 with `use_HolderEx(car, true, seat)`. The forced flag skips `EnterLocked`, the door and `Use`. This
 absorbs an avatar spawning after its edge and a failed entry, which simply retries next tick.
 `leave_lost_car` runs first and keeps ejecting the local actor while `s_must_leave` or a remote want
-names its own car and seat. `seat_tick` does nothing when nothing is wanted, seated or pending eject.
+names its own car and seat. The seat tick does nothing when nothing is wanted, seated or pending eject.
 
 Once a seat is held, a second entry is refused by vanilla on every machine: `CCar::attach_Actor`
 refuses when `Owner()` is set or the car is destroyed, and the F-use path in `Actor_Events.cpp`
@@ -206,7 +206,7 @@ drivers through `detach_Actor`.
 
 **Sync deltas.** `s_wanted` holds `{car, seat}`; the host checks each seat with `SeatOccupant` and
 refuses one the car lacks; a peer forgets or self-ejects per seat, not per car. Driver-only (seat 0):
-the driven car in `motion_tick`, the `VEHICLE_STATE` sender check, `xrr_vehicle_sender_drives`, the
+the driven car in the motion ticks, the `VEHICLE_STATE` sender check, `xrr_vehicle_sender_drives`, the
 authority hand-over, the steer pose, `xrr_local_actor_mans`, the gun sender, and
 `restore_seated_pose`'s steer clip. Any seat: the position-feed suppression and `XRR_MSTATE_SEATED`,
 the push skip, the teleport exception for a held car, the host's refusal to teleport an occupied
@@ -216,7 +216,7 @@ car, the parked-copy skip and `xrr_vehicle_held_by`.
 
 **Who simulates.** On a peer, every car is a replay copy except the one its local actor drives. On
 the host, only a car whose driver seat holds someone else (`Engaged()`) is a copy. Authority follows
-the driver seat alone; passengers change nothing (`motion_tick`).
+the driver seat alone; passengers change nothing (`host_motion_tick`, `peer_motion_tick`).
 
 **Freeze** (`freeze`): the scripted-freeze recipe, `Fix()` on every active element with each body's
 own mass put back over `Fix()`'s 1e8 kg, the `cbNCStatic` collide bit and `BlockBreaking()`, applied
@@ -330,7 +330,7 @@ car comes online (its own `RestoreEffect` ran before the entry existed). Each ti
 `VEHICLE_DAMAGE` per dirty car when it may send; the mark is cleared without sending for a dead or
 exploded car, or with no active peers.
 
-`VEHICLE_DAMAGE` (`xrr_vehicle_damage_send`): `u16 car`, `f32 health`, `u8 n` + `f32` per wheel (in
+`VEHICLE_DAMAGE` (`host_send_damage`): `u16 car`, `f32 health`, `u8 n` + `f32` per wheel (in
 `m_wheels_map` order), `u8 n` + `f32` per door (`m_doors` order). Reliable. Edges go to
 world-subscribed peers (`send_rpc_world`; it is in the world family, `is_world_family`); a join copy
 goes to the joiner only. Peers never send it.
