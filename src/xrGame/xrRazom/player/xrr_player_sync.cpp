@@ -578,7 +578,8 @@ void xrr_player_sync_tick(XrrNetManager*)
 
 // Everything but the weapon is read live from the local actor. weapon_item_id
 // 0xFFFF = none.
-static void host_send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16 weapon_item_id);
+static void host_seed_equipped(XrrHost& host, u64 to_netid, pcstr weapon_section, u8 slot,
+                               u16 weapon_item_id);
 static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id);
 
 void xrr_player_sync_send_full(XrrNetManager*, u64 to_netid)
@@ -642,7 +643,7 @@ void xrr_player_sync_send_full(XrrNetManager*, u64 to_netid)
             weapon_sec = wv.item->object().cNameSect().c_str();
 
         const u16 weapon_id = wv.item ? static_cast<u16>(wv.item->object().ID()) : u16(-1);
-        if (host) host_send_equipped(*host, weapon_sec.c_str(), active_slot, weapon_id);
+        if (host) host_seed_equipped(*host, to_netid, weapon_sec.c_str(), active_slot, weapon_id);
         else      peer_send_equipped(*peer, weapon_sec.c_str(), active_slot, weapon_id);
     }
 }
@@ -781,6 +782,15 @@ static void host_send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16
     XrrWriter w;
     if (write_equipped(w, host.net, weapon_section, slot, weapon_item_id))
         host.net.send_rpc_all(XrrMsgType::PLAYER_EQUIPPED, w.buf);
+}
+
+// The other peers already hold this set from the poll.
+static void host_seed_equipped(XrrHost& host, u64 to_netid, pcstr weapon_section, u8 slot,
+                               u16 weapon_item_id)
+{
+    XrrWriter w;
+    if (write_equipped(w, host.net, weapon_section, slot, weapon_item_id))
+        host.net.send_rpc_to(to_netid, XrrMsgType::PLAYER_EQUIPPED, w.buf);
 }
 
 static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id)
