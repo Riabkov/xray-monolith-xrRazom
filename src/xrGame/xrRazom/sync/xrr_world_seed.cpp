@@ -107,8 +107,8 @@ void xrr_mark_se_object_dirty(u16 id)
     // Storing a received blob goes through se_save_var too.
     if (xrr_se_apply_in_progress()) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    if (!host && !xrr_peer()) return;
 
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
@@ -120,7 +120,7 @@ void xrr_mark_se_object_dirty(u16 id)
         xrr_enqueue_parts_resync(id);
         return;
     }
-    if (mgr->is_host() && xrr_is_world_fixture_se(se))
+    if (host && xrr_is_world_fixture_se(se))
         s_se_dirty.insert(id);
 }
 
@@ -220,15 +220,13 @@ namespace
         s_pending_mutations.erase(w, s_pending_mutations.end());
     }
 
-    // Host: coalesced broadcast of the se_save_var dirty set.
-    void flush_se_mutations()
+    // Coalesced broadcast of the se_save_var dirty set.
+    void host_flush_se_mutations(XrrHost& host)
     {
         if (s_se_dirty.empty()) return;
 
-        XrrNetManager* mgr = XrrNetManager::get();
-        if (!mgr || !mgr->is_session_active() || !mgr->is_host()) { s_se_dirty.clear(); return; }
         // Nobody listening: each later peer's cut carries current state.
-        if (!mgr->has_active_peers()) { s_se_dirty.clear(); return; }
+        if (!host.net.has_active_peers()) { s_se_dirty.clear(); return; }
 
         const u32 now = Device.dwTimeGlobal;
         if (now - s_se_last_flush_ms < XRR_SE_FLUSH_MS) return;
@@ -257,7 +255,7 @@ namespace
             w.w_u16(u16(staged_ids.size()));
             w.buf.insert(w.buf.end(), body.buf.begin(), body.buf.end());
             // A peer not yet cut gets the current blobs in its cut.
-            const bool sent = mgr->send_rpc_world(XrrMsgType::WORLD_FIXTURE, w.buf);
+            const bool sent = host.net.send_rpc_world(XrrMsgType::WORLD_FIXTURE, w.buf);
 
             if (sent)
             {
@@ -409,5 +407,6 @@ void xrr::worldseed::tick()
     flush_pending_blobs();
     drain_pending_mutations();
 
-    flush_se_mutations();
+    if (XrrHost* host = xrr_host()) host_flush_se_mutations(*host);
+    else                            s_se_dirty.clear();
 }
