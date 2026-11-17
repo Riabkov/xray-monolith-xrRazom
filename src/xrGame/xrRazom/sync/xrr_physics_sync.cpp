@@ -522,7 +522,7 @@ bool xrr_is_peer_kinematic_prop(u16 id)
     return mgr->phys_broadcast().is_body_disabled(id) || xrr_vehicle_is_kinematic(id);
 }
 
-void XrrPhysBroadcast::on_host_tick(u32 dt_ms, XrrNetManager*)
+void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
 {
     XrrHost* host = xrr_host();
     if (!host) return;

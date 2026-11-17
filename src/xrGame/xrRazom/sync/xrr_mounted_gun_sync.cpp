@@ -90,7 +90,7 @@ u16 xrr_car_gun_shooter(CGameObject* car)
 
 // Network
 
-void xrr_mounted_gun_host_tick(u32 dt_ms, XrrNetManager* mgr)
+void xrr_mounted_gun_host_tick(u32 dt_ms)
 {
     XrrHost* host = xrr_host();
     if (!host || !host->net.has_active_peers()) return;

@@ -758,13 +758,13 @@ static void lua_players_set_chat_input_open(XrrPlayersFacade*, bool open)
 { xrr_chat_set_input_open(open); }
 
 static void lua_players_report_disguise(XrrPlayersFacade*, pcstr community, bool is_disguised)
-{ xrr_send_peer_disguise_report(M(), community ? community : "", is_disguised); }
+{ xrr_send_peer_disguise_report(community ? community : "", is_disguised); }
 
 static void lua_players_report_faction_change(XrrPlayersFacade*, pcstr community)
-{ xrr_send_peer_faction_change(M(), community ? community : ""); }
+{ xrr_send_peer_faction_change(community ? community : ""); }
 
 static void lua_players_report_disguise_input(XrrPlayersFacade*, u32 item_factor, u32 spike)
-{ xrr_send_peer_disguise_input(M(), static_cast<u8>(item_factor), static_cast<u8>(spike)); }
+{ xrr_send_peer_disguise_input(static_cast<u8>(item_factor), static_cast<u8>(spike)); }
 
 static void lua_players_set_disguise_cfg(XrrPlayersFacade*, float break_point,
                                          float usual_mem, float enemy_mem, float memory_multi)
@@ -783,7 +783,7 @@ static u32 lua_players_disguise_suspicion(XrrPlayersFacade*)
 { return xrr_peer_disguise_suspicion(); }
 
 static void lua_players_broadcast_my_disguise(XrrPlayersFacade*, pcstr community)
-{ xrr_send_my_disguise(M(), community ? community : ""); }
+{ xrr_send_my_disguise(community ? community : ""); }
 
 // XrrMirrors
 // CompanionCount() snapshots the roster that CompanionIdAt(0..count-1) indexes.
@@ -915,7 +915,7 @@ static void lua_alife_send_quest_skip(XrrAlifeFacade*, u32 npc_host_id)
 
 // By netid: a connection handle names no one after its peer reconnects.
 static void lua_alife_send_faction_set_to(XrrAlifeFacade*, pcstr netid_str, pcstr community)
-{ xrr_send_host_faction_set(M(), xrr_str_to_u64(netid_str), community ? community : ""); }
+{ xrr_send_host_faction_set(xrr_str_to_u64(netid_str), community ? community : ""); }
 
 static void lua_alife_send_quest_reward(XrrAlifeFacade*, pcstr task_id, s32 money,
                                         pcstr items_blob)
@@ -1011,7 +1011,7 @@ static void lua_world_send_anomaly_zones(XrrWorldFacade*)
 { xrr_world_send_anomaly_zones_sync(M()); }
 
 static void lua_world_send_artifact_paths(XrrWorldFacade*)
-{ xrr_alife_send_artifact_paths(M()); }
+{ xrr_alife_send_artifact_paths(); }
 
 static void lua_world_send_pulse_anomaly(XrrWorldFacade*, pcstr level, float x, float y, float z)
 { xrr_world_send_pulse_anomaly(M(), level ? level : "", x, y, z); }
@@ -1072,19 +1072,19 @@ static void lua_world_disarm_time_forward(XrrWorldFacade*)
 { xrr_time_advance_disarm(); }
 
 static bool lua_world_send_mutant_loot_request(XrrWorldFacade*, u32 corpse_id)
-{ return xrr_mutant_loot_send_request(M(), static_cast<u16>(corpse_id)); }
+{ return xrr_mutant_loot_send_request(static_cast<u16>(corpse_id)); }
 
 static void lua_world_send_mutant_loot_close(XrrWorldFacade*, u32 corpse_id, bool more_loot)
-{ xrr_mutant_loot_send_close(M(), static_cast<u16>(corpse_id), more_loot); }
+{ xrr_mutant_loot_send_close(static_cast<u16>(corpse_id), more_loot); }
 
 static void lua_world_send_mutant_looted_edge(XrrWorldFacade*, u32 host_corpse_id, bool looted)
-{ xrr_mutant_loot_send_looted_edge(M(), static_cast<u16>(host_corpse_id), looted); }
+{ xrr_mutant_loot_send_looted_edge(static_cast<u16>(host_corpse_id), looted); }
 
 static void lua_players_set_local_stats_blob(XrrPlayersFacade*, pcstr blob)
-{ xrr_peer_stats_set(M(), blob); }
+{ xrr_peer_stats_set(blob); }
 
 static void lua_players_set_local_condition_blob(XrrPlayersFacade*, pcstr blob)
-{ xrr_peer_condition_set(M(), blob); }
+{ xrr_peer_condition_set(blob); }
 
 // Heading sentinel for "no look direction"; keeps the luabind arity at 9.
 static constexpr float XRR_TP_NO_DIR = 9.0e9f;
@@ -1093,11 +1093,10 @@ static void lua_players_send_teleport_all(XrrPlayersFacade*,
     float dx, float dy, float dz, float heading,
     float ox, float oy, float oz, int gvid)
 {
-    XrrNetManager* mgr = M();
     const bool has_dir = heading < XRR_TP_NO_DIR;
     Fvector dest;   dest.set(dx, dy, dz);
     Fvector origin; origin.set(ox, oy, oz);
-    xrr_teleport_send_all(mgr, dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
+    xrr_teleport_send_all(dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
 }
 
 static void lua_players_send_teleport_request(XrrPlayersFacade*,

@@ -141,7 +141,7 @@ void push_if_changed(XrrHost& host, lua_State* L, const xr_string& key, pcstr co
 
 }  // namespace
 
-void xrr_world_mdata_tick(XrrNetManager*, lua_State* L)
+void xrr_world_mdata_tick(lua_State* L)
 {
     // Host alone: nothing to mirror, and the join push re-reads live anyway.
     XrrHost* host = xrr_host();

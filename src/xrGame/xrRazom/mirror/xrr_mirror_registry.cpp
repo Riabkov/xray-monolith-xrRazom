@@ -542,7 +542,7 @@ void xrr_on_alife_save(const char* save_name)
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
     // Otherwise PeerDb saves the relations snapshot from the last disconnect.
-    xrr_proxy_snapshot_all_relations(mgr);
+    xrr_proxy_snapshot_all_relations();
     const u64 now = xrr_game_time_now_ms();
     for (auto& kv : mgr->peer_db())
         if (kv.second.connected)
@@ -637,7 +637,7 @@ bool xrr_should_hold_load()
 void xrr_on_host_save_load(const char* save_name)
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr) xrr_level_on_host_save_load(mgr, save_name);
+    if (mgr) xrr_level_on_host_save_load(save_name);
 }
 
 void xrr_broadcast_game_saved(const char* save_name)

@@ -82,7 +82,7 @@ static void ensure_beep_sound()
 
 // Position sync
 
-void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager*)
+void xrr_artifact_pos_host_tick(u32 dt_ms)
 {
     s_pos_accum += dt_ms;
     if (s_pos_accum < POS_TICK_MS) return;

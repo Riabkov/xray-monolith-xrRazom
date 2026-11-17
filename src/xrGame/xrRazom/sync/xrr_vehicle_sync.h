@@ -20,7 +20,7 @@ void xrr_handle_vehicle_damage(XrrReader& rd);
 
 // Both sides, every live frame: seats and unseats avatars to match the last edges,
 // keeps each car's authority, plays the frozen copies back and streams the rest.
-void xrr_vehicle_tick(XrrNetManager* mgr);
+void xrr_vehicle_tick();
 
 // Each car's pose and damage, then who sits where.
 void xrr_vehicle_send_join(HSteamNetConnection conn);

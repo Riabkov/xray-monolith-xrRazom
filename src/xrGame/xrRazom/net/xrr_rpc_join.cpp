@@ -1052,8 +1052,8 @@ static void handle_client_ready(lua_State* L, XrrReader& rd)
         weapon_sec.c_str(), u32(slot), int(is_returning));
 
     // The creatures go before the avatar, and both before Lua's own join work.
-    xrr_proxy_emit_join_sync_to(mgr, snetid);
-    xrr_proxy_spawn(mgr, snetid, nick.c_str(), visual_sec.c_str(), effective_faction.c_str(),
+    xrr_proxy_emit_join_sync_to(snetid);
+    xrr_proxy_spawn(snetid, nick.c_str(), visual_sec.c_str(), effective_faction.c_str(),
                     weapon_sec.c_str(), slot, x, y, z, lvid, gvid);
 
     // Kept in C++: the host's Lua VM is rebuilt at every world entry.
@@ -1272,7 +1272,7 @@ bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
             if (!rd.good()) return true;
             if (auto* mgr = XrrNetManager::get())
             {
-                if (xrr_level_handle_peer_request(mgr, gvid, lvid, pos, angles, sender))
+                if (xrr_level_handle_peer_request(gvid, lvid, pos, angles, sender))
                 {
                     // Not to the requester: its LOAD_LEVEL is already out, so the
                     // notice would land after its reload and leave a stuck fade.

@@ -319,7 +319,7 @@ void XrrNetManager::drain_pending_disconnects(lua_State* L)
 
         // Before the release: the avatar's exit broadcasts the vacancy, its destroy would not.
         xrr_vehicle_on_peer_departed(this, netid);
-        xrr_proxy_release(this, netid);
+        xrr_proxy_release(netid);
         m_ai_broadcast.prune_peer(netid);
         XrrSquadSync::on_peer_disconnected(netid);
         xrr_map_focus_on_peer_left(this, netid);
@@ -557,7 +557,7 @@ void XrrNetManager::update(lua_State* L)
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
         drain_mirror_queues();
-        xrr_vehicle_tick(this);
+        xrr_vehicle_tick();
         xrr_mounted_gun_replay_tick();
         run_frame_polls(L);
     }
@@ -781,9 +781,9 @@ void XrrNetManager::run_frame_polls(lua_State* L)
     else           xrr::squadrows::peer_tick();
     // A peerless host has no receivers; a join re-seeds via send_full/send_equipped.
     if (!m_is_host || !m_players.peers().empty())
-        xrr_player_sync_poll_equipped(this);
-    xrr_player_quickslots_poll(this);
-    xrr_peer_progress_poll(this);
+        xrr_player_sync_poll_equipped();
+    xrr_player_quickslots_poll();
+    xrr_peer_progress_poll();
     xrr_tick_gravi_waves();
     xrr_tick_container_suppression();
     xrr_tick_container_refresh();
@@ -806,10 +806,10 @@ void XrrNetManager::run_frame_polls(lua_State* L)
     xrr_tick_trade_open();
     xrr_wounded_frame(L);
     xrr_tag_update();
-    xrr_map_focus_update(this);
+    xrr_map_focus_update();
     xrr_peer_pstor_tick(this, L);
     xrr_peer_mdata_tick(this, L);
-    xrr_world_mdata_tick(this, L);
+    xrr_world_mdata_tick(L);
     xrr_probe_zone_end(XPZ_POLLS);
 }
 
@@ -840,11 +840,11 @@ void XrrNetManager::run_host_broadcasts(bool game_live)
     PROF_EVENT("xrr::broadcast");
     xrr_probe_zone_begin(XPZ_BROADCAST);
     m_ai_broadcast.on_host_tick(Device.dwTimeDelta, this);
-    m_phys_broadcast.on_host_tick(Device.dwTimeDelta, this);
+    m_phys_broadcast.on_host_tick(Device.dwTimeDelta);
     m_corpse_broadcast.on_host_tick(Device.dwTimeDelta, this);
-    xrr_artifact_pos_host_tick(Device.dwTimeDelta, this);
-    xrr_heli_host_tick(Device.dwTimeDelta, this);
-    xrr_mounted_gun_host_tick(Device.dwTimeDelta, this);
+    xrr_artifact_pos_host_tick(Device.dwTimeDelta);
+    xrr_heli_host_tick(Device.dwTimeDelta);
+    xrr_mounted_gun_host_tick(Device.dwTimeDelta);
     xrr_level_music_host_tick(this);
     xrr_probe_zone_end(XPZ_BROADCAST);
 }
@@ -908,7 +908,7 @@ void XrrNetManager::run_player_streams(bool game_live)
         && (m_is_host ? !m_players.peers().empty() : m_link.is_peer_connected()))
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
-        xrr_player_sync_tick(this);
+        xrr_player_sync_tick();
         xrr_probe_zone_end(XPZ_PLAYER_SYNC);
     }
 
@@ -1487,7 +1487,7 @@ void XrrNetManager::send_final_peer_reports(lua_State* L)
     // The periodic reports' last window. Their collectors read db.actor; without an actor
     // they would ship defaults. Actor() itself needs the level: a menu-side end has none.
     if (!m_is_host && L && g_pGameLevel && g_pGameLevel->bReady && Actor())
-        xrr_peer_reports_final_flush(this, L);
+        xrr_peer_reports_final_flush(L);
 
     // A later session in the same world mints its own stand-in.
     xrr_proxy_drop_host_actor_wire_id("session end");

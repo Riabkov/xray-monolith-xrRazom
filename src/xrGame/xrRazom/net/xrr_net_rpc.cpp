@@ -584,7 +584,7 @@ static void handle_peer_teleport_request(XrrReader& rd, HSteamNetConnection send
         Msg("![xrRazom][tp] PEER_TELEPORT_REQUEST: ignored on non-host");
         return;
     }
-    xrr_teleport_handle_request(mgr, rd, sender);
+    xrr_teleport_handle_request(rd, sender);
 }
 
 static void handle_teleport_all(XrrReader& rd)

@@ -631,7 +631,7 @@ bool xrr_block_host_save_load()
     return true;
 }
 
-void xrr_level_on_host_save_load(XrrNetManager*, pcstr save_name)
+void xrr_level_on_host_save_load(pcstr save_name)
 {
     XrrHost* const host = xrr_host();
     if (!host)
@@ -913,7 +913,7 @@ void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,
 }
 
 // Injects M_CHANGE_LEVEL so the host runs its own transition path.
-bool xrr_level_handle_peer_request(XrrNetManager*, u16 gvid, u32 lvid,
+bool xrr_level_handle_peer_request(u16 gvid, u32 lvid,
                                    const Fvector& pos, const Fvector& angles,
                                    HSteamNetConnection requester)
 {

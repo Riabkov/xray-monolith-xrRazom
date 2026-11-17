@@ -1407,7 +1407,7 @@ static void peer_seat_tick(XrrPeer& peer)
 }
 
 // Seats first: a lost race's eject and the winner's seat decide this tick's authority.
-void xrr_vehicle_tick(XrrNetManager*)
+void xrr_vehicle_tick()
 {
     if (!g_pGameLevel) return;
     if (XrrHost* host = xrr_host())

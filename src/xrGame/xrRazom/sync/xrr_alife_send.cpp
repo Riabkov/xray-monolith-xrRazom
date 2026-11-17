@@ -132,8 +132,7 @@ static void send_peer_npc_killed(XrrPeer& peer, u16 npc_id)
     peer.net.send_to_host_reliable(XrrMsgType::PEER_NPC_KILLED, w.buf);
 }
 
-// The bind passes XrrNetManager::instance(), the object xrr_host() reads.
-void xrr_alife_send_artifact_paths(XrrNetManager*)
+void xrr_alife_send_artifact_paths()
 {
     XrrHost* host = xrr_host();
     if (!host || host->net.get_player_manager()->peers().empty()) return;
@@ -625,7 +624,7 @@ void xrr_on_entity_die(CGameObject* victim, CGameObject* killer)
     {
         // Avatars are CActor too; only the local player's death goes out.
         if (victim == static_cast<CGameObject*>(g_actor))
-            xrr_player_sync_on_local_death(XrrNetManager::get());
+            xrr_player_sync_on_local_death();
         return;
     }
 

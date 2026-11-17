@@ -87,7 +87,7 @@ void xrr_teleport_apply_filtered(const XrrTeleportWire& tp)
     Msg("[xrRazom][tp] applied dest=(%.1f,%.1f,%.1f)", dest.x, dest.y, dest.z);
 }
 
-void xrr_teleport_send_all(XrrNetManager* mgr, const Fvector& dest, float heading,
+void xrr_teleport_send_all(const Fvector& dest, float heading,
                            bool has_dir, const Fvector& origin, u16 gvid)
 {
     XrrHost* host = xrr_host();
@@ -117,7 +117,7 @@ void xrr_teleport_send_request(XrrNetManager* mgr, const Fvector& dest, float he
         dest.x, dest.y, dest.z, tp.radius);
 }
 
-void xrr_teleport_handle_request(XrrNetManager* mgr, XrrReader& rd, HSteamNetConnection sender)
+void xrr_teleport_handle_request(XrrReader& rd, HSteamNetConnection sender)
 {
     XrrHost* host = xrr_host();
     if (!host) return;

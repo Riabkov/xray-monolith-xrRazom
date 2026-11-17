@@ -192,7 +192,7 @@ static bool bulk_add_peer_avatar(XrrHost& host, CObject* o, u16 host_id, pcstr s
     // only on change, so a late joiner needs the community seeded.
     pcstr comm = *iown->CharacterInfo().Community().id();
     if (comm && std::strncmp(comm, "actor_", 6) == 0) comm += 6;
-    xrr_send_disguise_mirror_to(&host.net, peer_netid, owner_netid, comm);
+    xrr_send_disguise_mirror_to(peer_netid, owner_netid, comm);
     return true;
 }
 
@@ -265,7 +265,7 @@ static bool bulk_add_host_actor(XrrHost& host, u64 peer_netid)
 
     pcstr host_comm = host_faction;
     if (host_comm && std::strncmp(host_comm, "actor_", 6) == 0) host_comm += 6;
-    xrr_send_disguise_mirror_to(&host.net, peer_netid, host.net.get_my_snetid(), host_comm);
+    xrr_send_disguise_mirror_to(peer_netid, host.net.get_my_snetid(), host_comm);
     return true;
 }
 
@@ -289,7 +289,7 @@ static void bulk_add_creature_rows(XrrHost& host, u32& entities, u32& creatures,
     }
 }
 
-void xrr_proxy_emit_join_sync_to(XrrNetManager*, u64 peer_netid)
+void xrr_proxy_emit_join_sync_to(u64 peer_netid)
 {
     XrrHost* const host = xrr_host();
     if (!host || !g_pGameLevel) return;
@@ -441,9 +441,9 @@ static void restore_peer_session_state(XrrHost& host, u64 peer_netid, u16 proxy_
     }
 
     if (applied_comm[0])
-        xrr_send_disguise_mirror(&host.net, peer_netid, applied_comm);
+        xrr_send_disguise_mirror(peer_netid, applied_comm);
 
-    xrr_send_disguise_restore(&host.net, peer_netid,
+    xrr_send_disguise_restore(peer_netid,
                               pd ? pd->disguise_faction.c_str() : "");
 
     // The evaluator's suspicion inputs belong to the previous incarnation until
@@ -479,10 +479,10 @@ static void restore_peer_session_state(XrrHost& host, u64 peer_netid, u16 proxy_
     if (pd)
         host.net.dummies().set_armor(peer_netid, pd->armor_section.c_str());
 
-    xrr_player_sync_send_full(&host.net, peer_netid);
+    xrr_player_sync_send_full(peer_netid);
 }
 
-void xrr_proxy_spawn(XrrNetManager*, u64 peer_netid, pcstr nickname, pcstr visual,
+void xrr_proxy_spawn(u64 peer_netid, pcstr nickname, pcstr visual,
                      pcstr faction, pcstr weapon_section, u8 active_slot,
                      float x, float y, float z, u32 lvid, u32 gvid)
 {
@@ -526,7 +526,7 @@ void xrr_proxy_spawn(XrrNetManager*, u64 peer_netid, pcstr nickname, pcstr visua
         applied_comm[0] ? applied_comm : "(none)", peer_netid);
 }
 
-void xrr_proxy_release(XrrNetManager*, u64 peer_netid)
+void xrr_proxy_release(u64 peer_netid)
 {
     XrrHost* const host = xrr_host();
     if (!host) return;
@@ -567,7 +567,7 @@ void xrr_proxy_release(XrrNetManager*, u64 peer_netid)
     Msg("[xrRazom][Server] Released peer proxy id=%u for peer %llu", host_id, peer_netid);
 }
 
-void xrr_proxy_snapshot_all_relations(XrrNetManager*)
+void xrr_proxy_snapshot_all_relations()
 {
     XrrHost* const host = xrr_host();
     if (!host || !g_pGameLevel) return;

@@ -3,9 +3,8 @@
 #include "../core/xrr_buf.h"
 
 struct lua_State;
-class  XrrNetManager;
 
-void xrr_artifact_pos_host_tick(u32 dt_ms, XrrNetManager* mgr);
+void xrr_artifact_pos_host_tick(u32 dt_ms);
 void xrr_handle_artifact_pos(XrrReader& rd);
 
 void xrr_artifact_register(u16 id);

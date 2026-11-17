@@ -431,7 +431,7 @@ static void peer_on_local_death(XrrPeer& peer)
         peer.net.send_to_host_reliable(XrrMsgType::PLAYER_DIED, w.buf);
 }
 
-void xrr_player_sync_on_local_death(XrrNetManager*)
+void xrr_player_sync_on_local_death()
 {
     if (XrrHost* host = xrr_host())
         host_on_local_death(*host);
@@ -439,7 +439,7 @@ void xrr_player_sync_on_local_death(XrrNetManager*)
         peer_on_local_death(*peer);
 }
 
-void xrr_player_sync_tick(XrrNetManager*)
+void xrr_player_sync_tick()
 {
     XrrHost* const host = xrr_host();
     XrrPeer* const peer = host ? nullptr : xrr_peer();
@@ -582,7 +582,7 @@ static void host_seed_equipped(XrrHost& host, u64 to_netid, pcstr weapon_section
                                u16 weapon_item_id);
 static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id);
 
-void xrr_player_sync_send_full(XrrNetManager*, u64 to_netid)
+void xrr_player_sync_send_full(u64 to_netid)
 {
     XrrHost* const host = xrr_host();
     XrrPeer* const peer = host ? nullptr : xrr_peer();
@@ -833,7 +833,7 @@ void xrr_on_outfit_worn_changed(CActor* actor)
     actor->xrr_play_torso_overlay(m, true, duration);
 }
 
-void xrr_player_sync_poll_equipped(XrrNetManager*)
+void xrr_player_sync_poll_equipped()
 {
     XrrHost* const host = xrr_host();
     XrrPeer* const peer = host ? nullptr : xrr_peer();
@@ -1024,7 +1024,7 @@ void xrr_player_inventory_send_now(XrrNetManager* mgr)
     xrr_player_inventory_tick(mgr);
 }
 
-void xrr_player_quickslots_poll(XrrNetManager*)
+void xrr_player_quickslots_poll()
 {
     XrrPeer* const peer = xrr_peer();
     if (!peer || !peer->net.is_game_loaded()) return;

@@ -75,9 +75,7 @@ void xrr_seed_cse_community(CSE_Abstract* se, pcstr bare_community)
 
 static void host_send_disguise_mirror(XrrHost& host, u64 player_netid, pcstr community);
 
-// The senders ignore their manager argument: every caller passes the singleton
-// the accessors read.
-void xrr_send_peer_disguise_report(XrrNetManager*, pcstr community, bool is_disguised)
+void xrr_send_peer_disguise_report(pcstr community, bool is_disguised)
 {
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
@@ -113,7 +111,7 @@ void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender)
     host_send_disguise_mirror(*host, netid, bare.c_str());
 }
 
-void xrr_send_peer_faction_change(XrrNetManager*, pcstr community)
+void xrr_send_peer_faction_change(pcstr community)
 {
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
@@ -150,7 +148,7 @@ void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender)
     }
 }
 
-void xrr_send_host_faction_set(XrrNetManager*, u64 peer_netid, pcstr community)
+void xrr_send_host_faction_set(u64 peer_netid, pcstr community)
 {
     XrrHost* host = xrr_host();
     if (!host) return;
@@ -167,7 +165,7 @@ void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L)
     xrr_lua_call_safe(L, "OnHostFactionSet", 1);
 }
 
-void xrr_send_peer_disguise_input(XrrNetManager*, u8 item_factor, u8 spike)
+void xrr_send_peer_disguise_input(u8 item_factor, u8 spike)
 {
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
@@ -204,7 +202,7 @@ void xrr_handle_disguise_expose(XrrReader& rd, lua_State* L)
     xrr_lua_call_safe(L, "OnDisguiseExpose", 2);
 }
 
-void xrr_send_disguise_restore(XrrNetManager*, u64 peer_netid, pcstr community)
+void xrr_send_disguise_restore(u64 peer_netid, pcstr community)
 {
     XrrHost* host = xrr_host();
     if (!host) return;
@@ -682,13 +680,13 @@ static void host_send_disguise_mirror(XrrHost& host, u64 player_netid, pcstr com
     }
 }
 
-void xrr_send_disguise_mirror(XrrNetManager*, u64 player_netid, pcstr community)
+void xrr_send_disguise_mirror(u64 player_netid, pcstr community)
 {
     if (XrrHost* host = xrr_host())
         host_send_disguise_mirror(*host, player_netid, community);
 }
 
-void xrr_send_disguise_mirror_to(XrrNetManager*, u64 to_netid, u64 player_netid,
+void xrr_send_disguise_mirror_to(u64 to_netid, u64 player_netid,
                                  pcstr community)
 {
     XrrHost* host = xrr_host();
@@ -701,7 +699,7 @@ void xrr_send_disguise_mirror_to(XrrNetManager*, u64 to_netid, u64 player_netid,
     host->net.send_rpc_to(to_netid, XrrMsgType::DISGUISE_MIRROR, w.buf);
 }
 
-void xrr_send_my_disguise(XrrNetManager*, pcstr community)
+void xrr_send_my_disguise(pcstr community)
 {
     XrrHost* host = xrr_host();
     if (!host) return;

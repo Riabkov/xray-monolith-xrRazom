@@ -3,7 +3,6 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
-class XrrNetManager;
 struct lua_State;
 class CSE_Abstract;
 
@@ -16,7 +15,7 @@ class CSE_Abstract;
 void xrr_handle_peer_disguise(XrrReader& rd, HSteamNetConnection sender);
 
 // No-op on the host and off a session.
-void xrr_send_peer_disguise_report(XrrNetManager* mgr, pcstr community, bool is_disguised);
+void xrr_send_peer_disguise_report(pcstr community, bool is_disguised);
 
 // Online objects only; a proxy not online yet goes through xrr_seed_cse_community.
 void xrr_apply_disguise_community(u16 obj_id, pcstr bare_community);
@@ -28,17 +27,17 @@ void xrr_seed_cse_community(CSE_Abstract* se, pcstr bare_community);
 // Writes the persisted PeerPlayerData::faction, unlike the disguise field.
 void xrr_handle_peer_faction_change(XrrReader& rd, HSteamNetConnection sender);
 
-void xrr_send_peer_faction_change(XrrNetManager* mgr, pcstr community);
+void xrr_send_peer_faction_change(pcstr community);
 
 void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L);
 
-void xrr_send_host_faction_set(XrrNetManager* mgr, u64 peer_netid, pcstr community);
+void xrr_send_host_faction_set(u64 peer_netid, pcstr community);
 
 // Host-authoritative suspicion and exposure
 
 void xrr_handle_peer_disguise_input(XrrReader& rd, HSteamNetConnection sender);
 
-void xrr_send_peer_disguise_input(XrrNetManager* mgr, u8 item_factor, u8 spike);
+void xrr_send_peer_disguise_input(u8 item_factor, u8 spike);
 
 void xrr_handle_disguise_expose(XrrReader& rd, lua_State* L);
 
@@ -47,7 +46,7 @@ void xrr_handle_disguise_restore(XrrReader& rd, lua_State* L);
 
 // Sent at every (re)spawn, empty community included: it arms the peer's disguise
 // reporter, so a stale first report can't wipe a restored disguise off the proxy.
-void xrr_send_disguise_restore(XrrNetManager* mgr, u64 peer_netid, pcstr community);
+void xrr_send_disguise_restore(u64 peer_netid, pcstr community);
 
 // Keyed by the proxy's host-side object id. Factions are bare communities ("" when
 // undisguised); item_factor defaults to 100, spike to 0.
@@ -65,13 +64,13 @@ void xrr_disguise_session_reset();
 void xrr_handle_disguise_mirror(XrrReader& rd);
 
 // Every peer except player_netid: a client swaps its own actor community locally.
-void xrr_send_disguise_mirror(XrrNetManager* mgr, u64 player_netid, pcstr community);
+void xrr_send_disguise_mirror(u64 player_netid, pcstr community);
 
 // Join-time seed: the broadcast above fires only on change.
-void xrr_send_disguise_mirror_to(XrrNetManager* mgr, u64 to_netid, u64 player_netid,
+void xrr_send_disguise_mirror_to(u64 to_netid, u64 player_netid,
                                  pcstr community);
 
-void xrr_send_my_disguise(XrrNetManager* mgr, pcstr community);
+void xrr_send_my_disguise(pcstr community);
 
 // Host suspicion evaluator. The tick no-ops until xrr_disguise_set_cfg has run.
 void xrr_disguise_set_cfg(float break_point, float usual_memory_limit,

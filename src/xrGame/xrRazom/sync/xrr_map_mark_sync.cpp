@@ -397,7 +397,7 @@ bool xrr_map_mark_forward(const SMapMark& m, bool remove)
     return true;
 }
 
-void xrr_map_focus_update(XrrNetManager*)
+void xrr_map_focus_update()
 {
     if (!g_pGameLevel)
         return;

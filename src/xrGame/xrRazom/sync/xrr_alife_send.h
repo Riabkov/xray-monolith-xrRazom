@@ -11,4 +11,4 @@ void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id);
 void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot);
 
 // Re-sends the join's artifact-path table after a mid-session anomaly reshuffle.
-void xrr_alife_send_artifact_paths(XrrNetManager* mgr);
+void xrr_alife_send_artifact_paths();

@@ -17,7 +17,7 @@ void xrr_map_mark_send_snapshot(XrrNetManager* mgr, HSteamNetConnection conn);
 void xrr_map_mark_receive(XrrReader& rd, HSteamNetConnection sender);
 
 // Every frame: sends this player's focus when it changes, keeps the others' markers on their targets.
-void xrr_map_focus_update(XrrNetManager* mgr);
+void xrr_map_focus_update();
 // Host → one joiner, from sync_join_all: every player's focus.
 void xrr_map_focus_send_join(XrrNetManager* mgr, HSteamNetConnection conn);
 void xrr_map_focus_on_peer_left(XrrNetManager* mgr, u64 netid);

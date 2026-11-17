@@ -143,7 +143,7 @@ void xrr_on_heli_explode(CHelicopter* heli)
 
 // Network
 
-void xrr_heli_host_tick(u32 dt_ms, XrrNetManager*)
+void xrr_heli_host_tick(u32 dt_ms)
 {
     XrrHost* host = xrr_host();
     if (!host || !host->net.has_active_peers()) return;

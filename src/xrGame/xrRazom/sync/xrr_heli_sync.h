@@ -1,7 +1,6 @@
 #pragma once
 
 struct XrrReader;
-class  XrrNetManager;
 
 // AI helicopters as host-authoritative kinematic mirrors. A heli reaches the peer as
 // a row and comes and goes with its level there as on the host (it never switches
@@ -9,7 +8,7 @@ class  XrrNetManager;
 // explosion edge, the peer renders the interpolated transform with its own brain
 // suppressed and forwards its hits to the host.
 
-void xrr_heli_host_tick(u32 dt_ms, XrrNetManager* mgr);
+void xrr_heli_host_tick(u32 dt_ms);
 
 void xrr_handle_heli_state(XrrReader& rd);
 void xrr_handle_heli_lifecycle(XrrReader& rd);

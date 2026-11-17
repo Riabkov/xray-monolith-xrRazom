@@ -2,7 +2,6 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct lua_State;
-class  XrrNetManager;
 struct XrrReader;
 
 // WORLD_MDATA: mirrors host world-m_data keys to peers, which never save and so
@@ -10,7 +9,7 @@ struct XrrReader;
 // the next rotation. The manifest in xrr_world_mdata.script bounds the channel.
 
 // Host: checks one key per 5 s, in rotation.
-void xrr_world_mdata_tick(XrrNetManager* mgr, lua_State* L);
+void xrr_world_mdata_tick(lua_State* L);
 
 // Host: sends one manifest key now if it changed, instead of waiting for its
 // rotation turn. An unlisted key is refused.

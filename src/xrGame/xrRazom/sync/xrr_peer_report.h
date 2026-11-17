@@ -18,7 +18,7 @@ void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank
                                     u32 money);
 
 // ~0.5 s poll, no-op on host.
-void xrr_peer_progress_poll(XrrNetManager* mgr);
+void xrr_peer_progress_poll();
 
 void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L);
 
@@ -38,17 +38,17 @@ void xrr_send_peer_stats_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob)
 
 // Lua pushes the freshly serialized blob (~1 s, plus a final flush on level
 // change); this owns the arming and change gate.
-void xrr_peer_stats_set(XrrNetManager* mgr, pcstr blob);
+void xrr_peer_stats_set(pcstr blob);
 
 // Survival condition (satiety/thirst/sleep).
 void xrr_handle_peer_condition(XrrReader& rd, HSteamNetConnection sender, lua_State* L);
 void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr blob);
 
-void xrr_peer_condition_set(XrrNetManager* mgr, pcstr blob);
+void xrr_peer_condition_set(pcstr blob);
 
 // Session end: the condition and stats windows' last push, from the Lua collectors'
 // return values. The caller ensures a live actor.
-void xrr_peer_reports_final_flush(XrrNetManager* mgr, lua_State* L);
+void xrr_peer_reports_final_flush(lua_State* L);
 
 // Re-arms the three reporters and clears the PEER_VAR local mirror. Session
 // boundary only (end_session) — it discards live peer vars.

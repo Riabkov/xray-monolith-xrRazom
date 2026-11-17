@@ -41,7 +41,7 @@ void xrr_level_send_show_start(XrrNetManager* mgr, u64 peer_netid, pcstr level_n
 
 // Host, before M_LOAD_GAME / M_RELOAD_GAME: a DETACH-only LOAD_LEVEL to peers in
 // the save's sidecar, SESSION_RESET (reason=1) to the rest.
-void xrr_level_on_host_save_load(XrrNetManager* mgr, pcstr save_name);
+void xrr_level_on_host_save_load(pcstr save_name);
 
 // Must run after the load: the bundle mints against the loaded world's generator.
 void xrr_level_flush_save_load_notify(XrrNetManager* mgr);
@@ -54,7 +54,7 @@ void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,
 
 // True when accepted. Only the "another peer still loading" refusal is reported
 // back to `requester`.
-bool xrr_level_handle_peer_request(XrrNetManager* mgr, u16 gvid, u32 lvid,
+bool xrr_level_handle_peer_request(u16 gvid, u32 lvid,
                                    const Fvector& pos, const Fvector& angles,
                                    HSteamNetConnection requester);
 

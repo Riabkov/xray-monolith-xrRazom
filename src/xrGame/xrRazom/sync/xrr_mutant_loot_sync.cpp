@@ -16,7 +16,7 @@
 // code, so the looter's own hunt kit applies. The table itself is Lua-owned.
 // The sends keep their manager parameter for the Lua binds and ask the role themselves.
 
-bool xrr_mutant_loot_send_request(XrrNetManager*, u16 corpse_id)
+bool xrr_mutant_loot_send_request(u16 corpse_id)
 {
     XrrPeer* peer = xrr_peer();
     if (!peer) return false;
@@ -28,7 +28,7 @@ bool xrr_mutant_loot_send_request(XrrNetManager*, u16 corpse_id)
     return true;
 }
 
-void xrr_mutant_loot_send_close(XrrNetManager*, u16 corpse_id, bool more_loot)
+void xrr_mutant_loot_send_close(u16 corpse_id, bool more_loot)
 {
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
@@ -55,7 +55,7 @@ void xrr_mutant_loot_send_close(XrrNetManager*, u16 corpse_id, bool more_loot)
     peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
 }
 
-void xrr_mutant_loot_send_looted_edge(XrrNetManager*, u16 host_corpse_id, bool looted)
+void xrr_mutant_loot_send_looted_edge(u16 host_corpse_id, bool looted)
 {
     XrrHost* host = xrr_host();
     if (!host) return;

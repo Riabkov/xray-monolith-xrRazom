@@ -111,13 +111,13 @@ bool xrr_resolve_avatar_weapon_view(CActor* actor, xr_string& weapon_sec, u8& sl
 // item is one the avatar never holds.
 u8 xrr_avatar_hand_slot(CActor* actor);
 
-void xrr_player_sync_tick(XrrNetManager* mgr);
+void xrr_player_sync_tick();
 
-void xrr_player_sync_on_local_death(XrrNetManager* mgr);
+void xrr_player_sync_on_local_death();
 
-void xrr_player_sync_poll_equipped(XrrNetManager* mgr);
+void xrr_player_sync_poll_equipped();
 
-void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid);
+void xrr_player_sync_send_full(u64 to_netid);
 
 // Peer side; sends only while inv_force_send is armed.
 void xrr_player_inventory_tick(XrrNetManager* mgr);
@@ -128,7 +128,7 @@ void xrr_enqueue_parts_resync(u16 item_id);
 
 void xrr_player_inventory_send_now(XrrNetManager* mgr);
 
-void xrr_player_quickslots_poll(XrrNetManager* mgr);
+void xrr_player_quickslots_poll();
 
 // The use gate (_G.CInventory__eat) refused `section`; a use-animation mod may
 // consume it later, once its first-person clip is under way.

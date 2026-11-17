@@ -136,7 +136,7 @@ static void send_progress_if_changed(XrrPeer& peer)
     send_peer_progress_report(peer, rank, rep, money);
 }
 
-void xrr_peer_progress_poll(XrrNetManager*)
+void xrr_peer_progress_poll()
 {
     XrrPeer* peer = xrr_peer();
     if (!peer || !progress_reportable(*peer)) return;
@@ -168,7 +168,7 @@ static void peer_stats_set(XrrPeer& peer, pcstr blob)
     send_peer_stats_report(peer, blob);
 }
 
-void xrr_peer_stats_set(XrrNetManager*, pcstr blob)
+void xrr_peer_stats_set(pcstr blob)
 {
     if (XrrPeer* peer = xrr_peer())
         peer_stats_set(*peer, blob);
@@ -189,7 +189,7 @@ static void peer_condition_set(XrrPeer& peer, pcstr blob)
     send_peer_condition_report(peer, blob);
 }
 
-void xrr_peer_condition_set(XrrNetManager*, pcstr blob)
+void xrr_peer_condition_set(pcstr blob)
 {
     if (XrrPeer* peer = xrr_peer())
         peer_condition_set(*peer, blob);
@@ -213,7 +213,7 @@ static bool collect_blob(lua_State* L, pcstr collector, xr_string& blob)
 }
 
 // The collectors run without a peer link too; only their push needs one.
-void xrr_peer_reports_final_flush(XrrNetManager*, lua_State* L)
+void xrr_peer_reports_final_flush(lua_State* L)
 {
     XrrPeer* peer = xrr_peer();
     xr_string blob;

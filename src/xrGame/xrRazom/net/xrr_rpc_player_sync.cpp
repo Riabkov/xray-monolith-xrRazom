@@ -98,7 +98,7 @@ static void finish_player_state(XrrNetManager* mgr, HSteamNetConnection sender,
         if (!mgr->pending_restore().has_pending())
         {
             xrr_player_sync_state().sent_initial_full_to_host = true;
-            xrr_player_sync_send_full(mgr, /*to_netid (unused on peer)*/ 0);
+            xrr_player_sync_send_full(/*to_netid (unused on peer)*/ 0);
         }
     }
 }
