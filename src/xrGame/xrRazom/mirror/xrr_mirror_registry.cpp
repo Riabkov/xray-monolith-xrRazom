@@ -461,10 +461,10 @@ static u32 s_create_blk_count = 0;
 
 bool xrr_client_alife_create_blocked(const char* what)
 {
-    if (!s_client_create_gate)  return false;
-    if (!xrr_is_peer_session()) return false;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr && mgr->peer_chain_window()) return false;
+    if (!s_client_create_gate) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
+    if (peer->net.peer_chain_window()) return false;
 
     if (s_create_blk_frame != Device.dwFrame)
     {
@@ -514,9 +514,8 @@ void xrr_mirror_forget(u16 id)
 
 void xrr_send_entity_released(u16 host_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr && mgr->is_session_active() && mgr->is_host())
-        xrr_alife_send_entity_released(mgr, host_id);
+    if (XrrHost* host = xrr_host())
+        xrr_alife_send_entity_released(&host->net, host_id);
 }
 
 void xrr_tick(lua_State* L)
@@ -552,7 +551,7 @@ void xrr_on_alife_save(const char* save_name)
     u16 car_id;
     u8  seat;
     xrr_vehicle_note_saved_seat(car_id, seat);
-    mgr->peer_db().save(save_name, car_id, mgr->is_host() ? seat : u8(0));
+    mgr->peer_db().save(save_name, car_id, xrr_host() ? seat : u8(0));
 }
 
 // Every reservation the replaced generator held is re-taken here: a fresh mint
@@ -577,7 +576,7 @@ void xrr_on_alife_ids_restored(const char* save_name, bool loaded_from_save)
         xrr_reserve_gear_ids_after_load();
 
     // After the gear: losing a lease id is cheap, losing a gear id re-keys an item.
-    if (mgr->is_host() && mgr->is_session_active())
+    if (xrr_host())
     {
         xrr::idspace::host_reserve_wire_sentinels("after load");
         xrr::idspace::host_reserve_lease_records_after_load();
@@ -593,7 +592,7 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
     if (xrr_is_peer_session())
         xrr_peer_world_begin();
 
-    if (mgr->is_host() && mgr->is_session_active())
+    if (xrr_host())
     {
         // A bare reservation of the replaced generator; the next join mints a fresh one.
         xrr_proxy_drop_host_actor_wire_id("alife load");
@@ -601,20 +600,20 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
     }
 
     // Only now: the bundle is served from this world's generator and sidecar.
-    if (mgr->is_host())
+    if (xrr_host())
         xrr_level_flush_save_load_notify(mgr);
 }
 
 bool xrr_peer_blocks_online(u16 id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host())
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
         return false;
     // Corpses too: the host never re-onlines what it still has online, so a
     // corpse the peer offlined by distance has no other way back.
     if (xrr_host_creature_at(id))
         return false;
-    if (mgr->dummies().is_dummy(id))
+    if (peer->net.dummies().is_dummy(id))
         return false;
     return true;
 }
@@ -643,9 +642,8 @@ void xrr_on_host_save_load(const char* save_name)
 
 void xrr_broadcast_game_saved(const char* save_name)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (mgr && mgr->is_host())
-        mgr->broadcast_game_saved(save_name);
+    if (XrrHost* host = xrr_host())
+        host->net.broadcast_game_saved(save_name);
 }
 
 void xrr_send_peer_load_last_save_request()
@@ -697,9 +695,9 @@ static u32 live_players(CEntityAlive** out, u32 cap)
 {
     u32 n = 0;
     if (g_actor && g_actor->g_Alive() && n < cap) out[n++] = g_actor;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return n;
-    for (u32 host_id : mgr->dummies().ids())
+    XrrHost* host = xrr_host();
+    if (!host) return n;
+    for (u32 host_id : host->net.dummies().ids())
     {
         if (n >= cap) break;
         CEntityAlive* ea = smart_cast<CEntityAlive*>(Level().Objects.net_Find(u16(host_id)));
@@ -754,10 +752,10 @@ const CEntityAlive* xrr_pick_player_target(const CEntityAlive* current_enemy, co
 
 float xrr_nearest_peer_dist_sq(const Fvector& pos)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return -1.f;
+    XrrHost* host = xrr_host();
+    if (!host) return -1.f;
 
-    const xr_vector<XrrNetManager::PeerView>& pv = mgr->sched_peer_views();
+    const xr_vector<XrrNetManager::PeerView>& pv = host->net.sched_peer_views();
     if (pv.empty()) return -1.f;
 
     float best = pv[0].pos.distance_to_sqr(pos);
@@ -771,10 +769,10 @@ float xrr_nearest_peer_dist_sq(const Fvector& pos)
 
 u32 xrr_peer_anchors(XrrPeerAnchor* out, u32 max_count)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return 0;   // host-only, matches xrr_nearest_peer_dist_sq
+    XrrHost* host = xrr_host();
+    if (!host) return 0;
 
-    const xr_vector<XrrNetManager::PeerView>& pv = mgr->sched_peer_views();
+    const xr_vector<XrrNetManager::PeerView>& pv = host->net.sched_peer_views();
     u32 n = 0;
     for (size_t i = 0; i < pv.size() && n < max_count; ++i)
     {
@@ -855,13 +853,13 @@ void xrr_crow_set_clear()
 void xrr_crow_set_rebuild()
 {
     s_crow_set.clear();
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !g_pGameLevel) return;
-    const xr_vector<XrrNetManager::PeerView>& pv = mgr->sched_peer_views();
+    XrrHost* host = xrr_host();
+    if (!host || !g_pGameLevel) return;
+    const xr_vector<XrrNetManager::PeerView>& pv = host->net.sched_peer_views();
     if (pv.empty()) return;
 
     // Player dummies are always members; their held weapons crow via owner id.
-    for (u32 hid : mgr->dummies().ids())
+    for (u32 hid : host->net.dummies().ids())
         s_crow_set.push_back(static_cast<u16>(hid));
     const u32 n_dummy = static_cast<u32>(s_crow_set.size());
 
@@ -869,7 +867,7 @@ void xrr_crow_set_rebuild()
     u32 n_vanilla = 0;
     const size_t np = pv.size();
 
-    for (const auto& kv : mgr->ai_broadcast().alive_npcs())
+    for (const auto& kv : host->net.ai_broadcast().alive_npcs())
     {
         const u16 id = static_cast<u16>(kv.first);
         if (std::find(s_crow_set.begin(), s_crow_set.begin() + n_dummy, id)
