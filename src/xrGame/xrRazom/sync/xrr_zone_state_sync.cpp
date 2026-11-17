@@ -123,15 +123,14 @@ void xrr_on_zone_state_switch(CGameObject* zone, u8 old_state, u8 new_state)
     if (old_state == new_state) return;
     if (!zone) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr)                     return;
-    if (!mgr->is_host())          return;
-    if (!mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host)                         return;
+    if (!host->net.has_active_peers()) return;
 
     XrrWriter w;
     w.w_u16(1);
     w.w_u16(zone->ID());
     w.w_u8(new_state);
     w.w_u32(XrrZoneStateSync::section_crc(zone->cNameSect().c_str()));
-    mgr->send_rpc_all(XrrMsgType::ZONE_STATE, w.buf);
+    host->net.send_rpc_all(XrrMsgType::ZONE_STATE, w.buf);
 }
