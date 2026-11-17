@@ -709,7 +709,7 @@ A peer talks to or trades with an NPC by claiming it with `NPC_LOCK`; the host g
     for everyone). The gate follows the mod without knowing its name.
   - There is deliberately no rule for the opposite case, a stricter mod. Nothing needs it, and
     xrRazom's own `NPC_LOCK` `DisableTalk` would look the same.
-- **A talk lock sets `after_first_meet`.** In `handle_npc_lock` (`net/xrr_rpc_npc_trade.cpp`), a grant
+- **A talk lock sets `after_first_meet`.** In `host_npc_lock` (`net/xrr_rpc_npc_trade.cpp`), a grant
   calls `_G.xrr_on_peer_npc_talk` and a refusal calls `_G.xrr_on_peer_npc_talk_refused`; both set the
   flag. Without it an armed neutral peer would get the threat reaction forever after talking. A trade
   lock does not set it.

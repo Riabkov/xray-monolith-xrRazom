@@ -2,6 +2,7 @@
 #include "xrr_npc_info_sync.h"
 #include "xrr_join_chunk.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../mirror/xrr_mirror_registry.h"
@@ -120,11 +121,9 @@ void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
             total, c.chunks(), netid);
 }
 
-void XrrNpcInfoSync::handle(XrrReader& rd)
+void XrrNpcInfoSync::handle(XrrDown& c)
 {
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
-
+    XrrReader& rd = c.rd;
     const u16 n = rd.r_u16();
     for (u16 i = 0; i < n && rd.good(); ++i)
     {

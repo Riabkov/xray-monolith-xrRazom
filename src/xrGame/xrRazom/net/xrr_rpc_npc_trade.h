@@ -9,8 +9,6 @@ struct XrrReader;
 // open/snapshot, NPC lock and NPC flags.
 
 // false = the message is not ours.
-bool xrr_dispatch_npc_trade_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
-                                HSteamNetConnection sender);
 bool xrr_dispatch_npc_trade_up  (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& c);
 

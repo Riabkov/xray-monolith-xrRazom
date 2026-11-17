@@ -10,6 +10,7 @@
 #include "xrr_possession.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
+#include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
@@ -272,10 +273,11 @@ static bool cse_child_of(u16 item_id, u16 cont_id)
 
 // CONTAINER_READY (peer-side)
 
-void xrr_receive_container_ready(lua_State* L, XrrReader& rd)
+void xrr_receive_container_ready(XrrDown& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!g_pGameLevel || !mgr || mgr->is_host()) return;
+    if (!g_pGameLevel) return;
+    lua_State* L = c.L;
+    XrrReader& rd = c.rd;
 
     const u8  kind_b = rd.r_u8();
     const u8  flags  = rd.r_u8();

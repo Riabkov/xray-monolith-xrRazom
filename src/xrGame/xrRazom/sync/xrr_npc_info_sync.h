@@ -2,6 +2,7 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
+struct XrrDown;
 class  CGameObject;
 
 // Host → peer replication of NPC info portions under the npcx_ prefix: the
@@ -13,7 +14,7 @@ namespace XrrNpcInfoSync
     void send_snapshot(HSteamNetConnection conn, u64 netid);
 
     // Peer-side; one wire shape for the snapshot and the deltas.
-    void handle(XrrReader& rd);
+    void handle(XrrDown& c);
 
     // Applies a set that arrived while the mirror was offline.
     void on_mirror_net_spawn(CGameObject* obj);

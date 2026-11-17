@@ -38,13 +38,18 @@ static u16 sender_avatar_id(XrrNetManager* mgr, HSteamNetConnection sender)
     return netid ? mgr->dummies().avatar_id(netid) : u16(-1);
 }
 
-static void handle_container_open(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
+static u16 sender_avatar_id(const XrrUp& c)
 {
-    const u8  kind = rd.r_u8();
-    const u32 id32 = rd.r_u32();
+    return c.sender ? c.host.net.dummies().avatar_id(c.sender) : u16(-1);
+}
+
+static void handle_container_open(XrrUp& c)
+{
+    lua_State* L = c.L;
+    const HSteamNetConnection sender = c.conn;
+    const u8  kind = c.rd.r_u8();
+    const u32 id32 = c.rd.r_u32();
     const u16 id   = static_cast<u16>(id32);
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
 
     if (kind == static_cast<u8>(XrrSnapKind::Npc))
     {
@@ -88,7 +93,7 @@ static void handle_container_open(lua_State* L, XrrReader& rd, HSteamNetConnecti
 
     // Box: the box-open callback runs host-side so mod loot generators spawn
     // where alife works. `who` = the peer's avatar, 0 if not materialised.
-    const u16 avatar = sender_avatar_id(mgr, sender);
+    const u16 avatar = sender_avatar_id(c);
     lua_pushnumber(L, id);
     lua_pushnumber(L, avatar == u16(-1) ? 0 : avatar);
     if (!xrr_lua_call_safe(L, "xrr_host_dispatch_box_open", 2))
@@ -245,9 +250,9 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
 
 // Deliberately not IsTalkEnabled(): xr_meet drives it from the HOST actor's
 // proximity. The usability rule runs in Lua with the peer's proxy as the actor.
-static bool host_can_peer_interact(lua_State* L, u32 npc_host_id,
-                                   HSteamNetConnection sender, XrrLockPurpose purpose)
+static bool host_can_peer_interact(XrrUp& c, u32 npc_host_id, XrrLockPurpose purpose)
 {
+    lua_State* L = c.L;
     CObject* npc_obj = Level().Objects.net_Find(static_cast<u16>(npc_host_id));
     if (!npc_obj)
     {
@@ -263,40 +268,35 @@ static bool host_can_peer_interact(lua_State* L, u32 npc_host_id,
     }
 
     // Hostility is judged against the peer's proxy; with no proxy, allow.
-    auto* mgr = XrrNetManager::get();
-    if (mgr)
+    const u16 proxy_hid = (c.sender != 0) ? c.host.net.dummies().avatar_id(c.sender) : u16(-1);
+    if (proxy_hid != u16(-1))
     {
-        u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-        const u16 proxy_hid = (netid != 0) ? mgr->dummies().avatar_id(netid) : u16(-1);
-        if (proxy_hid != u16(-1))
+        CObject*      proxy_obj = Level().Objects.net_Find(proxy_hid);
+        CEntityAlive* proxy_ea  = smart_cast<CEntityAlive*>(proxy_obj);
+        if (proxy_ea && npc_ea->is_relation_enemy(proxy_ea))
         {
-            CObject*      proxy_obj = Level().Objects.net_Find(proxy_hid);
-            CEntityAlive* proxy_ea  = smart_cast<CEntityAlive*>(proxy_obj);
-            if (proxy_ea && npc_ea->is_relation_enemy(proxy_ea))
-            {
-                Msg("[xrRazom] peer interact gate: npc %u enemy to proxy %u", npc_host_id, proxy_hid);
-                return false;
-            }
+            Msg("[xrRazom] peer interact gate: npc %u enemy to proxy %u", npc_host_id, proxy_hid);
+            return false;
+        }
 
-            // A conversation rule only: trading at range is what trade mods are for.
-            // A missing function or eval error allows.
-            if (proxy_ea && L && purpose == XRR_LOCK_TALK)
+        // A conversation rule only: trading at range is what trade mods are for.
+        // A missing function or eval error allows.
+        if (proxy_ea && L && purpose == XRR_LOCK_TALK)
+        {
+            lua_getglobal(L, "xrr_can_peer_talk");
+            if (lua_isfunction(L, -1))
             {
-                lua_getglobal(L, "xrr_can_peer_talk");
-                if (lua_isfunction(L, -1))
+                lua_pushnumber(L, npc_host_id);
+                lua_pushnumber(L, proxy_hid);
+                if (xrr_lua_pcall(L, 2, 1, "NpcLock: xrr_can_peer_talk()"))
                 {
-                    lua_pushnumber(L, npc_host_id);
-                    lua_pushnumber(L, proxy_hid);
-                    if (xrr_lua_pcall(L, 2, 1, "NpcLock: xrr_can_peer_talk()"))
-                    {
-                        const bool ok = lua_toboolean(L, -1) != 0;
-                        lua_pop(L, 1);
-                        if (!ok) return false;
-                    }
-                }
-                else
+                    const bool ok = lua_toboolean(L, -1) != 0;
                     lua_pop(L, 1);
+                    if (!ok) return false;
+                }
             }
+            else
+                lua_pop(L, 1);
         }
     }
 
@@ -361,83 +361,83 @@ static void apply_npc_start_dialog(u16 npc_id, const XrrStrView& dialog)
     Msg("[xrRazom] NPC_LOCK_RESULT: start dialog '%s' -> local_id=%u", id.size() ? id.c_str() : "<none>", npc_id);
 }
 
-static void handle_npc_lock(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
+static void host_npc_lock(XrrUp& c)
 {
-    u32 npc_host_id = rd.r_u16();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    lua_State* L = c.L;
+    const HSteamNetConnection sender = c.conn;
+    XrrNetManager& net = c.host.net;
+    u32 npc_host_id = c.rd.r_u16();
 
-    if (mgr->is_host())
+    // Only the peer→host request carries the purpose byte.
+    const auto purpose = static_cast<XrrLockPurpose>(c.rd.r_u8());
+
+    // The only gate on the peer talk path: ResumeTalkDialog checks nothing.
+    if (!host_can_peer_interact(c, npc_host_id, purpose))
     {
-        // Only the peer→host request carries the purpose byte.
-        const auto purpose = static_cast<XrrLockPurpose>(rd.r_u8());
-
-        // The only gate on the peer talk path: ResumeTalkDialog checks nothing.
-        if (!host_can_peer_interact(L, npc_host_id, sender, purpose))
-        {
-            XrrWriter wr;
-            wr.w_u32(npc_host_id);
-            wr.w_u8(2);  // 2 = refused: not talkable / hostile to this peer
-            mgr->send_rpc_to_conn(sender, XrrMsgType::NPC_LOCK_RESULT, wr.buf);
-            Msg("[xrRazom] handle_npc_lock HOST: talk REFUSED npc_host_id=%u (not talkable / hostile to peer)", npc_host_id);
-
-            // Vanilla's snd_on_use line for a non-talkable NPC, voiced to the proxy.
-            // A trade request was no use-press, so it stays silent.
-            const u64 netid     = mgr->get_player_manager()->netid_by_conn(sender);
-            const u16 proxy_hid = (netid != 0) ? mgr->dummies().avatar_id(netid) : u16(-1);
-            if (proxy_hid != u16(-1) && purpose == XRR_LOCK_TALK)
-            {
-                lua_pushnumber(L, npc_host_id);
-                lua_pushnumber(L, proxy_hid);
-                xrr_lua_call_safe(L, "xrr_on_peer_npc_talk_refused", 2);
-            }
-            return;
-        }
-
-        bool granted = xrr_npc_lock_try(npc_host_id, sender);
-
-        Msg("[xrRazom] handle_npc_lock HOST: npc_host_id=%u granted=%s", npc_host_id, granted ? "yes" : "no");
-
         XrrWriter wr;
         wr.w_u32(npc_host_id);
-        wr.w_u8(granted ? 1 : 0);
-        if (granted)
+        wr.w_u8(2);  // 2 = refused: not talkable / hostile to this peer
+        net.send_rpc_to_conn(sender, XrrMsgType::NPC_LOCK_RESULT, wr.buf);
+        Msg("[xrRazom] handle_npc_lock HOST: talk REFUSED npc_host_id=%u (not talkable / hostile to peer)", npc_host_id);
+
+        // Vanilla's snd_on_use line for a non-talkable NPC, voiced to the proxy.
+        // A trade request was no use-press, so it stays silent.
+        const u16 proxy_hid = (c.sender != 0) ? net.dummies().avatar_id(c.sender) : u16(-1);
+        if (proxy_hid != u16(-1) && purpose == XRR_LOCK_TALK)
         {
-            write_npc_pstor_blob(L, npc_host_id, wr);
-            write_npc_start_dialog(npc_host_id, wr);
-        }
-        mgr->send_rpc_to_conn(sender, XrrMsgType::NPC_LOCK_RESULT, wr.buf);
-
-        if (granted)
-        {
-            xrr_npc_busy_add(static_cast<u16>(npc_host_id));
-
-            CObject* obj = Level().Objects.net_Find(static_cast<u16>(npc_host_id));
-            if (obj)
-            {
-                CInventoryOwner* owner = smart_cast<CInventoryOwner*>(obj);
-                if (owner)
-                {
-                    owner->DisableTalk();
-                    owner->DisableTrade();
-                }
-            }
-
-            XrrWriter bcast;
-            bcast.w_u16(static_cast<u16>(npc_host_id));
-            mgr->send_rpc_all_except(sender, XrrMsgType::NPC_LOCK, bcast.buf);
-
-            // Vanilla sets after_first_meet only on the host actor's own use. A
-            // trade lock is no meeting: the peer may be a level away.
-            if (purpose == XRR_LOCK_TALK)
-            {
-                lua_pushnumber(L, npc_host_id);
-                xrr_lua_call_safe(L, "xrr_on_peer_npc_talk", 1);
-            }
+            lua_pushnumber(L, npc_host_id);
+            lua_pushnumber(L, proxy_hid);
+            xrr_lua_call_safe(L, "xrr_on_peer_npc_talk_refused", 2);
         }
         return;
     }
 
+    bool granted = xrr_npc_lock_try(npc_host_id, sender);
+
+    Msg("[xrRazom] handle_npc_lock HOST: npc_host_id=%u granted=%s", npc_host_id, granted ? "yes" : "no");
+
+    XrrWriter wr;
+    wr.w_u32(npc_host_id);
+    wr.w_u8(granted ? 1 : 0);
+    if (granted)
+    {
+        write_npc_pstor_blob(L, npc_host_id, wr);
+        write_npc_start_dialog(npc_host_id, wr);
+    }
+    net.send_rpc_to_conn(sender, XrrMsgType::NPC_LOCK_RESULT, wr.buf);
+
+    if (granted)
+    {
+        xrr_npc_busy_add(static_cast<u16>(npc_host_id));
+
+        CObject* obj = Level().Objects.net_Find(static_cast<u16>(npc_host_id));
+        if (obj)
+        {
+            CInventoryOwner* owner = smart_cast<CInventoryOwner*>(obj);
+            if (owner)
+            {
+                owner->DisableTalk();
+                owner->DisableTrade();
+            }
+        }
+
+        XrrWriter bcast;
+        bcast.w_u16(static_cast<u16>(npc_host_id));
+        net.send_rpc_all_except(sender, XrrMsgType::NPC_LOCK, bcast.buf);
+
+        // Vanilla sets after_first_meet only on the host actor's own use. A
+        // trade lock is no meeting: the peer may be a level away.
+        if (purpose == XRR_LOCK_TALK)
+        {
+            lua_pushnumber(L, npc_host_id);
+            xrr_lua_call_safe(L, "xrr_on_peer_npc_talk", 1);
+        }
+    }
+}
+
+static void peer_npc_lock(XrrDown& c)
+{
+    u32 npc_host_id = c.rd.r_u16();
     const u16 npc_id = static_cast<u16>(npc_host_id);
 
     xrr_npc_busy_add(npc_id);
@@ -455,12 +455,12 @@ static void handle_npc_lock(lua_State* L, XrrReader& rd, HSteamNetConnection sen
     }
 }
 
-static void handle_npc_lock_result(lua_State* L, XrrReader& rd)
+static void handle_npc_lock_result(XrrDown& c)
 {
+    lua_State* L = c.L;
+    XrrReader& rd = c.rd;
     u32 npc_host_id = rd.r_u32();
     u8  result      = rd.r_u8();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr) return;
 
     Msg("[xrRazom] handle_npc_lock_result PEER: npc_host_id=%u result=%s",
         npc_host_id, (result == 1) ? "GRANTED" : (result == 2) ? "REFUSED" : "BUSY");
@@ -566,27 +566,25 @@ void xrr_host_force_unlock_npc(u32 npc_host_id)
     Msg("[xrRazom] xrr_host_force_unlock_npc: NPC %u unlocked after peer drop", npc_host_id);
 }
 
-static void handle_npc_unlock(lua_State* /*L*/, XrrReader& rd, HSteamNetConnection sender)
+static void host_npc_unlock(XrrUp& c)
 {
-    u32 npc_host_id = rd.r_u32();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr) return;
+    u32 npc_host_id = c.rd.r_u32();
 
-    if (mgr->is_host())
-    {
-        xrr_npc_lock_release(npc_host_id);
-        xrr_enable_npc_talk(npc_host_id);
+    xrr_npc_lock_release(npc_host_id);
+    xrr_enable_npc_talk(npc_host_id);
 
-        XrrWriter w;
-        w.w_u32(npc_host_id);
-        mgr->send_rpc_all_except(sender, XrrMsgType::NPC_UNLOCK, w.buf);
-    }
-    else
-    {
-        // Drop our own claim too, or xrr_talk_peer_request keeps refusing the NPC.
-        xrr_enable_npc_talk(npc_host_id);
-        xrr_peer_forget_lock(npc_host_id);
-    }
+    XrrWriter w;
+    w.w_u32(npc_host_id);
+    c.host.net.send_rpc_all_except(c.conn, XrrMsgType::NPC_UNLOCK, w.buf);
+}
+
+static void peer_npc_unlock(XrrDown& c)
+{
+    u32 npc_host_id = c.rd.r_u32();
+
+    // Drop our own claim too, or xrr_talk_peer_request keeps refusing the NPC.
+    xrr_enable_npc_talk(npc_host_id);
+    xrr_peer_forget_lock(npc_host_id);
 }
 
 // Trader sync handlers
@@ -604,39 +602,36 @@ void xrr_handle_trader_intent(u8 op, XrrReader& rd, HSteamNetConnection sender)
         xrr_host_process_sell(npc_host_id, snap, sender, avatar);
 }
 
-static void handle_npc_flags(XrrReader& rd)
+static void handle_npc_flags(XrrDown& c)
 {
-    const u32 npc_host_id = rd.r_u32();
-    const u8  flags       = rd.r_u8();
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host()) return;
+    const u32 npc_host_id = c.rd.r_u32();
+    const u8  flags       = c.rd.r_u8();
     xrr_npc_flags_apply(static_cast<u16>(npc_host_id), flags);
 }
 
 // Dispatcher
 
-bool xrr_dispatch_npc_trade_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
-                                HSteamNetConnection sender)
+bool xrr_dispatch_npc_trade_up(XrrMsgType type, XrrUp& c)
 {
     switch (type)
     {
-    case XrrMsgType::CONTAINER_OPEN:      handle_container_open(L, rd, sender); return true;
-    case XrrMsgType::CONTAINER_READY:     xrr_receive_container_ready(L, rd); return true;
-    case XrrMsgType::NPC_LOCK:            handle_npc_lock(L, rd, sender); return true;
-    case XrrMsgType::NPC_LOCK_RESULT:     handle_npc_lock_result(L, rd); return true;
-    case XrrMsgType::NPC_UNLOCK:          handle_npc_unlock(L, rd, sender); return true;
-    case XrrMsgType::NPC_FLAGS:           handle_npc_flags(rd); return true;
-    case XrrMsgType::NPC_INFO_PORTION:    XrrNpcInfoSync::handle(rd); return true;
+    case XrrMsgType::CONTAINER_OPEN:      handle_container_open(c); return true;
+    case XrrMsgType::NPC_LOCK:            host_npc_lock(c); return true;
+    case XrrMsgType::NPC_UNLOCK:          host_npc_unlock(c); return true;
     default: return false;
     }
 }
 
-bool xrr_dispatch_npc_trade_up(XrrMsgType type, XrrUp& c)
-{
-    return xrr_dispatch_npc_trade_msg(c.L, type, c.rd, c.conn);
-}
-
 bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& c)
 {
-    return xrr_dispatch_npc_trade_msg(c.L, type, c.rd, c.conn);
+    switch (type)
+    {
+    case XrrMsgType::CONTAINER_READY:     xrr_receive_container_ready(c); return true;
+    case XrrMsgType::NPC_LOCK:            peer_npc_lock(c); return true;
+    case XrrMsgType::NPC_LOCK_RESULT:     handle_npc_lock_result(c); return true;
+    case XrrMsgType::NPC_UNLOCK:          peer_npc_unlock(c); return true;
+    case XrrMsgType::NPC_FLAGS:           handle_npc_flags(c); return true;
+    case XrrMsgType::NPC_INFO_PORTION:    XrrNpcInfoSync::handle(c); return true;
+    default: return false;
+    }
 }
