@@ -373,7 +373,7 @@ namespace
         }
     };
 
-    void send_delta_batch(u8 sub, u16 count, const XrrWriter& body,
+    void send_delta_batch(XrrHost& host, u8 sub, u16 count, const XrrWriter& body,
                           HSteamNetConnection conn = k_HSteamNetConnection_Invalid)
     {
         if (count == 0) return;
@@ -382,7 +382,7 @@ namespace
         w.w_u16(count);
         w.buf.insert(w.buf.end(), body.buf.begin(), body.buf.end());
         if (conn == k_HSteamNetConnection_Invalid)
-            XrrNetManager::get()->send_rpc_all(XrrMsgType::SQUAD_REGISTRY, w.buf);
+            host.net.send_rpc_all(XrrMsgType::SQUAD_REGISTRY, w.buf);
         else
             XrrRpcDispatcher::send_reliable(conn, XrrMsgType::SQUAD_REGISTRY, w.buf);
     }
@@ -399,10 +399,8 @@ namespace
             s_removed.end());
     }
 
-    void diff_and_broadcast(const xr_vector<CurSquad>& cur)
+    void diff_and_broadcast(XrrHost& host, const xr_vector<CurSquad>& cur)
     {
-        XrrNetManager* mgr = XrrNetManager::get();
-
         ++s_tick;
 
         XrrWriter upserts; u16 n_upsert = 0;
@@ -474,16 +472,16 @@ namespace
 
         if (n_upsert || n_move || n_remove)
         {
-            send_delta_batch(SUB_UPSERT, n_upsert, upserts);
-            send_delta_batch(SUB_MOVE,   n_move,   moves);
-            send_delta_batch(SUB_REMOVE, n_remove, removes);
+            send_delta_batch(host, SUB_UPSERT, n_upsert, upserts);
+            send_delta_batch(host, SUB_MOVE,   n_move,   moves);
+            send_delta_batch(host, SUB_REMOVE, n_remove, removes);
             Msg("[xrRazom][SQD] scan t=%u: %u upsert / %u move / %u remove (%u tracked)",
                 s_tick, n_upsert, n_move, n_remove, (u32)s_host.size());
         }
 
         // send_rpc_all reached exactly the ready peers; the rest keep their old tick
         // and get emit_join_bulk's catch-up.
-        XrrPlayerManager* pm = mgr->get_player_manager();
+        XrrPlayerManager* pm = host.net.get_player_manager();
         for (const auto& p : pm->peers())
             if (pm->is_ready(p.netid) && s_peer_tick.count(p.netid))
                 s_peer_tick[p.netid] = s_tick;
@@ -492,12 +490,12 @@ namespace
     }
 
     // Join path: emit_join_bulk needs the registry folded now. Supersedes an in-flight pass.
-    void host_scan()
+    void host_scan(XrrHost& host)
     {
         static xr_vector<CurSquad> cur;
         collect(cur);
         s_pass_active = false;
-        diff_and_broadcast(cur);
+        diff_and_broadcast(host, cur);
     }
 
     // PEER
@@ -789,9 +787,8 @@ namespace
 
     // Warfare-registered squads render like warfare's campaign map, the rest like
     // vanilla sim_squad_scripted:show(). A commander role marker suppresses both.
-    void render()
+    void render(XrrPeer&)
     {
-        XrrNetManager* mgr = XrrNetManager::get();
         // Actor() dereferences Level(), and update() also runs from the main menu.
         if (!g_pGameLevel) return;
         CActor* actor = Actor();
@@ -892,37 +889,45 @@ namespace
     }
 }
 
-void update()
+static void host_update(XrrHost& host, u32 now)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    if (!host.net.has_active_peers()) return;
+    if (!g_pGameLevel || !ai().get_alife()) return;
 
-    PROF_EVENT("xrr::squad");
-    const u32 now = Device.dwTimeGlobal;
-    if (mgr->is_host())
+    // The interval gates pass starts; a pass then walks a chunk per frame.
+    if (s_pass_active)
     {
-        if (!mgr->has_active_peers()) return;
-        if (!g_pGameLevel || !ai().get_alife()) return;
-
-        // The interval gates pass starts; a pass then walks a chunk per frame.
-        if (s_pass_active)
-        {
-            if (collect_chunk())
-                diff_and_broadcast(s_partial);
-            return;
-        }
-        if (now - s_last_scan_ms < SCAN_INTERVAL_MS) return;
-        s_last_scan_ms = now;
-        begin_pass();
-        if (collect_chunk())            // small registry: finished in one chunk
-            diff_and_broadcast(s_partial);
+        if (collect_chunk())
+            diff_and_broadcast(host, s_partial);
         return;
     }
+    if (now - s_last_scan_ms < SCAN_INTERVAL_MS) return;
+    s_last_scan_ms = now;
+    begin_pass();
+    if (collect_chunk())            // small registry: finished in one chunk
+        diff_and_broadcast(host, s_partial);
+}
 
+static void peer_update(XrrPeer& peer, u32 now)
+{
     if (s_reg.empty()) return;
     if (now - s_last_render_ms < RENDER_INTERVAL_MS) return;
     s_last_render_ms = now;
-    render();
+    render(peer);
+}
+
+void update()
+{
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
+
+    PROF_EVENT("xrr::squad");
+    const u32 now = Device.dwTimeGlobal;
+    if (host)
+        host_update(*host, now);
+    else
+        peer_update(*peer, now);
 }
 
 void clear()
@@ -954,8 +959,8 @@ void on_peer_disconnected(u64 netid)
 
 void emit_join_bulk(HSteamNetConnection conn, u64 netid)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !ai().get_alife()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !ai().get_alife()) return;
 
     // Read before host_scan(): a re-joining peer is already ready again, so the scan
     // would advance its tick and leave the catch-up below empty.
@@ -963,7 +968,7 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
     const bool have_prev = (pt != s_peer_tick.end());
     const u32  since     = have_prev ? pt->second : 0u;
 
-    host_scan();
+    host_scan(*host);
     s_last_scan_ms = Device.dwTimeGlobal;
 
     if (have_prev)
@@ -989,9 +994,9 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
         for (const Tombstone& t : s_removed)
             if (t.tick > since) { removes.w_u32(t.squad); ++n_remove; }
 
-        send_delta_batch(SUB_UPSERT, n_upsert, upserts, conn);
-        send_delta_batch(SUB_MOVE,   n_move,   moves,   conn);
-        send_delta_batch(SUB_REMOVE, n_remove, removes, conn);
+        send_delta_batch(*host, SUB_UPSERT, n_upsert, upserts, conn);
+        send_delta_batch(*host, SUB_MOVE,   n_move,   moves,   conn);
+        send_delta_batch(*host, SUB_REMOVE, n_remove, removes, conn);
 
         s_peer_tick[netid] = s_tick;
         Msg("[xrRazom][SQD] catch-up (since t=%u): %u upsert / %u move / %u remove -> peer %llu",
@@ -1097,8 +1102,7 @@ u16 anchor_for_host_id(u32 host_id)
 
 bool host_id_is_squad(u32 host_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return false;
+    if (!xrr_host()) return false;
     if (s_host.count(host_id)) return true;
     // Linear: called only from the task drift path, seconds apart.
     for (const auto& kv : s_host)
