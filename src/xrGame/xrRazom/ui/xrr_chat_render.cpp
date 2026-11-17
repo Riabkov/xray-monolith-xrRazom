@@ -38,8 +38,7 @@ void xrr_render_chat()
     xr_vector<XrrChatLine>& lines = xrr_chat_lines();
     if (lines.empty()) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    if (!xrr_host() && !xrr_peer()) return;
 
     // pFontArial14's atlas is uppercase-only.
     CGameFont* pFont = UI().Font().pFontLetterica16Russian;
