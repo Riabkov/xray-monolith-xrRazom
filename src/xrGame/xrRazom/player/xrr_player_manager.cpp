@@ -11,6 +11,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_roles.h"
 #include "xrr_peer_data.h"
 #include "Level.h"
 #include "Actor.h"
@@ -260,20 +261,19 @@ PeerPlayerData* xrr_peer_data_for_conn(XrrNetManager* mgr, HSteamNetConnection c
 
 PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return nullptr;
-    const u64 netid = mgr->dummies().peer_netid(proxy_id);
+    XrrHost* const host = xrr_host();
+    if (!host) return nullptr;
+    const u64 netid = host->net.dummies().peer_netid(proxy_id);
     if (netid == 0) return nullptr;
-    const xr_string nick = mgr->get_player_manager()->peer_nickname(netid);
-    return mgr->peer_db().find(nick.c_str());
+    const xr_string nick = host->net.get_player_manager()->peer_nickname(netid);
+    return host->net.peer_db().find(nick.c_str());
 }
 
 // Player positions
 
-static const XrrNetManager* hosting_in_level()
+static XrrHost* hosting_in_level()
 {
-    const XrrNetManager* mgr = XrrNetManager::get();
-    return (mgr && mgr->is_host() && g_pGameLevel) ? mgr : nullptr;
+    return g_pGameLevel ? xrr_host() : nullptr;
 }
 
 // visit(pos) returns false to stop; the result is false when it stopped.
@@ -308,23 +308,23 @@ static bool zone_contains(const CSpaceRestrictor* zone, const Fvector& pos)
 
 bool xrr_players_any_inside(u16 zone_id)
 {
-    const XrrNetManager* mgr = hosting_in_level();
-    if (!mgr) return false;
+    const XrrHost* host = hosting_in_level();
+    if (!host) return false;
     const CSpaceRestrictor* zone = find_zone(zone_id);
     if (!zone) return false;
 
-    return !visit_alive_players(mgr, [zone](const Fvector& p) { return !zone_contains(zone, p); });
+    return !visit_alive_players(&host->net, [zone](const Fvector& p) { return !zone_contains(zone, p); });
 }
 
 bool xrr_players_all_inside(u16 zone_id)
 {
-    const XrrNetManager* mgr = hosting_in_level();
-    if (!mgr) return false;
+    const XrrHost* host = hosting_in_level();
+    if (!host) return false;
     const CSpaceRestrictor* zone = find_zone(zone_id);
     if (!zone) return false;
 
     u32 alive = 0;
-    const bool none_outside = visit_alive_players(mgr, [zone, &alive](const Fvector& p) {
+    const bool none_outside = visit_alive_players(&host->net,[zone, &alive](const Fvector& p) {
         ++alive;
         return zone_contains(zone, p);
     });
