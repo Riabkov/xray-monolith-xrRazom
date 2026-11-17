@@ -630,3 +630,13 @@ bool xrr_dispatch_npc_trade_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
     default: return false;
     }
 }
+
+bool xrr_dispatch_npc_trade_up(XrrMsgType type, XrrUp& c)
+{
+    return xrr_dispatch_npc_trade_msg(c.L, type, c.rd, c.conn);
+}
+
+bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& c)
+{
+    return xrr_dispatch_npc_trade_msg(c.L, type, c.rd, c.conn);
+}

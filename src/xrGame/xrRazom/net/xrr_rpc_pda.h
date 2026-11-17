@@ -1,5 +1,6 @@
 #pragma once
 #include "xrr_net_rpc.h"
+#include "xrr_dispatch_ctx.h"
 
 struct lua_State;
 struct XrrReader;
@@ -12,6 +13,8 @@ class  XrrNetManager;
 // false = the message is not ours.
 bool xrr_dispatch_pda_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                           HSteamNetConnection sender);
+bool xrr_dispatch_pda_up  (XrrMsgType type, XrrUp& c);
+bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& c);
 
 // Task journal
 

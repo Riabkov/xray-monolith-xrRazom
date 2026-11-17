@@ -1238,3 +1238,13 @@ bool xrr_dispatch_player_sync_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
     default:                                return false;
     }
 }
+
+bool xrr_dispatch_player_sync_up(XrrMsgType type, XrrUp& c)
+{
+    return xrr_dispatch_player_sync_msg(c.L, type, c.rd, c.conn, c.raw);
+}
+
+bool xrr_dispatch_player_sync_down(XrrMsgType type, XrrDown& c)
+{
+    return xrr_dispatch_player_sync_msg(c.L, type, c.rd, c.conn, c.raw);
+}

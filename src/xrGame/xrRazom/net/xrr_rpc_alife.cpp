@@ -3,6 +3,7 @@
 #include "../core/xrr_lua_call.h"
 #include "xrr_net_rpc.h"
 #include "xrr_net_manager.h"
+#include "xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../mirror/xrr_mirror_apply.h"
 #include "../mirror/xrr_mirror_registry.h"
@@ -419,4 +420,14 @@ bool xrr_dispatch_alife_msg(lua_State* L, XrrMsgType type, XrrReader& rd, HSteam
     default:
         return false;
     }
+}
+
+bool xrr_dispatch_alife_up(XrrMsgType type, XrrUp& c)
+{
+    return xrr_dispatch_alife_msg(c.L, type, c.rd, c.conn);
+}
+
+bool xrr_dispatch_alife_down(XrrMsgType type, XrrDown& c)
+{
+    return xrr_dispatch_alife_msg(c.L, type, c.rd, c.conn);
 }

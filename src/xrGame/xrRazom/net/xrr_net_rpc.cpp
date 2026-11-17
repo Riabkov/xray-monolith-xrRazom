@@ -51,9 +51,12 @@
 #include "string_table.h"
 #include "../../../xrEngine/xr_ioconsole.h"
 #include "xrr_transport.h"
+#include "xrr_dispatch_ctx.h"
 #include <unordered_map>
 
 bool xrr_dispatch_alife_msg       (lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender);
+bool xrr_dispatch_alife_up        (XrrMsgType type, XrrUp& c);
+bool xrr_dispatch_alife_down      (XrrMsgType type, XrrDown& c);
 void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
 void xrr_handle_player_item_drop  (XrrReader& rd, HSteamNetConnection sender);
@@ -818,6 +821,9 @@ static bool client_ready_passes_discard(XrrReader rd, HSteamNetConnection sender
     return false;
 }
 
+static void dispatch_up(XrrMsgType type, XrrUp& c);
+static void dispatch_down(XrrMsgType type, XrrDown& c);
+
 static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
 {
     if (type == XrrMsgType::HELLO) return;
@@ -927,13 +933,19 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    if (xrr_dispatch_join_msg(L, type, rd, sender)) return;
-    if (xrr_dispatch_alife_msg(L, type, rd, sender)) return;
-    if (xrr_dispatch_player_sync_msg(L, type, rd, sender, raw)) return;
-    if (xrr_dispatch_world_msg(L, type, rd, sender, raw)) return;
-    if (xrr_dispatch_pda_msg(L, type, rd, sender)) return;
-    if (xrr_dispatch_npc_trade_msg(L, type, rd, sender)) return;
+    if (XrrHost* h = xrr_host())
+    {
+        XrrUp up{ *h, h->net.get_player_manager()->netid_by_conn(sender), sender, rd, raw, L };
+        dispatch_up(type, up);
+        return;
+    }
+    // dispatch_one is a member of the manager's m_rpc, so the manager exists here.
+    XrrDown down{ *XrrNetManager::get(), sender, rd, raw, L };
+    dispatch_down(type, down);
+}
 
+static void dispatch_residual(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
+{
     switch (type)
     {
     case XrrMsgType::NPC_HIT_PEER:           xrr_handle_npc_hit_peer(L, rd); break;
@@ -1002,6 +1014,38 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
             xrr_msg_type_name(static_cast<u8>(type)), static_cast<u8>(type));
         break;
     }
+}
+
+static void dispatch_residual_up(XrrMsgType type, XrrUp& c)
+{
+    dispatch_residual(c.L, type, c.rd, c.conn, c.raw);
+}
+
+static void dispatch_residual_down(XrrMsgType type, XrrDown& c)
+{
+    dispatch_residual(c.L, type, c.rd, c.conn, c.raw);
+}
+
+static void dispatch_up(XrrMsgType type, XrrUp& c)
+{
+    if (xrr_dispatch_join_up(type, c)) return;
+    if (xrr_dispatch_alife_up(type, c)) return;
+    if (xrr_dispatch_player_sync_up(type, c)) return;
+    if (xrr_dispatch_world_up(type, c)) return;
+    if (xrr_dispatch_pda_up(type, c)) return;
+    if (xrr_dispatch_npc_trade_up(type, c)) return;
+    dispatch_residual_up(type, c);
+}
+
+static void dispatch_down(XrrMsgType type, XrrDown& c)
+{
+    if (xrr_dispatch_join_down(type, c)) return;
+    if (xrr_dispatch_alife_down(type, c)) return;
+    if (xrr_dispatch_player_sync_down(type, c)) return;
+    if (xrr_dispatch_world_down(type, c)) return;
+    if (xrr_dispatch_pda_down(type, c)) return;
+    if (xrr_dispatch_npc_trade_down(type, c)) return;
+    dispatch_residual_down(type, c);
 }
 
 // Queue drain (main-thread only)

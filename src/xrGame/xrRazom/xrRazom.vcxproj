@@ -342,6 +342,7 @@
     <ClInclude Include="net\xrr_net_manager.h" />
     <ClInclude Include="net\xrr_msg_table.h" />
     <ClInclude Include="net\xrr_net_rpc.h" />
+    <ClInclude Include="net\xrr_dispatch_ctx.h" />
     <ClInclude Include="net\xrr_perf_probe.h" />
     <ClInclude Include="net\xrr_rpc_monster_ability.h" />
     <ClInclude Include="net\xrr_net_sockets.h" />

@@ -561,3 +561,13 @@ bool xrr_dispatch_pda_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
     default: return false;
     }
 }
+
+bool xrr_dispatch_pda_up(XrrMsgType type, XrrUp& c)
+{
+    return xrr_dispatch_pda_msg(c.L, type, c.rd, c.conn);
+}
+
+bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& c)
+{
+    return xrr_dispatch_pda_msg(c.L, type, c.rd, c.conn);
+}

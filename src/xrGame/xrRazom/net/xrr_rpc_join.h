@@ -1,5 +1,6 @@
 #pragma once
 #include "xrr_net_rpc.h"
+#include "xrr_dispatch_ctx.h"
 
 struct lua_State;
 struct XrrReader;
@@ -13,6 +14,8 @@ class  XrrNetManager;
 // False = the message is not ours.
 bool xrr_dispatch_join_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                            HSteamNetConnection sender);
+bool xrr_dispatch_join_up  (XrrMsgType type, XrrUp& c);
+bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& c);
 
 // True only inside the info-portion receive handler's local apply, so a wire
 // info can be told from a locally originated one.

@@ -1,5 +1,6 @@
 #pragma once
 #include "xrr_net_rpc.h"
+#include "xrr_dispatch_ctx.h"
 
 struct lua_State;
 struct XrrReader;
@@ -10,6 +11,8 @@ class  XrrNetManager;
 // false = the message is not ours.
 bool xrr_dispatch_world_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
                             HSteamNetConnection sender, const xr_vector<u8>& raw);
+bool xrr_dispatch_world_up  (XrrMsgType type, XrrUp& c);
+bool xrr_dispatch_world_down(XrrMsgType type, XrrDown& c);
 
 // Host news stays on the host unless raised under a share scope or from a declared
 // shared origin; a suppress scope keeps it local regardless. Both nest.

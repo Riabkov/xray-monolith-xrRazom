@@ -1155,3 +1155,13 @@ bool xrr_dispatch_world_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
         return false;
     }
 }
+
+bool xrr_dispatch_world_up(XrrMsgType type, XrrUp& c)
+{
+    return xrr_dispatch_world_msg(c.L, type, c.rd, c.conn, c.raw);
+}
+
+bool xrr_dispatch_world_down(XrrMsgType type, XrrDown& c)
+{
+    return xrr_dispatch_world_msg(c.L, type, c.rd, c.conn, c.raw);
+}

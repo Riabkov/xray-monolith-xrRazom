@@ -179,6 +179,9 @@
     <ClInclude Include="net\xrr_net_rpc.h">
       <Filter>net</Filter>
     </ClInclude>
+    <ClInclude Include="net\xrr_dispatch_ctx.h">
+      <Filter>net</Filter>
+    </ClInclude>
     <ClInclude Include="net\xrr_item_intent_send.h">
       <Filter>net</Filter>
     </ClInclude>
