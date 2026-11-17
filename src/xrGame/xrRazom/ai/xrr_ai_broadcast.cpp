@@ -404,7 +404,6 @@ void XrrAiBroadcast::queue_edge(XrrMsgType inner, const xr_vector<u8>& payload)
 void XrrAiBroadcast::flush_edges(XrrNetManager* mgr)
 {
     if (m_edge_count == 0) return;
-    if (!mgr) return;  // reset() clears the accumulator on session teardown
 
     VERIFY(m_edge_buf.buf.size() >= 2);            // queue_edge writes the placeholder first
     m_edge_buf.buf[0] = u8(m_edge_count);          // patch the placeholder
@@ -419,8 +418,9 @@ void XrrAiBroadcast::flush_edges(XrrNetManager* mgr)
 void xrr_on_weapon_shot(CGameObject* parent)
 {
     if (!parent) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     // Identity, not class: peer avatars are CActors too.
     if (CActor* pA = smart_cast<CActor*>(parent))
@@ -431,18 +431,18 @@ void xrr_on_weapon_shot(CGameObject* parent)
             // no receiver can rebuild.
             Fvector fire_pos, fire_dir;
             pA->g_fireParams(nullptr, fire_pos, fire_dir);
-            mgr->note_actor_shot(fire_pos, fire_dir);
+            (host ? host->net : peer->net).note_actor_shot(fire_pos, fire_dir);
             if (PIItem active = pA->inventory().ActiveItem())
                 xrr_note_own_weapon_shot(active->object().ID());
         }
         return;
     }
 
-    if (!mgr->is_host() || !mgr->has_active_peers()) return;
+    if (!host || !host->net.has_active_peers()) return;
     if (!smart_cast<CAI_Stalker*>(parent)) return;          // monsters don't fire guns
-    if (mgr->dummies().is_dummy(static_cast<u16>(parent->ID()))) return;  // proxy replay
+    if (host->net.dummies().is_dummy(static_cast<u16>(parent->ID()))) return;  // proxy replay
 
-    mgr->ai_broadcast().note_npc_shot(parent->ID());
+    host->net.ai_broadcast().note_npc_shot(parent->ID());
 }
 
 static bool peer_has_room(const PeerTx& t)
