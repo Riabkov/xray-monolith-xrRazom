@@ -58,7 +58,7 @@ void xrr_on_heli_spawn(CHelicopter* heli)
     const u16 id = static_cast<u16>(heli->ID());
     s_helis.insert(id);
     // A recycled id must not inherit the last heli's dead bit or edge.
-    if (xrr_is_peer_session())
+    if (xrr_peer())
         xrr_heli_forget(id);
 }
 
@@ -115,37 +115,38 @@ u8 xrr_heli_consume_lifecycle(u16 id)
 
 void xrr_send_peer_heli_hit(u16 id, const SHit& hit)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->is_host() || !mgr->is_session_active()) return;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return;
 
     if (!g_pGameLevel) return;
     CObject* local_actor = Level().CurrentEntity();
     if (!local_actor || hit.who != local_actor) return;  // only the local actor's hits
 
     XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(peer->net.get_my_snetid());
     w.w_u16(id);
     XrrHitWire::from(hit).write(w);
 
-    mgr->send_to_host_reliable(XrrMsgType::PEER_HELI_HIT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_HELI_HIT, w.buf);
 }
 
 void xrr_on_heli_explode(CHelicopter* heli)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !heli || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !heli || !host->net.has_active_peers()) return;
 
     XrrWriter w;
     w.w_u16(static_cast<u16>(heli->ID()));
     w.w_u8(HELI_EVT_EXPLODE);
-    mgr->send_rpc_all(XrrMsgType::HELI_LIFECYCLE, w.buf);
+    host->net.send_rpc_all(XrrMsgType::HELI_LIFECYCLE, w.buf);
 }
 
 // Network
 
-void xrr_heli_host_tick(u32 dt_ms, XrrNetManager* mgr)
+void xrr_heli_host_tick(u32 dt_ms, XrrNetManager*)
 {
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
 
     s_emit_accum += dt_ms;
     if (s_emit_accum < EMIT_PERIOD_MS) return;
@@ -184,7 +185,7 @@ void xrr_heli_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
     if (count == 0) return;
     memcpy(w.buf.data() + count_off, &count, 2);
-    mgr->send_rpc_all_unreliable(XrrMsgType::HELI_STATE, w.buf);
+    host->net.send_rpc_all_unreliable(XrrMsgType::HELI_STATE, w.buf);
 }
 
 void xrr_handle_heli_state(XrrReader& rd)
