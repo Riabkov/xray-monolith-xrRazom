@@ -11,6 +11,7 @@
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_perf_stats.h"
+#include "../core/xrr_roles.h"
 #include "../sync/xrr_item_snapshot.h"
 #include "../sync/xrr_item_se_data.h"
 #include "../sync/xrr_possession.h"
@@ -270,8 +271,18 @@ static void update_afk_counter(CActor* actor, XrrPlayerSyncState& st, u32 dt_ms)
         st.afk_ms += dt_ms;
 }
 
-static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
-                                XrrPlayerSyncState& st, u32 dt_ms)
+static void send_push(XrrHost& host, u64 target_netid, const xr_vector<u8>& payload)
+{
+    host.net.send_rpc_to(target_netid, XrrMsgType::PEER_PUSH, payload);
+}
+
+static void send_push(XrrPeer& peer, u64, const xr_vector<u8>& payload)
+{
+    peer.net.send_to_host_reliable(XrrMsgType::PEER_PUSH, payload);
+}
+
+template <class Role>
+static void push_detection_tick(CActor* actor, Role& role, XrrPlayerSyncState& st, u32 dt_ms)
 {
     const bool actor_moving = (actor->MovingState() & mcAnyMove) != 0;
 
@@ -290,7 +301,7 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
     }
 
     // The dummy registry, not XrrPlayerManager::peers(): that is empty on a peer.
-    for (const auto& kv : mgr->dummies().netid_to_id())
+    for (const auto& kv : role.net.dummies().netid_to_id())
     {
         const u64 target_netid = kv.first;
         const u16 avatar_id    = kv.second;
@@ -332,10 +343,7 @@ static void push_detection_tick(CActor* actor, XrrNetManager* mgr,
         w.w_u64(target_netid);
         w.w_f32(dir.x);
         w.w_f32(dir.z);
-        if (mgr->is_host())
-            mgr->send_rpc_to(target_netid, XrrMsgType::PEER_PUSH, w.buf);
-        else
-            mgr->send_to_host_reliable(XrrMsgType::PEER_PUSH, w.buf);
+        send_push(role, target_netid, w.buf);
 
         ts.contact_ms  = 0;
         ts.cooldown_ms = PUSH_COOLDOWN_MS;
@@ -399,21 +407,43 @@ static void write_player_state(XrrWriter& w, u64 snetid, u16 mask, const XrrPlay
     }
 }
 
-void xrr_player_sync_on_local_death(XrrNetManager* mgr)
+// False when this life's death edge already went out.
+static bool write_death_edge(XrrWriter& w, XrrNetManager& net)
 {
     auto& st = s_player_sync;
-    if (!mgr || !mgr->is_session_active() || !st.last_alive) return;
+    if (!st.last_alive) return false;
     st.last_alive = false;
-    XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
-    mgr->send_up_or_fanout(XrrMsgType::PLAYER_DIED, w.buf);
+    w.w_u64(net.get_my_snetid());
+    return true;
 }
 
-void xrr_player_sync_tick(XrrNetManager* mgr)
+static void host_on_local_death(XrrHost& host)
 {
-    if (!mgr) return;
-    if (!mgr->is_session_active()) return;
-    if (!mgr->is_host() && !mgr->is_connected_to_host()) return;
+    XrrWriter w;
+    if (write_death_edge(w, host.net))
+        host.net.send_rpc_all(XrrMsgType::PLAYER_DIED, w.buf);
+}
+
+static void peer_on_local_death(XrrPeer& peer)
+{
+    XrrWriter w;
+    if (write_death_edge(w, peer.net))
+        peer.net.send_to_host_reliable(XrrMsgType::PLAYER_DIED, w.buf);
+}
+
+void xrr_player_sync_on_local_death(XrrNetManager*)
+{
+    if (XrrHost* host = xrr_host())
+        host_on_local_death(*host);
+    else if (XrrPeer* peer = xrr_peer())
+        peer_on_local_death(*peer);
+}
+
+void xrr_player_sync_tick(XrrNetManager*)
+{
+    XrrHost* const host = xrr_host();
+    XrrPeer* const peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     // Can fire from main_menu:Update after level teardown, before the session ends.
     if (!g_pGameLevel) return;
 
@@ -439,7 +469,11 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
         // KillEntity latches AlreadyDie a frame or more before GE_DIE reaches
         // Die(), and skips Die() on an actor already being destroyed; the edge
         // must fire when the stream freezes.
-        if (actor) xrr_player_sync_on_local_death(mgr);
+        if (actor)
+        {
+            if (host) host_on_local_death(*host);
+            else      peer_on_local_death(*peer);
+        }
         st.afk_ms = 0;
         st.push_targets.clear();
         return;
@@ -452,8 +486,10 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     const bool seated = actor->Holder() && actor->Holder()->cast_car();
     if (seated)
         st.push_residual_ms = 0;
+    else if (host)
+        push_detection_tick(actor, *host, st, tick_dt_ms);
     else
-        push_detection_tick(actor, mgr, st, tick_dt_ms);
+        push_detection_tick(actor, *peer, st, tick_dt_ms);
 
     if (st.push_residual_ms > 0)
     {
@@ -521,17 +557,14 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
         }
     }
 
+    XrrNetManager& net = host ? host->net : peer->net;
     XrrWriter w;
-    write_player_state(w, mgr->get_my_snetid(), mask, ws);
+    write_player_state(w, net.get_my_snetid(), mask, ws);
 
-    if (mgr->is_host())
-    {
-        mgr->send_rpc_all_unreliable(XrrMsgType::PLAYER_STATE, w.buf);
-    }
+    if (host)
+        host->net.send_rpc_all_unreliable(XrrMsgType::PLAYER_STATE, w.buf);
     else
-    {
-        mgr->send_to_host_unreliable(XrrMsgType::PLAYER_STATE, w.buf);
-    }
+        peer->net.send_to_host_unreliable(XrrMsgType::PLAYER_STATE, w.buf);
 
     st.vel = vel;
     st.torso_roll = torso_roll;
@@ -543,10 +576,16 @@ void xrr_player_sync_tick(XrrNetManager* mgr)
     st.baseline_valid = true;
 }
 
-void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
+// Everything but the weapon is read live from the local actor. weapon_item_id
+// 0xFFFF = none.
+static void host_send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16 weapon_item_id);
+static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id);
+
+void xrr_player_sync_send_full(XrrNetManager*, u64 to_netid)
 {
-    if (!mgr) return;
-    if (!mgr->is_session_active()) return;
+    XrrHost* const host = xrr_host();
+    XrrPeer* const peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     CActor* actor = Actor();
     if (!actor) return;
@@ -579,17 +618,18 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
     const u16 mask = AI_POS | AI_YAW | AI_AIM | AI_HEALTH | AI_FLAGS | AI_WEAPON_STATE
                    | PLAYER_RADIATION | PLAYER_LEAN | PLAYER_VEL;
 
+    XrrNetManager& net = host ? host->net : peer->net;
     XrrWriter w;
-    write_player_state(w, mgr->get_my_snetid(), mask, ws);
+    write_player_state(w, net.get_my_snetid(), mask, ws);
 
-    if (mgr->is_host())
+    if (host)
     {
-        mgr->send_rpc_to(to_netid, XrrMsgType::PLAYER_STATE, w.buf);
+        host->net.send_rpc_to(to_netid, XrrMsgType::PLAYER_STATE, w.buf);
         Msg("[xrRazom][player-sync] send_full to peer=%llu", to_netid);
     }
     else
     {
-        mgr->send_to_host_reliable(XrrMsgType::PLAYER_STATE, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_STATE, w.buf);
         Msg("[xrRazom][player-sync] send_full to host (reliable)");
     }
 
@@ -601,9 +641,9 @@ void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid)
         if (wv.item)
             weapon_sec = wv.item->object().cNameSect().c_str();
 
-        xrr_player_sync_send_equipped(mgr, weapon_sec.c_str(), active_slot,
-                                      wv.item ? static_cast<u16>(wv.item->object().ID())
-                                              : u16(-1));
+        const u16 weapon_id = wv.item ? static_cast<u16>(wv.item->object().ID()) : u16(-1);
+        if (host) host_send_equipped(*host, weapon_sec.c_str(), active_slot, weapon_id);
+        else      peer_send_equipped(*peer, weapon_sec.c_str(), active_slot, weapon_id);
     }
 }
 
@@ -693,15 +733,13 @@ static WeaponModes read_weapon_modes(CObject* obj)
     return m;
 }
 
-void xrr_player_sync_send_equipped(XrrNetManager* mgr,
-                                   pcstr weapon_section, u8 slot,
-                                   u16 weapon_item_id)
+static bool write_equipped(XrrWriter& w, XrrNetManager& net,
+                           pcstr weapon_section, u8 slot, u16 weapon_item_id)
 {
-    if (!mgr || !mgr->is_session_active()) return;
-    if (!g_pGameLevel) return;
+    if (!g_pGameLevel) return false;
     // Never send without an actor: blanks on this channel wipe the host's PeerDb gear.
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
-    if (!actor) return;
+    if (!actor) return false;
 
     pcstr     visual_pc = actor->cNameVisual().c_str();
     xr_string visual    = visual_pc ? visual_pc : "";
@@ -718,8 +756,7 @@ void xrr_player_sync_send_equipped(XrrNetManager* mgr,
     if (PIItem helm = actor->inventory().ItemFromSlot(HELMET_SLOT))
         helmet_sec = helm->object().cNameSect().c_str();
 
-    XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
+    w.w_u64(net.get_my_snetid());
     w.w_str(visual.c_str());
     w.w_str(armor_sec.c_str());
     w.w_str(weapon_section ? weapon_section : "");
@@ -736,8 +773,21 @@ void xrr_player_sync_send_equipped(XrrNetManager* mgr,
     w.w_u16(slot_item_id(actor, HELMET_SLOT));
     w.w_u16(slot_item_id(actor, TORCH_SLOT));
     w.w_u16(s_player_sync.worn_light_id);
+    return true;
+}
 
-    mgr->send_up_or_fanout(XrrMsgType::PLAYER_EQUIPPED, w.buf);
+static void host_send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16 weapon_item_id)
+{
+    XrrWriter w;
+    if (write_equipped(w, host.net, weapon_section, slot, weapon_item_id))
+        host.net.send_rpc_all(XrrMsgType::PLAYER_EQUIPPED, w.buf);
+}
+
+static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id)
+{
+    XrrWriter w;
+    if (write_equipped(w, peer.net, weapon_section, slot, weapon_item_id))
+        peer.net.send_to_host_reliable(XrrMsgType::PLAYER_EQUIPPED, w.buf);
 }
 
 void xrr_player_set_worn_light(u16 item_id)
@@ -773,10 +823,13 @@ void xrr_on_outfit_worn_changed(CActor* actor)
     actor->xrr_play_torso_overlay(m, true, duration);
 }
 
-void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
+void xrr_player_sync_poll_equipped(XrrNetManager*)
 {
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* const host = xrr_host();
+    XrrPeer* const peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     if (!g_pGameLevel) return;
+    XrrNetManager& net = host ? host->net : peer->net;
 
     // 4 Hz: last state wins, so the throttle costs only latency.
     {
@@ -788,7 +841,7 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     }
 
     // Mid-restore state would wipe the host's PeerDb gear.
-    if (mgr->pending_restore().has_pending()) return;
+    if (net.pending_restore().has_pending()) return;
 
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     if (!actor) return;
@@ -873,15 +926,16 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr)
     const bool resync = st.equipped_force_send;
     st.equipped_force_send = false;
 
-    xrr_player_sync_send_equipped(mgr, weapon_sec.c_str(), slot,
-                                  witem ? static_cast<u16>(witem->object().ID()) : u16(-1));
+    const u16 weapon_id = witem ? static_cast<u16>(witem->object().ID()) : u16(-1);
+    if (host) host_send_equipped(*host, weapon_sec.c_str(), slot, weapon_id);
+    else      peer_send_equipped(*peer, weapon_sec.c_str(), slot, weapon_id);
 
     // Behind PLAYER_EQUIPPED on the same ordered channel: receivers resolve the clip
     // against the new outfit's visual. The local body played it at the slot change.
     float outfit_duration = 0.f;
     if (outfit_changed && !resync && actor->g_Alive() && !actor->Holder()
         && outfit_gesture_motion(actor, outfit_duration).valid())
-        xrr_player_send_anim_torso_item(mgr, OUTFIT_GESTURE, outfit_duration, "", "");
+        xrr_player_send_anim_torso_item(&net, OUTFIT_GESTURE, outfit_duration, "", "");
 
     st.last_visual           = visual;
     st.last_outfit_id        = outfit_id;
@@ -960,10 +1014,10 @@ void xrr_player_inventory_send_now(XrrNetManager* mgr)
     xrr_player_inventory_tick(mgr);
 }
 
-void xrr_player_quickslots_poll(XrrNetManager* mgr)
+void xrr_player_quickslots_poll(XrrNetManager*)
 {
-    if (!mgr || mgr->is_host()) return;
-    if (!mgr->is_session_active() || !mgr->is_game_loaded()) return;
+    XrrPeer* const peer = xrr_peer();
+    if (!peer || !peer->net.is_game_loaded()) return;
 
     auto& st = s_player_sync;
 
@@ -993,7 +1047,7 @@ void xrr_player_quickslots_poll(XrrNetManager* mgr)
         st.last_quick_slots[i] = ACTOR_DEFS::g_quick_use_slots[i];
     }
 
-    mgr->send_to_host_reliable(XrrMsgType::PLAYER_QUICKSLOTS, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::PLAYER_QUICKSLOTS, w.buf);
 }
 
 // FDDA (and FDDA Redone) spawn this hidden dummy into the actor as the use clip
@@ -1006,7 +1060,7 @@ static constexpr u32 XRR_VETOED_USE_TTL_MS   = 5000;
 static constexpr u32 XRR_GESTURED_USE_TTL_MS = 20000;
 
 // Branch order is load-bearing: tablets first among i_medical, cigars before drinks.
-static void send_use_gesture(XrrNetManager* mgr, pcstr section)
+static void send_use_gesture(XrrNetManager& net, pcstr section)
 {
     if (!pSettings->line_exist(section, "kind")) return;
     pcstr kind = pSettings->r_string(section, "kind");
@@ -1060,9 +1114,9 @@ static void send_use_gesture(XrrNetManager* mgr, pcstr section)
 
     if (!motion) return;
     if (stock_torso)
-        xrr_player_send_anim_torso_item(mgr, motion, dur, "", section);
+        xrr_player_send_anim_torso_item(&net, motion, dur, "", section);
     else
-        xrr_player_send_anim_item(mgr, motion, dur, "", section);
+        xrr_player_send_anim_item(&net, motion, dur, "", section);
 }
 
 void xrr_player_note_vetoed_use(pcstr section)
@@ -1081,13 +1135,14 @@ void xrr_use_gesture_on_item_take(CInventoryItem* item)
     CObject* parent = item->object().H_Parent();
     if (!parent || !Actor() || parent->ID() != Actor()->ID()) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* const host = xrr_host();
+    XrrPeer* const peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
 
     const u32 now = Device.dwTimeGlobal;
     if (now - st.vetoed_use_ms <= XRR_VETOED_USE_TTL_MS)
     {
-        send_use_gesture(mgr, st.vetoed_use_sec.c_str());
+        send_use_gesture(host ? host->net : peer->net, st.vetoed_use_sec.c_str());
         st.gestured_use_sec = st.vetoed_use_sec;
         st.gestured_use_ms  = now;
     }
@@ -1098,8 +1153,9 @@ void xrr_use_gesture_on_item_take(CInventoryItem* item)
 // use-animation clip already sent one.
 void xrr_on_actor_item_use(pcstr section)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* const host = xrr_host();
+    XrrPeer* const peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     if (!section || !section[0]) return;
 
     auto& st = s_player_sync;
@@ -1117,5 +1173,5 @@ void xrr_on_actor_item_use(pcstr section)
         return;
     }
 
-    send_use_gesture(mgr, section);
+    send_use_gesture(host ? host->net : peer->net, section);
 }

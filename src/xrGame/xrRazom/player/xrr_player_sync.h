@@ -119,12 +119,6 @@ void xrr_player_sync_poll_equipped(XrrNetManager* mgr);
 
 void xrr_player_sync_send_full(XrrNetManager* mgr, u64 to_netid);
 
-// Everything but the weapon is read live from the local actor. weapon_item_id
-// 0xFFFF = none.
-void xrr_player_sync_send_equipped(XrrNetManager* mgr,
-                                   pcstr weapon_section, u8 slot,
-                                   u16 weapon_item_id = u16(-1));
-
 // Peer side; sends only while inv_force_send is armed.
 void xrr_player_inventory_tick(XrrNetManager* mgr);
 

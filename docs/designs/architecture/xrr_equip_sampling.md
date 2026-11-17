@@ -99,7 +99,7 @@ messages. That number is the one the checks below need.
 
 ### 3. Nothing else changes
 
-- `xrr_player_sync_send_equipped`, the wire format, the receiver and the PeerDb capture are
+- The equipped send (`host_send_equipped`, `peer_send_equipped`), the wire format, the receiver and the PeerDb capture are
   untouched.
 - `xrr_on_outfit_worn_changed` keeps playing the local gesture at the slot change.
 - No engine file is edited.
