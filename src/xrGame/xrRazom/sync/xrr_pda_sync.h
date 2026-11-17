@@ -1,5 +1,6 @@
 #pragma once
 #include <steam/steamnetworkingtypes.h>
+#include "../core/xrr_roles.h"
 
 struct XrrWriter;
 struct JoinBulkChunker;
@@ -92,17 +93,18 @@ namespace XrrPdaSync
 
     // Outbound sends
 
-    void send_sterrain_add   (u32 server_id, pcstr spot_type,
+    void send_sterrain_add   (XrrHost& host, u32 server_id, pcstr spot_type,
                               const xr_vector<XrrNewsPart>& hint_parts);
-    void send_sterrain_remove(u32 server_id, pcstr spot_type);
-    void send_role_add       (u32 server_id, pcstr spot_type);
-    void send_role_remove    (u32 server_id, pcstr spot_type);
+    void send_sterrain_remove(XrrHost& host, u32 server_id, pcstr spot_type);
+    void send_role_add       (XrrHost& host, u32 server_id, pcstr spot_type);
+    void send_role_remove    (XrrHost& host, u32 server_id, pcstr spot_type);
     // The hint travels as parts so the peer rebuilds it in its own locale.
-    void send_stash_add      (u32 server_id, pcstr spot_type, pcstr section,
+    void send_stash_add      (XrrHost& host, u32 server_id, pcstr spot_type, pcstr section,
                               float x, float y, float z, u32 lvid, u16 gvid,
                               const xr_vector<XrrNewsPart>& hint_parts);
-    void send_stash_remove   (u32 server_id, pcstr spot_type, pcstr item_section = nullptr);
-    void send_spot_hint      (u32 server_id, pcstr spot_type,
+    void send_stash_remove   (XrrHost& host, u32 server_id, pcstr spot_type,
+                              pcstr item_section = nullptr);
+    void send_spot_hint      (XrrHost& host, u32 server_id, pcstr spot_type,
                               const xr_vector<XrrNewsPart>& hint_parts);
     void send_peer_stash_remove(u32 host_id, pcstr spot_type);
     void send_peer_stash_deploy(pcstr section, float x, float y, float z,

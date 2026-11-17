@@ -56,7 +56,7 @@ namespace
         return erased;
     }
 
-    void apply_add_local(u16 id, pcstr spot_type, pcstr hint)
+    void apply_add_local(XrrNetManager& net, u16 id, pcstr spot_type, pcstr hint)
     {
         if (!spot_type || !*spot_type) return;
         if (std::strcmp(spot_type, "primary_object") == 0) return;
@@ -73,9 +73,7 @@ namespace
         // language; the host hint set above is the fallback.
         if (ml && std::strncmp(spot_type, "circle_", 7) == 0)
         {
-            XrrNetManager* mgr = XrrNetManager::get();
-            lua_State* L = mgr ? mgr->lua_state() : nullptr;
-            if (L)
+            if (lua_State* L = net.lua_state())
             {
                 lua_pushnumber(L, id);
                 lua_pushstring(L, spot_type);
@@ -108,7 +106,7 @@ void recv_delta_sterrain_add(u32 srv_id, pcstr spot_type, pcstr hint)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || mgr->is_host()) return;
-    apply_add_local(static_cast<u16>(srv_id), spot_type, hint);
+    apply_add_local(*mgr, static_cast<u16>(srv_id), spot_type, hint);
 }
 
 void recv_delta_sterrain_remove(u32 srv_id, pcstr spot_type)
@@ -122,13 +120,12 @@ void recv_join_sterrain(pcstr spot_type, u32 srv_id, pcstr hint)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || mgr->is_host()) return;
-    apply_add_local(static_cast<u16>(srv_id), spot_type, hint);
+    apply_add_local(*mgr, static_cast<u16>(srv_id), spot_type, hint);
 }
 
 void append_sterrain_to_join_bulk(JoinBulkChunker& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    if (!xrr_host()) return;
     for (const auto& kv : s_host_known)
     {
         const u16 id = kv.first;
@@ -151,20 +148,20 @@ namespace detail
         s_host_known.clear();
     }
 
-    void sterrain_host_added(u16 id, pcstr spot_type, pcstr hint)
+    void sterrain_host_added(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)
     {
         xr_vector<XrrNewsPart> parts;
         if (host_remember(id, spot_type, hint, parts))
-            send_sterrain_add(id, spot_type, parts);
+            send_sterrain_add(host, id, spot_type, parts);
     }
 
-    void sterrain_host_removed(u16 id, pcstr spot_type)
+    void sterrain_host_removed(XrrHost& host, u16 id, pcstr spot_type)
     {
         if (host_forget(id, spot_type))
-            send_sterrain_remove(id, spot_type);
+            send_sterrain_remove(host, id, spot_type);
     }
 
-    void sterrain_host_hint(u16 id, pcstr spot_type, pcstr hint)
+    void sterrain_host_hint(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)
     {
         auto it = s_host_known.find(id);
         if (it == s_host_known.end()) return;
@@ -181,7 +178,7 @@ namespace detail
         known.raw = text;
         known.parts.clear();
         XrrNewsI18n::decompile(text, known.parts);
-        send_spot_hint(id, spot_type, known.parts);
+        send_spot_hint(host, id, spot_type, known.parts);
     }
 }
 

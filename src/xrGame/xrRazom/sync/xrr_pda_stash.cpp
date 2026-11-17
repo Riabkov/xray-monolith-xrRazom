@@ -210,7 +210,7 @@ namespace
         }
     }
 
-    void host_discovery_sweep()
+    void host_discovery_sweep(XrrHost&)
     {
         if (s_host_scanned) return;
         s_host_scanned = true;
@@ -272,51 +272,55 @@ void recv_stash_add(u32 host_id, pcstr spot, pcstr section, pcstr hint)
     apply_add(host_id, spot, section, hint);
 }
 
+static void host_peer_emptied_stash(XrrHost& host, u32 host_id, pcstr spot, u64 sender_netid)
+{
+    const u16 uid = static_cast<u16>(host_id);
+    const shared_str spot_ss(spot);
+
+    xr_string bp_section;
+    {
+        luabind::functor<pcstr> fn;
+        if (ai().script_engine().functor("xrr_on_stash_cleaned", fn))
+        {
+            char netid_buf[32];
+            snprintf(netid_buf, sizeof(netid_buf), "%llu", (unsigned long long)sender_netid);
+            pcstr s = fn(host_id, (pcstr)netid_buf);
+            if (s && *s) bp_section = s;
+        }
+    }
+
+    if (Level().MapManager().HasMapLocation(spot_ss, uid))
+    {
+        RemoteApplyScope scope;
+        Level().MapManager().RemoveMapLocation(spot_ss, uid);
+    }
+    // A backpack section means a player-deployed stash; world stash boxes are permanent.
+    if (!bp_section.empty())
+        xrr_release_entity(uid);   // offline-safe: the box may be outside the host's bubble
+
+    auto it = s_host_known.find(host_id);
+    if (it != s_host_known.end())
+    {
+        it->second.erase(spot);
+        if (it->second.empty()) s_host_known.erase(it);
+    }
+
+    send_stash_remove(host, host_id, spot,
+        bp_section.empty() ? nullptr : bp_section.c_str());
+
+    Msg("[xrRazom][PDA] host: peer removed stash host_id=%u spot=%s item=%s",
+        host_id, spot, bp_section.c_str());
+}
+
 void recv_delta_stash_remove(u32 host_id, pcstr spot, pcstr item_section, u64 sender_netid)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    if (mgr->is_host())
+    if (XrrHost* host = xrr_host())
     {
-        const u16 uid = static_cast<u16>(host_id);
-        const shared_str spot_ss(spot);
-
-        xr_string bp_section;
-        {
-            luabind::functor<pcstr> fn;
-            if (ai().script_engine().functor("xrr_on_stash_cleaned", fn))
-            {
-                char netid_buf[32];
-                snprintf(netid_buf, sizeof(netid_buf), "%llu", (unsigned long long)sender_netid);
-                pcstr s = fn(host_id, (pcstr)netid_buf);
-                if (s && *s) bp_section = s;
-            }
-        }
-
-        if (Level().MapManager().HasMapLocation(spot_ss, uid))
-        {
-            RemoteApplyScope scope;
-            Level().MapManager().RemoveMapLocation(spot_ss, uid);
-        }
-        // A backpack section means a player-deployed stash; world stash boxes are permanent.
-        if (!bp_section.empty())
-            xrr_release_entity(uid);   // offline-safe: the box may be outside the host's bubble
-
-        auto it = s_host_known.find(host_id);
-        if (it != s_host_known.end())
-        {
-            it->second.erase(spot);
-            if (it->second.empty()) s_host_known.erase(it);
-        }
-
-        send_stash_remove(host_id, spot,
-            bp_section.empty() ? nullptr : bp_section.c_str());
-
-        Msg("[xrRazom][PDA] host: peer removed stash host_id=%u spot=%s item=%s",
-            host_id, spot, bp_section.c_str());
+        host_peer_emptied_stash(*host, host_id, spot, sender_netid);
         return;
     }
+    // Wider than xrr_peer(): still applies after the peer's link has dropped.
+    if (!XrrNetManager::get()) return;
     apply_remove(host_id, spot, item_section);
 }
 
@@ -359,9 +363,9 @@ void forget_stash_object(u16 id)
 
 void emit_stash_join_bulk(HSteamNetConnection conn, u64 netid)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
-    host_discovery_sweep();
+    XrrHost* host = xrr_host();
+    if (!host) return;
+    host_discovery_sweep(*host);
 
     // A destroyed bed's spot dies in C++, past the Lua seam that would forget it here.
     for (auto it = s_host_known.begin(); it != s_host_known.end(); )
@@ -423,7 +427,7 @@ namespace detail
         return false;
     }
 
-    void stash_tick()
+    void stash_tick(XrrPeer&)
     {
         if (s_parked_adds.empty() || !g_pGameLevel || !ai().get_alife()) return;
         // Collected first: apply_add drops the entry it lands.
@@ -434,7 +438,7 @@ namespace detail
             apply_add(p.host_id, p.spot.c_str(), p.section.c_str(), p.hint.c_str());
     }
 
-    void stash_host_added(u16 id, pcstr spot_type, pcstr hint)
+    void stash_host_added(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)
     {
         if (sleep_spot_on_nonbed(spot_type, id)) return;
 
@@ -457,28 +461,28 @@ namespace detail
         }
         capture_hint(id, spot_type, hint, meta);
 
-        send_stash_add(uid, spot_type, meta.section.c_str(),
+        send_stash_add(host, uid, spot_type, meta.section.c_str(),
                        meta.pos.x, meta.pos.y, meta.pos.z, meta.lvid, meta.gvid,
                        meta.hint_parts);
         slots.emplace(spot_type, std::move(meta));
     }
 
-    void stash_host_removed(u16 id, pcstr spot_type)
+    void stash_host_removed(XrrHost& host, u16 id, pcstr spot_type)
     {
         const u32 uid = static_cast<u32>(id);
         auto it = s_host_known.find(uid);
         if (it == s_host_known.end()) return;
         if (it->second.erase(spot_type) > 0)
-            send_stash_remove(uid, spot_type);
+            send_stash_remove(host, uid, spot_type);
         if (it->second.empty()) s_host_known.erase(it);
     }
 
-    void stash_peer_removed(u16 id, pcstr spot_type)
+    void stash_peer_removed(XrrPeer& peer, u16 id, pcstr spot_type)
     {
         if (!is_stash_anchor(id)) return;   // untracked prop — not ours to forward
 
         s_pending_removal.insert(id);
-        send_peer_stash_remove(id, spot_type);
+        send_peer_stash_remove_up(peer.net, id, spot_type);
 
         auto it = s_tracked.find(id);
         it->second.erase(spot_type);
@@ -486,7 +490,7 @@ namespace detail
         Msg("[xrRazom][PDA] peer: stash removed id=%u spot=%s", id, spot_type);
     }
 
-    void stash_host_hint(u16 id, pcstr spot_type, pcstr hint)
+    void stash_host_hint(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)
     {
         auto it = s_host_known.find(static_cast<u32>(id));
         if (it == s_host_known.end()) return;
@@ -496,7 +500,7 @@ namespace detail
         StashMeta& meta = sit->second;
         if (meta.hint_raw == (hint ? hint : "")) return;
         capture_hint(id, spot_type, hint, meta);
-        send_spot_hint(id, spot_type, meta.hint_parts);
+        send_spot_hint(host, id, spot_type, meta.hint_parts);
     }
 }
 

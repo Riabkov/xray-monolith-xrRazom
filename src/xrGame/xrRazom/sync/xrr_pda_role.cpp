@@ -175,7 +175,7 @@ namespace
         }
     }
 
-    void host_discovery_sweep()
+    void host_discovery_sweep(XrrHost&)
     {
         if (s_host_scanned) return;
         s_host_scanned = true;
@@ -246,9 +246,9 @@ void recv_join_role_marker(pcstr spot_type, u32 srv_id)
 
 void append_role_to_join_bulk(JoinBulkChunker& c)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
-    host_discovery_sweep();
+    XrrHost* host = xrr_host();
+    if (!host) return;
+    host_discovery_sweep(*host);
 
     for (const auto& kv : s_host_known)
     {
@@ -276,19 +276,19 @@ namespace detail
         s_last_retry_tick_ms = 0;
     }
 
-    void role_host_added(u16 id, pcstr spot_type)
+    void role_host_added(XrrHost& host, u16 id, pcstr spot_type)
     {
         if (host_remember(id, spot_type))
-            send_role_add(id, spot_type);
+            send_role_add(host, id, spot_type);
     }
 
-    void role_host_removed(u16 id, pcstr spot_type)
+    void role_host_removed(XrrHost& host, u16 id, pcstr spot_type)
     {
         if (host_forget(id, spot_type))
-            send_role_remove(id, spot_type);
+            send_role_remove(host, id, spot_type);
     }
 
-    void role_tick(u32 now)
+    void role_tick(XrrPeer&, u32 now)
     {
         if (s_pending.empty()) return;
         if (now - s_last_retry_tick_ms < RETRY_TICK_INTERVAL_MS) return;
@@ -296,7 +296,7 @@ namespace detail
         drain_pending();
     }
 
-    void role_peer_entity_died(u16 id)
+    void role_peer_entity_died(XrrPeer&, u16 id)
     {
         auto rt = s_tracked.find(id);
         if (rt == s_tracked.end()) return;
