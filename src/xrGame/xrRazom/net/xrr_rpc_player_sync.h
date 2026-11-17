@@ -11,9 +11,7 @@ enum class XrrGestureEdge : u8;
 // gesture and push channels, and the peer-to-peer money transfer.
 
 // false = the message is not this domain's.
-bool xrr_dispatch_player_sync_msg(lua_State* L, XrrMsgType type, XrrReader& rd,
-                                  HSteamNetConnection sender, const xr_vector<u8>& raw);
-bool xrr_dispatch_player_sync_up  (XrrMsgType type, XrrUp& c);
+bool xrr_dispatch_player_sync_up(XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_player_sync_down(XrrMsgType type, XrrDown& c);
 
 // PEER_ANIM: five entry points that differ only in the flag word.
