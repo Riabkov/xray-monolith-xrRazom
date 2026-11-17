@@ -9,10 +9,13 @@ struct lua_State;
 // Values follow table row order: an in-build contract, never persisted or seen by Lua.
 enum class XrrMsgType : u8
 {
-#define XRR_MSG(name, jf, s) name,
+#define XRR_MSG(name, jf, dir, s) name,
 #include "xrr_msg_table.h"
 #undef XRR_MSG
 };
+
+// A row's declared direction: UP = peer → host, DOWN = host → peer.
+enum class XrrDir : u8 { UP, DOWN, ANY };
 
 // Hash of the slot table's row order, carried in HELLO.
 u32 xrr_msg_table_fingerprint();

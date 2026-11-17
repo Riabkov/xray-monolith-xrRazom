@@ -704,24 +704,33 @@ Enforced by: `enter` is the only writer; the edge table is data.
 
 This is track B of the network architecture design, reshaped to ride on S2.
 
-- **Two columns on the row**, `dir` (`UP`, `DOWN`, `ANY`) and `relay` (`NONE`, `RAW_<reach>`,
-  `HANDLER`), as that design's E1 defines them. Both are hashed into the table fingerprint.
+- **One column on the row**, `dir` (`UP`, `DOWN`, `ANY`), as that design's E1 defines it, hashed
+  into the table fingerprint. A row with a sub-action byte whose sub-actions travel different ways
+  is `ANY`, and its sub-switch is cut by direction like the domain switches.
 - **The switches are cut by direction.** Each domain keeps its switch, split in two:
   `xrr_dispatch_world_up(type, XrrUp&)` holds the cases the host handles and
   `xrr_dispatch_world_down(type, XrrDown&)` the cases a peer handles; an `ANY` row has a case in
   each. After the pre-gates `dispatch_typed` runs one chain or the other. A type with no case in
   the running role's chain is logged and dropped, so a wrong-direction message has nowhere to land
   and the handlers' role tests have nothing to do.
-- **The context carries the sender.** On the host, `XrrUp` holds the `XrrHost`, the sender's
-  `PeerInfo` resolved once from the connection (an unknown connection is dropped before the
-  handler), the reader, the raw packet and the Lua state. `XrrDown` holds the `XrrPeer` and the
-  rest. The 25 `netid_by_conn` resolutions in handler code and the four `sent_by` checks read the
-  context instead. On a peer, a netid in a relayed payload is the origin, written by the host, and
-  stays as it is.
-- **`RAW_*` relays run in the dispatcher** after the handler returns, as E1 says. That is where
-  `PLAYER_DIED` gets its reliable relay by declaration.
+- **The context carries the sender.** On the host, `XrrUp` holds the `XrrHost`, the sender's netid
+  and connection resolved once (a connection with no player record is dropped before the
+  handler), the reader, the raw packet and the Lua state. The netid is held by value: `PeerInfo`
+  lives in a vector that a join reallocates. `XrrDown` holds the `XrrPeer` and the rest. The 25
+  `netid_by_conn` resolutions in handler code, the 14 nickname and peer-data lookups by connection
+  and the four `sent_by` checks read the context instead. On a peer, a netid in a relayed payload
+  is the origin, written by the host, and stays as it is.
+- **Two of these rules change behaviour and land as their own commits after the move.** A peer's
+  link flag falls on the poll thread, a frame before `end_session` and for the length of a boot
+  hold, and today's host → peer guards ("a manager, not hosting") still handle what is queued
+  then; asking `xrr_peer()` drops it. A leaving peer's queued messages are handled today by every
+  handler that does not resolve the sender; dropping an unknown connection loses them, a money
+  transfer the sender already deducted included, which is accepted.
 
-What this deliberately does not include: the `rel` column, the frame epoch, `RESULT`.
+What this deliberately does not include: the `relay` and `rel` columns, the frame epoch, `RESULT`.
+Only `INTERACT`'s relay is unconditional, byte-identical and order-neutral today; the others are
+conditional on the handler's validation, rewritten, or arrive at both reliabilities, so a relay in
+the dispatcher needs the `rel` column first. Until then every relay stays in its handler.
 
 Four paths do not pass through this entry and are stated, not hidden: `HELLO` and
 `HELLO_MODS_DIFF` are handled inline before a peer record exists; the boot cut feeds `WORLD_ROWS`
@@ -1228,7 +1237,7 @@ comes from. The scripts that produced them are kept outside the repository.
 | **T0. Defects** | Stage 0 of the semantics design (defects 1 and 2); a scripted reproduction, then a fix, for each of defects 3 to 10; a session-end reset for the six queues of §4.8; the doc corrections of §2.3 | fixes | — | about a dozen small commits | in progress † |
 | **T1. Vocabulary** | `core/xrr_roles.h` and the two accessors; exact-shape preambles rewritten; the bridge predicates with identical bodies merged; the Lua globals and the deprecated aliases | move | — | about 700 preambles, mechanical | in progress †: the accessors and the bridge predicates are in; the preamble rewrite is done per module inside T2; the Lua half waits on §9 item 3 |
 | **T2. Entry points** | one module per commit: its hooks and binds test once, its interior functions take a context, its stacked guards go with their proofs, its two-role functions split | move | T1 | 656 guarded functions, about 107 splits, about 60 modules | modules done †, handler halves left to T3. Every file outside `net/xrr_rpc_*.cpp` and the dispatcher was converted or examined; what remains tests "manager and not hosting" or only a null manager, which no accessor expresses without changing a solo game or a peer whose host dropped. The manager parameter that 36 exported functions no longer read is gone. Converted: `sync/xrr_npc_lock.cpp`, `net/xrr_item_intent_send.cpp`, `sync/xrr_container_intent.cpp`, the `sync/xrr_pda_*` family, `sync/xrr_vehicle_sync.cpp`, `sync/xrr_relation_sync.cpp`, `sync/xrr_wounded.cpp`, `sync/xrr_alife_send.cpp`, `sync/xrr_possession.cpp`, `sync/xrr_peer_report.cpp`, `sync/xrr_disguise_sync.cpp`, `sync/xrr_squad_sync.cpp`, `sync/xrr_trade_sync.cpp`, `player/xrr_player_sync.cpp`, `sync/xrr_world_objects.cpp`, `sync/xrr_peer_pstor.cpp`, `sync/xrr_map_mark_sync.cpp`, `sync/xrr_artifact_sync.cpp`, `sync/xrr_mutant_loot_sync.cpp`, `sync/xrr_container_sync.cpp`, `sync/xrr_grenade_send.cpp`, `sync/xrr_npc_use.cpp`, `sync/xrr_chat.cpp`, `sync/xrr_achievement_sync.cpp`, `sync/xrr_npc_info_sync.cpp`, `sync/xrr_zone_state_sync.cpp`, `sync/xrr_destroyable_sync.cpp`, `sync/xrr_alife_teleport.cpp`, `sync/xrr_rename_sync.cpp`, and 26 smaller ones: in `sync/`, `xrr_heli_sync`, `xrr_world_mdata`, `xrr_tag_sync`, `xrr_telekinesis_sync`, `xrr_mcm_sync`, `xrr_world_seed`, `xrr_corpse_sync`, `xrr_physics_sync`, `xrr_item_facts_host`, `xrr_news_i18n`, `xrr_encyclopedia_sync`, `xrr_route_sync`, `xrr_mounted_gun_sync`, `xrr_teleport_sync`, `xrr_sound_send`, `xrr_item_join`, `xrr_item_se_data`; `ai/xrr_ai_broadcast`, `core/xrr_id_space`, `player/xrr_player_manager`, `player/xrr_peer_proxy`, `net/xrr_time_authority`, `net/xrr_net_level_change`, `mirror/xrr_mirror_spawn`, `mirror/xrr_mirror_apply`, `mirror/xrr_mirror_registry`, `ui/xrr_chat_render`, `ui/xrr_tag_render`. Examined and left as they are (no exact role shape): `sync/xrr_peer_mdata`, `xrr_item_facts_peer`, `xrr_world_rows`, `xrr_level_music_sync`, `core/xrr_settings`, `player/xrr_player_roster`, `player/xrr_peer_avatar`, `ui/xrr_nameplates` |
-| **T3. Typed dispatch** | the `dir` and `relay` columns; the switches cut by direction; `XrrUp` / `XrrDown`; `RAW_*` relays in the dispatcher (track B of the network design) | move, except that a message arriving against its direction is now dropped, where about 90 handlers have no role test today | T1 | 171 dispatched types, switches in 7 files; fingerprint change | not started |
+| **T3. Typed dispatch** | the `dir` column; the switches cut by direction; `XrrUp` / `XrrDown` (track B of the network design, without its relay) | move, except that a message arriving against its direction is now dropped, where 84 handlers have no role test today; then two fixes, the peer side asking `xrr_peer()` and the unknown-connection drop | T1 | 171 dispatched types (33 up, 97 down, 43 either way), switches in 7 files; fingerprint change | in progress †: the column is in and hashed, and the dispatcher only logs a message that arrives against its direction; nothing is cut yet |
 | **T4. Tick routing** | the prologue and the two lists (§4.8) | move | T2 for the ticks' signatures; T0 for the six queues | one file | not started |
 | **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | not started |
 | **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | not started |

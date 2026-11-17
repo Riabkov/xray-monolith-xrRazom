@@ -68,7 +68,7 @@ int g_xrr_rpc_stats = 0;
 
 // Slot-table self-checks
 
-#define XRR_MSG(name, jf, s) s,
+#define XRR_MSG(name, jf, dir, s) s,
 static constexpr const char* k_all_shorts[] = {
 #include "xrr_msg_table.h"
 };
@@ -105,11 +105,11 @@ static constexpr u32 xrr_msg_fnv1a(const char* s, u32 h)
 }
 
 // jf too: builds differing only in it would drain a message on opposite sides of
-// the peer's first-update gate.
+// the peer's first-update gate. dir too: the dispatcher judges arrivals by it.
 static constexpr u32 xrr_msg_table_hash()
 {
     u32 h = 2166136261u;
-#define XRR_MSG(name, jf, s) h = xrr_msg_fnv1a((jf) ? #name "+" : #name, h);
+#define XRR_MSG(name, jf, dir, s) h = xrr_msg_fnv1a((jf) ? #name "+" : #name, h); h = xrr_msg_fnv1a(#dir, h);
 #include "xrr_msg_table.h"
 #undef XRR_MSG
     return h;
@@ -123,12 +123,27 @@ static const char* xrr_msg_type_name(u8 t)
 {
     switch (static_cast<XrrMsgType>(t))
     {
-#define XRR_MSG(name, jf, s) case XrrMsgType::name: return s;
+#define XRR_MSG(name, jf, dir, s) case XrrMsgType::name: return s;
 #include "xrr_msg_table.h"
 #undef XRR_MSG
     default: return "UNKNOWN";
     }
 }
+
+// A byte past the last row reads as ANY, so it is never judged against a direction.
+struct XrrDirTable { XrrDir v[256]; };
+
+static constexpr XrrDirTable xrr_make_dir_table()
+{
+    XrrDirTable t = {};
+    for (XrrDir& d : t.v) d = XrrDir::ANY;
+#define XRR_MSG(name, jf, dir, s) t.v[static_cast<u8>(XrrMsgType::name)] = XrrDir::dir;
+#include "xrr_msg_table.h"
+#undef XRR_MSG
+    return t;
+}
+
+static constexpr XrrDirTable k_msg_dir = xrr_make_dir_table();
 
 struct XrrRpcStats
 {
@@ -807,6 +822,20 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
 {
     if (type == XrrMsgType::HELLO) return;
 
+    {
+        const u8   t       = static_cast<u8>(type);
+        const bool hosting = xrr_host() != nullptr;
+        const XrrDir dir   = k_msg_dir.v[t];
+        static bool s_logged[256][2] = {};
+        if (((dir == XrrDir::DOWN && hosting) || (dir == XrrDir::UP && !hosting))
+            && !s_logged[t][hosting])
+        {
+            s_logged[t][hosting] = true;
+            Msg("![xrRazom][RPC] %s arrived against its direction (%s) — log only",
+                xrr_msg_type_name(t), hosting ? "host" : "peer");
+        }
+    }
+
     // Peer: the actor snapshot lands before db.actor exists. Hold it in arrival order;
     // the binder's first update replays it. The host applies these types at once.
     // g_pGameLevel too: a late first update can leave m_game_loaded raised at the menu.
@@ -983,7 +1012,7 @@ struct XrrJoinFlowTable { bool v[256]; };
 static constexpr XrrJoinFlowTable xrr_make_join_flow_table()
 {
     XrrJoinFlowTable t = {};
-#define XRR_MSG(name, jf, s) t.v[static_cast<u8>(XrrMsgType::name)] = (jf) != 0;
+#define XRR_MSG(name, jf, dir, s) t.v[static_cast<u8>(XrrMsgType::name)] = (jf) != 0;
 #include "xrr_msg_table.h"
 #undef XRR_MSG
     return t;

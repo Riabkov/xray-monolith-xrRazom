@@ -293,8 +293,9 @@ design the one message that covers the class, and state that design before addin
 **A new message is four symmetric changes:**
 
 1. **The row.** One line in `net/xrr_msg_table.h`, filed in its section: the name, the join-flow flag, the
-   short log name, a comment. The enum, the RPC-stats name and the join-flow set are generated from it, so
-   this is the only place a slot is declared ([the message table](#the-message-table)).
+   direction (`UP`, `DOWN` or `ANY`, from the primitives its writers send through), the short log name, a
+   comment. The enum, the RPC-stats name, the join-flow set and the direction table are generated from it,
+   so this is the only place a slot is declared ([the message table](#the-message-table)).
 2. **The writer.** A free function in the message's owning domain module,
    `void xrr_<domain>_<verb>(XrrNetManager* mgr, …)` (`xrr_send_<domain>_*` is equally established),
    declared in that module's header and sending through `mgr->send_rpc_*()` / `mgr->send_to_host_*()`.
@@ -368,17 +369,25 @@ deleting or moving a row is equally free. `xrr_msg_table_fingerprint()` hashes t
 and the host rejects a peer whose table differs. One row is pinned: HELLO itself is matched by its raw
 first byte before that check can run, so it stays row 0. The mechanics:
 
-- A row is `XRR_MSG(name, jf, short_name)`: the enum name, the join-flow flag, the RPC-stats name. The macro
-  is fixed-arity, because the project does not set `/Zc:preprocessor` and MSVC's traditional preprocessor
-  mishandles variadics.
+- A row is `XRR_MSG(name, jf, dir, short_name)`: the enum name, the join-flow flag, the direction, the
+  RPC-stats name. The macro is fixed-arity, because the project does not set `/Zc:preprocessor` and MSVC's
+  traditional preprocessor mishandles variadics.
+- `dir` is an `XrrDir` (`net/xrr_net_rpc.h`): `UP` for a message only a peer sends to the host (`send_to_host_*`),
+  `DOWN` for one only the host sends to peers (`send_rpc_*`, the join bulk), `ANY` for one sent both ways or
+  through `send_up_or_fanout` / `route_any_to_any`. A row whose sub-actions travel in different directions
+  is `ANY`. `dispatch_typed` logs, once per type and role, an `UP` row received while not hosting or a `DOWN`
+  row received while hosting: `"![xrRazom][RPC] %s arrived against its direction (%s) — log
+  only"`. Nothing is dropped; `ANY` rows are not checked.
 - The file has no include guard. Each expansion site defines and undefines `XRR_MSG`: the enum in
   `net/xrr_net_rpc.h`; the short-name list (`k_all_shorts`), the hash (`xrr_msg_table_hash`), the name
-  lookup (`xrr_msg_type_name`) and the join-flow table in `net/xrr_net_rpc.cpp`. An `__INTELLISENSE__` stub
-  keeps the standalone parse quiet.
+  lookup (`xrr_msg_type_name`), the direction table (`xrr_make_dir_table`) and the join-flow table in
+  `net/xrr_net_rpc.cpp`. A type byte past the last row reads as `ANY` in the direction table. An
+  `__INTELLISENSE__` stub keeps the standalone parse quiet.
 - `static_assert`s in `net/xrr_net_rpc.cpp`: the row count is at least 100 (an empty or partial expansion
   fails the build), short names are unique, and `HELLO` is 0.
 - The fingerprint (`xrr_msg_table_fingerprint`) is FNV-1a over the row names in order, each name suffixed
-  with `+` when its `jf` flag is set, so the join-flow flags are covered too; the short names are not.
+  with `+` when its `jf` flag is set and followed by its `dir` token, so the join-flow flags and directions
+  are covered too; the short names are not.
   `xrr_send_hello` sends it after the config fingerprint; `xrr_on_hello_received` rejects a mismatch with
   `ui_xrr_version_mismatch`, since to the player a table skew is a version skew.
 - RPC stats are an array of 256 entries indexed by the raw type byte (`by_type`), so nothing needs the enum
