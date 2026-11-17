@@ -506,7 +506,7 @@ void xrr_handle_stalker_planner_edge(XrrDown& c)
     u8  planner_state = rd.r_u8();
     if (!rd.good()) return;
 
-    CObject* obj = xrr_resolve_mirror_obj(&c.net, npc_id);
+    CObject* obj = xrr_resolve_mirror_obj(&c.peer.net, npc_id);
     if (!obj) return;
 
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
@@ -564,7 +564,7 @@ CObject* xrr_resolve_aim_target(u16 host_id)
 
 void xrr_apply_npc_state_bulk(XrrDown& c)
 {
-    XrrNetManager* const mgr = &c.net;
+    XrrNetManager* const mgr = &c.peer.net;
     XrrReader& rd = c.rd;
     if (!g_pGameLevel) return;
 
@@ -740,7 +740,7 @@ void xrr_apply_npc_state_bulk(XrrDown& c)
 
 void xrr_apply_npc_shots(XrrDown& c)
 {
-    XrrNetManager* const mgr = &c.net;
+    XrrNetManager* const mgr = &c.peer.net;
     XrrReader& rd = c.rd;
     if (!g_pGameLevel) return;
 
@@ -773,7 +773,7 @@ void xrr_mirror_add_script_anim(CAI_Stalker* st, pcstr anim, bool hand_usage, bo
 
 void xrr_apply_npc_script_anim(XrrDown& c)
 {
-    XrrNetManager* const mgr = &c.net;
+    XrrNetManager* const mgr = &c.peer.net;
     XrrReader& rd = c.rd;
     if (!g_pGameLevel) return;
 
@@ -850,7 +850,7 @@ void xrr_handle_monster_control_edge(XrrDown& c)
     const u8  arg    = rd.r_u8();
     if (!rd.good()) return;
 
-    CObject* obj = xrr_resolve_mirror_obj(&c.net, npc_id);
+    CObject* obj = xrr_resolve_mirror_obj(&c.peer.net, npc_id);
     if (!obj) return;
 
     switch (action)

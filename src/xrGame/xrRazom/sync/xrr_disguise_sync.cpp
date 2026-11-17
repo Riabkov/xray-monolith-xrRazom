@@ -708,9 +708,9 @@ void xrr_handle_disguise_mirror(XrrDown& c)
 
     // Stored per netid even without a local avatar: the join seed can land before the
     // avatars spawn, and the party HUD reads this map rather than the entity.
-    c.net.dummies().set_community(player_netid, bare.c_str());
+    c.peer.net.dummies().set_community(player_netid, bare.c_str());
 
-    const u16 avatar_id = c.net.dummies().avatar_id(player_netid);
+    const u16 avatar_id = c.peer.net.dummies().avatar_id(player_netid);
     if (avatar_id == u16(-1)) return;
     if (CActor* a = Actor(); a && a->ID() == avatar_id) return;
 

@@ -140,11 +140,11 @@ static void handle_online_bulk(XrrDown& c)
     u16 count           = c.rd.r_u16();
     u64 bulk_sender     = c.rd.r_u64();
 
-    c.net.online_bulk().set_inbound_source_netid(bulk_sender);
+    c.peer.net.online_bulk().set_inbound_source_netid(bulk_sender);
     // Reads past the end return zero, so a truncated bulk would enqueue blank
     // entries into the queue that holds the join load screen up.
     for (u16 i = 0; i < count && c.rd.good(); ++i)
-        if (!read_online_entry(c.net, c.rd))
+        if (!read_online_entry(c.peer.net, c.rd))
         {
             Msg("![xrRazom] AlifeOnlineBulk: entry %u of %u unreadable — rest dropped", u32(i), u32(count));
             break;
@@ -165,11 +165,11 @@ static void handle_npc_died(XrrDown& c)
 
     if (!xrr_is_host_creature_se(xrr_server_entity(id)))
     {
-        c.net.mirrors().queued_spawn_died(host_id);
+        c.peer.net.mirrors().queued_spawn_died(host_id);
         return;
     }
 
-    c.net.mirrors().on_mirror_died(id);
+    c.peer.net.mirrors().on_mirror_died(id);
 
     CObject* obj = Level().Objects.net_Find(id);
     // m_bOnline, not net_Find: a CObject offlined this frame still resolves,
@@ -192,7 +192,7 @@ static void handle_npc_died(XrrDown& c)
             // 0 = host avatar not registered yet; decoding it would name
             // this peer's own actor.
             const u16 host_avatar =
-                static_cast<u16>(xrr_proxy_host_avatar_host_id(&c.net));
+                static_cast<u16>(xrr_proxy_host_avatar_host_id(&c.peer.net));
             if (host_avatar)
                 killer = Level().Objects.net_Find(host_avatar);
         }
@@ -224,7 +224,7 @@ static void handle_npc_died(XrrDown& c)
         // Zero health so the mirror onlines dead; an offline one also moves to
         // where it fell. Not a mid-spawn one: teleport_object would offline an
         // entity whose CObject is still in the net queue.
-        c.net.mirrors().mark_pending_setup_dead(id);
+        c.peer.net.mirrors().mark_pending_setup_dead(id);
         if (const CALifeSimulator* ca = ai().get_alife())
         {
             CSE_Abstract* se = ca->objects().object(id, true);
@@ -235,7 +235,7 @@ static void handle_npc_died(XrrDown& c)
             {
                 const_cast<CALifeSimulator*>(ca)->teleport_object(id, gvid, lvid, pos);
                 // A queued online would teleport it back to where it was alive.
-                c.net.mirrors().queued_spawn_moved(host_id, pos, lvid, gvid);
+                c.peer.net.mirrors().queued_spawn_moved(host_id, pos, lvid, gvid);
             }
             if (cr)
                 cr->set_health(0.f);
@@ -250,7 +250,7 @@ void xrr_handle_npc_weapon_change(XrrDown& c)
     XrrStrView sec    = c.rd.r_str();
     u8         slot   = c.rd.r_u8();
     xr_string sec_str(sec.ptr, sec.len);
-    c.net.mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
+    c.peer.net.mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
 }
 
 static void handle_grenade_throw(XrrDown& c)
@@ -261,7 +261,7 @@ static void handle_grenade_throw(XrrDown& c)
     const Fvector origin   = c.rd.r_vec3();
     const Fvector velocity = c.rd.r_vec3();
 
-    CAI_Stalker* st = smart_cast<CAI_Stalker*>(c.net.mirrors().resolve_obj(thrower_id));
+    CAI_Stalker* st = smart_cast<CAI_Stalker*>(c.peer.net.mirrors().resolve_obj(thrower_id));
     if (!st)
     {
         Msg("![xrRazom] GRENADE_THROW: no stalker mirror for thrower id=%u", thrower_id);
@@ -280,7 +280,7 @@ static void handle_grenade_throw(XrrDown& c)
     e.entity_id       = 0;
     e.initiator_id    = st->ID();
     e.host_grenade_id = host_grenade_id;
-    c.net.mirrors().enqueue_grenade(std::move(e));
+    c.peer.net.mirrors().enqueue_grenade(std::move(e));
 }
 
 static void host_npc_killed(XrrUp& c)
@@ -374,14 +374,14 @@ bool xrr_dispatch_alife_down(XrrMsgType type, XrrDown& c)
         handle_online_bulk(c);
         return true;
     case XrrMsgType::ALIFE_ENTITY_ONLINE:
-        if (!read_online_entry(c.net, c.rd))
+        if (!read_online_entry(c.peer.net, c.rd))
             Msg("![xrRazom] AlifeEntityOnline: entry unreadable — dropped");
         return true;
     case XrrMsgType::ENTITY_RELEASED:
-        xrr_teardown_mirror(c.net, c.rd.r_u32());
+        xrr_teardown_mirror(c.peer.net, c.rd.r_u32());
         return true;
     case XrrMsgType::ENTITY_OFFLINE:
-        xrr_offline_mirror(c.net, c.rd.r_u32());
+        xrr_offline_mirror(c.peer.net, c.rd.r_u32());
         return true;
     case XrrMsgType::NPC_DIED:
         handle_npc_died(c);

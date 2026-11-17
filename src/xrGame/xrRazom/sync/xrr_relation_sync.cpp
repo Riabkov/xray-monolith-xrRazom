@@ -758,7 +758,7 @@ void xrr_handle_relation_sync(XrrDown& c)
     {
         u16 npc_id = rd.r_u16();
         s32 gw     = rd.r_s32();
-        c.net.mirrors().set_actor_goodwill(npc_id, gw);
+        c.peer.net.mirrors().set_actor_goodwill(npc_id, gw);
     }
 }
 

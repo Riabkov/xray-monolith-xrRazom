@@ -112,7 +112,7 @@ void xrr_player_roster_receive(XrrDown& c)
         return;
     }
     s_table.swap(table);
-    xrr_player_roster_tint_arrows(&c.net);
+    xrr_player_roster_tint_arrows(&c.peer.net);
 }
 
 void xrr_player_roster_reset()

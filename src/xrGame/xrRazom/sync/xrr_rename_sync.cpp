@@ -278,13 +278,13 @@ void xrr_handle_player_name_change(XrrDown& c)
 
         const xr_string old_name(oldv.ptr, oldv.len);
         const xr_string new_name(newv.ptr, newv.len);
-        const bool is_self = (netid == c.net.get_my_snetid());
+        const bool is_self = (netid == c.peer.net.get_my_snetid());
 
         if (is_self)
         {
             // Persisted now: the next HELLO must carry the accepted name, or the
             // re-keyed sidecar entry is orphaned.
-            c.net.set_nickname(new_name.c_str());
+            c.peer.net.set_nickname(new_name.c_str());
             xrr_settings_persist_player_name(new_name.c_str());
             set_local_actor_display_name(new_name.c_str());
         }
@@ -292,7 +292,7 @@ void xrr_handle_player_name_change(XrrDown& c)
         {
             // Best-effort: if the clone isn't spawned yet, its spawn reads the
             // current (already renamed) name from the host anyway.
-            set_player_display_name(c.net.dummies().avatar_id(netid), new_name.c_str());
+            set_player_display_name(c.peer.net.dummies().avatar_id(netid), new_name.c_str());
         }
 
         fire_on_name_changed(c.L, netid, old_name.c_str(), new_name.c_str(), is_self);
@@ -307,7 +307,7 @@ void xrr_handle_player_name_change(XrrDown& c)
 
         const xr_string attempted(att.ptr, att.len);
         // As on the host: roll xrr_player_name back to the name in use.
-        xrr_settings_persist_player_name(c.net.get_nickname());
+        xrr_settings_persist_player_name(c.peer.net.get_nickname());
         fire_on_name_rejected(c.L, reason, attempted.c_str());
         return;
     }

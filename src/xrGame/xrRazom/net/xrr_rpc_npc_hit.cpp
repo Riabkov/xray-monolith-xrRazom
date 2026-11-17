@@ -334,7 +334,7 @@ void xrr_handle_npc_hit_peer(XrrDown& c)
 
     CObject* attacker = nullptr;
     if (attacker_id != 0)
-        attacker = c.net.mirrors().resolve_obj(attacker_id);
+        attacker = c.peer.net.mirrors().resolve_obj(attacker_id);
     if (!attacker) attacker = ea;  // self fallback: damage applies, no cascade
 
     SHit hit = wire.to_shit(attacker);

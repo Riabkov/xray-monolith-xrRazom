@@ -433,7 +433,7 @@ void XrrCorpseBroadcast::on_peer_tick(XrrNetManager* mgr)
 void xrr_handle_corpse_pose(XrrDown& d)
 {
     if (!g_pGameLevel) return;
-    XrrNetManager* mgr = &d.net;
+    XrrNetManager* mgr = &d.peer.net;
     XrrReader& rd = d.rd;
 
     const u32 server_ms = rd.r_u32();

@@ -796,7 +796,7 @@ void xrr_handle_item_remove(XrrDown& c)
     Msg("[xrRazom] ItemRemove: id=%u sec=%s destroyed inside %u reason=%u%s — releasing "
         "the local copy", item_id, se->s_name.c_str(), holder, reason,
         (me && holder == me->ID()) ? " (OUR OWN inventory — host-stated)" : "");
-    c.net.phys_broadcast().on_object_destroyed(item_id);
+    c.peer.net.phys_broadcast().on_object_destroyed(item_id);
     xrr_release_entity(item_id);
     refresh_if_container(holder);
 }

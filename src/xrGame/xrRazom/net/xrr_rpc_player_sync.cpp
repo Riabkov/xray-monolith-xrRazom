@@ -202,12 +202,12 @@ static void handle_player_state(XrrDown& c)
     s.read(c.rd);
     if (!g_pGameLevel) return;
 
-    if (!apply_player_state(c.net, c.conn, s)) return;
+    if (!apply_player_state(c.peer.net, c.conn, s)) return;
 
     // Not while a restore is pending: empty equipment would wipe the host's PeerDb.
     if (!xrr_player_sync_state().sent_initial_full_to_host)
     {
-        if (!c.net.pending_restore().has_pending())
+        if (!c.peer.net.pending_restore().has_pending())
         {
             xrr_player_sync_state().sent_initial_full_to_host = true;
             xrr_player_sync_send_full(/*to_netid (unused on peer)*/ 0);
@@ -327,8 +327,8 @@ static void handle_player_equipped(XrrDown& c)
     if (!e.read(c.rd)) return;
     if (!g_pGameLevel) return;
 
-    if (!apply_player_equipped(c.net, e))
-        defer_player_equipped(c.net, e);
+    if (!apply_player_equipped(c.peer.net, e))
+        defer_player_equipped(c.peer.net, e);
 }
 
 // PLAYER_GRENADE_THROW
@@ -359,7 +359,7 @@ static void handle_player_grenade_throw(XrrDown& c)
     char sec_buf[128];
     xrr_copy_strview(sec_buf, g.section);
 
-    if (g.sender_netid == c.net.get_my_snetid())
+    if (g.sender_netid == c.peer.net.get_my_snetid())
     {
         // Our own throw relayed back: no avatar of ourselves, the swing already played.
         CGameObject* me = smart_cast<CGameObject*>(Level().CurrentEntity());
@@ -374,12 +374,12 @@ static void handle_player_grenade_throw(XrrDown& c)
         e.entity_id       = 0;
         e.initiator_id    = me->ID();
         e.host_grenade_id = g.grenade_id;
-        c.net.mirrors().enqueue_grenade(std::move(e));
+        c.peer.net.mirrors().enqueue_grenade(std::move(e));
         return;
     }
 
     CXrrPeerAvatar* avatar = smart_cast<CXrrPeerAvatar*>(
-        resolve_dummy_object(c.net, g.sender_netid, "PLAYER_GRENADE_THROW"));
+        resolve_dummy_object(c.peer.net, g.sender_netid, "PLAYER_GRENADE_THROW"));
     if (!avatar) return;
 
     // Relayed by the host, so grenade_id is the host's id.
@@ -503,7 +503,7 @@ static void handle_player_died(XrrDown& c)
     u64 sender_netid = c.rd.r_u64();
     if (!g_pGameLevel) return;
 
-    apply_player_died(c.net, sender_netid);
+    apply_player_died(c.peer.net, sender_netid);
 }
 
 // A peer's drop raises no engine drop callback on the host.
@@ -729,7 +729,7 @@ static void handle_player_inventory(XrrUp& c)
 
 static void handle_request_inventory(XrrDown& c)
 {
-    xrr_player_inventory_send_now(&c.net);
+    xrr_player_inventory_send_now(&c.peer.net);
 }
 
 static u32 s_inv_remove_noop_lines = 0;
@@ -988,7 +988,7 @@ static void handle_peer_anim(XrrUp& c)
 
 static void handle_peer_anim(XrrDown& c)
 {
-    apply_peer_anim(c.net, c.rd);
+    apply_peer_anim(c.peer.net, c.rd);
 }
 
 // PEER_PUSH: applied only to an AFK actor; the next PLAYER_STATE carries the displacement.
@@ -1043,7 +1043,7 @@ static void handle_peer_push(XrrDown& c)
 
     if (!g_pGameLevel) return;
 
-    if (target_netid != c.net.get_my_snetid()) return;
+    if (target_netid != c.peer.net.get_my_snetid()) return;
     apply_peer_push(dx, dz);
 }
 
@@ -1287,7 +1287,7 @@ static void handle_actor_shots(XrrDown& c)
     if (!s.read(c.rd)) return;
     if (!g_pGameLevel) return;
 
-    apply_actor_shots(&c.net, s);
+    apply_actor_shots(&c.peer.net, s);
 }
 
 // WPN_STATE_EDGE. Shares PLAYER_EQUIPPED's reliable ordered lane, so an equip
@@ -1353,7 +1353,7 @@ static void handle_weapon_state_edge(XrrDown& c)
     if (!e.read(c.rd)) return;
     if (!g_pGameLevel) return;
 
-    apply_weapon_state_edge(c.net, e);
+    apply_weapon_state_edge(c.peer.net, e);
 }
 
 static void handle_player_tag(XrrUp& c)

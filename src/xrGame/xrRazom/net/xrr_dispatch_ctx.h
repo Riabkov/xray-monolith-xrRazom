@@ -17,10 +17,10 @@ struct XrrUp
     lua_State*           L;
 };
 
-// An inbound message while not hosting; a live link to a host is not implied.
+// An inbound message on a peer whose link to its host was up when it was dispatched.
 struct XrrDown
 {
-    XrrNetManager&       net;
+    XrrPeer&             peer;
     HSteamNetConnection  conn;
     XrrReader&           rd;
     const xr_vector<u8>& raw;

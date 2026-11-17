@@ -1166,7 +1166,7 @@ static void handle_session_reset(XrrDown& c)
     const u8 reason = c.rd.r_u8();
     Msg("[xrRazom] SESSION_RESET received — reason=%u", reason);
 
-    c.net.reset_level_state();
+    c.peer.net.reset_level_state();
 
     if (L)
     {
@@ -1174,7 +1174,7 @@ static void handle_session_reset(XrrDown& c)
         xrr_lua_call_safe(L, "OnSessionReset", 1);
     }
 
-    c.net.request_session_reset();
+    c.peer.net.request_session_reset();
 }
 
 // Dispatcher

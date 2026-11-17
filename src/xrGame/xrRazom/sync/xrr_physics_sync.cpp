@@ -834,7 +834,7 @@ void xrr_handle_phys_state_bulk(XrrDown& c)
             if (af->GetPatrolVertexId() != u16(-1))
                 af->FollowByPath("NULL", 0, Fvector().set(0.f, 0.f, 0.f));
 
-        c.net.phys_broadcast().push_kinematic_snapshot(
+        c.peer.net.phys_broadcast().push_kinematic_snapshot(
             object_id, server_ms, settled, host_st.position, host_st.quaternion, shell);
     }
 }
@@ -909,7 +909,7 @@ void xrr_handle_phys_impulse(XrrDown& c)
     CObject* obj = apply_phys_impulse(c.rd, false, kick);
     if (!obj) return;
 
-    c.net.phys_broadcast().mark_interesting(obj->ID());
+    c.peer.net.phys_broadcast().mark_interesting(obj->ID());
 }
 
 static void host_on_phys_impulse(XrrHost& host, const XrrPhysImpulseWire& kick)

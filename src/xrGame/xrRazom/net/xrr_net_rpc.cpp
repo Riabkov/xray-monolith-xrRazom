@@ -740,7 +740,7 @@ static void xrr_handle_npc_edge_batch(XrrDown& c)
         // A view over the parent buffer: no alloc + copy per entry.
         XrrReader sub(rd.p, len);
         rd.p += len;
-        XrrDown e{ c.net, k_HSteamNetConnection_Invalid, sub, c.raw, c.L };
+        XrrDown e{ c.peer, k_HSteamNetConnection_Invalid, sub, c.raw, c.L };
         switch (static_cast<XrrMsgType>(inner))
         {
         case XrrMsgType::MONSTER_CONTROL_EDGE:    xrr_handle_monster_control_edge(e); break;
@@ -875,6 +875,16 @@ static bool host_holds_client_ready(XrrHost& host, u64 netid, XrrReader& rd, HSt
 static void dispatch_up(XrrMsgType type, XrrUp& c);
 static void dispatch_down(XrrMsgType type, XrrDown& c);
 
+// A peer whose link fell drains what was queued before the teardown. Once per type.
+static void note_no_session(XrrMsgType type)
+{
+    const u8 t = static_cast<u8>(type);
+    static bool s_logged[256] = {};
+    if (s_logged[t]) return;
+    s_logged[t] = true;
+    Msg("![xrRazom][RPC] %s (0x%02X) dropped: no session", xrr_msg_type_name(t), t);
+}
+
 static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
 {
     if (type == XrrMsgType::HELLO) return;
@@ -889,12 +899,16 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         return;
     }
 
-    // dispatch_one is a member of the manager's m_rpc, so the manager exists here.
-    XrrNetManager& net = *XrrNetManager::get();
-    if (peer_holds_actor_state(net, type, sender, raw) || peer_defers_boot_msg(type, sender, raw))
+    if (XrrPeer* p = xrr_peer())
+    {
+        if (peer_holds_actor_state(p->net, type, sender, raw) || peer_defers_boot_msg(type, sender, raw))
+            return;
+        XrrDown down{ *p, sender, rd, raw, L };
+        dispatch_down(type, down);
         return;
-    XrrDown down{ net, sender, rd, raw, L };
-    dispatch_down(type, down);
+    }
+
+    note_no_session(type);
 }
 
 // A message this role has no handler for: sent against its row's direction, or a

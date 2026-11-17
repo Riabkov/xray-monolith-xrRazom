@@ -403,7 +403,7 @@ void xrr_map_mark_receive(XrrDown& c)
     {
         u64 wire_owner;
         Focus f;
-        if (read_focus(rd, wire_owner, f) && wire_owner != c.net.get_my_snetid())
+        if (read_focus(rd, wire_owner, f) && wire_owner != c.peer.net.get_my_snetid())
             set_focus(wire_owner, f);
         return;
     }

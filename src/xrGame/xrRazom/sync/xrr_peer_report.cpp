@@ -419,7 +419,7 @@ void xrr_handle_peer_progress(XrrDown& c)
     iown->SetReputation(rep);
     // The gear bundle carries money only with a non-empty inventory, and is older.
     iown->set_money(money, false);
-    c.net.pending_restore().drop_money();
+    c.peer.net.pending_restore().drop_money();
     xrr_seed_peer_progress_baseline(rank, rep, money);
 
     // The peer never loads a save, so game_statistics' notification baseline sits

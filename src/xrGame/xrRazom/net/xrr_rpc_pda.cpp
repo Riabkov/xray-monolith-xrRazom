@@ -274,7 +274,7 @@ static void handle_map_spot_delta(XrrDown& c)
         Msg("[xrRazom][PDA] MAP_SPOT_DELTA STERRAIN_ADD srv=%u spot=%.*s", srv_id, (int)spot.len, spot.ptr);
         char spot_buf[128];
         xrr_copy_strview(spot_buf, spot);
-        XrrPdaSync::recv_delta_sterrain_add(c.net, srv_id, spot_buf, hint.c_str());
+        XrrPdaSync::recv_delta_sterrain_add(c.peer.net,srv_id, spot_buf, hint.c_str());
         break;
     }
     case MAP_SPOT_STERRAIN_REMOVE:

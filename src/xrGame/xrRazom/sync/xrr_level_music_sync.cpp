@@ -57,7 +57,7 @@ void xrr_handle_level_music(XrrDown& c)
 
     // Before PEER_LIVE a broadcast may have waited out the load, so its offset is
     // stale; the host answers PEER_LIVE with the current track.
-    if (!c.net.peer_live_sent() || !g_pGameLevel)
+    if (!c.peer.net.peer_live_sent() || !g_pGameLevel)
     {
         Msg("[xrRazom][music] peer: '%.*s' before PEER_LIVE — dropped", int(name.len), name.ptr);
         return;

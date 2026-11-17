@@ -775,7 +775,6 @@ static void host_on_state(XrrHost& host, HSteamNetConnection sender, u64 netid, 
     take_state(*n, stamp, flags, pos, q, rpm, gear);
 }
 
-// Also runs with no session, on a manager that is not hosting.
 static void peer_on_state(u16 car_id, u32 stamp, u8 flags, const Fvector& pos, const Fquaternion& q,
                           u8 rpm, u8 gear)
 {
@@ -1338,7 +1337,6 @@ static void host_on_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u
     if (avatar) reconcile(avatar, netid);
 }
 
-// Also runs with no session, on a manager that is not hosting.
 static void peer_on_seat(XrrNetManager* mgr, u16 car_id, u64 occupant, u8 seat)
 {
     CActor* actor = Actor();
@@ -1399,7 +1397,7 @@ void xrr_handle_vehicle_seat(XrrDown& c)
     const u8  seat     = c.rd.r_u8();
     if (!c.rd.good() || !g_pGameLevel) return;
 
-    peer_on_seat(&c.net, car_id, occupant, seat);
+    peer_on_seat(&c.peer.net, car_id, occupant, seat);
 }
 
 static bool seats_idle()

@@ -274,7 +274,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     case ME_GRAVI_WAVE:
     {
         // Broadcast at launch; the hit, if any, arrives as ME_GRAVI_HIT.
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         if (CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr)
             launch_gravi_wave(*burer, fx.dir);
         break;
@@ -361,7 +361,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         HUD().SetRenderable(false);
         Actor()->set_inventory_disabled(true);
 
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         CAI_Bloodsucker* bs = src ? smart_cast<CAI_Bloodsucker*>(src) : nullptr;
         if (bs)
         {
@@ -381,7 +381,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 
     case ME_GRAVI_PREPARE:
     {
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr;
         if (burer && burer->particle_gravi_prepare)
         {
@@ -395,7 +395,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 
     case ME_GRAVI_PREPARE_END:
     {
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr;
         if (burer && burer->particle_gravi_prepare)
         {
@@ -408,7 +408,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     case ME_CONTROL_HIT:
     {
         // control_hit()'s local-actor FX, with params read off the local mirror.
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         CController* ctrl = src ? smart_cast<CController*>(src) : nullptr;
         if (!ctrl) break;
 
@@ -444,7 +444,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     {
         // The mirror's own callback (CBurer::StaminaHit) judges the drop by this
         // actor's weapon and stamina, and the drop syncs like any other.
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         CBaseMonster* monster = src ? smart_cast<CBaseMonster*>(src) : nullptr;
         if (anti_aim_ability* anti_aim = monster ? monster->get_anti_aim() : nullptr)
             anti_aim->xrr_hit_local_actor();
@@ -453,7 +453,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 
     case ME_STOMP_FX:
     {
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         if (CPseudoGigant* gigant = src ? smart_cast<CPseudoGigant*>(src) : nullptr)
             gigant->play_stomp_fx();
         break;
@@ -467,7 +467,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         float hv = fx.param1;
         clamp(hv, 0.f, 1.f);
 
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         if (CPseudoGigant* gigant = src ? smart_cast<CPseudoGigant*>(src) : nullptr)
         {
             gigant->stomp_player(actor, hv);
@@ -500,7 +500,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         LPCSTR fire_particle = nullptr;
         LPCSTR prep_particle = nullptr;
         u32 fire_duration = 6000;
-        if (CObject* src = c.net.mirrors().resolve_obj(fx.source))
+        if (CObject* src = c.peer.net.mirrors().resolve_obj(fx.source))
         {
             LPCSTR sect = src->cNameSect().c_str();
             if (pSettings->line_exist(sect, "flame_particles_fire"))
@@ -543,7 +543,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         // The host's spot, never the mirror's: an invisible poltergeist's
         // m_current_position differs from its streamed Position().
         Fvector pos = { fx.param1, fx.dir.x, fx.dir.y };
-        if (CObject* src = c.net.mirrors().resolve_obj(fx.source))
+        if (CObject* src = c.peer.net.mirrors().resolve_obj(fx.source))
         {
             LPCSTR sect = src->cNameSect().c_str();
             if (pSettings->line_exist(sect, "Particles_Death"))
@@ -568,7 +568,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     case ME_POLTER_DETECT:
     {
         // The mirror never self-accumulates detection: it is AI-gated.
-        CObject* src = c.net.mirrors().resolve_obj(fx.source);
+        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
         if (CPoltergeist* polter = smart_cast<CPoltergeist*>(src))
             polter->xrr_set_detection_factor(fx.param1);
         break;

@@ -372,7 +372,7 @@ void xrr_handle_detector_beep_down(XrrDown& c)
     const u64 sender_netid = c.rd.r_u64();
     if (!c.rd.good()) return;
 
-    play_beep_at_avatar(c.net, sender_netid);
+    play_beep_at_avatar(c.peer.net, sender_netid);
 }
 
 void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w)

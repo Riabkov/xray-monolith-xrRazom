@@ -724,7 +724,7 @@ void xrr_wounded_handle_msg(XrrUp& c)
 void xrr_wounded_handle_msg(XrrDown& c)
 {
     XrrReader& rd = c.rd;
-    XrrNetManager& net = c.net;
+    XrrNetManager& net = c.peer.net;
 
     const u8 sub = rd.r_u8();
     if (!rd.good()) return;

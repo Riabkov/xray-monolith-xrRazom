@@ -432,7 +432,7 @@ static bool lua_change_level(lua_State* L, float x, float y, float z, float yaw,
 // Stashes everything CLevel::xrr_net_start_world consumes.
 static void handle_world_create(XrrDown& c)
 {
-    XrrNetManager* const mgr = &c.net;
+    XrrNetManager* const mgr = &c.peer.net;
     XrrReader& rd = c.rd;
 
     // With no build in flight, a stash left behind would be swept into the next world.
@@ -546,7 +546,7 @@ static void handle_world_create(XrrDown& c)
 
 static void handle_load_level(XrrDown& c)
 {
-    XrrNetManager* const mgr = &c.net;
+    XrrNetManager* const mgr = &c.peer.net;
     lua_State* L  = c.L;
     XrrReader& rd = c.rd;
 
@@ -707,7 +707,7 @@ static void handle_show_start(XrrDown& c)
         (int)level_name.len, level_name.ptr, lvid, gvid, game_flags, eco_tier);
 
     xr_string level_str(level_name.ptr, level_name.len);
-    c.net.pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, 0.f);
+    c.peer.net.pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, 0.f);
     xrr_world_entry().set_join_health(1.f);
     // Before try_show_faction_ui: the loadout dialog reads it while constructing.
     xrr_world_entry().set_host_eco_tier(eco_tier);
@@ -882,7 +882,7 @@ static void handle_join_map_spots(XrrDown& c)
         const xr_string hint = XrrNewsI18n::rebuild(hint_parts);  // this locale
         xrr_copy_strview(spot_buf, spot_type);
         if (XrrPdaSync::is_sterrain_spot(spot_buf))
-            XrrPdaSync::recv_join_sterrain(c.net, spot_buf, server_id, hint.c_str());
+            XrrPdaSync::recv_join_sterrain(c.peer.net,spot_buf, server_id, hint.c_str());
         else if (XrrPdaSync::is_role_spot(spot_buf))
             XrrPdaSync::recv_join_role_marker(spot_buf, server_id);
         else
@@ -1110,7 +1110,7 @@ static void handle_client_ready(XrrUp& c)
 static void handle_join_pre_complete(XrrDown& c)
 {
     Msg("[xrRazom] JOIN_PRE_COMPLETE received  game_loaded=%d  level=%s",
-        (int)c.net.is_game_loaded(),
+        (int)c.peer.net.is_game_loaded(),
         g_pGameLevel ? Level().name().c_str() : "none");
     xrr_world_entry().mark_join_complete();
     xrr_lua_call_safe(c.L, "OnJoinPreComplete", 0);
@@ -1121,7 +1121,7 @@ static void handle_join_bulk_complete(XrrDown& c)
 {
     Msg("[xrRazom] JOIN_BULK_COMPLETE received  pending_world_sync=%d  has_pending_spawns=%d",
         (int)xrr_world_entry().pending_world_sync(),
-        (int)c.net.mirrors().has_pending_spawns());
+        (int)c.peer.net.mirrors().has_pending_spawns());
     xrr_world_entry().mark_join_bulk_received();
 }
 
@@ -1266,7 +1266,7 @@ bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& c)
     {
     case XrrMsgType::LOAD_LEVEL:
         // Last own-pstor flush before the transition tears the VM down.
-        xrr_peer_pstor_on_level_change(c.net, c.L);
+        xrr_peer_pstor_on_level_change(c.peer.net, c.L);
         handle_load_level(c);
         return true;
     case XrrMsgType::SHOW_START:             handle_show_start(c); return true;
