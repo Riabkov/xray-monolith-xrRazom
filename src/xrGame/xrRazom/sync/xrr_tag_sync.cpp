@@ -179,15 +179,15 @@ void publish_arrows()
     sticky_pointers::publish(sticky_pointers::eSourcePings, std::move(entries), false);
 }
 
-void send_remove(XrrNetManager* mgr, u64 owner)
+xr_vector<u8> remove_payload(u64 owner)
 {
     XrrWriter w;
     w.w_u8(1);          // op = REMOVE
     w.w_u64(owner);
-    mgr->route_any_to_any(XrrMsgType::PLAYER_TAG, w.buf);
+    return w.buf;
 }
 
-void send_place(XrrNetManager* mgr, const XrrTag& tag, u16 duration_sec)
+xr_vector<u8> place_payload(const XrrTag& tag, u16 duration_sec)
 {
     XrrWriter w;
     w.w_u8(0);          // op = PLACE
@@ -203,7 +203,17 @@ void send_place(XrrNetManager* mgr, const XrrTag& tag, u16 duration_sec)
         w.w_str(tag.level.c_str());
         w.w_vec3(tag.pos);
     }
-    mgr->route_any_to_any(XrrMsgType::PLAYER_TAG, w.buf);
+    return w.buf;
+}
+
+void send_tag(XrrHost& host, const xr_vector<u8>& payload)
+{
+    host.net.send_rpc_all(XrrMsgType::PLAYER_TAG, payload);
+}
+
+void send_tag(XrrPeer& peer, const xr_vector<u8>& payload)
+{
+    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_TAG, payload);
 }
 
 bool debounced()
@@ -214,30 +224,38 @@ bool debounced()
     return false;
 }
 
-XrrTag new_tag(XrrNetManager* mgr)
+XrrTag new_tag(XrrHost& host)
 {
     XrrTag tag;
-    tag.owner = mgr->is_host() ? 0 : mgr->get_my_snetid();
-    tag.nick  = mgr->get_nickname();
+    tag.owner = 0;
+    tag.nick  = host.net.get_nickname();
     return tag;
 }
 
-// Tagging your own tag's target again takes it down.
-void commit(XrrNetManager* mgr, XrrTag& tag)
+XrrTag new_tag(XrrPeer& peer)
+{
+    XrrTag tag;
+    tag.owner = peer.net.get_my_snetid();
+    tag.nick  = peer.net.get_nickname();
+    return tag;
+}
+
+// Applies the tag here and returns what goes out. Tagging your own tag's target
+// again takes it down.
+xr_vector<u8> commit(XrrTag& tag)
 {
     if (XrrTag* own = find_own(tag.owner))
         if (same_target(*own, tag))
         {
             apply_remove(tag.owner);
-            send_remove(mgr, tag.owner);
-            return;
+            return remove_payload(tag.owner);
         }
 
     // The placer's lifetime governs every machine — it goes out on the wire.
     const u16 duration = (g_xrr_tag_duration > 0) ? u16(g_xrr_tag_duration) : 0;
     tag.expire_at = duration ? Device.dwTimeGlobal + u32(duration) * 1000 : 0;
     apply_place(tag);
-    send_place(mgr, tag, duration);
+    return place_payload(tag, duration);
 }
 
 u8 hostile_to_actor(CEntityAlive* alive)
@@ -255,8 +273,9 @@ const xr_vector<XrrTag>& xrr_tags()
 
 void xrr_tag_keypress()
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     if (!g_pGameLevel) return;
     CActor* actor = Actor();
     if (!actor || !actor->g_Alive()) return;
@@ -267,7 +286,7 @@ void xrr_tag_keypress()
     if (RQ.range < MIN_TAG_RANGE || RQ.range > MAX_TAG_RANGE) return;
 
     // Anything but a live, host-addressable creature degrades to a spot tag.
-    XrrTag tag = new_tag(mgr);
+    XrrTag tag = host ? new_tag(*host) : new_tag(*peer);
     tag.level = Level().name().c_str();
     tag.pos.mad(pp.defs.start, pp.defs.dir, RQ.range);
 
@@ -276,7 +295,7 @@ void xrr_tag_keypress()
     if (alive && alive->g_Alive() && alive != actor && !xrr_is_player_dummy(alive->ID()))
     {
         // On a peer only a mirror is host-addressable: its id is the host's.
-        if (mgr->is_host() || xrr_is_npc_mirror(alive))
+        if (host || xrr_is_npc_mirror(alive))
         {
             tag.host_id = alive->ID();
             tag.kind = 1;
@@ -284,17 +303,22 @@ void xrr_tag_keypress()
         }
     }
 
-    commit(mgr, tag);
+    const xr_vector<u8> payload = commit(tag);
+    if (host)
+        send_tag(*host, payload);
+    else
+        send_tag(*peer, payload);
 }
 
 void xrr_tag_place_from_map(const char* level_name, const Fvector& pos, u16 object_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active()) return;
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if (!host && !peer) return;
     if (!g_pGameLevel || !level_name) return;
     if (debounced()) return;
 
-    XrrTag tag = new_tag(mgr);
+    XrrTag tag = host ? new_tag(*host) : new_tag(*peer);
     tag.level = level_name;
     tag.pos = pos;
     tag.map_only = xr_strcmp(level_name, Level().name().c_str()) != 0;
@@ -303,7 +327,7 @@ void xrr_tag_place_from_map(const char* level_name, const Fvector& pos, u16 obje
     CObject* obj = object_id != u16(-1) ? Level().Objects.net_Find(object_id) : nullptr;
     CEntityAlive* alive = obj ? smart_cast<CEntityAlive*>(obj) : nullptr;
     if (alive && alive->g_Alive() && alive != Actor() && !xrr_is_player_dummy(object_id) &&
-        (mgr->is_host() || xrr_is_npc_mirror(obj)))
+        (host || xrr_is_npc_mirror(obj)))
     {
         tag.kind = 1;
         tag.host_id = object_id;
@@ -311,7 +335,11 @@ void xrr_tag_place_from_map(const char* level_name, const Fvector& pos, u16 obje
         tag.map_only = false;
     }
 
-    commit(mgr, tag);
+    const xr_vector<u8> payload = commit(tag);
+    if (host)
+        send_tag(*host, payload);
+    else
+        send_tag(*peer, payload);
 }
 
 bool xrr_tag_apply_wire(XrrReader& rd)
