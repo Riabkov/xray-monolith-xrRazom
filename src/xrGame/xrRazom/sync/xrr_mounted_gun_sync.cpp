@@ -76,9 +76,10 @@ bool xrr_local_actor_mans(CHolderCustom* holder)
 // Only actors sit in a car, so on the host any other holder is a remote player's avatar.
 bool xrr_car_gun_authority(CHolderCustom* holder)
 {
-    if (!xrr_session_active()) return true;
+    XrrHost* host = xrr_host();
+    if (!host && !xrr_peer()) return true;
     if (xrr_local_actor_mans(holder)) return true;
-    return xrr_is_host_session() && holder && !holder->Engaged();
+    return host && holder && !holder->Engaged();
 }
 
 u16 xrr_car_gun_shooter(CGameObject* car)
@@ -91,7 +92,8 @@ u16 xrr_car_gun_shooter(CGameObject* car)
 
 void xrr_mounted_gun_host_tick(u32 dt_ms, XrrNetManager* mgr)
 {
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
 
     s_emit_accum += dt_ms;
     if (s_emit_accum < EMIT_PERIOD_MS) return;
@@ -117,7 +119,7 @@ void xrr_mounted_gun_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
     if (count == 0) return;
     w.buf[0] = count;
-    mgr->send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, w.buf);
+    host->net.send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, w.buf);
 }
 
 void xrr_mounted_gun_peer_tick(u32 dt_ms, XrrNetManager* mgr)
@@ -149,8 +151,8 @@ void xrr_handle_mounted_gun_state(XrrReader& rd, HSteamNetConnection sender, con
     // the shooter finished seconds ago.
     if (xrr_msg_queue_wait_ms() > FIRE_TIMEOUT_MS) return;
 
-    const bool host = mgr->is_host();
-    const u32  now  = Device.dwTimeGlobal;
+    XrrHost* const host = xrr_host();
+    const u32      now  = Device.dwTimeGlobal;
     for (u8 i = 0; i < count; ++i)
     {
         const u16   id      = rd.r_u16();
@@ -161,7 +163,7 @@ void xrr_handle_mounted_gun_state(XrrReader& rd, HSteamNetConnection sender, con
 
         CCar* car = car_of(id);
         // Host: only the player driving that car aims its gun; a lost seat race ends here.
-        if (host && (!car || !xrr_vehicle_sender_drives(mgr, sender, car))) return;
+        if (host && (!car || !xrr_vehicle_sender_drives(&host->net, sender, car))) return;
         // The replay tick hands a gun this machine now owns back to it.
         if (!car || xrr_car_gun_authority(car)) continue;
 
@@ -175,7 +177,7 @@ void xrr_handle_mounted_gun_state(XrrReader& rd, HSteamNetConnection sender, con
             s_replayed.push_back(id);
     }
 
-    if (host) mgr->relay_player_state_to_all_except(sender, raw);
+    if (host) host->net.relay_player_state_to_all_except(sender, raw);
 }
 
 // Both sides, every live frame. A replayed gun the stream went quiet on stops firing and
