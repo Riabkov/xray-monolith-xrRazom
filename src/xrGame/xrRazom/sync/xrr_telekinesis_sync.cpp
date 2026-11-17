@@ -71,11 +71,11 @@ struct XrrTeleGrabWire
     }
 };
 
-static void send_tele_grab_msg(XrrNetManager* mgr, const XrrTeleGrabWire& g)
+static void send_tele_grab_msg(XrrHost& host, const XrrTeleGrabWire& g)
 {
     XrrWriter w;
     g.write(w);
-    mgr->send_rpc_all(XrrMsgType::TELE_GRAB, w.buf);
+    host.net.send_rpc_all(XrrMsgType::TELE_GRAB, w.buf);
 }
 
 static void send_tele_grab_to(HSteamNetConnection conn, const XrrTeleGrabWire& g)
@@ -86,28 +86,29 @@ static void send_tele_grab_to(HSteamNetConnection conn, const XrrTeleGrabWire& g
 }
 
 // fire_mode: 0 = passive drop, 1 = throw; a throw arms the peer's collision-hit override.
-static void send_tele_release_msg(XrrNetManager* mgr, u16 object_id, u8 fire_mode)
+// Takes the manager, not XrrHost&: the host tick that also sends it hands over only a manager.
+static void send_tele_release_msg(XrrNetManager& net, u16 object_id, u8 fire_mode)
 {
     XrrWriter w;
     w.w_u16(object_id);
     w.w_u8(fire_mode);
-    mgr->send_rpc_all(XrrMsgType::TELE_RELEASE, w.buf);
+    net.send_rpc_all(XrrMsgType::TELE_RELEASE, w.buf);
 }
 
 // Host API
 
 void xrr_tele_on_activate(u16 monster_id, u16 object_id, u8 monster_type, float height)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
 
     TeleGrabEntry& held = s_host_grabs[object_id];
     held.monster_id    = monster_id;
     held.monster_type  = monster_type;
     held.target_height = height;
 
-    send_tele_grab_msg(mgr, XrrTeleGrabWire::of(object_id, held));
-    mgr->phys_broadcast().mark_interesting(object_id);
+    send_tele_grab_msg(*host, XrrTeleGrabWire::of(object_id, held));
+    host->net.phys_broadcast().mark_interesting(object_id);
 }
 
 void xrr_tele_on_fire_t(u16 monster_id, u16 object_id,
@@ -115,17 +116,17 @@ void xrr_tele_on_fire_t(u16 monster_id, u16 object_id,
 {
     (void)tx; (void)ty; (void)tz; (void)fire_time;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
 
     s_host_grabs.erase(object_id);
-    send_tele_release_msg(mgr, object_id, 1);
+    send_tele_release_msg(host->net, object_id, 1);
 }
 
 void xrr_tele_on_deactivate(u16 monster_id)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !mgr->has_active_peers()) return;
+    XrrHost* host = xrr_host();
+    if (!host || !host->net.has_active_peers()) return;
 
     xr_vector<u16> to_release;
     for (const auto& kv : s_host_grabs)
@@ -135,7 +136,7 @@ void xrr_tele_on_deactivate(u16 monster_id)
     }
     for (u16 oid : to_release)
     {
-        send_tele_release_msg(mgr, oid, 0);
+        send_tele_release_msg(host->net, oid, 0);
         s_host_grabs.erase(oid);
     }
 }
@@ -180,7 +181,7 @@ void xrr_tele_host_tick(XrrNetManager* mgr)
 
     for (u16 oid : stale)
     {
-        send_tele_release_msg(mgr, oid, 0);
+        send_tele_release_msg(*mgr, oid, 0);
         s_host_grabs.erase(oid);
     }
 }
