@@ -57,9 +57,9 @@
 void xrr_handle_npc_weapon_change (XrrReader& rd);
 bool xrr_dispatch_alife_up        (XrrMsgType type, XrrUp& c);
 bool xrr_dispatch_alife_down      (XrrMsgType type, XrrDown& c);
-void xrr_handle_inv_item_op       (u8 op, XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender);
-void xrr_handle_player_item_drop  (XrrReader& rd, HSteamNetConnection sender);
+void xrr_handle_inv_item_op       (u8 op, XrrUp& c);
+void xrr_handle_player_item_pickup(XrrUp& c);
+void xrr_handle_player_item_drop  (XrrUp& c);
 void xrr_handle_npc_hit_peer      (lua_State* L, XrrReader& rd);
 void xrr_handle_peer_npc_hit_echo (XrrReader& rd);
 void xrr_apply_monster_ability_effect(XrrReader& rd);
@@ -640,83 +640,99 @@ static void notify_gift_received(lua_State* L, const xr_string& sender_nick)
         Msg("![xrRazom][send-to] OnPeerGiftReceived Lua call failed (handler missing?)");
 }
 
-static void handle_peer_give_item(lua_State* L, XrrReader& rd)
+struct GiftMsg
 {
-    const u64 sender_netid = rd.r_u64();
-    const u64 target_netid = rd.r_u64();
-    const XrrStrView nick_sv = rd.r_str();
-    const xr_string sender_nick(nick_sv.ptr, nick_sv.len);
+    u64             sender_netid = 0;
+    u64             target_netid = 0;
+    xr_string       sender_nick;
     XrrItemSnapshot snap;
-    if (!snap.read(rd)) return;
 
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
-    if (mgr->is_host())
+    bool read(XrrReader& rd)
     {
-        // The real entity moves so its id survives. A peer giver touches nothing
-        // locally, so its avatar still holds the item here.
-        const u16 giver_avatar = sender_netid ? mgr->dummies().avatar_id(sender_netid) : u16(-1);
-        const bool host_is_recipient =
-            (target_netid == 0 || target_netid == mgr->get_my_snetid());
+        sender_netid = rd.r_u64();
+        target_netid = rd.r_u64();
+        const XrrStrView nick_sv = rd.r_str();
+        sender_nick.assign(nick_sv.ptr, nick_sv.len);
+        return snap.read(rd);
+    }
+};
 
-        u16 dst = u16(-1);
-        if (host_is_recipient)
-        {
-            CObject* actor = g_pGameLevel ? Level().CurrentEntity() : nullptr;
-            if (actor && smart_cast<CActor*>(actor))
-                dst = static_cast<u16>(actor->ID());
-        }
-        else
-        {
-            dst = mgr->dummies().avatar_id(target_netid);
-        }
+static void host_give_item(XrrUp& c)
+{
+    GiftMsg g;
+    if (!g.read(c.rd)) return;
+    const u64 sender_netid = g.sender_netid;
+    const u64 target_netid = g.target_netid;
+    const xr_string& sender_nick = g.sender_nick;
+    XrrItemSnapshot& snap = g.snap;
+    XrrNetManager& net = c.host.net;
 
-        bool moved = false;
-        if (giver_avatar != u16(-1) && dst != u16(-1) && snap.item_id != u16(-1)
-            && xrr_avatar_holds_item(giver_avatar, snap.item_id,
-                                     snap.section.c_str()))
-        {
-            // Refresh on every transfer OUT of an avatar.
-            moved = xrr_transfer_item(snap.item_id, dst, nullptr, &snap);
-        }
-        if (!moved)
-        {
-            // Refuse rather than relay: completing only on transfer success is
-            // what stops duplication.
-            Msg("![xrRazom][send-to] gift %s(%u) from %llu REFUSED: no avatar-held entity to "
-                "transfer (giver avatar %u, dst %u) — the giver keeps it, nothing relayed",
-                snap.section.c_str(), snap.item_id, sender_netid, giver_avatar, dst);
-            return;
-        }
+    // The real entity moves so its id survives. A peer giver touches nothing
+    // locally, so its avatar still holds the item here.
+    const u16 giver_avatar = sender_netid ? net.dummies().avatar_id(sender_netid) : u16(-1);
+    const bool host_is_recipient =
+        (target_netid == 0 || target_netid == net.get_my_snetid());
 
-        if (host_is_recipient)
-        {
-            Msg("[xrRazom][send-to] received target=host from=%llu sec=%s id=%u (transferred)",
-                sender_netid, snap.section.c_str(), snap.item_id);
-            notify_gift_received(L, sender_nick);
-            return;
-        }
+    u16 dst = u16(-1);
+    if (host_is_recipient)
+    {
+        CObject* actor = g_pGameLevel ? Level().CurrentEntity() : nullptr;
+        if (actor && smart_cast<CActor*>(actor))
+            dst = static_cast<u16>(actor->ID());
+    }
+    else
+    {
+        dst = net.dummies().avatar_id(target_netid);
+    }
 
-        // The snapshot's shared id rides along, so the recipient adopts the id just transferred.
-        XrrWriter w;
-        w.w_u8(XRR_INTENT_GIVE);
-        w.w_u64(sender_netid);
-        w.w_u64(target_netid);
-        w.w_str(sender_nick.c_str());
-        snap.write(w);
-        mgr->send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
-        Msg("[xrRazom][send-to] host relay from=%llu target=%llu sec=%s id=%u (transferred)",
-            sender_netid, target_netid, snap.section.c_str(), snap.item_id);
+    bool moved = false;
+    if (giver_avatar != u16(-1) && dst != u16(-1) && snap.item_id != u16(-1)
+        && xrr_avatar_holds_item(giver_avatar, snap.item_id,
+                                 snap.section.c_str()))
+    {
+        // Refresh on every transfer OUT of an avatar.
+        moved = xrr_transfer_item(snap.item_id, dst, nullptr, &snap);
+    }
+    if (!moved)
+    {
+        // Refuse rather than relay: completing only on transfer success is
+        // what stops duplication.
+        Msg("![xrRazom][send-to] gift %s(%u) from %llu REFUSED: no avatar-held entity to "
+            "transfer (giver avatar %u, dst %u) — the giver keeps it, nothing relayed",
+            snap.section.c_str(), snap.item_id, sender_netid, giver_avatar, dst);
         return;
     }
 
-    // Peer side: the host already validated and routed.
-    if (xrr_spawn_gift_into_actor(snap))
+    if (host_is_recipient)
+    {
+        Msg("[xrRazom][send-to] received target=host from=%llu sec=%s id=%u (transferred)",
+            sender_netid, snap.section.c_str(), snap.item_id);
+        notify_gift_received(c.L, sender_nick);
+        return;
+    }
+
+    // The snapshot's shared id rides along, so the recipient adopts the id just transferred.
+    XrrWriter w;
+    w.w_u8(XRR_INTENT_GIVE);
+    w.w_u64(sender_netid);
+    w.w_u64(target_netid);
+    w.w_str(sender_nick.c_str());
+    snap.write(w);
+    net.send_rpc_to(target_netid, XrrMsgType::ITEM_INTENT, w.buf);
+    Msg("[xrRazom][send-to] host relay from=%llu target=%llu sec=%s id=%u (transferred)",
+        sender_netid, target_netid, snap.section.c_str(), snap.item_id);
+}
+
+// The host already validated and routed.
+static void peer_receive_gift(XrrDown& c)
+{
+    GiftMsg g;
+    if (!g.read(c.rd)) return;
+    if (xrr_spawn_gift_into_actor(g.snap))
     {
         Msg("[xrRazom][send-to] received from=%llu sec=%s",
-            sender_netid, snap.section.c_str());
-        notify_gift_received(L, sender_nick);
+            g.sender_netid, g.snap.section.c_str());
+        notify_gift_received(c.L, g.sender_nick);
     }
 }
 
@@ -906,33 +922,6 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
         }
     }
 
-    // The op byte is consumed here; each handler parses only its own body.
-    if (type == XrrMsgType::ITEM_INTENT)
-    {
-        const u8 op = rd.r_u8();
-        if (!rd.good()) return;
-        switch (op)
-        {
-        case XRR_INTENT_ADD:
-        case XRR_INTENT_REMOVE:
-        case XRR_INTENT_MUTATE:        xrr_handle_inv_item_op(op, rd, sender); return;
-        case XRR_INTENT_TAKE_GROUND:   xrr_handle_player_item_pickup(L, rd, sender); return;
-        case XRR_INTENT_DROP:          xrr_handle_player_item_drop(rd, sender); return;
-        case XRR_INTENT_TAKE:
-        case XRR_INTENT_PUT:
-        case XRR_INTENT_DETACH_ADDON:
-        case XRR_INTENT_UNLOAD:
-        case XRR_INTENT_DISASSEMBLE:
-        case XRR_INTENT_CONTAINER_MUTATE: xrr_handle_container_intent(L, op, rd, sender); return;
-        case XRR_INTENT_BUY:
-        case XRR_INTENT_SELL:          xrr_handle_trader_intent(op, rd, sender); return;
-        case XRR_INTENT_GIVE:          handle_peer_give_item(L, rd); return;
-        default:
-            Msg("![xrRazom][RPC] ITEM_INTENT unknown op %u", op);
-            return;
-        }
-    }
-
     if (XrrHost* h = xrr_host())
     {
         XrrUp up{ *h, h->net.get_player_manager()->netid_by_conn(sender), sender, rd, raw, L };
@@ -1026,8 +1015,52 @@ static void dispatch_residual_down(XrrMsgType type, XrrDown& c)
     dispatch_residual(c.L, type, c.rd, c.conn, c.raw);
 }
 
+// The op byte is consumed here; each handler parses only its own body.
+static void dispatch_item_intent_up(XrrUp& c)
+{
+    const u8 op = c.rd.r_u8();
+    if (!c.rd.good()) return;
+    switch (op)
+    {
+    case XRR_INTENT_ADD:
+    case XRR_INTENT_REMOVE:
+    case XRR_INTENT_MUTATE:        xrr_handle_inv_item_op(op, c); return;
+    case XRR_INTENT_TAKE_GROUND:   xrr_handle_player_item_pickup(c); return;
+    case XRR_INTENT_DROP:          xrr_handle_player_item_drop(c); return;
+    case XRR_INTENT_TAKE:
+    case XRR_INTENT_PUT:
+    case XRR_INTENT_DETACH_ADDON:
+    case XRR_INTENT_UNLOAD:
+    case XRR_INTENT_DISASSEMBLE:
+    case XRR_INTENT_CONTAINER_MUTATE: xrr_handle_container_intent(op, c); return;
+    case XRR_INTENT_BUY:
+    case XRR_INTENT_SELL:          xrr_handle_trader_intent(op, c); return;
+    case XRR_INTENT_GIVE:          host_give_item(c); return;
+    default:
+        Msg("![xrRazom][RPC] ITEM_INTENT unknown op %u", op);
+        return;
+    }
+}
+
+static void dispatch_item_intent_down(XrrDown& c)
+{
+    const u8 op = c.rd.r_u8();
+    if (!c.rd.good()) return;
+    if (op == XRR_INTENT_GIVE)
+    {
+        peer_receive_gift(c);
+        return;
+    }
+    Msg("![xrRazom][RPC] %s sub %u has no case on the %s — dropped", "ITEM_INTENT", op, "peer");
+}
+
 static void dispatch_up(XrrMsgType type, XrrUp& c)
 {
+    if (type == XrrMsgType::ITEM_INTENT)
+    {
+        dispatch_item_intent_up(c);
+        return;
+    }
     if (xrr_dispatch_join_up(type, c)) return;
     if (xrr_dispatch_alife_up(type, c)) return;
     if (xrr_dispatch_player_sync_up(type, c)) return;
@@ -1039,6 +1072,11 @@ static void dispatch_up(XrrMsgType type, XrrUp& c)
 
 static void dispatch_down(XrrMsgType type, XrrDown& c)
 {
+    if (type == XrrMsgType::ITEM_INTENT)
+    {
+        dispatch_item_intent_down(c);
+        return;
+    }
     if (xrr_dispatch_join_down(type, c)) return;
     if (xrr_dispatch_alife_down(type, c)) return;
     if (xrr_dispatch_player_sync_down(type, c)) return;

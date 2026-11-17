@@ -606,10 +606,10 @@ item of the local actor, and `xrr_move_item` refuses a move out of it unless the
 | `DETACH_ADDON`, `DISASSEMBLE` | `xrr_handle_container_intent` | acts on a container-held item |
 | `UNLOAD` | `xrr_handle_container_intent` | acts on a container-held item or a weapon on the ground |
 | `BUY`, `SELL` | `xrr_handle_trader_intent` | moves the item between the avatar and the trader (`sync/xrr_trade_sync.cpp`) |
-| `GIVE` | `handle_peer_give_item` | moves the item to the recipient's avatar and tells the recipient |
+| `GIVE` | `host_give_item` | moves the item to the recipient's avatar and tells the recipient |
 | `CONTAINER_MUTATE` | `xrr_handle_container_intent` | applies a field write to a container-held item (below) |
 
-`dispatch_typed` (`net/xrr_net_rpc.cpp`) routes the op byte; ops 0–2 (`ADD`, `REMOVE`, `MUTATE`) go to
+`dispatch_item_intent_up` (`net/xrr_net_rpc.cpp`) routes the op byte; ops 0–2 (`ADD`, `REMOVE`, `MUTATE`) go to
 `xrr_handle_inv_item_op`. The pickup and drop handlers are in `net/xrr_rpc_player_sync.cpp`, the
 container ops in `net/xrr_rpc_npc_trade.cpp`. Container ops name a kind (`XrrIntentContKind`): box,
 corpse, or ground (`UNLOAD` only, naming the weapon itself). The peer classifies with
@@ -723,7 +723,7 @@ A sale to a host trader takes the same three arms (`xrr_host_process_sell`).
 
 ### Gifts
 
-A "Send To" gift moves the real item. The host's `GIVE` handler (`handle_peer_give_item`,
+A "Send To" gift moves the real item. The host's `GIVE` handler (`host_give_item`,
 `net/xrr_net_rpc.cpp`) transfers it from the giver's avatar to the recipient's, and that transfer
 updates both PeerDb records. If the giver's avatar does not hold the item, nothing is relayed and the
 giver keeps it. A gift to the host goes into the host's actor. On a peer recipient,

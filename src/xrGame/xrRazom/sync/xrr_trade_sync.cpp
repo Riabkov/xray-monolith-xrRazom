@@ -161,11 +161,10 @@ static bool companion_item_hook(pcstr fn, u16 npc_id, u16 item_id, bool to_npc)
 
 // Host: process peer buy
 
-void xrr_host_process_buy(u32 npc_host_id, const XrrItemSnapshot& snap,
+void xrr_host_process_buy(XrrHost&, u32 npc_host_id, const XrrItemSnapshot& snap,
                           HSteamNetConnection buyer, u16 buyer_avatar_id)
 {
     if (!g_pGameLevel) return;
-    if (!xrr_host()) return;
 
     const u16 npc_id = static_cast<u16>(npc_host_id);
     CObject* obj = Level().Objects.net_Find(npc_id);
@@ -208,11 +207,10 @@ void xrr_host_process_buy(u32 npc_host_id, const XrrItemSnapshot& snap,
 
 // Host: process peer sell
 
-void xrr_host_process_sell(u32 npc_host_id, const XrrItemSnapshot& snap,
+void xrr_host_process_sell(XrrHost&, u32 npc_host_id, const XrrItemSnapshot& snap,
                            HSteamNetConnection seller, u16 seller_avatar_id)
 {
     if (!g_pGameLevel) return;
-    if (!xrr_host()) return;
 
     const u16 npc_id = static_cast<u16>(npc_host_id);
     CObject* obj = Level().Objects.net_Find(npc_id);

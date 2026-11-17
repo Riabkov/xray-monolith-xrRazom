@@ -31,13 +31,6 @@
 
 // u16(-1) while the peer's avatar has not materialised: the possession change
 // then degrades to destroy / spawn.
-static u16 sender_avatar_id(XrrNetManager* mgr, HSteamNetConnection sender)
-{
-    if (!mgr || !mgr->is_host()) return u16(-1);
-    const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    return netid ? mgr->dummies().avatar_id(netid) : u16(-1);
-}
-
 static u16 sender_avatar_id(const XrrUp& c)
 {
     return c.sender ? c.host.net.dummies().avatar_id(c.sender) : u16(-1);
@@ -108,8 +101,11 @@ static void handle_container_open(XrrUp& c)
                                    /*poll=*/is_treasure || pending_new > 0, pending_new);
 }
 
-void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_container_intent(u8 op, XrrUp& c)
 {
+    lua_State* L = c.L;
+    XrrReader& rd = c.rd;
+    const HSteamNetConnection sender = c.conn;
     const auto kind   = static_cast<XrrIntentContKind>(rd.r_u8());
     const u32 cont_id = rd.r_u32();
 
@@ -120,9 +116,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         const u8 typ = rd.r_u8();
         XrrItemSnapshot snap;
         if (!snap.read(rd)) return;
-        auto* mgr = XrrNetManager::get();
-        if (mgr && mgr->is_host())
-            xrr_host_container_detach_addon(L, sender, kind, static_cast<u16>(cont_id), typ, snap);
+        xrr_host_container_detach_addon(c.host, L, sender, kind, static_cast<u16>(cont_id), typ, snap);
         return;
     }
 
@@ -130,9 +124,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
     {
         XrrItemSnapshot snap;
         if (!snap.read(rd)) return;
-        auto* mgr = XrrNetManager::get();
-        if (mgr && mgr->is_host())
-            xrr_host_container_unload(sender, kind, static_cast<u16>(cont_id), snap);
+        xrr_host_container_unload(c.host, sender, kind, static_cast<u16>(cont_id), snap);
         return;
     }
 
@@ -147,12 +139,8 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         xrr_copy_strview(sec, sec_sv);
         xrr_copy_strview(tool, tool_sv);
 
-        auto* mgr = XrrNetManager::get();
-        if (!mgr || !mgr->is_host()) return;
-        const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-        xrr_host_container_disassemble(L, sender, kind, static_cast<u16>(cont_id),
-                                       item_id, sec, tool,
-                                       netid ? mgr->dummies().avatar_id(netid) : u16(-1));
+        xrr_host_container_disassemble(c.host, L, sender, kind, static_cast<u16>(cont_id),
+                                       item_id, sec, tool, sender_avatar_id(c));
         return;
     }
 
@@ -163,9 +151,6 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         const u16 mask    = rd.r_u16();
         PeerInventoryItem diff;
         if (!xrr_read_inv_fields(rd, mask, diff) || !rd.good()) return;
-
-        auto* mgr = XrrNetManager::get();
-        if (!mgr || !mgr->is_host()) return;
 
         // Only on an item nobody carries. The classifier answers Player for a
         // dead avatar, which is corpse loot too.
@@ -204,17 +189,8 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         return;
     }
 
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host())
-    {
-        Msg("![xrRazom] container intent op %u reached a peer — retired direction, dropped",
-            op);
-        return;
-    }
-
     // u16(-1) = avatar not materialised: a PUT degrades, a TAKE refuses.
-    const u64 netid = mgr->get_player_manager()->netid_by_conn(sender);
-    const u16 taker_avatar_id = netid ? mgr->dummies().avatar_id(netid) : u16(-1);
+    const u16 taker_avatar_id = sender_avatar_id(c);
 
     if (op == XRR_INTENT_TAKE)
     {
@@ -232,7 +208,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
         if (!rd.good() || items.empty()) return;
         // Its facts include the sender, whose ITEM_MOVE is its only confirmation;
         // a PUT's exclude it.
-        xrr_apply_container_take(static_cast<u16>(cont_id), items,
+        xrr_apply_container_take(c.host, static_cast<u16>(cont_id), items,
                                  taker_avatar_id, static_cast<u32>(sender));
         return;   // refresh scheduled inside the apply
     }
@@ -240,7 +216,7 @@ void xrr_handle_container_intent(lua_State* L, u8 op, XrrReader& rd, HSteamNetCo
     XrrItemSnapshot snap;
     if (!snap.read(rd)) return;
 
-    xrr_apply_container_put(static_cast<u16>(cont_id), snap,
+    xrr_apply_container_put(c.host, static_cast<u16>(cont_id), snap,
                             taker_avatar_id, static_cast<u32>(sender));
 
     xrr_schedule_container_refresh(static_cast<u16>(cont_id));
@@ -589,17 +565,17 @@ static void peer_npc_unlock(XrrDown& c)
 
 // Trader sync handlers
 
-void xrr_handle_trader_intent(u8 op, XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_trader_intent(u8 op, XrrUp& c)
 {
-    u32 npc_host_id = rd.r_u32();
+    u32 npc_host_id = c.rd.r_u32();
     XrrItemSnapshot snap;
-    if (!snap.read(rd)) return;
+    if (!snap.read(c.rd)) return;
 
-    const u16 avatar = sender_avatar_id(XrrNetManager::get(), sender);
+    const u16 avatar = sender_avatar_id(c);
     if (op == XRR_INTENT_BUY)
-        xrr_host_process_buy(npc_host_id, snap, sender, avatar);
+        xrr_host_process_buy(c.host, npc_host_id, snap, c.conn, avatar);
     else
-        xrr_host_process_sell(npc_host_id, snap, sender, avatar);
+        xrr_host_process_sell(c.host, npc_host_id, snap, c.conn, avatar);
 }
 
 static void handle_npc_flags(XrrDown& c)

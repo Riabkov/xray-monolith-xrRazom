@@ -5,6 +5,7 @@
 
 struct XrrReader;
 struct XrrItemSnapshot;
+struct XrrHost;
 
 // Outbound sends (peer → host)
 
@@ -25,10 +26,10 @@ void xrr_tick_trade_open();
 // Host-side transaction processing
 
 // buyer_avatar_id u16(-1) = the avatar has not materialised yet.
-void xrr_host_process_buy(u32 npc_host_id, const XrrItemSnapshot& snap,
+void xrr_host_process_buy(XrrHost& host, u32 npc_host_id, const XrrItemSnapshot& snap,
                           HSteamNetConnection buyer, u16 buyer_avatar_id = u16(-1));
 
-void xrr_host_process_sell(u32 npc_host_id, const XrrItemSnapshot& snap,
+void xrr_host_process_sell(XrrHost& host, u32 npc_host_id, const XrrItemSnapshot& snap,
                            HSteamNetConnection seller, u16 seller_avatar_id = u16(-1));
 
 // Trade transfer notification

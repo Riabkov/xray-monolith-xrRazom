@@ -519,8 +519,9 @@ static void raise_peer_item_drop(u16 avatar_id, u16 item_id)
 
 // ITEM_INTENT DROP: a possession change, not a spawn. The dropper already holds
 // the entity, so each arm suppresses its spawn echo.
-void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_player_item_drop(XrrUp& c)
 {
+    XrrReader& rd   = c.rd;
     Fvector pos     = rd.r_vec3();   // non-const: xrr_transfer_item takes its address
     u32   lvid      = rd.r_u32();
     u16   gvid      = rd.r_u16();
@@ -530,18 +531,18 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
     XrrItemSnapshot snap;
     if (!snap.read(rd) || snap.section.empty()) return;
 
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host() || !ai().get_alife()) return;
+    if (!ai().get_alife()) return;
+    XrrNetManager& net = c.host.net;
 
     const u16 item_id = (shared_id <= 0xFFFFu) ? static_cast<u16>(shared_id) : u16(-1);
 
-    const u64 netid     = mgr->get_player_manager()->netid_by_conn(sender);
-    const u16 avatar_id = netid ? mgr->dummies().avatar_id(netid) : u16(-1);
+    const u64 netid     = c.sender;
+    const u16 avatar_id = netid ? net.dummies().avatar_id(netid) : u16(-1);
 
     if (item_id != u16(-1) && avatar_id != u16(-1)
         && xrr_avatar_holds_item(avatar_id, item_id, snap.section.c_str()))
     {
-        xrr_suppress_world_item(item_id, static_cast<u32>(sender));
+        xrr_suppress_world_item(item_id, static_cast<u32>(c.conn));
         if (xrr_transfer_item(item_id, u16(-1), &pos, &snap, lvid, gvid))
         {
             raise_peer_item_drop(avatar_id, item_id);
@@ -558,13 +559,13 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
     if (item_id == u16(-1)) return;
     if (xrr_server_entity(item_id))
     {
-        xrr_restate_item_to_sender(item_id, snap.section.c_str(), static_cast<u32>(sender), "drop");
+        xrr_restate_item_to_sender(item_id, snap.section.c_str(), static_cast<u32>(c.conn), "drop");
         return;
     }
     // A host destroy (turn-in consume) drops the PeerDb row and frees the id
     // before the paired REMOVE: an id the sender neither leases nor reports was destroyed.
-    const xr_string       nick = mgr->get_player_manager()->peer_nickname_by_conn(sender);
-    const PeerPlayerData* pd   = nick.empty() ? nullptr : mgr->peer_db().find(nick.c_str());
+    const xr_string       nick = net.get_player_manager()->peer_nickname(c.sender);
+    const PeerPlayerData* pd   = nick.empty() ? nullptr : net.peer_db().find(nick.c_str());
     const bool leased = netid && xrr::idspace::host_lease_owner_of(item_id) == netid;
     if (!leased && !(pd && pd->inventory.count(item_id)))
     {
@@ -578,7 +579,7 @@ void xrr_handle_player_item_drop(XrrReader& rd, HSteamNetConnection sender)
     // Client-only fields (remaining_uses, GL round) and the se_object blob.
     xrr_defer_item_props(se->ID, snap);
 
-    xrr_suppress_world_item(static_cast<u16>(se->ID), static_cast<u32>(sender));
+    xrr_suppress_world_item(static_cast<u16>(se->ID), static_cast<u32>(c.conn));
     raise_peer_item_drop(avatar_id, static_cast<u16>(se->ID));
 }
 
@@ -599,23 +600,23 @@ static bool peer_pickup_allowed(lua_State* L, u16 avatar_id, u16 item_id)
 
 // ITEM_INTENT TAKE_GROUND arrives before any local take: the ITEM_MOVE this
 // handler states IS the picker's take, so every refusal refuses for everyone.
-void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_player_item_pickup(XrrUp& c)
 {
+    XrrReader& rd = c.rd;
     XrrStrView section_sv = rd.r_str();
     const Fvector pickup_pos = rd.r_vec3();
     u32 shared_id = rd.r_u32();
     if (!rd.good()) return;
 
-    auto* mgr = XrrNetManager::get();
     // objects() is protected on the non-const simulator.
     const CALifeSimulator* alife = ai().get_alife();
-    if (!mgr || !mgr->is_host() || !alife) return;
+    if (!alife) return;
 
     char sec_buf[128];
     xrr_copy_strview(sec_buf, section_sv);
 
-    const u64 netid    = mgr->get_player_manager()->netid_by_conn(sender);
-    const u16 avatar_h = netid ? mgr->dummies().avatar_id(netid) : u16(-1);
+    const u64 netid    = c.sender;
+    const u16 avatar_h = netid ? c.host.net.dummies().avatar_id(netid) : u16(-1);
 
     if (shared_id == 0 || shared_id > 0xFFFFu)
     {
@@ -675,7 +676,7 @@ void xrr_handle_player_item_pickup(lua_State* L, XrrReader& rd, HSteamNetConnect
     // client objects.
     if (avatar_h != u16(-1) && (best->m_bOnline || live))
     {
-        if (!peer_pickup_allowed(L, avatar_h, static_cast<u16>(best->ID)))
+        if (!peer_pickup_allowed(c.L, avatar_h, static_cast<u16>(best->ID)))
         {
             Msg("[xrRazom][possess] pickup: %s(%u) vetoed by a host pickup hook — refused",
                 best->s_name.c_str(), best->ID);
@@ -734,19 +735,20 @@ static void handle_request_inventory(XrrDown& c)
 static u32 s_inv_remove_noop_lines = 0;
 
 // ITEM_INTENT ADD / REMOVE / MUTATE; the dispatcher has already consumed op.
-void xrr_handle_inv_item_op(u8 op, XrrReader& rd, HSteamNetConnection sender)
+void xrr_handle_inv_item_op(u8 op, XrrUp& c)
 {
+    XrrReader& rd = c.rd;
     const u32 pid = rd.r_u32();
     if (!rd.good()) return;
 
-    auto* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
+    XrrNetManager* mgr = &c.host.net;
+    const HSteamNetConnection sender = c.conn;
 
-    xr_string nick = mgr->get_player_manager()->peer_nickname_by_conn(sender);
+    xr_string nick = mgr->get_player_manager()->peer_nickname(c.sender);
     if (nick.empty()) return;
 
     // avatar_id is u16(-1) before CLIENT_READY; the entity half is then skipped.
-    const u64 sender_netid = mgr->get_player_manager()->netid_by_conn(sender);
+    const u64 sender_netid = c.sender;
     const u16 avatar_id    = sender_netid ? mgr->dummies().avatar_id(sender_netid) : u16(-1);
     const u16 item_id      = (pid <= 0xFFFFu) ? static_cast<u16>(pid) : u16(-1);
 

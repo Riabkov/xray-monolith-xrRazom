@@ -46,9 +46,9 @@ strands the entity permanently.
 ## ITEM_INTENT wire layout
 
 The op byte (`XrrItemIntentOp`, `net/xrr_net_rpc.h`) is first and picks the reader in
-`dispatch_typed` (`net/xrr_net_rpc.cpp`). Every op goes peer → host except `GIVE`, which the host
+`dispatch_item_intent_up` / `_down` (`net/xrr_net_rpc.cpp`). Every op goes peer → host except `GIVE`, which the host
 also sends to the recipient. Most writers send through `send_up_or_fanout`, which would fan out from the
-host, but the readers act only on the host and a peer drops the rest (`retired direction, dropped`). "container reader" is `xrr_handle_container_intent`
+host, but only the host has readers for them; a peer handles `GIVE` alone and drops the rest (`ITEM_INTENT sub %u has no case on the peer`). "container reader" is `xrr_handle_container_intent`
 (`net/xrr_rpc_npc_trade.cpp`); `kind` is the container kind byte.
 
 ```
@@ -75,9 +75,9 @@ CONTAINER_MUTATE (13): u8 kind, u32 cont, u16 item, u16 field_mask, fields
 | DROP | `xrr_handle_player_item_drop` |
 | TAKE, PUT, DETACH_ADDON, UNLOAD, DISASSEMBLE, CONTAINER_MUTATE | container reader (`CONTAINER_MUTATE` accepts uses, condition and `SE_DATA` only) |
 | BUY, SELL | `xrr_handle_trader_intent` |
-| GIVE | `handle_peer_give_item` on the host; the recipient spawns it with `xrr_spawn_gift_into_actor` |
+| GIVE | `host_give_item` on the host; the recipient's `peer_receive_gift` spawns it with `xrr_spawn_gift_into_actor` |
 
-`GIVE` reaches the recipient from the host's relay in `handle_peer_give_item`, from the host-as-giver
+`GIVE` reaches the recipient from the host's relay in `host_give_item`, from the host-as-giver
 path in `xrr_host_item_intent_give`, and from `xrr_item_intent_gift_section` (item id 0xFFFF: the recipient
 spawns its own copy).
 

@@ -362,13 +362,10 @@ u16 xrr_held_item_by_id(u16 cont_id, u16 item_id, const char* section,
     return item_id;
 }
 
-void xrr_apply_container_take(u16 cont_id,
+void xrr_apply_container_take(XrrHost&, u16 cont_id,
                               const xr_vector<std::pair<u16, xr_string>>& items,
                               u16 taker_avatar_id, u32 sender_conn)
 {
-    if (!xrr_host())
-        return;
-
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
     if (!cont_obj)
     {
@@ -417,13 +414,10 @@ void xrr_apply_container_take(u16 cont_id,
     xrr_schedule_container_refresh(cont_id);
 }
 
-void xrr_apply_container_put(u16 cont_id,
+void xrr_apply_container_put(XrrHost&, u16 cont_id,
                              const XrrItemSnapshot& snap,
                              u16 taker_avatar_id, u32 sender_conn)
 {
-    if (!xrr_host())
-        return;
-
     CObject* cont_obj = Level().Objects.net_Find(cont_id);
     if (!cont_obj)
     {
@@ -563,7 +557,7 @@ void xrr_send_container_mutate(u16 cont_id, u16 item_id, u16 mask)
     peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
 }
 
-void xrr_host_container_detach_addon(lua_State* L, HSteamNetConnection sender,
+void xrr_host_container_detach_addon(XrrHost&, lua_State* L, HSteamNetConnection sender,
                                      XrrIntentContKind kind, u16 cont_id,
                                      u8 typ, const XrrItemSnapshot& snap)
 {
@@ -731,7 +725,7 @@ bool xrr_route_container_addon_detach(CWeaponMagazined* wpn, pcstr addon_section
     return true;
 }
 
-void xrr_host_container_unload(HSteamNetConnection sender, XrrIntentContKind kind,
+void xrr_host_container_unload(XrrHost&, HSteamNetConnection sender, XrrIntentContKind kind,
                                u16 cont_id, const XrrItemSnapshot& snap)
 {
     if (kind == XRR_CONT_GROUND)
@@ -824,7 +818,7 @@ void xrr_send_container_disassemble(u16 cont_id, u16 item_id,
         tool_section ? tool_section : "<none>");
 }
 
-void xrr_host_container_disassemble(lua_State* L, HSteamNetConnection sender,
+void xrr_host_container_disassemble(XrrHost&, lua_State* L, HSteamNetConnection sender,
                                     XrrIntentContKind kind, u16 cont_id, u16 item_id,
                                     pcstr section, pcstr tool_section,
                                     u16 avatar_id)
