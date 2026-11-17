@@ -2,7 +2,6 @@
 #include "xrCore/xrCore.h"
 
 struct XrrReader;
-class  XrrNetManager;
 
 // alife():teleport_object of a world fixture (a car, a hidden box, a level changer).
 // The host moves its copy and every peer repeats the move; a peer asks the host rather
@@ -12,10 +11,6 @@ class  XrrNetManager;
 // Host: the engine move plus the broadcast. False, with nothing done, for anything but a
 // world fixture or outside a host session.
 bool xrr_alife_teleport_host(u16 id, u16 gvid, u32 lvid, const Fvector& pos);
-
-// A peer sends to the host, the host to every peer.
-void xrr_alife_teleport_send(XrrNetManager* mgr, u16 id, pcstr section, u16 gvid, u32 lvid,
-                             const Fvector& pos);
 
 void xrr_handle_alife_teleport(XrrReader& rd);
 

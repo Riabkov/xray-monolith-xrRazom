@@ -69,10 +69,20 @@ static void engine_move(CSE_ALifeDynamicObject* se, u16 gvid, u32 lvid, const Fv
     shift_saved_pose(se, from, pos);
 }
 
-bool xrr_alife_teleport_host(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
+static xr_vector<u8> teleport_payload(u16 id, pcstr section, u16 gvid, u32 lvid, const Fvector& pos)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !mgr->is_host() || !ai().get_alife()) return false;
+    XrrWriter w;
+    w.w_u16(id);
+    w.w_str(section);
+    w.w_u16(gvid);
+    w.w_u32(lvid);
+    w.w_vec3(pos);
+    return w.buf;
+}
+
+static bool host_teleport(XrrHost& host, u16 id, u16 gvid, u32 lvid, const Fvector& pos)
+{
+    if (!ai().get_alife()) return false;
     CSE_ALifeDynamicObject* se = fixture_se(id);
     if (!se) return false;
 
@@ -87,8 +97,16 @@ bool xrr_alife_teleport_host(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
 
     Msg("[xrRazom][teleport] %s(%u) moved to gvid=%u (%.1f,%.1f,%.1f) — peers follow",
         se->s_name.c_str(), u32(id), u32(gvid), VPUSH(pos));
-    xrr_alife_teleport_send(mgr, id, se->s_name.c_str(), gvid, lvid, pos);
+    // A joiner whose world already exists must not keep the fixture where it was.
+    host.net.send_rpc_all_incl_joining(XrrMsgType::ALIFE_TELEPORT,
+                                       teleport_payload(id, se->s_name.c_str(), gvid, lvid, pos));
     return true;
+}
+
+bool xrr_alife_teleport_host(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
+{
+    XrrHost* host = xrr_host();
+    return host && host_teleport(*host, id, gvid, lvid, pos);
 }
 
 bool xrr_alife_teleport_moving(u16 id)
@@ -96,27 +114,8 @@ bool xrr_alife_teleport_moving(u16 id)
     return id == s_moving;
 }
 
-void xrr_alife_teleport_send(XrrNetManager* mgr, u16 id, pcstr section, u16 gvid, u32 lvid,
-                             const Fvector& pos)
+static bool peer_teleport(XrrPeer& peer, u16 id, u16 gvid, u32 lvid, const Fvector& pos)
 {
-    XrrWriter w;
-    w.w_u16(id);
-    w.w_str(section);
-    w.w_u16(gvid);
-    w.w_u32(lvid);
-    w.w_vec3(pos);
-
-    // A joiner whose world already exists must not keep the fixture where it was.
-    if (mgr->is_host()) mgr->send_rpc_all_incl_joining(XrrMsgType::ALIFE_TELEPORT, w.buf);
-    else                mgr->send_to_host_reliable(XrrMsgType::ALIFE_TELEPORT, w.buf);
-}
-
-bool xrr_alife_teleport_routed(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || !ai().get_alife()) return false;
-    if (mgr->is_host()) return xrr_alife_teleport_host(id, gvid, lvid, pos);
-
     CSE_ALifeDynamicObject* se = fixture_se(id);
     if (!se)
     {
@@ -131,7 +130,7 @@ bool xrr_alife_teleport_routed(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
     {
         // The host moves its own copies on its side of the transition. The car this peer
         // drives into a host-directed one moves here, in the call whose save reseats it.
-        if (mgr->host_directed_level_change() && local_actor_holds(id))
+        if (peer.net.host_directed_level_change() && local_actor_holds(id))
         {
             engine_move(se, gvid, lvid, pos);
             return true;
@@ -142,8 +141,18 @@ bool xrr_alife_teleport_routed(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
     }
 
     Msg("[xrRazom][teleport] %s(%u) -> gvid=%u: asking the host", se->s_name.c_str(), u32(id), u32(gvid));
-    xrr_alife_teleport_send(mgr, id, se->s_name.c_str(), gvid, lvid, pos);
+    peer.net.send_to_host_reliable(XrrMsgType::ALIFE_TELEPORT,
+                                   teleport_payload(id, se->s_name.c_str(), gvid, lvid, pos));
     return true;
+}
+
+bool xrr_alife_teleport_routed(u16 id, u16 gvid, u32 lvid, const Fvector& pos)
+{
+    XrrHost* host = xrr_host();
+    XrrPeer* peer = host ? nullptr : xrr_peer();
+    if ((!host && !peer) || !ai().get_alife()) return false;
+    if (host) return host_teleport(*host, id, gvid, lvid, pos);
+    return peer_teleport(*peer, id, gvid, lvid, pos);
 }
 
 void xrr_set_level_change_hook_active(bool active)
@@ -170,7 +179,8 @@ void xrr_on_level_change_holder(CSE_ALifeObject* holder, const Fvector& stood_at
 
 // A cross-level move is a transition, which the host runs itself; a request only moves
 // a fixture within the host's level.
-static void host_on_request(CSE_ALifeDynamicObject* se, u16 gvid, u32 lvid, const Fvector& pos)
+static void host_on_request(XrrHost& host, CSE_ALifeDynamicObject* se, u16 gvid, u32 lvid,
+                            const Fvector& pos)
 {
     const u16 id = u16(se->ID);
     const CLevelGraph* lg = ai().get_level_graph();
@@ -190,7 +200,7 @@ static void host_on_request(CSE_ALifeDynamicObject* se, u16 gvid, u32 lvid, cons
             se->s_name.c_str(), u32(id));
         return;
     }
-    xrr_alife_teleport_host(id, gvid, lvid, pos);
+    host_teleport(host, id, gvid, lvid, pos);
 }
 
 static void peer_apply(CSE_ALifeDynamicObject* se, u16 gvid, u32 lvid, const Fvector& pos)
@@ -241,11 +251,12 @@ void xrr_handle_alife_teleport(XrrReader& rd)
     const Fvector    pos      = rd.r_vec3();
     XrrNetManager* mgr = XrrNetManager::get();
     if (!rd.good() || !mgr) return;
+    XrrHost* host = xrr_host();
 
     // A join-flow message also drains at the menu, with no world to move it in.
     if (!g_pGameLevel || !ai().get_alife()) return;
     // Host mid-load: the request names the level it left.
-    if (mgr->is_host() && !mgr->is_game_loaded()) return;
+    if (host && !host->net.is_game_loaded()) return;
     // Wire-controlled: vertex() does not bounds-check.
     if (gvid >= ai().game_graph().header().vertex_count()) return;
 
@@ -254,7 +265,7 @@ void xrr_handle_alife_teleport(XrrReader& rd)
     CSE_ALifeDynamicObject* se = ai().alife().objects().object(id, true);
     if (!se)
     {
-        if (mgr->is_host())
+        if (host)
             Msg("![xrRazom][teleport] request for %s(%u) refused: the host has no such object", sec, u32(id));
         return;
     }
@@ -266,6 +277,6 @@ void xrr_handle_alife_teleport(XrrReader& rd)
     }
     if (!xrr_is_world_fixture_se(se)) return;
 
-    if (mgr->is_host()) host_on_request(se, gvid, lvid, pos);
-    else                peer_apply(se, gvid, lvid, pos);
+    if (host) host_on_request(*host, se, gvid, lvid, pos);
+    else      peer_apply(se, gvid, lvid, pos);
 }
