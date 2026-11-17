@@ -6,6 +6,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_id_space.h"
+#include "../core/xrr_roles.h"
 #include "../player/xrr_player_sync.h"
 #include "../sync/xrr_online_bulk.h"
 #include "../sync/xrr_squad_rows.h"
@@ -42,11 +43,11 @@
 
 static u16 s_host_actor_wire_id = 0;  // 0 = not minted yet for this world entry
 
-static u16 host_actor_wire_id(XrrNetManager* mgr)
+static u16 host_actor_wire_id()
 {
     if (s_host_actor_wire_id != 0)
         return s_host_actor_wire_id;
-    if (!mgr->is_host() || !g_pGameLevel || !Level().Server)
+    if (!g_pGameLevel || !Level().Server)
         return 0;
 
     // A host reservation, so no peer's lease holds it and the peer's adopt probe clears.
@@ -143,12 +144,12 @@ static Fvector find_free_spawn_pos(const Fvector& wanted, u32& lvid)
 
 // Join-time bulk
 
-static bool bulk_add_peer_avatar(XrrNetManager* mgr, CObject* o, u16 host_id, pcstr section,
+static bool bulk_add_peer_avatar(XrrHost& host, CObject* o, u16 host_id, pcstr section,
                                  u64 peer_netid, u16 joining_proxy_id)
 {
     if (host_id == joining_proxy_id) return false;
 
-    const u64 owner_netid = mgr->dummies().peer_netid(host_id);
+    const u64 owner_netid = host.net.dummies().peer_netid(host_id);
     if (owner_netid == 0) return false;
 
     CGameObject*     go   = smart_cast<CGameObject*>(o);
@@ -185,17 +186,17 @@ static bool bulk_add_peer_avatar(XrrNetManager* mgr, CObject* o, u16 host_id, pc
     e.movement_type = 2;
     e.planner_state = XRR_PLANNER_PLAYER_DUMMY;
     e.owner_netid   = owner_netid;
-    mgr->online_bulk().add_entity(e);
+    host.net.online_bulk().add_entity(e);
 
     // The avatar spawns from a faction-neutral section and DISGUISE_MIRROR fires
     // only on change, so a late joiner needs the community seeded.
     pcstr comm = *iown->CharacterInfo().Community().id();
     if (comm && std::strncmp(comm, "actor_", 6) == 0) comm += 6;
-    xrr_send_disguise_mirror_to(mgr, peer_netid, owner_netid, comm);
+    xrr_send_disguise_mirror_to(&host.net, peer_netid, owner_netid, comm);
     return true;
 }
 
-static void bulk_add_crow(XrrNetManager* mgr, CAI_Crow* crow)
+static void bulk_add_crow(XrrHost& host, CAI_Crow* crow)
 {
     PendingMirrorSpawn e;
     e.host_id = crow->ID();
@@ -205,23 +206,23 @@ static void bulk_add_crow(XrrNetManager* mgr, CAI_Crow* crow)
     e.alive   = crow->g_Alive() ? 1 : 0;
     e.gvid    = crow->ai_location().game_vertex_id();
     e.lvid    = crow->ai_location().level_vertex_id();
-    mgr->online_bulk().add_entity(e);
+    host.net.online_bulk().add_entity(e);
 }
 
-static void bulk_add_creature(XrrNetManager* mgr, CCustomMonster* mon)
+static void bulk_add_creature(XrrHost& host, CCustomMonster* mon)
 {
     PendingMirrorSpawn e;
     xrr_fill_creature_record(e, mon, /*pose_observable=*/true);
-    mgr->online_bulk().add_entity(e);
+    host.net.online_bulk().add_entity(e);
 }
 
-static bool bulk_add_host_actor(XrrNetManager* mgr, u64 peer_netid)
+static bool bulk_add_host_actor(XrrHost& host, u64 peer_netid)
 {
     CActor* a = smart_cast<CActor*>(Level().CurrentEntity());
     if (!a || !a->g_Alive()) return false;
 
     // Never a->ID(): that is 0, which every receiver reads as its own actor.
-    const u16 wire_id = host_actor_wire_id(mgr);
+    const u16 wire_id = host_actor_wire_id();
     if (!wire_id) return false;
 
     const Fvector& pos  = a->Position();
@@ -234,7 +235,7 @@ static bool bulk_add_host_actor(XrrNetManager* mgr, u64 peer_netid)
     xrr_resolve_avatar_weapon_view(a, weapon_sec, active_slot);
 
     // The actor CSE's m_character_name is the section default, not the player's handle.
-    pcstr char_name = mgr->get_nickname();
+    pcstr char_name = host.net.get_nickname();
 
     pcstr host_faction = "";
     if (auto* iown = smart_cast<CInventoryOwner*>(a))
@@ -259,18 +260,18 @@ static bool bulk_add_host_actor(XrrNetManager* mgr, u64 peer_netid)
     e.movement_type = 2;
     e.flags         = host_flags;
     e.planner_state = XRR_PLANNER_PLAYER_DUMMY;
-    e.owner_netid   = mgr->get_my_snetid();
-    mgr->online_bulk().add_entity(e);
+    e.owner_netid   = host.net.get_my_snetid();
+    host.net.online_bulk().add_entity(e);
 
     pcstr host_comm = host_faction;
     if (host_comm && std::strncmp(host_comm, "actor_", 6) == 0) host_comm += 6;
-    xrr_send_disguise_mirror_to(mgr, peer_netid, mgr->get_my_snetid(), host_comm);
+    xrr_send_disguise_mirror_to(&host.net, peer_netid, host.net.get_my_snetid(), host_comm);
     return true;
 }
 
 // The a-life's online set, not Level().Objects: a creature whose client spawn
 // antifreeze still holds is online, and its a-life edge went out before Ready.
-static void bulk_add_creature_rows(XrrNetManager* mgr, u32& entities, u32& creatures, u32& bytes,
+static void bulk_add_creature_rows(XrrHost& host, u32& entities, u32& creatures, u32& bytes,
                                    xr_vector<u16>& rowed)
 {
     const CALifeSimulator* alife = ai().get_alife();
@@ -278,26 +279,27 @@ static void bulk_add_creature_rows(XrrNetManager* mgr, u32& entities, u32& creat
     for (const auto& kv : alife->objects().objects())
     {
         CSE_ALifeDynamicObject* se = kv.second;
-        if (!se->m_bOnline || !xrr_creature_rides_rows(se) || mgr->dummies().is_dummy(static_cast<u16>(se->ID)))
+        if (!se->m_bOnline || !xrr_creature_rides_rows(se) || host.net.dummies().is_dummy(static_cast<u16>(se->ID)))
             continue;
         CCustomMonster* live = smart_cast<CCustomMonster*>(Level().Objects.net_Find(static_cast<u16>(se->ID)));
-        bytes += mgr->online_bulk().add_creature_rows(se, live && !live->getDestroy() ? live : nullptr);
+        bytes += host.net.online_bulk().add_creature_rows(se, live && !live->getDestroy() ? live : nullptr);
         rowed.push_back(static_cast<u16>(se->ID));
         ++entities;
         ++creatures;
     }
 }
 
-void xrr_proxy_emit_join_sync_to(XrrNetManager* mgr, u64 peer_netid)
+void xrr_proxy_emit_join_sync_to(XrrNetManager*, u64 peer_netid)
 {
-    if (!mgr->is_host() || !mgr->is_session_active() || !g_pGameLevel) return;
+    XrrHost* const host = xrr_host();
+    if (!host || !g_pGameLevel) return;
 
     CObjectList& list = Level().Objects;
     const u32    n    = list.o_count();
 
-    const u16 joining_proxy_id = mgr->dummies().avatar_id(peer_netid);
+    const u16 joining_proxy_id = host->net.dummies().avatar_id(peer_netid);
 
-    mgr->online_bulk().begin(peer_netid);
+    host->net.online_bulk().begin(peer_netid);
     u32 bulk_count = 0;
 
     for (u32 i = 0; i < n; ++i)
@@ -311,12 +313,12 @@ void xrr_proxy_emit_join_sync_to(XrrNetManager* mgr, u64 peer_netid)
         // Before the class gates: the avatar is CActor-derived and would be dropped.
         // The section check catches one whose registration hasn't landed yet.
         const bool is_dummy =
-            mgr->dummies().is_dummy(host_id) ||
+            host->net.dummies().is_dummy(host_id) ||
             std::strcmp(section, AVATAR_SECTION) == 0;
 
         if (is_dummy)
         {
-            if (bulk_add_peer_avatar(mgr, o, host_id, section, peer_netid, joining_proxy_id))
+            if (bulk_add_peer_avatar(*host, o, host_id, section, peer_netid, joining_proxy_id))
                 ++bulk_count;
             continue;
         }
@@ -325,7 +327,7 @@ void xrr_proxy_emit_join_sync_to(XrrNetManager* mgr, u64 peer_netid)
 
         if (CAI_Crow* crow = smart_cast<CAI_Crow*>(o))
         {
-            bulk_add_crow(mgr, crow);
+            bulk_add_crow(*host, crow);
             ++bulk_count;
             continue;
         }
@@ -336,21 +338,21 @@ void xrr_proxy_emit_join_sync_to(XrrNetManager* mgr, u64 peer_netid)
         const CALifeSimulator* alife = ai().get_alife();
         if (xrr_creature_rides_rows(alife ? alife->objects().object(host_id, true) : nullptr))
             continue;
-        bulk_add_creature(mgr, mon);
+        bulk_add_creature(*host, mon);
         ++bulk_count;
     }
 
     u32 creatures = 0, creature_bytes = 0;
     xr_vector<u16> rowed;
-    bulk_add_creature_rows(mgr, bulk_count, creatures, creature_bytes, rowed);
+    bulk_add_creature_rows(*host, bulk_count, creatures, creature_bytes, rowed);
     // After the creatures: a squad links members already registered.
-    const u32 squads = xrr::squadrows::host_add_join_bulk(mgr->online_bulk());
+    const u32 squads = xrr::squadrows::host_add_join_bulk(host->net.online_bulk());
     bulk_count += squads;
 
-    if (bulk_add_host_actor(mgr, peer_netid))
+    if (bulk_add_host_actor(*host, peer_netid))
         ++bulk_count;
 
-    mgr->online_bulk().flush();
+    host->net.online_bulk().flush();
     // After the flush: a fact must not overtake its holder's rows.
     for (const u16 id : rowed)
         xrr_send_unrowed_children_to(peer_netid, id);
@@ -426,7 +428,7 @@ static void pin_proxy_online(CALifeSimulator* alife, CSE_Abstract* se)
 // A rejoin is a fresh new_game on the peer, so everything it owned is pushed
 // back here. Each RESTORE also arms the matching peer reporter, so an empty
 // blob is still sent.
-static void restore_peer_session_state(XrrNetManager* mgr, u64 peer_netid, u16 proxy_id,
+static void restore_peer_session_state(XrrHost& host, u64 peer_netid, u16 proxy_id,
                                        PeerPlayerData* pd, pcstr applied_comm)
 {
     // Nothing unregisters an avatar's RELATION_DATA; a reused id would inherit it.
@@ -439,9 +441,9 @@ static void restore_peer_session_state(XrrNetManager* mgr, u64 peer_netid, u16 p
     }
 
     if (applied_comm[0])
-        xrr_send_disguise_mirror(mgr, peer_netid, applied_comm);
+        xrr_send_disguise_mirror(&host.net, peer_netid, applied_comm);
 
-    xrr_send_disguise_restore(mgr, peer_netid,
+    xrr_send_disguise_restore(&host.net, peer_netid,
                               pd ? pd->disguise_faction.c_str() : "");
 
     // The evaluator's suspicion inputs belong to the previous incarnation until
@@ -461,30 +463,31 @@ static void restore_peer_session_state(XrrNetManager* mgr, u64 peer_netid, u16 p
 
     // Rank/rep are peer-authored; RELATION_SYNC would clobber the live value.
     if (pd)
-        xrr_send_peer_progress_restore(mgr, peer_netid, pd->rank, pd->reputation, pd->money);
+        xrr_send_peer_progress_restore(&host.net, peer_netid, pd->rank, pd->reputation, pd->money);
 
     if (pd)
-        xrr_send_peer_stats_restore(mgr, peer_netid, pd->stats_blob.c_str());
+        xrr_send_peer_stats_restore(&host.net, peer_netid, pd->stats_blob.c_str());
 
     if (pd)
-        xrr_send_peer_condition_restore(mgr, peer_netid, pd->condition_blob.c_str());
+        xrr_send_peer_condition_restore(&host.net, peer_netid, pd->condition_blob.c_str());
 
     if (pd)
         for (const auto& var : pd->vars)
-            xrr_send_peer_var_push(mgr, peer_netid, var.first.c_str(), var.second.c_str());
+            xrr_send_peer_var_push(&host.net, peer_netid, var.first.c_str(), var.second.c_str());
 
     // The party-HUD portrait source; PLAYER_EQUIPPED fires only on change.
     if (pd)
-        mgr->dummies().set_armor(peer_netid, pd->armor_section.c_str());
+        host.net.dummies().set_armor(peer_netid, pd->armor_section.c_str());
 
-    xrr_player_sync_send_full(mgr, peer_netid);
+    xrr_player_sync_send_full(&host.net, peer_netid);
 }
 
-void xrr_proxy_spawn(XrrNetManager* mgr, u64 peer_netid, pcstr nickname, pcstr visual,
+void xrr_proxy_spawn(XrrNetManager*, u64 peer_netid, pcstr nickname, pcstr visual,
                      pcstr faction, pcstr weapon_section, u8 active_slot,
                      float x, float y, float z, u32 lvid, u32 gvid)
 {
-    if (!mgr->is_host() || !mgr->is_session_active() || !g_pGameLevel) return;
+    XrrHost* const host = xrr_host();
+    if (!host || !g_pGameLevel) return;
 
     CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!alife) return;
@@ -502,7 +505,7 @@ void xrr_proxy_spawn(XrrNetManager* mgr, u64 peer_netid, pcstr nickname, pcstr v
 
     const u16 proxy_id = se->ID;
 
-    PeerPlayerData* pd = mgr->peer_db().find(nickname);
+    PeerPlayerData* pd = host->net.peer_db().find(nickname);
     seed_proxy_cse(se, nickname, visual, pd);
 
     // Before switch_online, so CharacterInfo().Init picks it up.
@@ -510,32 +513,34 @@ void xrr_proxy_spawn(XrrNetManager* mgr, u64 peer_netid, pcstr nickname, pcstr v
     if (applied_comm[0])
         xrr_seed_cse_community(se, applied_comm);
 
-    mgr->register_player_dummy(peer_netid, proxy_id);
+    host->net.register_player_dummy(peer_netid, proxy_id);
 
     if (weapon_section && weapon_section[0] && active_slot > 0)
-        mgr->dummies().register_proxy_weapon(proxy_id, active_slot, weapon_section);
+        host->net.dummies().register_proxy_weapon(proxy_id, active_slot, weapon_section);
 
     pin_proxy_online(alife, se);
-    restore_peer_session_state(mgr, peer_netid, proxy_id, pd, applied_comm);
+    restore_peer_session_state(*host, peer_netid, proxy_id, pd, applied_comm);
 
     Msg("[xrRazom][Server] Spawned peer proxy id=%u nick=%s section=%s comm=%s for peer %llu",
         proxy_id, nickname ? nickname : "?", AVATAR_SECTION,
         applied_comm[0] ? applied_comm : "(none)", peer_netid);
 }
 
-void xrr_proxy_release(XrrNetManager* mgr, u64 peer_netid)
+void xrr_proxy_release(XrrNetManager*, u64 peer_netid)
 {
-    if (!mgr->is_host()) return;
+    XrrHost* const host = xrr_host();
+    if (!host) return;
+    XrrNetManager& net = host->net;
 
-    const u16 host_id = mgr->dummies().avatar_id(peer_netid);
+    const u16 host_id = net.dummies().avatar_id(peer_netid);
     if (host_id == u16(-1))
     {
-        mgr->release_player_dummy(peer_netid);  // clears any partial state
+        net.release_player_dummy(peer_netid);  // clears any partial state
         return;
     }
 
-    xr_string nick = mgr->get_player_manager()->peer_nickname(peer_netid);
-    PeerPlayerData* pd = mgr->peer_db().find(nick.c_str());
+    xr_string nick = net.get_player_manager()->peer_nickname(peer_netid);
+    PeerPlayerData* pd = net.peer_db().find(nick.c_str());
     if (pd && g_pGameLevel)
     {
         xrr_snapshot_proxy_relations(host_id, *pd);
@@ -553,24 +558,26 @@ void xrr_proxy_release(XrrNetManager* mgr, u64 peer_netid)
             xrr_release_entity(host_id);
     }
 
-    xrr_alife_send_entity_released(mgr, host_id);
+    xrr_alife_send_entity_released(&net, host_id);
 
-    mgr->release_player_dummy(peer_netid);
+    net.release_player_dummy(peer_netid);
     u8 dummy_slot; xr_string dummy_sec;
-    mgr->dummies().consume_proxy_weapon(host_id, dummy_slot, dummy_sec);
+    net.dummies().consume_proxy_weapon(host_id, dummy_slot, dummy_sec);
 
     Msg("[xrRazom][Server] Released peer proxy id=%u for peer %llu", host_id, peer_netid);
 }
 
-void xrr_proxy_snapshot_all_relations(XrrNetManager* mgr)
+void xrr_proxy_snapshot_all_relations(XrrNetManager*)
 {
-    if (!mgr->is_host() || !g_pGameLevel) return;
+    XrrHost* const host = xrr_host();
+    if (!host || !g_pGameLevel) return;
+    XrrNetManager& net = host->net;
 
-    for (const auto& peer : mgr->get_player_manager()->peers())
+    for (const auto& peer : net.get_player_manager()->peers())
     {
-        const u16 host_id = mgr->dummies().avatar_id(peer.netid);
+        const u16 host_id = net.dummies().avatar_id(peer.netid);
         if (host_id == u16(-1)) continue;
-        PeerPlayerData* pd = mgr->peer_db().find(peer.nickname.c_str());
+        PeerPlayerData* pd = net.peer_db().find(peer.nickname.c_str());
         if (pd)
             xrr_snapshot_proxy_relations(host_id, *pd);
     }
