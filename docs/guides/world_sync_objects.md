@@ -575,7 +575,7 @@ visibility stay on `xrr_artifact_sync` for both kinds.
 The peer already holds every item through rows and facts. What it asks the host for is *preparation*:
 loot generated on first open, a trader's resupply, treasure, money.
 
-1. **Peer → host: `CONTAINER_OPEN`**, with a kind (box, corpse, trader). `xrr_request_container_contents`
+1. **Peer → host: `CONTAINER_OPEN`**, with a kind (box, corpse, trader). `peer_request_container_contents`
    marks the container synced as it sends, because one open can arrive through both `StartCarBody` and
    `xrr_on_object_use`. That second seam sits in `CUsableScriptObject::use`, before the use callback
    from which `ui_inventory` opens a box or a corpse; the use key and a script's `obj:use(db.actor)`

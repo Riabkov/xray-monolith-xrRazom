@@ -43,9 +43,6 @@ constexpr u8 XRR_READY_NONEMPTY = 0x02;  // Box: the host's box held an item at 
 
 // Outbound sends
 
-// kind: 0 = box, 1 = corpse.
-void xrr_request_container_contents(u16 id, u8 kind = 0);
-
 void xrr_send_container_ready(HSteamNetConnection peer_conn, XrrSnapKind kind, u16 id);
 
 void xrr_receive_container_ready(lua_State* L, XrrReader& rd);

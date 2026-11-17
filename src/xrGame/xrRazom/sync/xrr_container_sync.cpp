@@ -167,7 +167,7 @@ void xrr_defer_item_props(u16 item_id, XrrItemSnapshot snap, u16 container_id,
     // Peer: one entry per id, or an update lands on an older copy that the newer one
     // then overwrites. The later deadline stays: a holder still awaiting its online
     // needs the long one.
-    if (xrr_is_peer_session())
+    if (xrr_peer())
     {
         const auto it = std::find_if(s_pending_props.begin(), s_pending_props.end(),
                                      [item_id](const PendingItemProps& e) { return e.item_id == item_id; });
@@ -454,46 +454,9 @@ void xrr_refresh_open_partner_on_arrival(u16 item_id)
         xrr_schedule_container_refresh(s_open_partner);
 }
 
-// Self-gating, so the UI caller carries no session logic.
-void xrr_request_container_open(u16 container_id, bool is_corpse)
+// kind: 0 = box, 1 = corpse.
+static void peer_request_container_contents(XrrPeer& peer, u16 id, u8 kind)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host()) return;
-
-    if (is_corpse)
-    {
-        CObject* obj = g_pGameLevel ? Level().Objects.net_Find(container_id) : nullptr;
-        CEntityAlive* ea = obj ? smart_cast<CEntityAlive*>(obj) : nullptr;
-        Msg("[xrRazom] StartCarBody(corpse): other_id=%u alive=%d",
-            container_id, ea ? (ea->g_Alive() ? 1 : 0) : -1);
-    }
-
-    xrr_request_container_contents(container_id, is_corpse ? 1 : 0);
-}
-
-void xrr_on_object_use(CGameObject* target, CGameObject* who_use)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_session_active() || mgr->is_host()) return;
-    if (!target || !who_use || who_use != Actor()) return;
-
-    bool is_corpse;
-    if (target->cast_inventory_box())
-        is_corpse = false;
-    else if (target->cast_stalker() && !target->cast_entity_alive()->g_Alive())
-        is_corpse = true;
-    else
-        return;
-
-    Msg("[xrRazom] object use -> container request id=%u kind=%u", target->ID(), is_corpse ? 1 : 0);
-    xrr_request_container_open(target->ID(), is_corpse);
-}
-
-void xrr_request_container_contents(u16 id, u8 kind)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
-
     xrr_note_open_partner(id);
 
     if (xrr_is_container_synced(id))
@@ -506,17 +469,55 @@ void xrr_request_container_contents(u16 id, u8 kind)
     XrrWriter w;
     w.w_u8(kind);
     w.w_u32(id);
-    mgr->send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, w.buf);
 
     // At request time too: one open can arrive through both StartCarBody and
     // xrr_on_object_use.
     xrr_mark_container_synced(id);
 }
 
-static xr_string trader_cfg_of(XrrNetManager* mgr, u16 id)
+static void peer_request_container_open(XrrPeer& peer, u16 container_id, bool is_corpse)
+{
+    if (is_corpse)
+    {
+        CObject* obj = g_pGameLevel ? Level().Objects.net_Find(container_id) : nullptr;
+        CEntityAlive* ea = obj ? smart_cast<CEntityAlive*>(obj) : nullptr;
+        Msg("[xrRazom] StartCarBody(corpse): other_id=%u alive=%d",
+            container_id, ea ? (ea->g_Alive() ? 1 : 0) : -1);
+    }
+
+    peer_request_container_contents(peer, container_id, is_corpse ? 1 : 0);
+}
+
+// Self-gating, so the UI caller carries no session logic.
+void xrr_request_container_open(u16 container_id, bool is_corpse)
+{
+    if (XrrPeer* peer = xrr_peer())
+        peer_request_container_open(*peer, container_id, is_corpse);
+}
+
+void xrr_on_object_use(CGameObject* target, CGameObject* who_use)
+{
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return;
+    if (!target || !who_use || who_use != Actor()) return;
+
+    bool is_corpse;
+    if (target->cast_inventory_box())
+        is_corpse = false;
+    else if (target->cast_stalker() && !target->cast_entity_alive()->g_Alive())
+        is_corpse = true;
+    else
+        return;
+
+    Msg("[xrRazom] object use -> container request id=%u kind=%u", target->ID(), is_corpse ? 1 : 0);
+    peer_request_container_open(*peer, target->ID(), is_corpse);
+}
+
+static xr_string trader_cfg_of(XrrHost& host, u16 id)
 {
     xr_string cfg;
-    lua_State* L = mgr->lua_state();
+    lua_State* L = host.net.lua_state();
     if (!L) return cfg;
     lua_getglobal(L, "xrr_get_trader_cfg");
     if (!lua_isfunction(L, -1))
@@ -534,12 +535,9 @@ static xr_string trader_cfg_of(XrrNetManager* mgr, u16 id)
     return cfg;
 }
 
-void xrr_send_container_ready(HSteamNetConnection peer_conn, XrrSnapKind kind, u16 id)
+static void host_send_container_ready(XrrHost& host, HSteamNetConnection peer_conn,
+                                      XrrSnapKind kind, u16 id)
 {
-    if (!g_pGameLevel) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !mgr->is_host()) return;
-
     CObject* obj = Level().Objects.net_Find(id);
     XrrWriter w;
     w.w_u8(static_cast<u8>(kind));
@@ -594,11 +592,18 @@ void xrr_send_container_ready(HSteamNetConnection peer_conn, XrrSnapKind kind, u
         }
         w.w_u32(static_cast<u32>(owner->get_money()));
         if (kind == XrrSnapKind::Npc)
-            w.w_str(trader_cfg_of(mgr, id).c_str());
+            w.w_str(trader_cfg_of(host, id).c_str());
     }
     w.buf[flags_pos] = flags;
-    mgr->send_rpc_to_conn(peer_conn, XrrMsgType::CONTAINER_READY, w.buf);
+    host.net.send_rpc_to_conn(peer_conn, XrrMsgType::CONTAINER_READY, w.buf);
 
     Msg("[xrRazom] send_container_ready: id=%u kind=%u flags=0x%02X items=%u",
         id, static_cast<u8>(kind), flags, items);
+}
+
+void xrr_send_container_ready(HSteamNetConnection peer_conn, XrrSnapKind kind, u16 id)
+{
+    if (!g_pGameLevel) return;
+    if (XrrHost* host = xrr_host())
+        host_send_container_ready(*host, peer_conn, kind, id);
 }
