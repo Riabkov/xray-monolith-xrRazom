@@ -81,14 +81,11 @@ void handle_earned(XrrUp& c)
     xr_vector<XrrStrView> names;
     apply_earned(c.rd, c.L, count, "OnPeerAchievementEarned", names);
 
-    if (c.conn != k_HSteamNetConnection_Invalid)
+    for (const auto& n : names)
     {
-        for (const auto& n : names)
-        {
-            char buf[256];
-            xrr_copy_strview(buf, n);
-            send_earned(&c.host.net, buf, c.conn);
-        }
+        char buf[256];
+        xrr_copy_strview(buf, n);
+        send_earned(&c.host.net, buf, c.conn);
     }
 
     Msg("[xrRazom] AchievementEarned: applied %u name(s) (host=%d sender=%u)",

@@ -300,7 +300,6 @@ handle_info_portion_payload(XrrReader& rd, lua_State* L,
 static void host_rebroadcast_info_portions(XrrUp& c, const xr_vector<XrrStrView>& names,
                                            bool is_disable)
 {
-    if (c.conn == k_HSteamNetConnection_Invalid) return;
     for (const auto& n : names)
     {
         char buf[256];
@@ -1195,7 +1194,6 @@ void xrr_join_notify_transition_cancel(XrrNetManager* mgr)
 
 static void handle_peer_live(XrrUp& c)
 {
-    if (!c.sender) return;
     c.host.net.get_player_manager()->mark_live(c.sender);
     Msg("[xrRazom] HOST: peer %llu is live — transitions and save loads no longer wait on it",
         c.sender);

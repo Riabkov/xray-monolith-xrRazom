@@ -895,12 +895,9 @@ void xrr_handle_phys_impulse(XrrUp& c)
     c.host.net.phys_broadcast().mark_interesting(obj->ID());
 
     // Relayed so other peers see a discrete kick, not a smeared state correction.
-    if (c.conn != k_HSteamNetConnection_Invalid)
-    {
-        XrrWriter w;
-        kick.write(w);
-        c.host.net.send_rpc_all_except(c.conn, XrrMsgType::PHYS_IMPULSE, w.buf);
-    }
+    XrrWriter w;
+    kick.write(w);
+    c.host.net.send_rpc_all_except(c.conn, XrrMsgType::PHYS_IMPULSE, w.buf);
 }
 
 void xrr_handle_phys_impulse(XrrDown& c)

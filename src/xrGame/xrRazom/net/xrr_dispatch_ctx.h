@@ -6,7 +6,7 @@
 struct lua_State;
 class XrrNetManager;
 
-// An inbound message on the host. sender is netid_by_conn(conn), resolved once; 0 = no player record.
+// An inbound message on the host from a connection with a player record; sender is its netid, never 0.
 struct XrrUp
 {
     XrrHost&             host;

@@ -88,8 +88,8 @@ private:
     xr_vector<ReportDiscard> m_report_discard;
 };
 
-// nullptr, with out_netid 0, for an unknown sender (0) or one whose reports a host
-// save load discards; nullptr alone for a sender with no PeerDb record.
+// nullptr, with out_netid 0, for a sender whose reports a host save load discards;
+// nullptr alone for a sender with no PeerDb record.
 PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid = nullptr);
 
 // A payload netid is only a claim: true when it names the sender's own.

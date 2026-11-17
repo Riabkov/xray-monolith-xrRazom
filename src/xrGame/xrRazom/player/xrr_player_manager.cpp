@@ -243,7 +243,6 @@ void XrrPlayerManager::reset()
 PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid)
 {
     if (out_netid) *out_netid = 0;
-    if (sender == 0) return nullptr;
     if (host.net.get_player_manager()->drop_report(sender)) return nullptr;
     if (out_netid) *out_netid = sender;
     const xr_string nick = host.net.get_player_manager()->peer_nickname(sender);
@@ -252,7 +251,7 @@ PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid)
 
 bool xrr_sent_by(const XrrUp& c, u64 claimed, pcstr what)
 {
-    if (c.sender && c.sender == claimed) return true;
+    if (c.sender == claimed) return true;
     Msg("![xrRazom] %s refused: names %llu, sent by %llu", what, claimed, c.sender);
     return false;
 }

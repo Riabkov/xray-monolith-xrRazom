@@ -587,11 +587,6 @@ void xrr_handle_id_lease_refill(XrrUp& c)
 
     // The connection is the identity; the payload netid is only a claim.
     const u64 sender_netid = c.sender;
-    if (!sender_netid)
-    {
-        Msg("![xrRazom][idspace] lease refill from an unregistered connection — ignored");
-        return;
-    }
     if (sender_netid != claimed)
         Msg("![xrRazom][idspace] lease refill claims netid %llu but the sender is %llu — using the sender",
             claimed, sender_netid);

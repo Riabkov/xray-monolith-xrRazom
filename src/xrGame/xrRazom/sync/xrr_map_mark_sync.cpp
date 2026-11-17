@@ -60,11 +60,6 @@ XrrWriter op_writer(XrrMapMarkOp op)
 void host_handle_request(const XrrUp& c, XrrMapMarkOp op, const SMapMark& m)
 {
     const u64 from = c.sender;
-    if (!from)
-    {
-        Msg("![xrRazom][MapMark] dropped: request from an unknown connection");
-        return;
-    }
 
     // The owner is whoever placed the mark; an edit keeps it.
     CMapMarkManager& marks = MapMarks();
@@ -256,8 +251,6 @@ void update_markers()
 void host_relay_focus(XrrUp& c, const Focus& f)
 {
     const u64 from = c.sender;
-    if (!from)
-        return;
     set_focus(from, f);
     host_send_focus(c.host, from, f, k_HSteamNetConnection_Invalid, c.conn);
 }

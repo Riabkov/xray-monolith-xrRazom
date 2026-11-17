@@ -33,7 +33,7 @@
 // then degrades to destroy / spawn.
 static u16 sender_avatar_id(const XrrUp& c)
 {
-    return c.sender ? c.host.net.dummies().avatar_id(c.sender) : u16(-1);
+    return c.host.net.dummies().avatar_id(c.sender);
 }
 
 static void handle_container_open(XrrUp& c)
@@ -244,7 +244,7 @@ static bool host_can_peer_interact(XrrUp& c, u32 npc_host_id, XrrLockPurpose pur
     }
 
     // Hostility is judged against the peer's proxy; with no proxy, allow.
-    const u16 proxy_hid = (c.sender != 0) ? c.host.net.dummies().avatar_id(c.sender) : u16(-1);
+    const u16 proxy_hid = c.host.net.dummies().avatar_id(c.sender);
     if (proxy_hid != u16(-1))
     {
         CObject*      proxy_obj = Level().Objects.net_Find(proxy_hid);
@@ -358,7 +358,7 @@ static void host_npc_lock(XrrUp& c)
 
         // Vanilla's snd_on_use line for a non-talkable NPC, voiced to the proxy.
         // A trade request was no use-press, so it stays silent.
-        const u16 proxy_hid = (c.sender != 0) ? net.dummies().avatar_id(c.sender) : u16(-1);
+        const u16 proxy_hid = net.dummies().avatar_id(c.sender);
         if (proxy_hid != u16(-1) && purpose == XRR_LOCK_TALK)
         {
             lua_pushnumber(L, npc_host_id);

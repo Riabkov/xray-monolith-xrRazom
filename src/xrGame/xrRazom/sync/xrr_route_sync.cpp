@@ -127,15 +127,12 @@ void handle_opened(XrrUp& c)
     xr_vector<OpenedPair> pairs;
     apply_opened(c.rd, c.L, count, pairs);
 
-    if (c.conn != k_HSteamNetConnection_Invalid)
+    for (const auto& pr : pairs)
     {
-        for (const auto& pr : pairs)
-        {
-            char a[64], b[64];
-            xrr_copy_strview(a, pr.a);
-            xrr_copy_strview(b, pr.b);
-            send_opened(&c.host.net, a, b, pr.no_msg, c.conn);
-        }
+        char a[64], b[64];
+        xrr_copy_strview(a, pr.a);
+        xrr_copy_strview(b, pr.b);
+        send_opened(&c.host.net, a, b, pr.no_msg, c.conn);
     }
 
     Msg("[xrRazom] RouteOpened: applied %u route(s) (host=%d sender=%u)",

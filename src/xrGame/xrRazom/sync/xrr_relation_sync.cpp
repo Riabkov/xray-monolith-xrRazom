@@ -363,7 +363,6 @@ void xrr_handle_peer_goodwill(XrrUp& c)
     XrrHost& host = c.host;
     XrrReader& rd = c.rd;
     const u64 netid = c.sender;
-    if (netid == 0) return;
     const xr_string nick = host.net.get_player_manager()->peer_nickname(netid);
     CActor* actor = Actor();
 

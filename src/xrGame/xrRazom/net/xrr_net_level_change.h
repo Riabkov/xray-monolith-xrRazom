@@ -53,7 +53,7 @@ void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,
                                  const Fvector& pos, const Fvector& angles);
 
 // True when accepted. Only the "another peer still loading" refusal is reported
-// back to `requester_netid` (0 = no player record: not reported).
+// back to `requester_netid`.
 bool xrr_level_handle_peer_request(XrrHost& host, u16 gvid, u32 lvid,
                                    const Fvector& pos, const Fvector& angles,
                                    u64 requester_netid);

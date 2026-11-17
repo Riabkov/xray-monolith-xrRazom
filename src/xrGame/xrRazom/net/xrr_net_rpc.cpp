@@ -527,11 +527,6 @@ static void handle_peer_quicksave_request(XrrUp& c)
 {
     if (!check_peer_save_load_allowed(c.host, "PEER_QUICKSAVE_REQUEST")) return;
     const u64 requester = c.sender;
-    if (requester == 0)
-    {
-        Msg("[xrRazom] PEER_QUICKSAVE_REQUEST dropped: unregistered sender");
-        return;
-    }
 
     lua_State* L = c.L;
     lua_getglobal(L, "OnPeerQuicksaveRequest");
@@ -885,6 +880,16 @@ static void note_no_session(XrrMsgType type)
     Msg("![xrRazom][RPC] %s (0x%02X) dropped: no session", xrr_msg_type_name(t), t);
 }
 
+// A peer that left: its record goes before the queue it sent is drained. Once per type.
+static void note_unknown_sender(XrrMsgType type)
+{
+    const u8 t = static_cast<u8>(type);
+    static bool s_logged[256] = {};
+    if (s_logged[t]) return;
+    s_logged[t] = true;
+    Msg("![xrRazom][RPC] %s (0x%02X) dropped: sender has no player record", xrr_msg_type_name(t), t);
+}
+
 static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamNetConnection sender, const xr_vector<u8>& raw)
 {
     if (type == XrrMsgType::HELLO) return;
@@ -892,6 +897,11 @@ static void dispatch_typed(lua_State* L, XrrMsgType type, XrrReader& rd, HSteamN
     if (XrrHost* h = xrr_host())
     {
         const u64 netid = h->net.get_player_manager()->netid_by_conn(sender);
+        if (netid == 0)
+        {
+            note_unknown_sender(type);
+            return;
+        }
         if (type == XrrMsgType::CLIENT_READY && host_holds_client_ready(*h, netid, rd, sender, raw))
             return;
         XrrUp up{ *h, netid, sender, rd, raw, L };

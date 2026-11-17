@@ -245,7 +245,7 @@ void xrr_handle_player_name_change(XrrUp& c)
 
         XrrPlayerManager& players = *c.host.net.get_player_manager();
         const u64 netid = c.sender;
-        if (netid == 0 || !players.is_ready(netid))
+        if (!players.is_ready(netid))
         {
             // The peer-side applier gates on is_join_complete(), so this is a
             // race or a stale install.

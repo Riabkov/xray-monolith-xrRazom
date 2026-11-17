@@ -966,11 +966,6 @@ static void handle_script_event(XrrUp& c)
 
     XrrNetManager* const mgr = &c.host.net;
     const u64 from = c.sender;
-    if (from == 0)
-    {
-        Msg("![xrRazom][evt] dropped: unknown sender connection");
-        return;
-    }
     // The sender's client is not trusted to have enforced the caps.
     if (name.len == 0 || name.len > XRR_EVT_NAME_MAX || args.len > XRR_EVT_ARGS_MAX)
     {
@@ -1105,11 +1100,8 @@ static void handle_pulse_anomaly(XrrUp& c)
     PulseStrike p;
     if (!replay_pulse_anomaly(c.L, c.rd, p)) return;
 
-    if (c.conn != k_HSteamNetConnection_Invalid)
-    {
-        xr_string lvl(p.level.ptr, p.level.len);
-        xrr_world_send_pulse_anomaly(&c.host.net, lvl.c_str(), p.x, p.y, p.z, c.conn);
-    }
+    xr_string lvl(p.level.ptr, p.level.len);
+    xrr_world_send_pulse_anomaly(&c.host.net, lvl.c_str(), p.x, p.y, p.z, c.conn);
 }
 
 static void handle_pulse_anomaly(XrrDown& c)

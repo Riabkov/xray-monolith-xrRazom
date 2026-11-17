@@ -53,12 +53,9 @@ void handle_unlocked(XrrUp& c)
         XrrStrView s = c.rd.r_str();
         apply_unlocked(c.L, s);
 
-        if (c.conn != k_HSteamNetConnection_Invalid)
-        {
-            char sec[128];
-            xrr_copy_strview(sec, s);
-            send_unlocked(&c.host.net, sec, c.conn);
-        }
+        char sec[128];
+        xrr_copy_strview(sec, s);
+        send_unlocked(&c.host.net, sec, c.conn);
     }
 
     Msg("[xrRazom] EncyclopediaUnlocked: applied %u section(s) (host=%d sender=%u)",

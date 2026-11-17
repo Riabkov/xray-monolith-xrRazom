@@ -537,7 +537,7 @@ void xrr_handle_player_item_drop(XrrUp& c)
     const u16 item_id = (shared_id <= 0xFFFFu) ? static_cast<u16>(shared_id) : u16(-1);
 
     const u64 netid     = c.sender;
-    const u16 avatar_id = netid ? net.dummies().avatar_id(netid) : u16(-1);
+    const u16 avatar_id = net.dummies().avatar_id(netid);
 
     if (item_id != u16(-1) && avatar_id != u16(-1)
         && xrr_avatar_holds_item(avatar_id, item_id, snap.section.c_str()))
@@ -565,8 +565,8 @@ void xrr_handle_player_item_drop(XrrUp& c)
     // A host destroy (turn-in consume) drops the PeerDb row and frees the id
     // before the paired REMOVE: an id the sender neither leases nor reports was destroyed.
     const xr_string       nick = net.get_player_manager()->peer_nickname(c.sender);
-    const PeerPlayerData* pd   = nick.empty() ? nullptr : net.peer_db().find(nick.c_str());
-    const bool leased = netid && xrr::idspace::host_lease_owner_of(item_id) == netid;
+    const PeerPlayerData* pd   = net.peer_db().find(nick.c_str());
+    const bool leased = xrr::idspace::host_lease_owner_of(item_id) == netid;
     if (!leased && !(pd && pd->inventory.count(item_id)))
     {
         Msg("![xrRazom][possess] drop: %s(%u) is neither leased to nor reported by the dropper — "
@@ -616,7 +616,7 @@ void xrr_handle_player_item_pickup(XrrUp& c)
     xrr_copy_strview(sec_buf, section_sv);
 
     const u64 netid    = c.sender;
-    const u16 avatar_h = netid ? c.host.net.dummies().avatar_id(netid) : u16(-1);
+    const u16 avatar_h = c.host.net.dummies().avatar_id(netid);
 
     if (shared_id == 0 || shared_id > 0xFFFFu)
     {
@@ -713,18 +713,15 @@ static void handle_player_inventory(XrrUp& c)
 
     XrrNetManager& net = c.host.net;
     xr_string nick = net.get_player_manager()->peer_nickname(c.sender);
-    if (!nick.empty())
-    {
-        net.peer_db().store_inventory(nick.c_str(), money, items);
-        net.peer_db().capture_quickslots(nick.c_str(), qslots);
+    net.peer_db().store_inventory(nick.c_str(), money, items);
+    net.peer_db().capture_quickslots(nick.c_str(), qslots);
 
-        const u64 netid  = c.sender;
-        const u16 avatar = netid ? net.dummies().avatar_id(netid) : u16(-1);
-        const PeerPlayerData* pd = net.peer_db().find(nick.c_str());
-        if (avatar != u16(-1) && pd)
-            xrr_promote_reported_lease_bolts(netid, avatar, *pd,
-                                             static_cast<u32>(c.conn));
-    }
+    const u64 netid  = c.sender;
+    const u16 avatar = net.dummies().avatar_id(netid);
+    const PeerPlayerData* pd = net.peer_db().find(nick.c_str());
+    if (avatar != u16(-1) && pd)
+        xrr_promote_reported_lease_bolts(netid, avatar, *pd,
+                                         static_cast<u32>(c.conn));
 }
 
 static void handle_request_inventory(XrrDown& c)
@@ -745,11 +742,10 @@ void xrr_handle_inv_item_op(u8 op, XrrUp& c)
     const HSteamNetConnection sender = c.conn;
 
     xr_string nick = mgr->get_player_manager()->peer_nickname(c.sender);
-    if (nick.empty()) return;
 
     // avatar_id is u16(-1) before CLIENT_READY; the entity half is then skipped.
     const u64 sender_netid = c.sender;
-    const u16 avatar_id    = sender_netid ? mgr->dummies().avatar_id(sender_netid) : u16(-1);
+    const u16 avatar_id    = mgr->dummies().avatar_id(sender_netid);
     const u16 item_id      = (pid <= 0xFFFFu) ? static_cast<u16>(pid) : u16(-1);
 
     switch (op)
@@ -869,13 +865,10 @@ static void handle_player_quickslots(XrrUp& c)
         slots[i].assign(sv.ptr, sv.len);
     }
     xr_string nick = c.host.net.get_player_manager()->peer_nickname(c.sender);
-    if (!nick.empty())
-    {
-        c.host.net.peer_db().capture_quickslots(nick.c_str(), slots);
-        Msg("[xrRazom] PLAYER_QUICKSLOTS from %s: [%s] [%s] [%s] [%s]",
-            nick.c_str(), slots[0].c_str(), slots[1].c_str(),
-            slots[2].c_str(), slots[3].c_str());
-    }
+    c.host.net.peer_db().capture_quickslots(nick.c_str(), slots);
+    Msg("[xrRazom] PLAYER_QUICKSLOTS from %s: [%s] [%s] [%s] [%s]",
+        nick.c_str(), slots[0].c_str(), slots[1].c_str(),
+        slots[2].c_str(), slots[3].c_str());
 }
 
 // PEER_ANIM
@@ -1359,8 +1352,7 @@ static void handle_weapon_state_edge(XrrDown& c)
 static void handle_player_tag(XrrUp& c)
 {
     if (!xrr_tag_apply_wire(c.rd)) return;
-    if (c.conn != k_HSteamNetConnection_Invalid)
-        relay_reliable_to_others(c.host, c.conn, c.raw);
+    relay_reliable_to_others(c.host, c.conn, c.raw);
 }
 
 static void handle_player_tag(XrrDown& c)
@@ -1371,8 +1363,7 @@ static void handle_player_tag(XrrDown& c)
 static void handle_player_chat(XrrUp& c)
 {
     if (!xrr_chat_apply_wire(c.rd)) return;
-    if (c.conn != k_HSteamNetConnection_Invalid)
-        relay_reliable_to_others(c.host, c.conn, c.raw);
+    relay_reliable_to_others(c.host, c.conn, c.raw);
 }
 
 static void handle_player_chat(XrrDown& c)

@@ -764,7 +764,7 @@ static void host_on_state(XrrHost& host, HSteamNetConnection sender, u64 netid, 
                           const Fquaternion& q, u8 rpm, u8 gear)
 {
     // Only the player in the driver seat drives it: a lost entry race's stream ends here.
-    CActor* avatar = netid ? avatar_of(host.net, netid) : nullptr;
+    CActor* avatar = avatar_of(host.net, netid);
     VehicleNet* n = car ? spawned_net(car_id) : nullptr;
     if (!n || !avatar || driven_car(avatar) != car) return;
 
@@ -1252,7 +1252,7 @@ bool xrr_vehicle_is_kinematic(u16 id)
 
 bool xrr_vehicle_sender_drives(XrrHost& host, u64 sender, CCar* car)
 {
-    CActor* avatar = sender ? avatar_of(host.net, sender) : nullptr;
+    CActor* avatar = avatar_of(host.net, sender);
     return avatar && driven_car(avatar) == car;
 }
 
@@ -1299,7 +1299,7 @@ static void refuse_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u1
 static void host_on_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u16 car_id, u64 occupant,
                          u8 seat)
 {
-    if (!netid || (occupant && occupant != netid)) return;
+    if (occupant && occupant != netid) return;
     CActor* avatar = avatar_of(host.net, netid);
 
     if (occupant)
