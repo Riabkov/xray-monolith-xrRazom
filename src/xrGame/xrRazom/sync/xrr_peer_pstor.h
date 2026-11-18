@@ -5,6 +5,7 @@
 struct lua_State;
 struct XrrWriter;
 class  XrrNetManager;
+struct XrrPeer;
 struct XrrReader;
 struct XrrUp;
 struct XrrDown;
@@ -31,7 +32,7 @@ struct XrrPstorCaps
 constexpr XrrPstorCaps XRR_PEER_PSTOR_CAPS{ XRR_PEER_PSTOR_KEY_MAX, XRR_PEER_PSTOR_VALUE_MAX,
                                             XRR_PEER_PSTOR_COUNT_MAX, XRR_PEER_PSTOR_TOTAL_MAX };
 
-void xrr_peer_pstor_tick(XrrNetManager* mgr, lua_State* L);
+void xrr_peer_pstor_tick(XrrPeer& peer, lua_State* L);
 
 // Peer: immediate report, for a clean leave while the link is still up.
 void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason);

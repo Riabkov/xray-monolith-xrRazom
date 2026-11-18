@@ -2,6 +2,7 @@
 
 struct XrrReader;
 struct XrrUp;
+struct XrrHost;
 
 // AI helicopters as host-authoritative kinematic mirrors. A heli reaches the peer as
 // a row and comes and goes with its level there as on the host (it never switches
@@ -9,7 +10,7 @@ struct XrrUp;
 // explosion edge, the peer renders the interpolated transform with its own brain
 // suppressed and forwards its hits to the host.
 
-void xrr_heli_host_tick(u32 dt_ms);
+void xrr_heli_host_tick(XrrHost& host, u32 dt_ms);
 
 void xrr_handle_heli_state(XrrReader& rd);
 void xrr_handle_heli_lifecycle(XrrReader& rd);

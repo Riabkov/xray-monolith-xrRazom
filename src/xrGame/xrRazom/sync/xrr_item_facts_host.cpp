@@ -774,10 +774,10 @@ void xrr_on_weapon_magazine_unloaded(CGameObject* wpn)
     }
 }
 
-void xrr_item_facts_host_tick()
+void xrr_item_facts_host_tick(XrrHost& h)
 {
-    // Without a host or a level the queues still drain and pop the ledger; only the sends go.
-    XrrHost* host = level_host();
+    // Without a level the queues still drain and pop the ledger; only the sends go.
+    XrrHost* host = g_pGameLevel ? &h : nullptr;
 
     xrr_drain_deferred(s_pending_creations, "ItemSpawn(creation)",
         [host](PendingCreation& c, bool last) { return apply_pending_creation(host, c, last); });

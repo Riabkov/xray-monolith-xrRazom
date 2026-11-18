@@ -83,14 +83,13 @@ static void ensure_beep_sound()
 
 // Position sync
 
-void xrr_artifact_pos_host_tick(u32 dt_ms)
+void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
 {
     s_pos_accum += dt_ms;
     if (s_pos_accum < POS_TICK_MS) return;
     s_pos_accum -= POS_TICK_MS;
 
-    XrrHost* host = xrr_host();
-    if (!host || !g_pGameLevel) return;
+    if (!g_pGameLevel) return;
     if (s_known_artifacts.empty()) return;
 
     const u32 now = Device.dwTimeGlobal;
@@ -146,7 +145,7 @@ void xrr_artifact_pos_host_tick(u32 dt_ms)
     if (count == 0) return;
 
     w.buf[0] = count;
-    host->net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, w.buf);
+    host.net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, w.buf);
 }
 
 static bool is_artifact_id(u32 id)

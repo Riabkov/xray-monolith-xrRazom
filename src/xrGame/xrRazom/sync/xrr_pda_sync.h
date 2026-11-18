@@ -15,7 +15,7 @@ namespace XrrPdaSync
     // Host world replaced mid-session: drops spot bookkeeping keyed by the old world's ids.
     void on_world_reload();
 
-    void update();
+    void update(XrrPeer& peer);
 
     // Run before CMapManager sees the spot; no-ops inside a RemoteApplyScope.
     void on_lua_spot_added       (u16 id, pcstr spot_type, pcstr hint, bool serializable);

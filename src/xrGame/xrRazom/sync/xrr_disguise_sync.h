@@ -5,6 +5,7 @@
 struct XrrReader;
 struct XrrUp;
 struct XrrDown;
+struct XrrHost;
 struct lua_State;
 class CSE_Abstract;
 
@@ -84,4 +85,4 @@ void xrr_disguise_set_awareness(float a0, float a1, float a2,
                                 float a3, float a4, float a5);
 
 // Call every frame; self-throttles to ~4 Hz.
-void xrr_disguise_host_tick();
+void xrr_disguise_host_tick(XrrHost& host);

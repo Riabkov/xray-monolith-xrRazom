@@ -78,14 +78,11 @@ void on_world_reload()
     Msg("[xrRazom][PDA] world reload — spot tracking cleared");
 }
 
-void update()
+void update(XrrPeer& peer)
 {
-    XrrPeer* peer = xrr_peer();
-    if (!peer) return;
-
     const u32 now = Device.dwTimeGlobal;
-    detail::role_tick(*peer, now);
-    detail::stash_tick(*peer);
+    detail::role_tick(peer, now);
+    detail::stash_tick(peer);
 }
 
 // Lua-seam hooks

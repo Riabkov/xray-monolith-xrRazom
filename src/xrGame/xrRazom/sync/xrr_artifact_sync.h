@@ -4,8 +4,9 @@
 struct lua_State;
 struct XrrUp;
 struct XrrDown;
+struct XrrHost;
 
-void xrr_artifact_pos_host_tick(u32 dt_ms);
+void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms);
 void xrr_handle_artifact_pos(XrrReader& rd);
 
 void xrr_artifact_register(u16 id);

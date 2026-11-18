@@ -1025,10 +1025,9 @@ void xrr_player_inventory_send_now(XrrNetManager* mgr)
     xrr_player_inventory_tick(mgr);
 }
 
-void xrr_player_quickslots_poll()
+void xrr_player_quickslots_poll(XrrPeer& peer)
 {
-    XrrPeer* const peer = xrr_peer();
-    if (!peer || !peer->net.is_game_loaded()) return;
+    if (!peer.net.is_game_loaded()) return;
 
     auto& st = s_player_sync;
 
@@ -1058,7 +1057,7 @@ void xrr_player_quickslots_poll()
         st.last_quick_slots[i] = ACTOR_DEFS::g_quick_use_slots[i];
     }
 
-    peer->net.send_to_host_reliable(XrrMsgType::PLAYER_QUICKSLOTS, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_QUICKSLOTS, w.buf);
 }
 
 // FDDA (and FDDA Redone) spawn this hidden dummy into the actor as the use clip

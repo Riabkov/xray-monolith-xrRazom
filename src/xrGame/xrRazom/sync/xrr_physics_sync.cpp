@@ -523,10 +523,8 @@ bool xrr_is_peer_kinematic_prop(u16 id)
     return mgr->phys_broadcast().is_body_disabled(id) || xrr_vehicle_is_kinematic(id);
 }
 
-void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
+void XrrPhysBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 {
-    XrrHost* host = xrr_host();
-    if (!host) return;
     if (!g_pGameLevel) return;
 
     m_emit_accum += dt_ms;
@@ -539,7 +537,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
     drain_pending_explosions();
 
     xr_vector<Fvector>& players = s_tick_players;   // cleared by get_player_positions
-    if (!get_player_positions(*host, players))
+    if (!get_player_positions(host, players))
         return;
 
     const u32 now = Device.dwTimeGlobal;
@@ -598,7 +596,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
     if (m_scan_accum >= SCAN_PERIOD_MS)
     {
         m_scan_accum -= SCAN_PERIOD_MS;
-        xrr_tele_mark_grabbed_interesting(&host->net);
+        xrr_tele_mark_grabbed_interesting(&host.net);
     }
 
     xr_vector<Eligible>& eligible = s_tick_eligible;
@@ -734,7 +732,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
 
     if (eligible.empty())
     {
-        xrr_tele_host_tick(&host->net);
+        xrr_tele_host_tick(&host.net);
         return;
     }
 
@@ -759,7 +757,7 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
         if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 40)
         {
             memcpy(w.buf.data() + count_offset, &count, 2);
-            host->net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
+            host.net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
 
             w.buf.clear();
             w.w_u32(now);
@@ -791,10 +789,10 @@ void XrrPhysBroadcast::on_host_tick(u32 dt_ms)
     if (count > 0)
     {
         memcpy(w.buf.data() + count_offset, &count, 2);
-        host->net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
+        host.net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
     }
 
-    xrr_tele_host_tick(&host->net);
+    xrr_tele_host_tick(&host.net);
 }
 
 void XrrPhysBroadcast::on_peer_tick(u32 dt_ms)

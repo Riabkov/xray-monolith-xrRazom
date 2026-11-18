@@ -621,11 +621,9 @@ void xrr_disguise_set_awareness(float a0, float a1, float a2, float a3, float a4
     s_dcfg.awareness[3] = a3; s_dcfg.awareness[4] = a4; s_dcfg.awareness[5] = a5;
 }
 
-void xrr_disguise_host_tick()
+void xrr_disguise_host_tick(XrrHost& host)
 {
-    XrrHost* host = xrr_host();
-    if (!host) return;
-    if (!host->net.has_active_peers())
+    if (!host.net.has_active_peers())
     {
         if (!s_disguise_mem.empty()) s_disguise_mem.clear();
         return;
@@ -637,7 +635,7 @@ void xrr_disguise_host_tick()
     if (tg < s_disguise_next_tg) return;
     s_disguise_next_tg = tg + 250;   // ~4 Hz; suspicion accumulates via stay_time, not poll rate
 
-    for (u32 hid : host->net.dummies().ids())
+    for (u32 hid : host.net.dummies().ids())
     {
         if (hid == 0xFFFFFFFFu) continue;
         const u16 proxy_id = static_cast<u16>(hid);
@@ -648,13 +646,13 @@ void xrr_disguise_host_tick()
             // item_factor (100, maximum suspicion) could insta-expose a restored disguise.
             PeerPlayerData* pd = xrr_peer_data_for_proxy(hid);
             if (pd && !pd->disguise_input_seen) continue;
-            disg_eval_proxy(*host, proxy_id, disg, tg);
+            disg_eval_proxy(host, proxy_id, disg, tg);
         }
         else
         {
             auto it = s_disguise_mem.find(proxy_id);
             if (it != s_disguise_mem.end())
-                disg_cool_and_expire(*host, proxy_id, it->second, tg);
+                disg_cool_and_expire(host, proxy_id, it->second, tg);
         }
     }
 }

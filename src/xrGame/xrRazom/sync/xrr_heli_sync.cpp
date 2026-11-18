@@ -144,10 +144,9 @@ void xrr_on_heli_explode(CHelicopter* heli)
 
 // Network
 
-void xrr_heli_host_tick(u32 dt_ms)
+void xrr_heli_host_tick(XrrHost& host, u32 dt_ms)
 {
-    XrrHost* host = xrr_host();
-    if (!host || !host->net.has_active_peers()) return;
+    if (!host.net.has_active_peers()) return;
 
     s_emit_accum += dt_ms;
     if (s_emit_accum < EMIT_PERIOD_MS) return;
@@ -186,7 +185,7 @@ void xrr_heli_host_tick(u32 dt_ms)
 
     if (count == 0) return;
     memcpy(w.buf.data() + count_off, &count, 2);
-    host->net.send_rpc_all_unreliable(XrrMsgType::HELI_STATE, w.buf);
+    host.net.send_rpc_all_unreliable(XrrMsgType::HELI_STATE, w.buf);
 }
 
 void xrr_handle_heli_state(XrrReader& rd)

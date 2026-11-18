@@ -3,6 +3,7 @@
 
 struct XrrUp;
 struct XrrDown;
+struct XrrHost;
 
 // Below this, skip the re-apply: re-teleporting a settled prop to the same pose
 // every frame slides a rider standing on it.
@@ -90,7 +91,7 @@ class XrrPhysBroadcast
 public:
     XrrPhysBroadcast() = default;
 
-    void on_host_tick(u32 dt_ms);
+    void on_host_tick(XrrHost& host, u32 dt_ms);
     void on_peer_tick(u32 dt_ms);
     void mark_interesting(u16 object_id);
     void mark_explosion_area(const Fvector& center, float radius);

@@ -539,10 +539,9 @@ void xrr_request_relation_sync(u16 proxy_id)
         host_send_relation_sync(*host, proxy_id);
 }
 
-void xrr_relation_sync_flush_tick()
+void xrr_relation_sync_flush_tick(XrrHost& host)
 {
     if (s_rel_sync_slots.empty()) return;
-    XrrHost* host = xrr_host();
     const u32 tg = Device.dwTimeGlobal;
     for (auto it = s_rel_sync_slots.begin(); it != s_rel_sync_slots.end(); )
     {
@@ -551,7 +550,7 @@ void xrr_relation_sync_flush_tick()
         {
             it->dirty = false;
             it->window_end_tg = tg + REL_SYNC_WINDOW_MS;
-            if (host) host_send_relation_sync(*host, it->proxy_id);
+            host_send_relation_sync(host, it->proxy_id);
             ++it;
         }
         else

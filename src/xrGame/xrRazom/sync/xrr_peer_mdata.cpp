@@ -353,16 +353,16 @@ bool apply_blob(lua_State* L, const xr_vector<u8>& blob, u64 at)
 
 // Peer
 
-void xrr_peer_mdata_tick(XrrNetManager* mgr, lua_State* L)
+void xrr_peer_mdata_tick(XrrPeer& peer, lua_State* L)
 {
-    if (!mgr || mgr->is_host() || !s_armed || !L || s_keys.empty()) return;
+    if (!s_armed || !L || s_keys.empty()) return;
     const u32 now = Device.dwTimeGlobal;
     if (now < s_next_ms) return;
     s_next_ms = now + REPORT_PERIOD_MS;
 
     CTimerBase sweep_timer;
     sweep_timer.Start();
-    sweep(mgr, L, "tick");
+    sweep(&peer.net, L, "tick");
     const u32 us = u32(sweep_timer.GetElapsed_sec() * 1000000.f);
 
     // On its own clock, never off a send: an UNCHANGED sweep's cost is the number
@@ -439,9 +439,9 @@ bool xrr_peer_mdata_apply(lua_State* L, const xr_vector<u8>& blob, u64 at)
     return true;
 }
 
-void xrr_peer_mdata_fire_if_ready(XrrNetManager* mgr, lua_State* L)
+void xrr_peer_mdata_fire_if_ready(XrrPeer&, lua_State* L)
 {
-    if (!mgr || mgr->is_host() || !L) return;
+    if (!L) return;
     if (s_armed || !s_applied) return;
     if (!xrr_lua_call_safe(L, "xrr_peer_mdata_prime", 0))
         Msg("![xrRazom][PeerMData] prime failed — the sweep reads a stale m_data");

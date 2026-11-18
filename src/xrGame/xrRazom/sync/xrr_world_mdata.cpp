@@ -141,11 +141,10 @@ void push_if_changed(XrrHost& host, lua_State* L, const xr_string& key, pcstr co
 
 }  // namespace
 
-void xrr_world_mdata_tick(lua_State* L)
+void xrr_world_mdata_tick(XrrHost& host, lua_State* L)
 {
     // Host alone: nothing to mirror, and the join push re-reads live anyway.
-    XrrHost* host = xrr_host();
-    if (!host || !L || !host->net.has_active_peers()) return;
+    if (!L || !host.net.has_active_peers()) return;
     if (!ensure_armed(L) || s_keys.empty()) return;
 
     const u32 now = Device.dwTimeGlobal;
@@ -155,7 +154,7 @@ void xrr_world_mdata_tick(lua_State* L)
     const xr_string& key = s_keys[s_rot];
     if (++s_rot >= s_keys.size()) s_rot = 0;
 
-    push_if_changed(*host, L, key, "rotation");
+    push_if_changed(host, L, key, "rotation");
 }
 
 void xrr_world_mdata_touch(pcstr key)

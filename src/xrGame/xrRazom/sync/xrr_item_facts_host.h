@@ -1,6 +1,8 @@
 #pragma once
 #include "xrr_item_facts.h"
 
+struct XrrHost;
+
 // The host's emit side of the item-fact channel: the seams that notice
 // something happened to an item entity, and the writers that state it. Every
 // entry point here is a no-op off-host, outside a session, or with no world.
@@ -85,5 +87,5 @@ void xrr_write_item_spawn(XrrWriter& w, CSE_Abstract* se, u16 parent_wire);
 bool xrr_item_is_fixed(u16 id);
 
 // Lifecycle
-void xrr_item_facts_host_tick();
+void xrr_item_facts_host_tick(XrrHost& h);
 void xrr_item_facts_host_clear(const char* reason);

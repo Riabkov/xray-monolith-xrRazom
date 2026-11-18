@@ -133,7 +133,7 @@ void xrr_enqueue_parts_resync(u16 item_id);
 
 void xrr_player_inventory_send_now(XrrNetManager* mgr);
 
-void xrr_player_quickslots_poll();
+void xrr_player_quickslots_poll(XrrPeer& peer);
 
 // The use gate (_G.CInventory__eat) refused `section`; a use-animation mod may
 // consume it later, once its first-person clip is under way.

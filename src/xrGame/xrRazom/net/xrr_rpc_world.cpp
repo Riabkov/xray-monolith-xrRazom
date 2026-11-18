@@ -75,15 +75,13 @@ static void send_game_news(XrrHost& host,
     host.net.send_rpc_all(XrrMsgType::GAME_NEWS, w.buf);
 }
 
-void xrr_tick_pending_news()
+void xrr_tick_pending_news(XrrHost& host)
 {
     if (s_pending_news.empty()) { s_pending_news_sound.clear(); return; }
-    XrrHost* host = xrr_host();
-    if (!host) { s_pending_news.clear(); s_pending_news_sound.clear(); return; }
 
     for (auto& n : s_pending_news)
     {
-        send_game_news(*host, n.caption_parts, n.text_parts, n.texture.c_str(),
+        send_game_news(host, n.caption_parts, n.text_parts, n.texture.c_str(),
                        n.delay, n.show_time, n.type, s_pending_news_sound.c_str());
         s_pending_news_sound.clear();
     }

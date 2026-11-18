@@ -337,10 +337,10 @@ private:
     void run_host_frame_polls(XrrHost& h, lua_State* L);
     void run_peer_frame_polls(XrrPeer& p, lua_State* L);
     void refresh_peer_view_caches(bool game_live);
-    void run_host_broadcasts(bool game_live);
+    void run_host_broadcasts(XrrHost& h, bool game_live);
     void flush_host_npc_edges(bool game_live);
     void run_peer_physics(bool game_live);
-    void tick_peer_world_entry(lua_State* L, bool game_live);
+    void tick_peer_world_entry(XrrPeer& p, lua_State* L, bool game_live);
     void run_host_player_streams(XrrHost& h, bool game_live);
     void run_peer_player_streams(XrrPeer& p, bool game_live);
 

@@ -243,10 +243,9 @@ void xrr_on_alife_squad_changed(u16 squad_id)
     s_dirty.insert(squad_id);
 }
 
-void xrr::squadrows::host_flush()
+void xrr::squadrows::host_flush(XrrHost& host)
 {
-    XrrNetManager* mgr = host_session();
-    if (!mgr || !ai().get_alife()) return;
+    if (!ai().get_alife()) return;
     xr_set<u16> dirty;
     {
         std::lock_guard<std::mutex> lk(s_lock);
@@ -269,7 +268,7 @@ void xrr::squadrows::host_flush()
         }
         XrrWriter w;
         write_entry(w, squad);
-        mgr->send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
+        host.net.send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
         Msg("[xrRazom][rows] squad sent: id=%u sec=%s %s, %u members, %u B", u32(id),
             squad->s_name.c_str(), online ? "online" : "offline", squad->npc_count(), u32(w.buf.size()));
     }

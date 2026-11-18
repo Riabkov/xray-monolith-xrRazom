@@ -137,13 +137,12 @@ static void send_progress_if_changed(XrrPeer& peer)
     send_peer_progress_report(peer, rank, rep, money);
 }
 
-void xrr_peer_progress_poll()
+void xrr_peer_progress_poll(XrrPeer& peer)
 {
-    XrrPeer* peer = xrr_peer();
-    if (!peer || !progress_reportable(*peer)) return;
+    if (!progress_reportable(peer)) return;
     if (++s_pr.progress_ctr < 30) return;   // ~0.5 s at 60 fps
     s_pr.progress_ctr = 0;
-    send_progress_if_changed(*peer);
+    send_progress_if_changed(peer);
 }
 
 // The poll without its cadence: the last report before the link closes.
@@ -290,10 +289,9 @@ static void forward_progress_delta(XrrHost& host, u64 netid,
     host.net.send_rpc_to(netid, XrrMsgType::PEER_PROGRESS_DELTA, w.buf);
 }
 
-void xrr_peer_progress_delta_tick()
+void xrr_peer_progress_delta_tick(XrrHost& host)
 {
-    XrrHost* host = xrr_host();
-    if (!host || !host->net.has_active_peers()) return;
+    if (!host.net.has_active_peers()) return;
     if (!g_pGameLevel) return;
 
     static u32 s_next_tg = 0;
@@ -301,17 +299,17 @@ void xrr_peer_progress_delta_tick()
     if (tg < s_next_tg) return;
     s_next_tg = tg + 500;   // matches the peer's own PEER_PROGRESS report cadence
 
-    for (u32 hid : host->net.dummies().ids())
+    for (u32 hid : host.net.dummies().ids())
     {
         if (hid == 0 || hid == 0xFFFFFFFFu) continue;
         PeerPlayerData* pd = xrr_peer_data_for_proxy(hid);
         if (!pd) continue;
-        const u64 netid = host->net.dummies().peer_netid(static_cast<u16>(hid));
+        const u64 netid = host.net.dummies().peer_netid(static_cast<u16>(hid));
         if (netid == 0) continue;
         CInventoryOwner* iown =
             smart_cast<CInventoryOwner*>(Level().Objects.net_Find(static_cast<u16>(hid)));
         if (!iown) continue;
-        forward_progress_delta(*host, netid, pd, iown);
+        forward_progress_delta(host, netid, pd, iown);
     }
 }
 

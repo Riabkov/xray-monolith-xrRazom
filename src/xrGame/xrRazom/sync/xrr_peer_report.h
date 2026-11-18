@@ -7,6 +7,8 @@ struct XrrDown;
 class XrrNetManager;
 struct lua_State;
 struct PeerPlayerData;
+struct XrrHost;
+struct XrrPeer;
 
 // Peer-authored state the HOST persists: rank/reputation, PDA game_statistics
 // counts, survival condition and a key->value var store. The host stores it in
@@ -21,13 +23,13 @@ void xrr_handle_peer_progress(XrrDown& c);
 void xrr_send_peer_progress_restore(XrrNetManager* mgr, u64 peer_netid, s32 rank, s32 rep,
                                     u32 money);
 
-// ~0.5 s poll, no-op on host.
-void xrr_peer_progress_poll();
+// ~0.5 s poll.
+void xrr_peer_progress_poll(XrrPeer& peer);
 
 void xrr_handle_peer_progress_delta(XrrReader& rd, lua_State* L);
 
 // Host ~500 ms tick: forward each proxy's rank/rep drift since its baseline.
-void xrr_peer_progress_delta_tick();
+void xrr_peer_progress_delta_tick(XrrHost& host);
 
 // Host-side, on proxy release: fold drift the periodic tick hasn't forwarded
 // yet into the persisted totals, so it survives to the peer's rejoin re-seed.

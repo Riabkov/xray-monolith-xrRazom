@@ -518,13 +518,13 @@ XrrPstorStoreStats xrr_pstor_store_delta_entries(XrrReader& rd, XrrPstorByteMap&
     return st;
 }
 
-void xrr_peer_pstor_tick(XrrNetManager* mgr, lua_State* L)
+void xrr_peer_pstor_tick(XrrPeer& peer, lua_State* L)
 {
-    if (!mgr || mgr->is_host() || !s_armed || !L) return;
+    if (!s_armed || !L) return;
     const u32 now = Device.dwTimeGlobal;
     if (now < s_next_report_ms) return;
     s_next_report_ms = now + REPORT_PERIOD_MS;
-    report(mgr, L, "tick");
+    report(&peer.net, L, "tick");
 }
 
 void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason)

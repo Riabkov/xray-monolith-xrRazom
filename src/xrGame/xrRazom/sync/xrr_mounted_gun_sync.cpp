@@ -91,10 +91,9 @@ u16 xrr_car_gun_shooter(CGameObject* car)
 
 // Network
 
-void xrr_mounted_gun_host_tick(u32 dt_ms)
+void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms)
 {
-    XrrHost* host = xrr_host();
-    if (!host || !host->net.has_active_peers()) return;
+    if (!host.net.has_active_peers()) return;
 
     s_emit_accum += dt_ms;
     if (s_emit_accum < EMIT_PERIOD_MS) return;
@@ -120,7 +119,7 @@ void xrr_mounted_gun_host_tick(u32 dt_ms)
 
     if (count == 0) return;
     w.buf[0] = count;
-    host->net.send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, w.buf);
+    host.net.send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, w.buf);
 }
 
 void xrr_mounted_gun_peer_tick(u32 dt_ms, XrrNetManager* mgr)

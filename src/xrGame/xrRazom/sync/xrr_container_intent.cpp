@@ -139,11 +139,10 @@ static bool window_create_spawn_queued(const WindowCreate& wc)
     return se && se->s_name == wc.section && xrr_client_spawn_queued(wc.id);
 }
 
-void xrr_tick_window_creates()
+void xrr_tick_window_creates(XrrPeer& peer)
 {
     if (s_window_creates.empty()) return;
-    XrrPeer* peer = xrr_peer();
-    if (!peer || !g_pGameLevel)
+    if (!g_pGameLevel)
     {
         s_window_creates.clear();
         return;
@@ -165,7 +164,7 @@ void xrr_tick_window_creates()
         const XrrIntentContKind kind = parent ? xrr_container_kind(parent) : XRR_CONT_NONE;
         if (kind != XRR_CONT_NONE)
         {
-            send_container_put(*peer, kind, parent->ID(), itm);
+            send_container_put(peer, kind, parent->ID(), itm);
             Msg("[xrRazom][route] PUT intent: chain-window create %s(%u) in cont=%u",
                 obj->cNameSect().c_str(), it->id, u32(parent->ID()));
         }
@@ -204,15 +203,9 @@ static void queue_container_take(XrrIntentContKind kind, u32 cont_host_id, u16 i
     s_pending_take_batches.push_back(std::move(b));
 }
 
-void xrr_tick_intent_takes()
+void xrr_tick_intent_takes(XrrPeer& peer)
 {
     if (s_pending_take_batches.empty()) return;
-    XrrPeer* peer = xrr_peer();
-    if (!peer)
-    {
-        s_pending_take_batches.clear();
-        return;
-    }
     for (const auto& b : s_pending_take_batches)
     {
         XrrWriter w;
@@ -225,7 +218,7 @@ void xrr_tick_intent_takes()
             w.w_u16(e.first);
             w.w_str(e.second.c_str());
         }
-        peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+        peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
         Msg("[xrRazom][route] TAKE intent: cont=%u kind=%u items=%u",
             b.cont_host_id, b.kind, static_cast<u32>(b.items.size()));
     }

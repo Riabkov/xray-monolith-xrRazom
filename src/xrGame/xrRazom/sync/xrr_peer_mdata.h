@@ -5,6 +5,7 @@ struct lua_State;
 struct PeerPlayerData;
 struct XrrWriter;
 class  XrrNetManager;
+struct XrrPeer;
 struct XrrReader;
 
 // The peer m_data channel: a peer never saves, so vanilla never fires
@@ -30,7 +31,7 @@ bool xrr_mdata_push_state(lua_State* L);
 
 // Peer: diffs every manifest key against what the host holds. Never fires
 // save_state, which scales with online-NPC count. No-op until the channel arms.
-void xrr_peer_mdata_tick(XrrNetManager* mgr, lua_State* L);
+void xrr_peer_mdata_tick(XrrPeer& peer, lua_State* L);
 
 // Peer: a boundary — fire save_state, then sweep, so copy-class keys (rebuilt
 // inside save_state, invisible to a live read) reach the host too. Only
@@ -50,7 +51,7 @@ bool xrr_peer_mdata_apply(lua_State* L, const xr_vector<u8>& blob, u64 at);
 
 // Peer: the world-ready one-shot behind a world-create apply — the save_state
 // prime, then the arm. Called every tick behind the caller's world-live gate.
-void xrr_peer_mdata_fire_if_ready(XrrNetManager* mgr, lua_State* L);
+void xrr_peer_mdata_fire_if_ready(XrrPeer& peer, lua_State* L);
 
 // Host: store one peer delta (PEER_PSTOR sub 0x02).
 void xrr_peer_mdata_handle(XrrUp& c);

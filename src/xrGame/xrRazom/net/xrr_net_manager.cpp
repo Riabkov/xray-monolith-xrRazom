@@ -85,7 +85,7 @@
 XrrNetManager* XrrNetManager::s_instance = nullptr;
 
 extern string_path g_last_saved_game;
-void xrr_tick_pending_news();
+void xrr_tick_pending_news(XrrHost& host);
 
 XrrNetManager* XrrNetManager::instance()
 {
@@ -566,7 +566,7 @@ void XrrNetManager::tick_host(XrrHost& h, lua_State* L, bool live)
     }
 
     refresh_peer_view_caches(live);
-    run_host_broadcasts(live);
+    run_host_broadcasts(h, live);
     flush_host_npc_edges(live);
     run_host_player_streams(h, live);
 
@@ -615,10 +615,10 @@ void XrrNetManager::tick_peer(XrrPeer& p, lua_State* L, bool live)
     }
 
     run_peer_physics(live);
-    tick_peer_world_entry(L, live);
+    tick_peer_world_entry(p, L, live);
     run_peer_player_streams(p, live);
 
-    XrrPdaSync::update();
+    XrrPdaSync::update(p);
     xrr_probe_zone_begin(XPZ_SQUAD);
     XrrSquadSync::peer_update(p);
     xrr_probe_zone_end(XPZ_SQUAD);
@@ -821,7 +821,7 @@ void XrrNetManager::run_host_frame_polls(XrrHost& h, lua_State* L)
     xrr_probe_zone_begin(XPZ_POLLS);
     // First: the reply and fact senders below must see this frame's creations announced.
     xrr_creation_rows_host_tick();
-    xrr::squadrows::host_flush();
+    xrr::squadrows::host_flush(h);
     // A peerless host has no receivers; a join re-seeds via send_full/send_equipped.
     if (!m_players.peers().empty())
         xrr_player_sync_host_poll_equipped(h);
@@ -829,20 +829,20 @@ void XrrNetManager::run_host_frame_polls(XrrHost& h, lua_State* L)
     xrr_tick_container_refresh();
     xrr_tick_deferred_box_send();
     xrr_tick_deferred_trader_ready();
-    xrr_tick_pending_news();
-    xrr_disguise_host_tick();
-    xrr_relation_sync_flush_tick();
-    xrr_peer_progress_delta_tick();
+    xrr_tick_pending_news(h);
+    xrr_disguise_host_tick(h);
+    xrr_relation_sync_flush_tick(h);
+    xrr_peer_progress_delta_tick(h);
     xrr_tick_pending_item_props();
     xrr_tick_possession();
-    xrr_item_facts_host_tick();
+    xrr_item_facts_host_tick(h);
     xrr::worldseed::host_tick(h);
     xrr_npc_lock_tick();
     xrr_host_trade_lock_tick(h);
     xrr_wounded_host_frame(h);
     xrr_tag_update();
     xrr_map_focus_host_update(h);
-    xrr_world_mdata_tick(L);
+    xrr_world_mdata_tick(h, L);
     xrr_probe_zone_end(XPZ_POLLS);
 }
 
@@ -852,13 +852,13 @@ void XrrNetManager::run_peer_frame_polls(XrrPeer& p, lua_State* L)
     xrr_probe_zone_begin(XPZ_POLLS);
     xrr::squadrows::peer_tick();
     xrr_player_sync_peer_poll_equipped(p);
-    xrr_player_quickslots_poll();
-    xrr_peer_progress_poll();
+    xrr_player_quickslots_poll(p);
+    xrr_peer_progress_poll(p);
     xrr_tick_gravi_waves();
     xrr_tick_container_suppression();
     xrr_tick_container_refresh();
-    xrr_tick_intent_takes();
-    xrr_tick_window_creates();
+    xrr_tick_intent_takes(p);
+    xrr_tick_window_creates(p);
     xrr_tick_pending_item_props();
     xrr_item_facts_peer_tick();
     xrr_tick_pending_explosions();
@@ -869,8 +869,8 @@ void XrrNetManager::run_peer_frame_polls(XrrPeer& p, lua_State* L)
     xrr_wounded_peer_frame(p);
     xrr_tag_update();
     xrr_map_focus_peer_update(p);
-    xrr_peer_pstor_tick(this, L);
-    xrr_peer_mdata_tick(this, L);
+    xrr_peer_pstor_tick(p, L);
+    xrr_peer_mdata_tick(p, L);
     xrr_probe_zone_end(XPZ_POLLS);
 }
 
@@ -892,7 +892,7 @@ void XrrNetManager::refresh_peer_view_caches(bool game_live)
     }
 }
 
-void XrrNetManager::run_host_broadcasts(bool game_live)
+void XrrNetManager::run_host_broadcasts(XrrHost& h, bool game_live)
 {
     if (!m_is_host || !game_live || m_players.peers().empty()
         || xrr_host_transition().settling(Device.dwTimeGlobal))
@@ -901,11 +901,11 @@ void XrrNetManager::run_host_broadcasts(bool game_live)
     PROF_EVENT("xrr::broadcast");
     xrr_probe_zone_begin(XPZ_BROADCAST);
     m_ai_broadcast.on_host_tick(Device.dwTimeDelta, this);
-    m_phys_broadcast.on_host_tick(Device.dwTimeDelta);
+    m_phys_broadcast.on_host_tick(h, Device.dwTimeDelta);
     m_corpse_broadcast.on_host_tick(Device.dwTimeDelta, this);
-    xrr_artifact_pos_host_tick(Device.dwTimeDelta);
-    xrr_heli_host_tick(Device.dwTimeDelta);
-    xrr_mounted_gun_host_tick(Device.dwTimeDelta);
+    xrr_artifact_pos_host_tick(h, Device.dwTimeDelta);
+    xrr_heli_host_tick(h, Device.dwTimeDelta);
+    xrr_mounted_gun_host_tick(h, Device.dwTimeDelta);
     xrr_level_music_host_tick(this);
     xrr_probe_zone_end(XPZ_BROADCAST);
 }
@@ -937,10 +937,10 @@ void XrrNetManager::run_peer_physics(bool game_live)
     xrr_probe_zone_end(XPZ_PLAYER_SYNC);
 }
 
-void XrrNetManager::tick_peer_world_entry(lua_State* L, bool game_live)
+void XrrNetManager::tick_peer_world_entry(XrrPeer& p, lua_State* L, bool game_live)
 {
     if (!m_is_host && game_live && !xrr_world_entry().pending_world_sync())
-        xrr_peer_mdata_fire_if_ready(this, L);
+        xrr_peer_mdata_fire_if_ready(p, L);
 
     // Joined dead: the actor spawns alive (a dead world-create hangs the load
     // screen) and dies here through the ordinary Die() path. last_alive waits

@@ -6,6 +6,7 @@
 
 struct XrrItemSnapshot;
 struct XrrHost;
+struct XrrPeer;
 struct lua_State;
 enum   XrrIntentContKind : u8;
 
@@ -43,10 +44,10 @@ u16 xrr_held_item_by_id(u16 cont_id, u16 item_id, const char* section,
                         XrrItemResolve* out_cause = nullptr);
 
 // Peer, every frame: sends the queued TAKEs, one message per container.
-void xrr_tick_intent_takes();
+void xrr_tick_intent_takes(XrrPeer& peer);
 
 // Peer, every frame: PUTs the chain-window creates that landed in a box or corpse.
-void xrr_tick_window_creates();
+void xrr_tick_window_creates(XrrPeer& peer);
 
 // Session end: the marks and queues hold the ending world's item ids.
 void xrr_container_intent_session_reset();
