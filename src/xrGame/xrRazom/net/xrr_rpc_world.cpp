@@ -1157,7 +1157,7 @@ static void handle_session_reset(XrrDown& c)
     const u8 reason = c.rd.r_u8();
     Msg("[xrRazom] SESSION_RESET received — reason=%u", reason);
 
-    c.peer.net.reset_level_state();
+    c.peer.net.end_level("level transition");
     xrr_world_entry().enter(xrr_world_entry().booting() ? XrrEntryPhase::Resetting
                             : c.peer.net.is_game_loaded() ? XrrEntryPhase::LiveUnjoined
                                                           : XrrEntryPhase::Idle, "SESSION_RESET");

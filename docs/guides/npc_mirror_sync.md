@@ -953,7 +953,7 @@ own; the engine's unload is the only destroy.
 1. `CLevel::remove_objects` destroys every client object, mirrors and avatars included. A same-level
    quick load reaches it without `net_Stop`.
 2. It then calls `xrr_on_level_objects_removed`.
-3. `XrrNetManager::on_level_objects_removed` (`net/xrr_net_level_change.cpp`) clears the mirror and
+3. `XrrNetManager::end_objects` (`net/xrr_net_level_change.cpp`) clears the mirror and
    dummy registries and ends the peer-world flag.
 4. It also resets zone state, possession settles and ability effects.
 

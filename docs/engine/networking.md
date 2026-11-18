@@ -219,7 +219,7 @@ one is, three gates refuse, all in `net/xrr_net_level_change.cpp`
 before `Level().ClientSave`. In order:
 1. It places the peers past the level changer, teleporting cars first.
 2. It sends `LOAD_LEVEL` to each peer that has a character.
-3. It runs `reset_level_state`, `clear_ready` for every peer, and `tr.begin()`.
+3. It runs `end_level`, `clear_ready` for every peer, and `tr.begin()`.
 
 The world cut and the gear bundle ride `LOAD_LEVEL` only for a same-level change. A cross-level peer
 reloads its own autosave instead.
@@ -228,8 +228,8 @@ reloads its own autosave instead.
 The trigger is a same-level `LOAD_LEVEL` or a host save load (`XRR_LOAD_SAVE_LOAD_DETACH`, even across
 levels). `handle_load_level` (`net/xrr_rpc_join.cpp`) then runs the console `disconnect`, and the peer
 rejoins from the menu boot. A `ChangeLevel` autosave would capture stale xrRazom state that crashes on
-reload. `reset_level_state` only begins the mirror teardown. The mirror registry and the peer-world
-flag are cleared once `CLevel::remove_objects` reaches `on_level_objects_removed`, so live objects stay
+reload. `end_level` only begins the mirror teardown. The mirror registry and the peer-world
+flag are cleared once `CLevel::remove_objects` reaches `end_objects`, so live objects stay
 gated until they are actually gone. That path also covers `Game:QuickLoad`.
 
 **Vanilla: `Level().Send` runs the server handler on the sender's thread; only the reload is
@@ -271,7 +271,7 @@ world is still loaded (`XrrPeerWorldOrphaned` and `level.present()`, `xrr_core.s
 keeps the Lua peer-side guards until it unloads. C++ session gates read those frames as solo:
 `xrr_is_peer_session()` (`mirror/xrr_mirror_registry.cpp`) needs a live link, and `xrr_is_host_session()`
 is `m_is_host`, false as in solo. Creature-class gates use `xrr_peer_world()`, which holds until
-`CLevel::remove_objects` reaches `XrrNetManager::on_level_objects_removed`.
+`CLevel::remove_objects` reaches `XrrNetManager::end_objects`.
 
 **Vanilla MP: a throw carries no launch parameters.** On `GE_OWNERSHIP_REJECT`, `CMissile::OnH_B_Independent`
 (`Missile.cpp`) calls `Throw()` on every machine whose copy is in the throw state. Each machine

@@ -15,6 +15,7 @@
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_perf_stats.h"
 #include "../core/xrr_id_space.h"
+#include "../core/xrr_lifetime.h"
 #include "../player/xrr_player_sync.h"
 #include "../player/xrr_peer_proxy.h"
 #include "../mirror/xrr_mirror_helpers.h"
@@ -1559,6 +1560,8 @@ void XrrNetManager::end_session()
     xrr_pending_news_clear();
     xrr_relation_sync_reset();
     xrr_disguise_session_reset();
+    xrr_lifetime_end(XrrLifetime::World);
+    xrr_lifetime_end(XrrLifetime::Session);
 }
 
 // end_session()'s steps
@@ -1615,7 +1618,7 @@ void XrrNetManager::notify_and_close_peer_links(lua_State* L)
 
 void XrrNetManager::reset_session_flags()
 {
-    // Mirrors and avatars are left to on_level_objects_removed: releasing them here
+    // Mirrors and avatars are left to end_objects: releasing them here
     // empties m_mirrors a frame before GE_DESTROY lands, un-gating live CObjects (CTD).
     xrr_clear_monster_ability_state();
     xrr_restore_always_active();

@@ -167,13 +167,13 @@ public:
 
     // Level teardown phase 1. The peer-world flag stays set until the CObjects die,
     // or un-gated vanilla UpdateCL crashes.
-    void    reset_level_state();
+    void    end_level(pcstr level_reason);
 
     // Phase 2: end of CLevel::remove_objects(), after every CObject is destroyed.
-    void    on_level_objects_removed();
+    void    end_objects();
 
-    // Only the per-level sync caches; prefer reset_level_state().
-    void    clear_level_sync_state();
+    // Only the per-level sync caches; prefer end_level().
+    void    clear_level_sync_state(pcstr level_reason);
 
     // fwd = XZ-normalized facing, zero when degenerate (omnidirectional).
     // hid = the proxy's host id, a stable cache key; the vector index is not.

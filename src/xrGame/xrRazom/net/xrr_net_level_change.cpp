@@ -10,6 +10,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_id_space.h"
+#include "../core/xrr_lifetime.h"
 #include "../player/xrr_player_sync.h"
 #include "../sync/xrr_trade_sync.h"
 #include "../sync/xrr_npc_lock.h"
@@ -159,7 +160,7 @@ void XrrHostTransition::reset()
 }
 
 // Leaves mirrors, dummy maps and the NPC broadcaster to the caller.
-void XrrNetManager::clear_level_sync_state()
+void XrrNetManager::clear_level_sync_state(pcstr level_reason)
 {
     xrr_clear_synced_containers();
     xrr_clear_pending_npc_lock();
@@ -168,7 +169,7 @@ void XrrNetManager::clear_level_sync_state()
     xrr_npc_lock_clear();
     xrr_destroyed_clear();
     xrr_artifact_sync_clear();
-    xrr_item_facts_clear("level transition");   // no entity release
+    xrr_item_facts_clear(level_reason);   // no entity release
     xrr_item_mdata_hold_reset();
     xrr_world_objects_clear();
     xrr_physics_sync_reset();
@@ -468,22 +469,23 @@ void xrr_apply_world_create()
     mgr->pending_restore().inject_at_world_create();
 }
 
-void XrrNetManager::reset_level_state()
+void XrrNetManager::end_level(pcstr level_reason)
 {
-    // The peer-world flag holds until on_level_objects_removed(): cleared early, it
+    // The peer-world flag holds until end_objects(): cleared early, it
     // would un-gate live mirrors that nothing drives.
     m_mirrors.begin_level_teardown();
     m_dummies.drop_deferred_equipped();
-    clear_level_sync_state();
+    clear_level_sync_state(level_reason);
     m_pending_restore.clear();
 
     // Also clears the notice latch: a peer sets it and never consumes it.
     xrr_host_transition().reset_for_level();
+    xrr_lifetime_end(XrrLifetime::Level);
 }
 
 // Runs once every live CObject is destroyed, on net_Stop and on a same-level
 // QuickLoad (which never reaches net_Stop); idempotent across both.
-void XrrNetManager::on_level_objects_removed()
+void XrrNetManager::end_objects()
 {
     const size_t dummies = m_dummies.ids().size();
     m_mirrors.clear();
@@ -499,6 +501,7 @@ void XrrNetManager::on_level_objects_removed()
     xrr_cleanup_monster_ability_effects();
     if (dummies)
         Msg("[xrRazom] level objects removed — dropped %u dummy registrations", (u32)dummies);
+    xrr_lifetime_end(XrrLifetime::Objects);
 }
 
 // Runs before the engine unloads the current level.
@@ -620,7 +623,7 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
         ++peer_idx;
     }
 
-    reset_level_state();
+    end_level("level transition");
 
     for (const auto& peer : m_players.peers())
         m_players.clear_ready(peer.netid, "transition");
@@ -677,7 +680,7 @@ void xrr_level_on_host_save_load(pcstr save_name)
     {
         // Even without peers, PeerDb must follow the save or the next joiner
         // is mis-routed to the faction screen.
-        host->net.reset_level_state();
+        host->net.end_level("level transition");
         XrrPdaSync::on_world_reload();
         xrr_world_seed_clear();
         xrr_level_on_alife_load(&host->net, save_name, /*loaded_from_save=*/true);
@@ -808,7 +811,7 @@ void xrr_level_on_host_save_load(pcstr save_name)
         }
     }
 
-    host->net.reset_level_state();
+    host->net.end_level("level transition");
 
     // Spots, queued creation rows, squad rows and the se_object send state outlive a transition but
     // not a save load: they are keyed on the discarded world's ids and timeline.

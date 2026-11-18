@@ -425,7 +425,7 @@ bool xrr_script_health_write_refused(u16 id)
 void xrr_on_level_objects_removed()
 {
     if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->on_level_objects_removed();
+        mgr->end_objects();
 }
 
 bool xrr_friendly_fire()

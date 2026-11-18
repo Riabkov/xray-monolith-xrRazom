@@ -233,10 +233,10 @@ state that `set_draw_player_marks` acts on as an edge, and the per-frame dedup k
 
 Two phases ([threads-timing.md](../engine/threads-timing.md) has the level loader). Among other things:
 
-- `reset_level_state()` (phase 1) calls `m_mirrors.begin_level_teardown()`, `clear_level_sync_state()` (the
+- `end_level()` (phase 1) calls `m_mirrors.begin_level_teardown()`, `clear_level_sync_state()` (the
   per-level module caches) and `XrrHostTransition::reset_for_level()`. The peer's entry phase is not
   reset here: `handle_load_level` and `handle_session_reset` enter the phase their teardown leaves.
-- `on_level_objects_removed()` (phase 2) runs at the end of `CLevel::remove_objects`, after every `CObject`
+- `end_objects()` (phase 2) runs at the end of `CLevel::remove_objects`, after every `CObject`
   is destroyed. It clears the mirrors and the dummies and ends the peer world (`xrr_peer_world_end`).
 
 The peer-world flag stays set until the objects die, or un-gated vanilla `UpdateCL` on a live mirror
@@ -688,7 +688,7 @@ with a second world entry, because a slip in reset code stays silent until re-en
 
 **Lifecycle untidiness.** Nothing here is a live defect; each is a review hazard.
 - **Reset seams have no stated rule.** The seams: the `end_session` steps and tail,
-  `clear_level_sync_state`, `reset_level_state`, `on_level_objects_removed`, `set_game_loaded(false)`, and
+  `clear_level_sync_state`, `end_level`, `end_objects`, `set_game_loaded(false)`, and
   the role objects' `reset` and `XrrHostTransition::reset_for_level`. Many modules are reset from both
   `clear_level_sync_state` and `reset_session_modules`. One object is reset under two names: direct
   `phys_broadcast().reset()` vs `xrr_physics_sync_reset`, which also resets telekinesis.

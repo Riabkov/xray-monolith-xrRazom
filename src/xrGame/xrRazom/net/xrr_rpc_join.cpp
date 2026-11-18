@@ -87,7 +87,7 @@ void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
         { P::Idle,         P::LiveUnjoined },
         { P::Booting,      P::Hold         }, { P::Booting,    P::Superseded   },
         { P::Booting,      P::Resetting    }, { P::Booting,    P::Idle         },
-        { P::Superseded,   P::Idle         },
+        { P::Superseded,   P::Idle         }, { P::Superseded, P::LiveUnjoined },
         { P::Resetting,    P::LiveUnjoined }, { P::Resetting,  P::Idle         },
         { P::Hold,         P::HoldJoined   }, { P::Hold,       P::Booting      },
         { P::Hold,         P::LiveUnjoined }, { P::Hold,       P::Idle         },
@@ -611,7 +611,7 @@ static void handle_load_level(XrrDown& c)
         Msg("! [xrRazom] LOAD_LEVEL | the gear restore is still pending — "
             "money and slots will not survive it");
 
-    mgr->reset_level_state();
+    mgr->end_level("level transition");
     xrr_world_entry().enter(xrr_world_entry().booting() ? XrrEntryPhase::Resetting
                             : mgr->is_game_loaded()     ? XrrEntryPhase::LiveUnjoined
                                                         : XrrEntryPhase::Idle, "LOAD_LEVEL teardown");

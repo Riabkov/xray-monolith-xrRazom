@@ -593,7 +593,7 @@ How xrRazom builds on them: [world_sync_creatures.md](../guides/world_sync_creat
 raises `Game:QuickLoad`, and `CGamePersistent`'s handler calls `Level().remove_objects()` and
 `restart_simulator()` directly. Both paths, `net_Stop` and this quick load, reach
 `CLevel::remove_objects`, so hook cleanup for "the world just died" there. xrRazom's
-`xrr_on_level_objects_removed` sits at its end (`XrrNetManager::on_level_objects_removed`,
+`xrr_on_level_objects_removed` sits at its end (`XrrNetManager::end_objects`,
 `net/xrr_net_level_change.cpp`).
 
 **xrRazom: teardown is two-phase.** First, `MirrorRegistry::begin_level_teardown` drops only tracking

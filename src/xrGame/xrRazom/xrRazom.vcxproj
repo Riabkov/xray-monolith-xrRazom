@@ -290,6 +290,8 @@
     <ClInclude Include="core\xrr_hit_wire.h" />
     <ClCompile Include="core\xrr_id_space.cpp" />
     <ClInclude Include="core\xrr_id_space.h" />
+    <ClCompile Include="core\xrr_lifetime.cpp" />
+    <ClInclude Include="core\xrr_lifetime.h" />
     <ClInclude Include="core\xrr_lua_call.h" />
     <ClInclude Include="core\xrr_roles.h" />
     <ClInclude Include="core\xrr_section_placement.h" />

@@ -782,7 +782,7 @@ packet through `zone->OnEvent(P, GE_ZONE_STATE_CHANGE)`, the vanilla client door
 `Disable` run. Otherwise the state waits in `s_pending[id]` (last writer wins, no TTL) and
 `XrrZoneStateSync::apply_pending` applies it from `xrr_on_object_net_spawn`, crc checked again. It is
 forgotten by `STATIC_RELEASED` and cleared with the level's objects
-(`XrrNetManager::on_level_objects_removed`). The peer's own state machine keeps ticking (timers,
+(`XrrNetManager::end_objects`). The peer's own state machine keeps ticking (timers,
 `feel_touch`), and subclass side effects on its suppressed attempts (`CAmebaZone`, `CVisualZone`) still
 fire, as on a vanilla client. Zone damage stays local: the peer's zone hits the peer's actor, and
 `xrr_relay_npc_hit_to_peer` (`net/xrr_rpc_npc_hit.cpp`) drops a hit whose `who` is a zone. Zones never

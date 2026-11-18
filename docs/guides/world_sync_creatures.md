@@ -287,7 +287,7 @@ the host's except the peer's own actor, task shadows and psy-field phantoms (`CP
 
 | Predicate (`mirror/xrr_mirror_registry.cpp`, declared in `core/xrr_engine_bridge.h`) | True for |
 |---|---|
-| `xrr_peer_world()` | a peer's world: set by `xrr_peer_world_begin` from `xrr_on_alife_load` on a peer, cleared by `xrr_peer_world_end` from `XrrNetManager::on_level_objects_removed` |
+| `xrr_peer_world()` | a peer's world: set by `xrr_peer_world_begin` from `xrr_on_alife_load` on a peer, cleared by `xrr_peer_world_end` from `XrrNetManager::end_objects` |
 | `xrr_peer_world_live(e)` | the flag, `g_Alive()`, and `e` is not the id inside `XrrHostDeathScope` |
 | `xrr_is_npc_mirror(o)` | the flag and `CCustomMonster` or `CAI_Crow`, alive or dead |
 | `xrr_is_host_creature_se(se)` | the flag and `xrr_creature_is_mirrored(se)`: a parentless creature, not `CSE_ALifeCreatureActor`, not `CSE_ALifeCreaturePhantom`; minus task shadows. The avatar's CSE is `CSE_ALifeCreatureActor`, so it is excluded |
