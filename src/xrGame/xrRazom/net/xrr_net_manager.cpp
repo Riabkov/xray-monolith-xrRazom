@@ -1555,7 +1555,6 @@ void XrrNetManager::end_session()
     // Unordered per-module resets; ones with an ordering constraint live in the steps above.
     xrr::nethealth::clear();
     xrr_peer_report_session_reset();
-    xrr_item_sent_caps_clear();   // item ids are session-scoped
     xrr_teleport_sync_reset();
     xrr_player_sync_reset();
     xrr_container_intent_session_reset();

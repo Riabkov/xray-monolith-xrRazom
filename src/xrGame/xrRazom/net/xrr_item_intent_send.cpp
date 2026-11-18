@@ -4,6 +4,7 @@
 #include "xrr_item_intent_send.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../sync/xrr_container_intent.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_trade_sync.h"
@@ -463,22 +464,37 @@ void xrr_on_weapon_reload(u16 weapon_id, u16 new_ammo_elapsed, u8 ammo_type,
         peer_on_weapon_reload(*peer, weapon_id, new_ammo_elapsed, ammo_type, box_id, box_count);
 }
 
-// Peer only: the host's own magazines persist through its save. FireEnd runs on every
-// exit from fire (release, stop, hide, reload), so a burst is reported once, at its end.
-static xr_vector<u16> s_fired_weapons;
+// Deferred per-item se_object resync, coalescing a frame's rewrites into one capture.
+// in_window: the peer-chain window was open at the write; the defer outlives it.
+struct XrrPendingPartsResync { u16 item_id; u32 ready_at_ms; bool in_window; };
+
+struct SentCondition { shared_str section; float value; };
+
+// Item ids are session-scoped.
+struct ItemSendSessionState
+{
+    // Peer only: the host's own magazines persist through its save. FireEnd runs on every
+    // exit from fire (release, stop, hide, reload), so a burst is reported once, at its end.
+    xr_vector<u16> fired_weapons;
+    xr_vector<XrrPendingPartsResync> pending_parts_resync;
+    std::unordered_map<u16, SentCondition> condition_sent;
+};
+static XrrPerSession<ItemSendSessionState> s_session;
 
 void xrr_note_own_weapon_shot(u16 weapon_id)
 {
     if (!xrr_peer()) return;
-    if (std::find(s_fired_weapons.begin(), s_fired_weapons.end(), weapon_id) == s_fired_weapons.end())
-        s_fired_weapons.push_back(weapon_id);
+    xr_vector<u16>& fired_weapons = s_session->fired_weapons;
+    if (std::find(fired_weapons.begin(), fired_weapons.end(), weapon_id) == fired_weapons.end())
+        fired_weapons.push_back(weapon_id);
 }
 
 void xrr_on_weapon_fire_end(u16 weapon_id)
 {
-    auto fired = std::find(s_fired_weapons.begin(), s_fired_weapons.end(), weapon_id);
-    if (fired == s_fired_weapons.end()) return;
-    s_fired_weapons.erase(fired);
+    xr_vector<u16>& fired_weapons = s_session->fired_weapons;
+    auto fired = std::find(fired_weapons.begin(), fired_weapons.end(), weapon_id);
+    if (fired == fired_weapons.end()) return;
+    fired_weapons.erase(fired);
 
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
@@ -625,11 +641,6 @@ void xrr_on_remaining_uses_changed(u16 item_id, u8 new_uses)
         peer_on_remaining_uses(*peer, item_id, new_uses);
 }
 
-// Deferred per-item se_object resync, coalescing a frame's rewrites into one capture.
-// in_window: the peer-chain window was open at the write; the defer outlives it.
-struct XrrPendingPartsResync { u16 item_id; u32 ready_at_ms; bool in_window; };
-static xr_vector<XrrPendingPartsResync> s_pending_parts_resync;
-
 void xrr_enqueue_parts_resync(u16 item_id)
 {
     // Solo reaches this too, and nothing drains the queue there.
@@ -638,14 +649,15 @@ void xrr_enqueue_parts_resync(u16 item_id)
 
     const u32  ready     = Device.dwTimeGlobal + 100;   // a later frame, after set_parts_con
     const bool in_window = mgr->peer_chain_window();
-    for (auto& e : s_pending_parts_resync)
-        if (e.item_id == item_id)
+    xr_vector<XrrPendingPartsResync>& pending = s_session->pending_parts_resync;
+    for (auto& entry : pending)
+        if (entry.item_id == item_id)
         {
-            e.ready_at_ms = ready;
-            e.in_window   = e.in_window || in_window;
+            entry.ready_at_ms = ready;
+            entry.in_window   = entry.in_window || in_window;
             return;
         }
-    s_pending_parts_resync.push_back({ item_id, ready, in_window });
+    pending.push_back({ item_id, ready, in_window });
 }
 
 static void host_resync_parts(XrrHost& host, u16 id)
@@ -675,43 +687,33 @@ static void drain_ready_parts_resync(Resync&& resync)
     const u32 now = Device.dwTimeGlobal;
     // Index-based and copying each entry: capturing a blob runs Lua that can
     // re-enter xrr_enqueue_parts_resync and reallocate this vector.
+    xr_vector<XrrPendingPartsResync>& pending = s_session->pending_parts_resync;
     size_t write = 0;
-    for (size_t read = 0; read < s_pending_parts_resync.size(); ++read)
+    for (size_t read = 0; read < pending.size(); ++read)
     {
-        const XrrPendingPartsResync e = s_pending_parts_resync[read];
-        if (now < e.ready_at_ms)
+        const XrrPendingPartsResync entry = pending[read];
+        if (now < entry.ready_at_ms)
         {
-            s_pending_parts_resync[write++] = e;
+            pending[write++] = entry;
             continue;
         }
-        resync(e);
+        resync(entry);
     }
-    s_pending_parts_resync.erase(s_pending_parts_resync.begin() + write,
-                                 s_pending_parts_resync.end());
+    pending.erase(pending.begin() + write, pending.end());
 }
 
 void xrr_parts_resync_host_tick(XrrHost& host)
 {
-    if (s_pending_parts_resync.empty()) return;
-    drain_ready_parts_resync([&host](const XrrPendingPartsResync& e)
-                             { host_resync_parts(host, e.item_id); });
+    if (s_session->pending_parts_resync.empty()) return;
+    drain_ready_parts_resync([&host](const XrrPendingPartsResync& entry)
+                             { host_resync_parts(host, entry.item_id); });
 }
 
 void xrr_parts_resync_peer_tick(XrrPeer& peer)
 {
-    if (s_pending_parts_resync.empty()) return;
-    drain_ready_parts_resync([&peer](const XrrPendingPartsResync& e)
-                             { peer_resync_parts(peer, e); });
-}
-
-struct SentCondition { shared_str section; float value; };
-static std::unordered_map<u16, SentCondition> s_item_condition_sent;
-
-void xrr_item_sent_caps_clear()
-{
-    s_item_condition_sent.clear();
-    s_fired_weapons.clear();
-    s_pending_parts_resync.clear();
+    if (s_session->pending_parts_resync.empty()) return;
+    drain_ready_parts_resync([&peer](const XrrPendingPartsResync& entry)
+                             { peer_resync_parts(peer, entry); });
 }
 
 // Records the value when it reports true, so call it only for an item about to be sent.
@@ -722,14 +724,15 @@ static bool condition_changed_enough(u16 item_id, float new_condition)
     // Section-fingerprinted: a restock recycles ids, and a new item's first value must go out.
     CObject* obj = Level().Objects.net_Find(item_id);
     const shared_str section = obj ? obj->cNameSect() : shared_str();
-    auto it = s_item_condition_sent.find(item_id);
-    if (it != s_item_condition_sent.end() && it->second.section == section)
+    std::unordered_map<u16, SentCondition>& condition_sent = s_session->condition_sent;
+    auto it = condition_sent.find(item_id);
+    if (it != condition_sent.end() && it->second.section == section)
     {
         float delta = new_condition - it->second.value;
         if (delta < 0.f) delta = -delta;
         if (delta < CONDITION_DELTA_THRESHOLD) return false;
     }
-    s_item_condition_sent[item_id] = { section, new_condition };
+    condition_sent[item_id] = { section, new_condition };
     return true;
 }
 

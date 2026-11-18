@@ -18,6 +18,3 @@ void xrr_item_intent_gift_section(XrrHost& host, u64 target_netid, pcstr section
 
 // The local actor fired weapon_id; its magazine is reported at the next FireEnd.
 void xrr_note_own_weapon_shot(u16 weapon_id);
-
-// Call at session end: item ids are session-scoped.
-void xrr_item_sent_caps_clear();

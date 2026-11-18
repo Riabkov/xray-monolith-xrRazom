@@ -476,7 +476,7 @@ NPC (`xrr_npc_ruck_item`). An NPC's slotted weapon is left to the mirror-weapon 
 - **Condition** (`xrr_on_item_condition_set`): the host actor's, free-standing and box or corpse items go
   out on every write, per-shot wear (`CInventoryItem::ChangeCondition`) included; companion and NPC-ruck
   items only on a discrete write (`CScriptGameObject::SetCondition`). Every write is capped at 1 % change
-  per item, section-fingerprinted (`s_item_condition_sent`).
+  per item, section-fingerprinted (`ItemSendSessionState::condition_sent`).
 - **Addon change, upgrade, remaining uses and the parts re-sync** ask `host_voices_item`; the parts
   re-sync also sends for an item on the world channel (`xrr_item_rides_world_channel`).
 - **Ammo** has its own hook, `xrr_on_item_ammo_set`. It is called from the script entries
