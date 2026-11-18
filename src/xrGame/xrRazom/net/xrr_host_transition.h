@@ -92,4 +92,4 @@ private:
 };
 
 XrrHostTransition& xrr_host_transition();
-void xrr_host_transition_reset();
+void xrr_host_transition_end_session();

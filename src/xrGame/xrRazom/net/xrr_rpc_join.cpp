@@ -47,8 +47,8 @@
 
 static XrrWorldEntry s_world_entry;
 
-XrrWorldEntry& xrr_world_entry()  { return s_world_entry; }
-void xrr_world_entry_reset()      { s_world_entry.reset(); }
+XrrWorldEntry& xrr_world_entry()    { return s_world_entry; }
+void xrr_world_entry_end_session()  { s_world_entry.reset(); }
 
 void XrrWorldEntry::reset()
 {

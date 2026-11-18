@@ -425,10 +425,10 @@ void xrr_tags_end_level()
     xrr_tag_render_destroy();
 }
 
-void xrr_tags_clear()
+void xrr_tags_end_session()
 {
-    for (const XrrTag& t : s_tags)
-        remove_map_spot(t);
+    for (const XrrTag& tag : s_tags)
+        remove_map_spot(tag);
     s_tags.clear();
     publish_arrows();
     xrr_tag_render_destroy();

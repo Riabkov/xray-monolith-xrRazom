@@ -507,7 +507,7 @@ void xrr_wounded_notify_death(CGameObject* victim)
     exit_wounded(g_actor, XRR_WREASON_DIED, 0);
 }
 
-void xrr_wounded_session_reset()
+void xrr_wounded_end_session()
 {
     s_wounded_netids.clear();
     end_hold();

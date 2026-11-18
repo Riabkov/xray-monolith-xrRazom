@@ -161,7 +161,7 @@ void xrr_render_wounded()
     draw_ring(cx, cy, r_in, r_out, hud.progress, FILL_COLOR);
 }
 
-void xrr_wounded_render_destroy()
+void xrr_wounded_render_end_session()
 {
     xr_delete(s_shader);
 }

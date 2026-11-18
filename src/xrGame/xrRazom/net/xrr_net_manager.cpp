@@ -1601,7 +1601,7 @@ void XrrNetManager::notify_and_close_peer_links(lua_State* L)
     // Peer only: the received MCM overlay dies with the session, but a host's
     // map is its own authored config.
     if (!m_is_host)
-        XrrMcmSync::reset();
+        XrrMcmSync::end_session();
 
     m_link.close_session(m_is_host, conns);
 }
@@ -1621,7 +1621,7 @@ void XrrNetManager::reset_session_flags()
     m_pending_actor_shots = 0;
     // update(), whose reconcile would lift the shroud, may never run again.
     shroud_release("session teardown");
-    xrr_world_entry_reset();
+    xrr_world_entry_end_session();
     m_pending_join_notices.clear();
 }
 
@@ -1638,11 +1638,11 @@ void XrrNetManager::reset_session_modules()
     xrr_world_rows_end_session();
     XrrPdaSync::on_session_end();
     XrrSquadSync::end_session();
-    xrr_tags_clear();
+    xrr_tags_end_session();
     xrr_map_focus_end_session();
-    xrr_host_transition_reset();
-    xrr_wounded_session_reset();
-    xrr_wounded_render_destroy();
+    xrr_host_transition_end_session();
+    xrr_wounded_end_session();
+    xrr_wounded_render_end_session();
 }
 
 // After the module resets: several of those read the maps cleared here.

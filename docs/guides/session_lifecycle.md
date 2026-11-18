@@ -730,7 +730,7 @@ state, and with hundreds of mods any two machines can disagree invisibly. So:
 4. **Peer, after a delta or remove:** `notify` calls `_G.OnMcmAuthorityDelta(csv)`
    (`xrr_net_client.script`) only with a level and `is_game_loaded()`, the join gate, because a delta
    can land mid-Phase-A. It sends `mcm_option_change` and `on_option_change`; it never runs functors,
-   since an arrival is not an Apply. `XrrMcmSync::reset` clears the map at `end_session` without firing change callbacks.
+   since an arrival is not an Apply. `XrrMcmSync::end_session` clears the map at `end_session` without firing change callbacks.
 
 A key only one side has is harmless: one in the snapshot the peer's tree lacks sits inert, and a
 peer-only key is local. On a peer, `dph_mcm_save_storage`'s save-load writes to authored keys die at

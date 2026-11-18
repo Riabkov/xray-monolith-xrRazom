@@ -338,13 +338,13 @@ pcstr XrrMcmSync::overlay_string(pcstr path)
     return out.c_str();
 }
 
-void XrrMcmSync::reset()
+void XrrMcmSync::end_session()
 {
     s_pending_upsert.clear();
     s_pending_remove.clear();
     if (s_map.empty()) return;
 
-    const u32 n = (u32)s_map.size();
+    const u32 key_count = (u32)s_map.size();
     s_map.clear();
-    Msg("[xrRazom] mcm overlay: cleared (session end), %u keys", n);
+    Msg("[xrRazom] mcm overlay: cleared (session end), %u keys", key_count);
 }

@@ -50,7 +50,7 @@
 static XrrHostTransition s_host_transition;
 
 XrrHostTransition& xrr_host_transition() { return s_host_transition; }
-void xrr_host_transition_reset()         { s_host_transition.reset(); }
+void xrr_host_transition_end_session()   { s_host_transition.reset(); }
 
 void XrrHostTransition::enter(XrrTransitionPhase next, pcstr why)
 {

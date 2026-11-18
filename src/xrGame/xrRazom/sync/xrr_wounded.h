@@ -43,7 +43,7 @@ bool xrr_wounded_rule_medkit();
 void xrr_wounded_notify_death(CGameObject* victim);
 
 // Exits a local wounded state at current HP: no heal, no death.
-void xrr_wounded_session_reset();
+void xrr_wounded_end_session();
 
 // The local actor was (re)created: its wounded state is forgotten, not undone.
 void xrr_wounded_on_local_actor_spawn();

@@ -894,7 +894,7 @@ bool xrr_peer_keeps_row_client_data(u16 id);
 
 void xrr_render_wounded();
 
-void xrr_wounded_render_destroy();
+void xrr_wounded_render_end_session();
 
 // A loose gamedata install has no per-file layering, so one message_box.xml wins
 // whole; xrRazom's "msg_box_xrr_" templates get their own file. Others unchanged.

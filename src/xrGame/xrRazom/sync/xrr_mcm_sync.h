@@ -35,5 +35,5 @@ namespace XrrMcmSync
 
     // Peer session end. Never call it host-side: the host's map is its authored
     // data, and nothing re-collects it mid-world.
-    void reset();
+    void end_session();
 }

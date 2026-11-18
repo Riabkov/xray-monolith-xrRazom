@@ -208,4 +208,4 @@ private:
 
 XrrWorldEntry& xrr_world_entry();
 
-void xrr_world_entry_reset();
+void xrr_world_entry_end_session();
