@@ -462,7 +462,7 @@ static bool trade_watchdog_expired()
     return true;
 }
 
-static void host_trade_lock_tick(XrrHost& host)
+void xrr_host_trade_lock_tick(XrrHost& host)
 {
     if (s_trade_ui_open || !host_holds_trade_lock(host)) { s_trade_watchdog_deadline = 0; return; }
 
@@ -470,7 +470,7 @@ static void host_trade_lock_tick(XrrHost& host)
     host_release_trade_lock(host, "no trade window appeared");
 }
 
-static void peer_trade_lock_tick(XrrPeer& peer)
+void xrr_peer_trade_lock_tick(XrrPeer& peer)
 {
     if (s_trade_ui_open || !peer_holds_trade_lock(peer)) { s_trade_watchdog_deadline = 0; return; }
 
@@ -484,14 +484,4 @@ static void peer_trade_lock_tick(XrrPeer& peer)
 
     if (!trade_watchdog_expired()) return;
     peer_release_trade_lock(peer, "no trade window appeared");
-}
-
-void xrr_trade_lock_tick()
-{
-    if (XrrHost* host = xrr_host())
-        host_trade_lock_tick(*host);
-    else if (XrrPeer* peer = xrr_peer())
-        peer_trade_lock_tick(*peer);
-    else
-        s_trade_watchdog_deadline = 0;
 }

@@ -391,7 +391,7 @@ void xrr::worldseed::forget_pending_mutation(u16 id)
     }
 }
 
-void xrr::worldseed::tick()
+void xrr::worldseed::peer_tick()
 {
     if (g_pGameLevel && Device.dwPrecacheFrame == 0)
         ++s_postload_frames;
@@ -403,7 +403,9 @@ void xrr::worldseed::tick()
     xrr::creationrows::peer_tick();
     flush_pending_blobs();
     drain_pending_mutations();
+}
 
-    if (XrrHost* host = xrr_host()) host_flush_se_mutations(*host);
-    else                            s_se_dirty.clear();
+void xrr::worldseed::host_tick(XrrHost& host)
+{
+    host_flush_se_mutations(host);
 }

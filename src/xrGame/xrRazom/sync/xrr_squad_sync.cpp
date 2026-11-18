@@ -889,8 +889,10 @@ namespace
     }
 }
 
-static void host_update(XrrHost& host, u32 now)
+void host_update(XrrHost& host)
 {
+    PROF_EVENT("xrr::squad");
+    const u32 now = Device.dwTimeGlobal;
     if (!host.net.has_active_peers()) return;
     if (!g_pGameLevel || !ai().get_alife()) return;
 
@@ -908,26 +910,14 @@ static void host_update(XrrHost& host, u32 now)
         diff_and_broadcast(host, s_partial);
 }
 
-static void peer_update(XrrPeer& peer, u32 now)
+void peer_update(XrrPeer& peer)
 {
+    PROF_EVENT("xrr::squad");
+    const u32 now = Device.dwTimeGlobal;
     if (s_reg.empty()) return;
     if (now - s_last_render_ms < RENDER_INTERVAL_MS) return;
     s_last_render_ms = now;
     render(peer);
-}
-
-void update()
-{
-    XrrHost* host = xrr_host();
-    XrrPeer* peer = host ? nullptr : xrr_peer();
-    if (!host && !peer) return;
-
-    PROF_EVENT("xrr::squad");
-    const u32 now = Device.dwTimeGlobal;
-    if (host)
-        host_update(*host, now);
-    else
-        peer_update(*peer, now);
 }
 
 void clear()

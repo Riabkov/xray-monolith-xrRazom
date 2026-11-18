@@ -73,7 +73,8 @@ void xrr_trade_lock_granted();
 
 // Every frame: reclaims a trade lock whose window neither opened nor is coming;
 // Anomaly's Lua trade window can be vetoed without ever appearing.
-void xrr_trade_lock_tick();
+void xrr_host_trade_lock_tick(XrrHost& host);
+void xrr_peer_trade_lock_tick(XrrPeer& peer);
 
 // Host: forget a trade lock we no longer hold (the timeout force-released it),
 // so the eventual window close cannot release whoever inherited the NPC.

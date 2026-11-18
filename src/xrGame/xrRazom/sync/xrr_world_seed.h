@@ -2,6 +2,7 @@
 #include <steam/steamnetworkingtypes.h>
 
 struct XrrReader;
+struct XrrHost;
 class  CSE_Abstract;
 class  CSE_ALifeDynamicObject;
 
@@ -50,8 +51,10 @@ void forget_pending_mutation(u16 id);
 // Peer: the world has been past precache long enough for a creation to light up.
 bool peer_settled();
 
-// Peer: applies creation rows, flushes deferred blobs, drains mutations.
-// Host: flushes the se_save_var dirty set.
-void tick();
+// Applies creation rows, flushes deferred blobs, drains mutations.
+void peer_tick();
+
+// Flushes the se_save_var dirty set.
+void host_tick(XrrHost& host);
 }
 }

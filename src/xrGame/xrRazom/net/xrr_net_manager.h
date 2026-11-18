@@ -334,14 +334,15 @@ private:
     void replay_deferred_load_level(lua_State* L);
     void fire_pending_join_notices(lua_State* L);
     void drain_mirror_queues();
-    void run_host_frame_polls(lua_State* L);
-    void run_peer_frame_polls(lua_State* L);
+    void run_host_frame_polls(XrrHost& h, lua_State* L);
+    void run_peer_frame_polls(XrrPeer& p, lua_State* L);
     void refresh_peer_view_caches(bool game_live);
     void run_host_broadcasts(bool game_live);
     void flush_host_npc_edges(bool game_live);
     void run_peer_physics(bool game_live);
     void tick_peer_world_entry(lua_State* L, bool game_live);
-    void run_player_streams(bool game_live);
+    void run_host_player_streams(XrrHost& h, bool game_live);
+    void run_peer_player_streams(XrrPeer& p, bool game_live);
 
     // Only once the link is up: a failed connect must arm none of it, since no
     // end_session will come to undo it.

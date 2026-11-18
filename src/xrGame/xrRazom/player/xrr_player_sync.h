@@ -8,6 +8,8 @@
 
 class XrrNetManager;
 class CInventoryItem;
+struct XrrHost;
+struct XrrPeer;
 
 // PLAYER_EQUIPPED `lights` byte.
 enum : u8
@@ -111,18 +113,21 @@ bool xrr_resolve_avatar_weapon_view(CActor* actor, xr_string& weapon_sec, u8& sl
 // item is one the avatar never holds.
 u8 xrr_avatar_hand_slot(CActor* actor);
 
-void xrr_player_sync_tick();
+void xrr_player_sync_host_tick(XrrHost& host);
+void xrr_player_sync_peer_tick(XrrPeer& peer);
 
 void xrr_player_sync_on_local_death();
 
-void xrr_player_sync_poll_equipped();
+void xrr_player_sync_host_poll_equipped(XrrHost& host);
+void xrr_player_sync_peer_poll_equipped(XrrPeer& peer);
 
 void xrr_player_sync_send_full(u64 to_netid);
 
 // Peer side; sends only while inv_force_send is armed.
 void xrr_player_inventory_tick(XrrNetManager* mgr);
 
-void xrr_tick_pending_parts_resync();
+void xrr_parts_resync_host_tick(XrrHost& host);
+void xrr_parts_resync_peer_tick(XrrPeer& peer);
 
 void xrr_enqueue_parts_resync(u16 item_id);
 

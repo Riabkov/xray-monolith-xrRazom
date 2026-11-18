@@ -173,7 +173,7 @@ void CUIGameSP::StartTrade(CInventoryOwner* pActorInv, CInventoryOwner* pOtherOw
 	
 	// xrRazom: every trade passes here, talk window or not. Above the mode functor, which in Anomaly
 	// always returns true (ui_inventory replaces the actor menu); a functor that vetoes without
-	// opening a window leaves the lock unclosed, and xrr_trade_lock_tick reclaims it.
+	// opening a window leaves the lock unclosed, and the trade-lock tick reclaims it.
 	if (CGameObject* GO = smart_cast<CGameObject*>(pOtherOwner))
 	{
 		if (xrr_trade_acquire_lock(GO->ID()))

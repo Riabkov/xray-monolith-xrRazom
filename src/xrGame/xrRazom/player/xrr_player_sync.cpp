@@ -417,14 +417,14 @@ static bool write_death_edge(XrrWriter& w, XrrNetManager& net)
     return true;
 }
 
-static void host_on_local_death(XrrHost& host)
+static void on_local_death(XrrHost& host)
 {
     XrrWriter w;
     if (write_death_edge(w, host.net))
         host.net.send_rpc_all(XrrMsgType::PLAYER_DIED, w.buf);
 }
 
-static void peer_on_local_death(XrrPeer& peer)
+static void on_local_death(XrrPeer& peer)
 {
     XrrWriter w;
     if (write_death_edge(w, peer.net))
@@ -434,16 +434,24 @@ static void peer_on_local_death(XrrPeer& peer)
 void xrr_player_sync_on_local_death()
 {
     if (XrrHost* host = xrr_host())
-        host_on_local_death(*host);
+        on_local_death(*host);
     else if (XrrPeer* peer = xrr_peer())
-        peer_on_local_death(*peer);
+        on_local_death(*peer);
 }
 
-void xrr_player_sync_tick()
+static void send_player_state(XrrHost& host, const xr_vector<u8>& payload)
 {
-    XrrHost* const host = xrr_host();
-    XrrPeer* const peer = host ? nullptr : xrr_peer();
-    if (!host && !peer) return;
+    host.net.send_rpc_all_unreliable(XrrMsgType::PLAYER_STATE, payload);
+}
+
+static void send_player_state(XrrPeer& peer, const xr_vector<u8>& payload)
+{
+    peer.net.send_to_host_unreliable(XrrMsgType::PLAYER_STATE, payload);
+}
+
+template <class Role>
+static void player_sync_tick(Role& role)
+{
     // Can fire from main_menu:Update after level teardown, before the session ends.
     if (!g_pGameLevel) return;
 
@@ -470,10 +478,7 @@ void xrr_player_sync_tick()
         // Die(), and skips Die() on an actor already being destroyed; the edge
         // must fire when the stream freezes.
         if (actor)
-        {
-            if (host) host_on_local_death(*host);
-            else      peer_on_local_death(*peer);
-        }
+            on_local_death(role);
         st.afk_ms = 0;
         st.push_targets.clear();
         return;
@@ -486,10 +491,8 @@ void xrr_player_sync_tick()
     const bool seated = actor->Holder() && actor->Holder()->cast_car();
     if (seated)
         st.push_residual_ms = 0;
-    else if (host)
-        push_detection_tick(actor, *host, st, tick_dt_ms);
     else
-        push_detection_tick(actor, *peer, st, tick_dt_ms);
+        push_detection_tick(actor, role, st, tick_dt_ms);
 
     if (st.push_residual_ms > 0)
     {
@@ -557,14 +560,9 @@ void xrr_player_sync_tick()
         }
     }
 
-    XrrNetManager& net = host ? host->net : peer->net;
     XrrWriter w;
-    write_player_state(w, net.get_my_snetid(), mask, ws);
-
-    if (host)
-        host->net.send_rpc_all_unreliable(XrrMsgType::PLAYER_STATE, w.buf);
-    else
-        peer->net.send_to_host_unreliable(XrrMsgType::PLAYER_STATE, w.buf);
+    write_player_state(w, role.net.get_my_snetid(), mask, ws);
+    send_player_state(role, w.buf);
 
     st.vel = vel;
     st.torso_roll = torso_roll;
@@ -576,11 +574,14 @@ void xrr_player_sync_tick()
     st.baseline_valid = true;
 }
 
+void xrr_player_sync_host_tick(XrrHost& host) { player_sync_tick(host); }
+void xrr_player_sync_peer_tick(XrrPeer& peer) { player_sync_tick(peer); }
+
 // Everything but the weapon is read live from the local actor. weapon_item_id
 // 0xFFFF = none.
 static void host_seed_equipped(XrrHost& host, u64 to_netid, pcstr weapon_section, u8 slot,
                                u16 weapon_item_id);
-static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id);
+static void send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id);
 
 void xrr_player_sync_send_full(u64 to_netid)
 {
@@ -644,7 +645,7 @@ void xrr_player_sync_send_full(u64 to_netid)
 
         const u16 weapon_id = wv.item ? static_cast<u16>(wv.item->object().ID()) : u16(-1);
         if (host) host_seed_equipped(*host, to_netid, weapon_sec.c_str(), active_slot, weapon_id);
-        else      peer_send_equipped(*peer, weapon_sec.c_str(), active_slot, weapon_id);
+        else      send_equipped(*peer, weapon_sec.c_str(), active_slot, weapon_id);
     }
 }
 
@@ -777,7 +778,7 @@ static bool write_equipped(XrrWriter& w, XrrNetManager& net,
     return true;
 }
 
-static void host_send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16 weapon_item_id)
+static void send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16 weapon_item_id)
 {
     XrrWriter w;
     if (write_equipped(w, host.net, weapon_section, slot, weapon_item_id))
@@ -793,7 +794,7 @@ static void host_seed_equipped(XrrHost& host, u64 to_netid, pcstr weapon_section
         host.net.send_rpc_to(to_netid, XrrMsgType::PLAYER_EQUIPPED, w.buf);
 }
 
-static void peer_send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id)
+static void send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id)
 {
     XrrWriter w;
     if (write_equipped(w, peer.net, weapon_section, slot, weapon_item_id))
@@ -833,13 +834,11 @@ void xrr_on_outfit_worn_changed(CActor* actor)
     actor->xrr_play_torso_overlay(m, true, duration);
 }
 
-void xrr_player_sync_poll_equipped()
+template <class Role>
+static void poll_equipped(Role& role)
 {
-    XrrHost* const host = xrr_host();
-    XrrPeer* const peer = host ? nullptr : xrr_peer();
-    if (!host && !peer) return;
     if (!g_pGameLevel) return;
-    XrrNetManager& net = host ? host->net : peer->net;
+    XrrNetManager& net = role.net;
 
     // 4 Hz: last state wins, so the throttle costs only latency.
     {
@@ -937,8 +936,7 @@ void xrr_player_sync_poll_equipped()
     st.equipped_force_send = false;
 
     const u16 weapon_id = witem ? static_cast<u16>(witem->object().ID()) : u16(-1);
-    if (host) host_send_equipped(*host, weapon_sec.c_str(), slot, weapon_id);
-    else      peer_send_equipped(*peer, weapon_sec.c_str(), slot, weapon_id);
+    send_equipped(role, weapon_sec.c_str(), slot, weapon_id);
 
     // Behind PLAYER_EQUIPPED on the same ordered channel: receivers resolve the clip
     // against the new outfit's visual. The local body played it at the slot change.
@@ -960,6 +958,9 @@ void xrr_player_sync_poll_equipped()
     st.last_lights           = lights;
     st.last_worn_light_id    = st.worn_light_id;
 }
+
+void xrr_player_sync_host_poll_equipped(XrrHost& host) { poll_equipped(host); }
+void xrr_player_sync_peer_poll_equipped(XrrPeer& peer) { poll_equipped(peer); }
 
 // Recovery only: ITEM_INTENT carries live changes.
 static void send_inventory_snapshot(XrrNetManager* mgr)

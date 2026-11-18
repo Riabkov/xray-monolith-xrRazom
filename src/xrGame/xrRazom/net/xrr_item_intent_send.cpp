@@ -690,18 +690,18 @@ static void drain_ready_parts_resync(Resync&& resync)
                                  s_pending_parts_resync.end());
 }
 
-void xrr_tick_pending_parts_resync()
+void xrr_parts_resync_host_tick(XrrHost& host)
 {
     if (s_pending_parts_resync.empty()) return;
+    drain_ready_parts_resync([&host](const XrrPendingPartsResync& e)
+                             { host_resync_parts(host, e.item_id); });
+}
 
-    if (XrrHost* host = xrr_host())
-        drain_ready_parts_resync([host](const XrrPendingPartsResync& e)
-                                 { host_resync_parts(*host, e.item_id); });
-    else if (XrrPeer* peer = xrr_peer())
-        drain_ready_parts_resync([peer](const XrrPendingPartsResync& e)
-                                 { peer_resync_parts(*peer, e); });
-    else
-        s_pending_parts_resync.clear();
+void xrr_parts_resync_peer_tick(XrrPeer& peer)
+{
+    if (s_pending_parts_resync.empty()) return;
+    drain_ready_parts_resync([&peer](const XrrPendingPartsResync& e)
+                             { peer_resync_parts(peer, e); });
 }
 
 struct SentCondition { shared_str section; float value; };

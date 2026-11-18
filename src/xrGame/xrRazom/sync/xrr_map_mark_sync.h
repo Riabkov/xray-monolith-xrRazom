@@ -4,6 +4,8 @@
 class XrrNetManager;
 struct XrrUp;
 struct XrrDown;
+struct XrrHost;
+struct XrrPeer;
 
 // MAP_MARK: the host owns the map-mark board (CMapMarkManager). A peer's edits are
 // requests; the host applies them, stamping the owner from the connection, and sends
@@ -19,7 +21,8 @@ void xrr_map_mark_receive(XrrUp& c);
 void xrr_map_mark_receive(XrrDown& c);
 
 // Every frame: sends this player's focus when it changes, keeps the others' markers on their targets.
-void xrr_map_focus_update();
+void xrr_map_focus_host_update(XrrHost& host);
+void xrr_map_focus_peer_update(XrrPeer& peer);
 // Host → one joiner, from sync_join_all: every player's focus.
 void xrr_map_focus_send_join(XrrNetManager* mgr, HSteamNetConnection conn);
 void xrr_map_focus_on_peer_left(XrrNetManager* mgr, u64 netid);

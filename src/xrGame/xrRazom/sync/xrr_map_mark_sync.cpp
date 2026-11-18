@@ -416,17 +416,9 @@ bool xrr_map_mark_forward(const SMapMark& m, bool remove)
     return true;
 }
 
-void xrr_map_focus_update()
+// True with this player's focus when it differs from the last one sent.
+static bool take_changed_focus(Focus& mine)
 {
-    if (!g_pGameLevel)
-        return;
-    XrrHost* host = xrr_host();
-    XrrPeer* peer = host ? nullptr : xrr_peer();
-    if (!host && !peer)
-        return;
-    if (peer && !peer->net.is_join_complete())
-        return;
-
     const u32 mark = MapMarks().selected();
     const u16 object = MapMarks().selected_object();
     if (!s_sent_valid || g_active_task_id != s_seen_task || mark != s_seen_mark || object != s_seen_object)
@@ -434,17 +426,36 @@ void xrr_map_focus_update()
         s_seen_task = g_active_task_id;
         s_seen_mark = mark;
         s_seen_object = object;
-        const Focus mine = my_focus();
+        mine = my_focus();
         if (!s_sent_valid || !(mine == s_sent))
         {
             s_sent = mine;
             s_sent_valid = true;
-            if (host)
-                host_send_focus(*host, 0, mine, k_HSteamNetConnection_Invalid);
-            else
-                send_focus_up(peer->net, 0, mine);
+            return true;
         }
     }
+    return false;
+}
+
+void xrr_map_focus_host_update(XrrHost& host)
+{
+    if (!g_pGameLevel)
+        return;
+    Focus mine;
+    if (take_changed_focus(mine))
+        host_send_focus(host, 0, mine, k_HSteamNetConnection_Invalid);
+    update_markers();
+}
+
+void xrr_map_focus_peer_update(XrrPeer& peer)
+{
+    if (!g_pGameLevel)
+        return;
+    if (!peer.net.is_join_complete())
+        return;
+    Focus mine;
+    if (take_changed_focus(mine))
+        send_focus_up(peer.net, 0, mine);
     update_markers();
 }
 

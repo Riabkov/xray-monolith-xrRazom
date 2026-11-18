@@ -560,18 +560,18 @@ void XrrNetManager::tick_host(XrrHost& h, lua_State* L, bool live)
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
         drain_mirror_queues();
-        xrr_vehicle_tick();
+        xrr_vehicle_host_tick(h);
         xrr_mounted_gun_replay_tick();
-        run_host_frame_polls(L);
+        run_host_frame_polls(h, L);
     }
 
     refresh_peer_view_caches(live);
     run_host_broadcasts(live);
     flush_host_npc_edges(live);
-    run_player_streams(live);
+    run_host_player_streams(h, live);
 
     xrr_probe_zone_begin(XPZ_SQUAD);
-    XrrSquadSync::update();
+    XrrSquadSync::host_update(h);
     xrr_probe_zone_end(XPZ_SQUAD);
 
     update_connection_health();
@@ -609,18 +609,18 @@ void XrrNetManager::tick_peer(XrrPeer& p, lua_State* L, bool live)
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
         drain_mirror_queues();
-        xrr_vehicle_tick();
+        xrr_vehicle_peer_tick(p);
         xrr_mounted_gun_replay_tick();
-        run_peer_frame_polls(L);
+        run_peer_frame_polls(p, L);
     }
 
     run_peer_physics(live);
     tick_peer_world_entry(L, live);
-    run_player_streams(live);
+    run_peer_player_streams(p, live);
 
     XrrPdaSync::update();
     xrr_probe_zone_begin(XPZ_SQUAD);
-    XrrSquadSync::update();
+    XrrSquadSync::peer_update(p);
     xrr_probe_zone_end(XPZ_SQUAD);
 
     update_connection_health();
@@ -815,7 +815,7 @@ void XrrNetManager::drain_mirror_queues()
     xrr_probe_zone_end(XPZ_DRAINS);
 }
 
-void XrrNetManager::run_host_frame_polls(lua_State* L)
+void XrrNetManager::run_host_frame_polls(XrrHost& h, lua_State* L)
 {
     PROF_EVENT("xrr::polls");
     xrr_probe_zone_begin(XPZ_POLLS);
@@ -824,7 +824,7 @@ void XrrNetManager::run_host_frame_polls(lua_State* L)
     xrr::squadrows::host_flush();
     // A peerless host has no receivers; a join re-seeds via send_full/send_equipped.
     if (!m_players.peers().empty())
-        xrr_player_sync_poll_equipped();
+        xrr_player_sync_host_poll_equipped(h);
     xrr_tick_container_suppression();
     xrr_tick_container_refresh();
     xrr_tick_deferred_box_send();
@@ -836,22 +836,22 @@ void XrrNetManager::run_host_frame_polls(lua_State* L)
     xrr_tick_pending_item_props();
     xrr_tick_possession();
     xrr_item_facts_host_tick();
-    xrr::worldseed::tick();
+    xrr::worldseed::host_tick(h);
     xrr_npc_lock_tick();
-    xrr_trade_lock_tick();
-    xrr_wounded_frame(L);
+    xrr_host_trade_lock_tick(h);
+    xrr_wounded_host_frame(h);
     xrr_tag_update();
-    xrr_map_focus_update();
+    xrr_map_focus_host_update(h);
     xrr_world_mdata_tick(L);
     xrr_probe_zone_end(XPZ_POLLS);
 }
 
-void XrrNetManager::run_peer_frame_polls(lua_State* L)
+void XrrNetManager::run_peer_frame_polls(XrrPeer& p, lua_State* L)
 {
     PROF_EVENT("xrr::polls");
     xrr_probe_zone_begin(XPZ_POLLS);
     xrr::squadrows::peer_tick();
-    xrr_player_sync_poll_equipped();
+    xrr_player_sync_peer_poll_equipped(p);
     xrr_player_quickslots_poll();
     xrr_peer_progress_poll();
     xrr_tick_gravi_waves();
@@ -863,12 +863,12 @@ void XrrNetManager::run_peer_frame_polls(lua_State* L)
     xrr_item_facts_peer_tick();
     xrr_tick_pending_explosions();
     xrr_world_objects_tick();
-    xrr::worldseed::tick();
-    xrr_trade_lock_tick();
+    xrr::worldseed::peer_tick();
+    xrr_peer_trade_lock_tick(p);
     xrr_tick_trade_open();
-    xrr_wounded_frame(L);
+    xrr_wounded_peer_frame(p);
     xrr_tag_update();
-    xrr_map_focus_update();
+    xrr_map_focus_peer_update(p);
     xrr_peer_pstor_tick(this, L);
     xrr_peer_mdata_tick(this, L);
     xrr_probe_zone_end(XPZ_POLLS);
@@ -960,34 +960,58 @@ void XrrNetManager::tick_peer_world_entry(lua_State* L, bool game_live)
     }
 }
 
-void XrrNetManager::run_player_streams(bool game_live)
+void XrrNetManager::run_host_player_streams(XrrHost& h, bool game_live)
 {
     PROF_EVENT("xrr::player_sync");
     // Not during the load-screen hold: the actor isn't placed yet. A peerless host
     // skips it; a later joiner learns alive/dead from the snapshot.
-    if (game_live && !xrr_world_entry().pending_world_sync()
-        && (m_is_host ? !m_players.peers().empty() : m_link.is_peer_connected()))
+    if (game_live && !xrr_world_entry().pending_world_sync() && !m_players.peers().empty())
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
-        xrr_player_sync_tick();
+        xrr_player_sync_host_tick(h);
         xrr_probe_zone_end(XPZ_PLAYER_SYNC);
     }
 
-    // Not peer-gated on the host: an unflushed count would burst-replay on the first join.
-    if (game_live && (m_is_host || m_link.is_peer_connected()))
+    // Not peer-gated: an unflushed count would burst-replay on the first join.
+    if (game_live)
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         flush_actor_shots();
         xrr_probe_zone_end(XPZ_PLAYER_SYNC);
     }
 
-    // Parts resync drains on both sides, peerless too, or it banks up for the first join.
-    if (game_live && (m_is_host || m_link.is_peer_connected()))
+    // Peerless too, or the parts resync banks up for the first join.
+    if (game_live)
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
-        if (!m_is_host)
-            xrr_player_inventory_tick(this);
-        xrr_tick_pending_parts_resync();
+        xrr_parts_resync_host_tick(h);
+        xrr_probe_zone_end(XPZ_PLAYER_SYNC);
+    }
+}
+
+void XrrNetManager::run_peer_player_streams(XrrPeer& p, bool game_live)
+{
+    PROF_EVENT("xrr::player_sync");
+    // Not during the load-screen hold: the actor isn't placed yet.
+    if (game_live && !xrr_world_entry().pending_world_sync() && m_link.is_peer_connected())
+    {
+        xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
+        xrr_player_sync_peer_tick(p);
+        xrr_probe_zone_end(XPZ_PLAYER_SYNC);
+    }
+
+    if (game_live && m_link.is_peer_connected())
+    {
+        xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
+        flush_actor_shots();
+        xrr_probe_zone_end(XPZ_PLAYER_SYNC);
+    }
+
+    if (game_live && m_link.is_peer_connected())
+    {
+        xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
+        xrr_player_inventory_tick(this);
+        xrr_parts_resync_peer_tick(p);
         xrr_probe_zone_end(XPZ_PLAYER_SYNC);
     }
 }

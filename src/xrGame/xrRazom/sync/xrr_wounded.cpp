@@ -106,6 +106,9 @@ bool peer_rule(XrrPeer&, pcstr overlay_key, u32 mask)
     return xrr_setting(mask);
 }
 
+bool session_rule(XrrHost&, pcstr, u32 mask) { return xrr_setting(mask); }
+bool session_rule(XrrPeer& peer, pcstr overlay_key, u32 mask) { return peer_rule(peer, overlay_key, mask); }
+
 // As CActor::OnDifficultyChanged loads them.
 void restore_two_hits_death(CActor* actor)
 {
@@ -196,7 +199,7 @@ void note_rescue_requested(u64 target, pcstr medkit_sect)
     Msg("[xrRazom][wounded] RESCUE_REQUEST -> %llu (%s)", target, medkit_sect);
 }
 
-void host_send_rescue_request(XrrHost& host, u64 target, pcstr medkit_sect)
+void send_rescue_request(XrrHost& host, u64 target, pcstr medkit_sect)
 {
     host.net.send_rpc_to(target, XrrMsgType::WOUNDED_STATE,
                          rescue_request_payload(host.net, target, medkit_sect));
@@ -204,7 +207,7 @@ void host_send_rescue_request(XrrHost& host, u64 target, pcstr medkit_sect)
 }
 
 // The host's handler forwards on the addressee field.
-void peer_send_rescue_request(XrrPeer& peer, u64 target, pcstr medkit_sect)
+void send_rescue_request(XrrPeer& peer, u64 target, pcstr medkit_sect)
 {
     peer.net.send_to_host_reliable(XrrMsgType::WOUNDED_STATE,
                                    rescue_request_payload(peer.net, target, medkit_sect));
@@ -553,23 +556,12 @@ void xrr_wounded_observe(u64 netid, bool wounded)
     else         s_wounded_netids.erase(netid);
 }
 
-void xrr_wounded_frame(lua_State* /*L*/)
+template <class Role>
+static void rescue_frame(Role& role)
 {
-    s_hud = {};
-    XrrHost* const host = xrr_host();
-    XrrPeer* const peer = host ? nullptr : xrr_peer();
-    if (!host && !peer)
-    {
-        end_hold();
-        s_key_held = s_request_pending = false;
-        s_request_target = 0;
-        s_pick_target = 0;
-        return;
-    }
-    XrrNetManager& net = host ? host->net : peer->net;
+    XrrNetManager& net = role.net;
 
-    s_rule_rescue = peer ? peer_rule(*peer, XRR_RULE_RESCUE, XRR_SET_RESCUE)
-                         : xrr_setting(XRR_SET_RESCUE);
+    s_rule_rescue = session_rule(role, XRR_RULE_RESCUE, XRR_SET_RESCUE);
 
     if (s_request_pending && Device.dwTimeGlobal > s_request_deadline_ms)
         s_request_pending = false;   // owner never answered — allow a new hold
@@ -597,8 +589,7 @@ void xrr_wounded_frame(lua_State* /*L*/)
     if (target && s_hold_was_valid)
         medkit = (!s_hold_medkit[0] || actor_carries(s_hold_medkit)) ? s_hold_medkit : nullptr;
     else if (target)
-        medkit = (peer ? peer_rule(*peer, XRR_RULE_MEDKIT, XRR_SET_RESCUE_MEDKIT)
-                       : xrr_setting(XRR_SET_RESCUE_MEDKIT)) ? cheapest_medkit() : "";
+        medkit = session_rule(role, XRR_RULE_MEDKIT, XRR_SET_RESCUE_MEDKIT) ? cheapest_medkit() : "";
     s_hud.valid_target = target != 0;
     s_hud.has_medkit   = medkit != nullptr;
 
@@ -623,12 +614,23 @@ void xrr_wounded_frame(lua_State* /*L*/)
 
     if (held_ms >= XRR_RESCUE_HOLD_MS)
     {
-        if (host) host_send_rescue_request(*host, target, medkit);
-        else      peer_send_rescue_request(*peer, target, medkit);
+        send_rescue_request(role, target, medkit);
         s_key_held     = false;   // one request per hold
         end_hold();               // the remote copy runs out its own deadline
         s_hud.progress = 0.f;
     }
+}
+
+void xrr_wounded_host_frame(XrrHost& host)
+{
+    s_hud = {};
+    rescue_frame(host);
+}
+
+void xrr_wounded_peer_frame(XrrPeer& peer)
+{
+    s_hud = {};
+    rescue_frame(peer);
 }
 
 static bool read_rescue_request(XrrReader& rd, u64& rescuer, u64& target, char (&sect)[64])
