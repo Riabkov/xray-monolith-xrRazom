@@ -1631,7 +1631,6 @@ void XrrNetManager::reset_session_flags()
 // Module resets that must run before the maps are cleared; the rest end end_session.
 void XrrNetManager::reset_session_modules()
 {
-    XrrNpcInfoSync::reset();
     xrr::idspace::host_free_all_leases();
     xrr_drop_all_gear_reservations();
     xrr_possession_end_session();

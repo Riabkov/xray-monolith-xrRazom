@@ -30,5 +30,4 @@ namespace XrrNpcInfoSync
     u32 companion_known_count();
 
     void forget(u16 id);
-    void reset();
 }

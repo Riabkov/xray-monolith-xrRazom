@@ -784,7 +784,7 @@ share one shape.
   `CInfoPortionRegistry` whose id resolves to a live `CSE_ALifeCreatureAbstract` that is also a
   `CSE_ALifeTraderAbstract`. Released ids (the registry keeps infos on a recycled id) and dead companions
   are skipped.
-- **Peer.** `XrrNpcInfoSync::handle` keeps a per-id set (`s_peer_infos`). If the mirror is online, it
+- **Peer.** `XrrNpcInfoSync::handle` keeps a per-id set (`PeerNpcInfoSessionState::infos`). If the mirror is online, it
   applies through `TransferInfo` at once, skipping an info the mirror already has or lacks. A mirror that
   arrives later gets its set on spawn (`on_mirror_net_spawn`, from `xrr_on_object_net_spawn`). After
   each apply, `refresh_talk_with` refreshes the peer's open talk window when that NPC is the partner.

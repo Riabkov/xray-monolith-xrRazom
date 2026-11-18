@@ -5,6 +5,7 @@
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
@@ -27,11 +28,15 @@ namespace
     // save-load changes wholesale with no deltas.
     constexpr u16  kClearAll    = u16(-1);
 
-    // Peer: the host's npcx_ set per NPC. Kept across the mirror's offline spells,
-    // erased by the host's release of the id.
-    xr_map<u16, xr_set<shared_str>> s_peer_infos;
-    xr_vector<u16>                   s_roster;
-    bool                             s_applying = false;
+    struct PeerNpcInfoSessionState
+    {
+        // The host's npcx_ set per NPC. Kept across the mirror's offline spells,
+        // erased by the host's release of the id.
+        xr_map<u16, xr_set<shared_str>> infos;
+        xr_vector<u16>                   roster;
+    };
+    XrrPerSession<PeerNpcInfoSessionState> s_peer_session;
+    bool s_applying = false;
 
     bool is_npcx(pcstr name) { return name && 0 == std::strncmp(name, kPrefix, sizeof(kPrefix) - 1); }
 
@@ -124,8 +129,9 @@ void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
 void XrrNpcInfoSync::handle(XrrDown& c)
 {
     XrrReader& rd = c.rd;
-    const u16 n = rd.r_u16();
-    for (u16 i = 0; i < n && rd.good(); ++i)
+    xr_map<u16, xr_set<shared_str>>& peer_infos = s_peer_session->infos;
+    const u16 count = rd.r_u16();
+    for (u16 i = 0; i < count && rd.good(); ++i)
     {
         const u16 id  = rd.r_u16();
         const bool add = rd.r_u8() != 0;
@@ -135,14 +141,14 @@ void XrrNpcInfoSync::handle(XrrDown& c)
 
         if (id == kClearAll)
         {
-            s_peer_infos.clear();
+            peer_infos.clear();
             continue;
         }
 
         const shared_str name(buf);
         if (add)
-            s_peer_infos[id].insert(name);
-        else if (auto it = s_peer_infos.find(id); it != s_peer_infos.end())
+            peer_infos[id].insert(name);
+        else if (auto it = peer_infos.find(id); it != peer_infos.end())
             it->second.erase(name);
 
         if (CInventoryOwner* io = online_mirror(id))
@@ -152,8 +158,9 @@ void XrrNpcInfoSync::handle(XrrDown& c)
 
 void XrrNpcInfoSync::on_mirror_net_spawn(CGameObject* obj)
 {
-    const auto infos = s_peer_infos.find(obj->ID());
-    if (infos == s_peer_infos.end()) return;
+    const xr_map<u16, xr_set<shared_str>>& peer_infos = s_peer_session->infos;
+    const auto infos = peer_infos.find(obj->ID());
+    if (infos == peer_infos.end()) return;
     XrrPeer* peer = xrr_peer();
     CInventoryOwner* io = smart_cast<CInventoryOwner*>(obj);
     if (!io || !peer || !remote_owned(peer->net, obj->ID())) return;
@@ -164,35 +171,31 @@ void XrrNpcInfoSync::on_mirror_net_spawn(CGameObject* obj)
 u32 XrrNpcInfoSync::companion_count()
 {
     static const shared_str companion(kCompanion);
-    s_roster.clear();
-    for (const auto& [id, infos] : s_peer_infos)
+    PeerNpcInfoSessionState& session = *s_peer_session;
+    session.roster.clear();
+    for (const auto& [id, infos] : session.infos)
         if (infos.count(companion) && xrr_peer_world_live(smart_cast<CEntity*>(online_mirror(id))))
-            s_roster.push_back(id);
-    return u32(s_roster.size());
+            session.roster.push_back(id);
+    return u32(session.roster.size());
 }
 
 u16 XrrNpcInfoSync::companion_id_at(u32 index)
 {
-    return index < s_roster.size() ? s_roster[index] : u16(-1);
+    const xr_vector<u16>& roster = s_peer_session->roster;
+    return index < roster.size() ? roster[index] : u16(-1);
 }
 
 u32 XrrNpcInfoSync::companion_known_count()
 {
     static const shared_str companion(kCompanion);
-    u32 n = 0;
-    for (const auto& [id, infos] : s_peer_infos)
+    u32 count = 0;
+    for (const auto& [id, infos] : s_peer_session->infos)
         if (infos.count(companion) && (!xrr_host_creature_at(id) || xrr_live_host_creature_at(id)))
-            ++n;
-    return n;
+            ++count;
+    return count;
 }
 
 void XrrNpcInfoSync::forget(u16 id)
 {
-    s_peer_infos.erase(id);
-}
-
-void XrrNpcInfoSync::reset()
-{
-    s_peer_infos.clear();
-    s_roster.clear();
+    s_peer_session->infos.erase(id);
 }
