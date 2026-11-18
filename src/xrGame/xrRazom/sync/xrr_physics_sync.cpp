@@ -949,7 +949,7 @@ void xrr_mark_phys_explosion(const Fvector& center, float radius)
     host->net.phys_broadcast().mark_explosion_area(center, radius);
 }
 
-void xrr_physics_sync_reset()
+void xrr_physics_end_level()
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (mgr)

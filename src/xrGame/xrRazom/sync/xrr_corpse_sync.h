@@ -90,4 +90,4 @@ void xrr_handle_corpse_pose(XrrDown& d);
 void xrr_handle_corpse_drag(XrrUp& c);
 
 // Reset (level transition / session end)
-void xrr_corpse_sync_reset();
+void xrr_corpse_end_level();

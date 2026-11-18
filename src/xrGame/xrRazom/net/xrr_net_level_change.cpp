@@ -165,11 +165,11 @@ void XrrNetManager::clear_level_sync_state(pcstr level_reason)
     m_online_bulk.reset();
     xrr_artifact_end_level();
     xrr_item_facts_end_level(level_reason);
-    xrr_physics_sync_reset();
-    xrr_corpse_sync_reset();
+    xrr_physics_end_level();
+    xrr_corpse_end_level();
     xrr_mounted_gun_end_level();
     xrr_vehicle_end_level();
-    xrr_tags_on_level_change();
+    xrr_tags_end_level();
     xrr_map_focus_end_level();
 }
 

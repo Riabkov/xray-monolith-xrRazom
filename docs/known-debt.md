@@ -26,21 +26,21 @@ the tree and drift as the code changes.
 `sync/` holds about twenty queues that hold an entry until something exists, plus several id-to-time
 maps. One shared shape exists, `XrrDeferred` with `xrr_drain_deferred` (`sync/xrr_item_facts.h`): a
 frame deadline, a retry each tick, and a loud drop at the deadline. Six queues use it: the item-facts
-queues in `sync/xrr_item_facts_host.cpp` and `sync/xrr_item_facts_peer.cpp`, and `s_pending_explosions`
+queues in `sync/xrr_item_facts_host.cpp` and `sync/xrr_item_facts_peer.cpp`, and `pending_explosions`
 in `sync/xrr_destroyable_sync.cpp`. Every other queue rolls its own expiry, in one of these ways:
-- a wall-clock deadline on `Device.dwTimeGlobal`: `s_pending_refresh`, `s_pending_props` and
-  `s_deferred_trader_ready` in `sync/xrr_container_sync.cpp`;
-- a millisecond and a frame bound together: `s_deferred_box_sends` (`sync/xrr_container_sync.cpp`),
+- a wall-clock deadline on `Device.dwTimeGlobal`: `pending_refresh`, `pending_props` and
+  `deferred_trader_ready` in `sync/xrr_container_sync.cpp`;
+- a millisecond and a frame bound together: `deferred_box_sends` (`sync/xrr_container_sync.cpp`),
   the creation-row `s_parked` (`sync/xrr_creation_rows.cpp`) and the role-spot `s_pending`
   (`sync/xrr_pda_role.cpp`);
 - a frame stamp or frame deadline outside `XrrDeferred`: `s_window_creates`
   (`sync/xrr_container_intent.cpp`), `s_pending_avatar_drops` and `s_pending_settles`
-  (`sync/xrr_possession.cpp`), `s_pending_fixups` (`sync/xrr_world_objects.cpp`) and
+  (`sync/xrr_possession.cpp`), `pending_fixups` (`sync/xrr_world_objects.cpp`) and
   `s_pending_mutations` (`sync/xrr_world_seed.cpp`);
 - a millisecond-stamped map: the squad-row `s_parked` (`sync/xrr_squad_rows.cpp`), and the TTL maps
-  `s_suppressed_items` (`sync/xrr_container_intent.cpp`), `s_synced_containers`
-  (`sync/xrr_container_sync.cpp`), `s_intent_inflight` and `s_gear_inflight` (`sync/xrr_possession.cpp`);
-- no deadline, cleared by an event: `s_pending` in `sync/xrr_zone_state_sync.cpp` and
+  `s_suppressed_items` (`sync/xrr_container_intent.cpp`), `synced_containers`
+  (`sync/xrr_container_sync.cpp`), `intent_inflight` and `s_gear_inflight` (`sync/xrr_possession.cpp`);
+- no deadline, cleared by an event: `s_pending` in `sync/xrr_zone_state_sync.cpp`, `pending` in
   `sync/xrr_heli_sync.cpp`, `s_parked_adds` (`sync/xrr_pda_stash.cpp`), `s_pending_materialize`
   (`sync/xrr_possession.cpp`), `s_pending_blobs` (`sync/xrr_world_seed.cpp`).
 
@@ -104,7 +104,7 @@ takes.
 **Direction:** open. One ledger that classifies once and hands each entry to its channel would remove
 the repeat, but no design proposes it, and
 [designs/architecture/xrr_network_architecture.md](designs/architecture/xrr_network_architecture.md)
-§4.3 keeps `s_pending_creations` unchanged.
+§4.3 keeps `pending_creations` unchanged.
 
 ## Oversized functions and files
 

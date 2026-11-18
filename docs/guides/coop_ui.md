@@ -301,7 +301,7 @@ Rules:
 **Lifetime runs on the main thread, not in the render pass.** Expiry, the death-drop and the arrow
 timeout run in `xrr_tag_update`, from the net manager's per-frame tick. `xrr_render_tags` only reads
 `xrr_tags()`. A tag goes through `erase_tag` (remove, replace, expiry, death),
-`xrr_tags_on_level_change` (entity tags) or `xrr_tags_clear` (session end).
+`xrr_tags_end_level` (entity tags) or `xrr_tags_clear` (session end).
 
 The icons `ui_xrr_tag_neutral.dds` and `ui_xrr_tag_hostile.dds` are placeholders; real art is a straight
 file swap.

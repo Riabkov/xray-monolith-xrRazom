@@ -886,7 +886,7 @@ of any re-mint of the id (see the comment on `xrr_teardown_mirror`), which is wh
 a deadline safe against id reuse.
 
 **Deferred item props keep a wall-clock deadline, long where the holder is still coming.** In
-`s_pending_props` (`sync/xrr_container_sync.cpp`):
+`pending_props` (`sync/xrr_container_sync.cpp`):
 - `xrr_defer_item_props` defaults to 2000 ms (`sync/xrr_container_sync.h`).
 - `xrr_defer_child_props` passes `HOLDER_ONLINE_PROPS_DEADLINE_MS` (120000) when
   `MirrorRegistry::awaiting_online(holder)`, the default for a live holder, and bakes the snapshot into

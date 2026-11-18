@@ -418,7 +418,7 @@ void xrr_tag_update()
         publish_arrows();
 }
 
-void xrr_tags_on_level_change()
+void xrr_tags_end_level()
 {
     for (auto it = s_tags.begin(); it != s_tags.end();)
         it = it->kind == 1 ? erase_tag(it) : std::next(it);

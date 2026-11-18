@@ -691,7 +691,7 @@ with a second world entry, because a slip in reset code stays silent until re-en
   `clear_level_sync_state`, `end_level`, `end_objects`, `set_game_loaded(false)`, and
   the role objects' `reset` and `XrrHostTransition::reset_for_level`. Many modules are reset from both
   `clear_level_sync_state` and `reset_session_modules`. One object is reset under two names: direct
-  `phys_broadcast().reset()` vs `xrr_physics_sync_reset`, which also resets telekinesis.
+  `phys_broadcast().reset()` vs `xrr_physics_end_level`, which also stops the peer's telekinesis effects.
 - **Several predicates mean "the peer is in the world":** `is_join_complete` (true solo and on the host),
   `world_sync_ready`,
   `XrrWorldEntry`'s phase sets (`behind_load_screen` / `bulk_landed` / `booting`), `m_game_loaded`,
@@ -716,7 +716,7 @@ with a second world entry, because a slip in reset code stays silent until re-en
 - **`XrrRpcDispatcher::m_mutex` looks vestigial.** `enqueue` is called only from `pull_inbound_messages`
   and the only `queue_size()` caller is a log line in `XrrNetManager::set_game_loaded`, both on the main
   thread.
-- `mirrors()` is a public mutable sub-object. `xrr_physics_sync_reset` and `xrr_corpse_sync_reset` reach
+- `mirrors()` is a public mutable sub-object. `xrr_physics_end_level` and `xrr_corpse_end_level` reach
   through the singleton to reset objects the manager owns.
 
 **Protocol and streams.**

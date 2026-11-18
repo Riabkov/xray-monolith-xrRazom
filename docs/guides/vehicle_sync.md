@@ -83,17 +83,17 @@ edge; host → one connection for a refusal or a join.
 
 **Host on a claim** (`host_on_seat`):
 - A claim naming anyone but the sender is ignored.
-- A car that is absent but on the host's level (`car_on_this_level`) parks the claim in `s_wanted`
+- A car that is absent but on the host's level (`car_on_this_level`) parks the claim in `wanted`
   until it spawns.
 - An absent or destroyed car, or a seat number past `PassengerSeatCount()`, is refused
   (`refuse_seat`).
 - A seat held by someone else answers with that holder's netid to the claimant only, or a refusal
   when no netid resolves.
-- Otherwise `s_wanted[netid] = {car, seat}`, and `reconcile` seats the avatar.
+- Otherwise `wanted[netid] = {car, seat}`, and `reconcile` seats the avatar.
 
 **Peer on an edge** (`peer_on_seat`):
 - A refusal ejects the local actor only if it holds that car and seat, and remembers it in
-  `s_must_leave` so the eject retries. Nothing else changes.
+  `must_leave` so the eject retries. Nothing else changes.
 - Every other edge first clears that seat's wants (`forget_seat`). For a vacancy that is the whole
   effect: the avatar that sat there is no longer wanted, and `reconcile` takes it out. A vacancy
   never ejects the local actor, because a stale one can trail its own re-entry. An edge naming the
@@ -106,7 +106,7 @@ edge; host → one connection for a refusal or a join.
 seat that differs from the want is left (`CXrrPeerAvatar::leave_seat`); a free wanted seat is taken
 with `use_HolderEx(car, true, seat)`. The forced flag skips `EnterLocked`, the door and `Use`. This
 absorbs an avatar spawning after its edge and a failed entry, which simply retries next tick.
-`leave_lost_car` runs first and keeps ejecting the local actor while `s_must_leave` or a remote want
+`leave_lost_car` runs first and keeps ejecting the local actor while `must_leave` or a remote want
 names its own car and seat. The seat tick does nothing when nothing is wanted, seated or pending eject.
 
 Once a seat is held, a second entry is refused by vanilla on every machine: `CCar::attach_Actor`
@@ -205,7 +205,7 @@ completes. The exit velocity is `SeatExitVelocity(seat)`: the seat bone's point 
 passenger, vanilla `ExitVelocity` for the driver. Passengers leave through `detach_Passenger`,
 drivers through `detach_Actor`.
 
-**Sync deltas.** `s_wanted` holds `{car, seat}`; the host checks each seat with `SeatOccupant` and
+**Sync deltas.** `wanted` holds `{car, seat}`; the host checks each seat with `SeatOccupant` and
 refuses one the car lacks; a peer forgets or self-ejects per seat, not per car. Driver-only (seat 0):
 the driven car in the motion ticks, the `VEHICLE_STATE` sender check, `xrr_vehicle_sender_drives`, the
 authority hand-over, the steer pose, `xrr_local_actor_mans`, the gun sender, and
@@ -403,18 +403,18 @@ Outside a session vanilla's shooter stays. A visual bullet still leaves its deca
 - Host on a peer's snapshot: stops at an entry naming a missing car or one the sender's avatar does
   not drive (`xrr_vehicle_sender_drives`) and relays nothing; entries before it are already
   applied. A peer only ever sends one entry. Otherwise it applies the entries it has no authority
-  over, records them in `s_replayed`, and relays the raw message to every other peer.
+  over, records them in `replayed`, and relays the raw message to every other peer.
 - Any receiver drops a snapshot that waited more than 1 s in the queue, so one queued through a load
   starts no phantom burst. Per entry it skips a missing car and a gun it has authority over; otherwise
   it activates the gun, sets the direction and the fire state. A firing entry stamps
-  `s_firing[id]`. Re-applying every snapshot is safe: `FireStart` sets `bWorking`, `FireEnd` clears
+  `firing[id]`. Re-applying every snapshot is safe: `FireStart` sets `bWorking`, `FireEnd` clears
   it.
 
 The copy's own `CCarWeapon::UpdateCL` makes everything else: barrel inertia, shot cadence, muzzle
 particles, light, tracers and sound.
 
 **Silence and hand-back** (`xrr_mounted_gun_replay_tick`, both sides, every live frame):
-- Host: a gun in `s_replayed` the host now has authority over (the peer driver left, or the host
+- Host: a gun in `replayed` the host now has authority over (the peer driver left, or the host
   took the seat) is deactivated and dropped, so the host's stream never carries the driver's last
   word.
 - Both: a replayed firing gun with no firing snapshot for 1 s, or one this machine now owns, gets

@@ -130,7 +130,7 @@ private:
 void xrr_on_phys_impulse(u16 target_id, const Fvector& hit_pos,
                          const Fvector& dir, float impulse, u16 bone_id);
 void xrr_mark_phys_explosion(const Fvector& center, float radius);
-void xrr_physics_sync_reset();
+void xrr_physics_end_level();
 
 // A copy moved by replayed transforms (a host prop on a peer, a car another machine
 // drives): its contacts are not a crash, and its damage is the authority's to deal.

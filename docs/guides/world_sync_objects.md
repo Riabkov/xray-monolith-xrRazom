@@ -414,7 +414,7 @@ or are local by design:
 - items the a-life registry never holds: the NPC bolt (`InventoryOwner.cpp` relies on it), and an item
   spawned into an online monster;
 - an item a creature ejects (an NPC's death drop, a drop). `xrr_on_world_item_reject` queues it in
-  `s_pending_rejects`, and `xrr_item_facts_host_tick` re-tests it a frame later: if it is free-standing
+  `pending_rejects`, and `xrr_item_facts_host_tick` re-tests it a frame later: if it is free-standing
   then, it goes out as a ground `ITEM_SPAWN` (World), because the rows skip creature subtrees and the
   item is new to a joiner. An offline item leaving a player is skipped, since the offline hook stated it.
   An item with no registry row is looked up as a server entity when it leaves a holder, because its
@@ -500,7 +500,7 @@ fact supersedes it: a ground `ITEM_SPAWN` or an `ITEM_REMOVE` drops it (`drop_pa
 `ITEM_MOVE` retargets it (`retarget_parked_spawn`), an `ITEM_STATE` merges into it (`merge_into_parked`).
 `xrr_handle_item_remove` drops a parked spawn, a parked move, a parked creation row and a parked stash
 spot before it looks for the entity, so a spawn parked for a holder not yet up cannot land later as a
-ghost. An in-flight move parks in `s_pending_moves` for `MOVE_WAIT_FRAMES` (120; 3600 when the
+ghost. An in-flight move parks in `pending_moves` for `MOVE_WAIT_FRAMES` (120; 3600 when the
 destination is the host actor), re-armed while the item's creation row is parked or while the item's
 or the destination's spawn is still queued (`xrr_client_spawn_queued`) †, then logs `fact
 dropped, this is a divergence`. A newer move replaces a parked one.

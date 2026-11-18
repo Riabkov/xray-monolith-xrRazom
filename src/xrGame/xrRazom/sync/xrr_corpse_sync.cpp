@@ -469,7 +469,7 @@ void xrr_handle_corpse_pose(XrrDown& d)
     }
 }
 
-void xrr_corpse_sync_reset()
+void xrr_corpse_end_level()
 {
     if (XrrNetManager* mgr = XrrNetManager::get())
         mgr->corpse_broadcast().reset();
