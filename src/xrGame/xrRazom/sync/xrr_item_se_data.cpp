@@ -3,6 +3,7 @@
 #include "xrr_item_se_data.h"
 #include "xrr_pstor_serialize.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_engine_bridge.h"
@@ -277,7 +278,13 @@ bool xrr_se_data_ready()
 
 // A prime whose save_state handler threw never completes; past the ceiling the
 // join is served without riders rather than hanging.
-static u32 s_mdata_hold_since = 0;
+struct ItemSeDataLevelState
+{
+    // Not reset at the ceiling: a replayed CLIENT_READY re-asks in the same frame and
+    // would start a fresh hold, deferring the join forever.
+    u32 mdata_hold_since = 0;
+};
+static XrrPerLevel<ItemSeDataLevelState> s_level;
 static constexpr u32 MDATA_HOLD_MAX_MS = 30000;
 
 bool xrr_item_mdata_ready()
@@ -294,20 +301,14 @@ bool xrr_item_mdata_ready()
                     || lua_toboolean(L, -1) != 0;
     lua_settop(L, base);
 
-    if (ready) { s_mdata_hold_since = 0; return true; }
+    u32& hold_since = s_level->mdata_hold_since;
+    if (ready) { hold_since = 0; return true; }
     const u32 now = Device.dwTimeGlobal;
-    if (!s_mdata_hold_since) s_mdata_hold_since = now;
-    if (now - s_mdata_hold_since < MDATA_HOLD_MAX_MS) return false;
+    if (!hold_since) hold_since = now;
+    if (now - hold_since < MDATA_HOLD_MAX_MS) return false;
     Msg("![xrRazom][ItemMData] prime still pending after %u ms — serving the join "
-        "without riders", now - s_mdata_hold_since);
+        "without riders", now - hold_since);
     return true;
-}
-
-// Not reset at the ceiling: a replayed CLIENT_READY re-asks in the same frame and
-// would start a fresh hold, deferring the join forever.
-void xrr_item_mdata_hold_reset()
-{
-    s_mdata_hold_since = 0;
 }
 
 static bool se_object_has_parts(lua_State* L, u16 id)
