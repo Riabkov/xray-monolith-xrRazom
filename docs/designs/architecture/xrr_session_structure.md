@@ -643,7 +643,10 @@ void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why);   // the only writer
 
 `enter` logs every transition in one line format and checks it against the table of legal edges; an
 illegal edge is logged as an error and taken, so behaviour stays what it is and a scripted test
-fails on the line.
+fails on the line. A console variable, off by default, turns the error into an `R_ASSERT`: the
+scripted tests and tester installs run with it on, so a bad edge stops at the spot with a stack
+trace, and a player's session is never ended by the check. The host's per-peer stage and the host
+transition use the same variable.
 
 Three of the phases exist because the latches reach them today and a neutral move has to carry
 them: `Superseded` (a boot overtaken by a newer `LOAD_LEVEL`, waiting at the menu for it to be
@@ -1395,7 +1398,8 @@ conventions.
 4. **The lifetime mechanism** (§4.9): a declared lifetime, which makes a missing reset impossible
    and is a new idiom for this tree, or one state table in the house style, which review has to
    keep complete.
-5. **An illegal phase edge:** logged and taken (proposed), or an `R_ASSERT`.
+5. **An illegal phase edge:** decided: logged and taken, and an `R_ASSERT` under a console
+   variable that is off by default (§4.4).
 6. **The helicopter gates** (§4.1): unify with the creatures' object lifetime, or leave.
 7. **`PEER_LIVE` before `CLIENT_READY`** (the host's live-without-ready state): require `Ready`, or
    keep and document.
