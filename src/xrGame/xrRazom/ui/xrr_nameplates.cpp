@@ -2,6 +2,7 @@
 #include "pch_script.h"
 
 #include "xrRazom/core/xrr_engine_bridge.h"
+#include "xrRazom/core/xrr_lifetime.h"
 #include "xrRazom/net/xrr_net_manager.h"
 
 #include "Level.h"
@@ -28,8 +29,12 @@ constexpr float HEAD_OFFSET_Y = 0.30f;
 constexpr float MID_SIZE = 0.097f;
 constexpr float UP_SIZE  = 0.33f;
 
-// BI_NONE = resolved, no head bone.
-std::unordered_map<u16, u16> s_head_bone_cache;
+struct NameplateSessionState
+{
+    // Object id → head bone; BI_NONE = resolved, no head bone.
+    std::unordered_map<u16, u16> head_bones;
+};
+XrrPerSession<NameplateSessionState> s_session;
 
 // Pushed from Lua: render runs concurrently with mt_Thread's a-life update, which
 // calls into Lua, so the render path must never touch the lua_State.
@@ -37,15 +42,16 @@ std::atomic<bool> s_show_names{ false };
 
 u16 resolve_head_bone(CObject* obj)
 {
-    auto it = s_head_bone_cache.find(obj->ID());
-    if (it != s_head_bone_cache.end())
+    std::unordered_map<u16, u16>& head_bones = s_session->head_bones;
+    auto it = head_bones.find(obj->ID());
+    if (it != head_bones.end())
         return it->second;
 
-    IKinematics* K = smart_cast<IKinematics*>(obj->Visual());
-    if (!K) return BI_NONE;
+    IKinematics* kinematics = smart_cast<IKinematics*>(obj->Visual());
+    if (!kinematics) return BI_NONE;
 
-    const u16 head = K->LL_BoneID("bip01_head");
-    s_head_bone_cache[obj->ID()] = head;
+    const u16 head = kinematics->LL_BoneID("bip01_head");
+    head_bones[obj->ID()] = head;
     return head;
 }
 
@@ -138,11 +144,6 @@ void xrr_render_nameplates()
         pFont->SetColor(DIST_COLOR);
         pFont->Out(x, y + line_h, "%s", dist_buf);
     }
-}
-
-void xrr_nameplates_reset()
-{
-    s_head_bone_cache.clear();
 }
 
 void xrr_nameplates_set_show(bool on)

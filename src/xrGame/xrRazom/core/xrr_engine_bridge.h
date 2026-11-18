@@ -809,8 +809,6 @@ CObject* xrr_resolve_aim_target(u16 host_id);
 // Device.mFullTransform the world was drawn with.
 void xrr_render_nameplates();
 
-void xrr_nameplates_reset();
-
 // Same CLevel::OnRender slot as the nameplates.
 void xrr_render_net_health();
 
