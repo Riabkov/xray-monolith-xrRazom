@@ -444,7 +444,10 @@ before it chose its branch (the join flags, the level caches, the pending restor
 `LOAD_LEVEL` came from a host transition, `on_host_level_change` has also cleared the peer's ready and
 live marks (`clear_ready`) and no `CLIENT_READY` follows, so `xrr_level_any_peer_in_flight` reports
 that peer, and refuses every later host transition and save load, until it disconnects †
-(`tests/refused_host_transition.lua` reproduces it; that test is expected to fail until it is fixed).
+(`tests/refused_host_transition.lua` reproduces it by making `ChangeLevel` throw, and is expected to
+fail). It is left unfixed: the refusal needs a Lua error inside `ChangeLevel`, which nothing is known
+to raise. The peer's log shows the state as an entry phase that stops at
+`Live -> LiveUnjoined (LOAD_LEVEL teardown)`.
 
 **A boot that lands on the wrong level heals.** `handle_client_ready` answers a `CLIENT_READY` from a
 level other than the host's with a `TRANSITION` `LOAD_LEVEL` to the host actor's position (PeerDb
