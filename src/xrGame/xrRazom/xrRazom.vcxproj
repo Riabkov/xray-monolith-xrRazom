@@ -307,6 +307,7 @@
     <ClCompile Include="net\xrr_item_intent_send.cpp" />
     <ClCompile Include="net\xrr_net_rpc.cpp" />
     <ClCompile Include="net\xrr_perf_probe.cpp" />
+    <ClCompile Include="net\xrr_phase.cpp" />
     <ClCompile Include="net\xrr_net_send_level.cpp" />
     <ClCompile Include="net\xrr_net_level_change.cpp" />
     <ClCompile Include="net\xrr_rpc_alife.cpp" />
@@ -344,6 +345,7 @@
     <ClInclude Include="net\xrr_net_rpc.h" />
     <ClInclude Include="net\xrr_dispatch_ctx.h" />
     <ClInclude Include="net\xrr_perf_probe.h" />
+    <ClInclude Include="net\xrr_phase.h" />
     <ClInclude Include="net\xrr_rpc_monster_ability.h" />
     <ClInclude Include="net\xrr_net_sockets.h" />
     <ClInclude Include="net\xrr_pending_join.h" />

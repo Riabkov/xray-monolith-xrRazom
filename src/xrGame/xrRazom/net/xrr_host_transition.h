@@ -1,5 +1,6 @@
 #pragma once
 #include "xrr_net_rpc.h"
+#include "xrr_phase.h"
 #include <unordered_map>
 
 // After the host's new level loads, broadcast and CLIENT_READY wait this long so
@@ -19,6 +20,9 @@ struct XrrPendingSaveLoadNotify
     Fvector   pos;
 };
 
+// Transitioning: from begin() until the new level's first update.
+enum class XrrTransitionPhase : u8 { Steady, Transitioning };
+
 // One host level transition, from the injected change to the settled new level.
 // Every latch and queue is session-scoped.
 struct XrrHostTransition
@@ -31,10 +35,11 @@ struct XrrHostTransition
     bool on_level_live(u32 now);
 
     // A change that never reached begin(): barrier refusal, or the last peer left.
-    void abort() { m_in_flight = false; m_notice_sent = false; }
+    // One inside a transition leaves it Transitioning, for on_level_live.
+    void abort();
 
     // Only one changer request is acted on per transition.
-    bool in_flight() const { return m_in_flight; }
+    bool in_flight() const { return m_phase == XrrTransitionPhase::Transitioning; }
 
     bool settling(u32 now) const { return m_resume_at != 0 && now < m_resume_at; }
 
@@ -72,11 +77,12 @@ struct XrrHostTransition
     void reset();
 
 private:
-    // A transition, not an initial join: arms m_resume_at when the new level goes live.
-    bool m_post_transition{ false };
+    // The only writer of m_phase.
+    void enter(XrrTransitionPhase next, pcstr why);
+
+    XrrTransitionPhase m_phase{ XrrTransitionPhase::Steady };
     u32  m_resume_at{ 0 };
 
-    bool m_in_flight{ false };
     bool m_notice_sent{ false };
     bool m_peerdb_keep_live{ false };
 

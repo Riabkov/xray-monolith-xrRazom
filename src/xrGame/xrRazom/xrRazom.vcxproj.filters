@@ -98,6 +98,9 @@
     <ClCompile Include="net\xrr_perf_probe.cpp">
       <Filter>net</Filter>
     </ClCompile>
+    <ClCompile Include="net\xrr_phase.cpp">
+      <Filter>net</Filter>
+    </ClCompile>
     <ClCompile Include="net\xrr_net_send_level.cpp">
       <Filter>net</Filter>
     </ClCompile>
@@ -201,6 +204,9 @@
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_perf_probe.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_phase.h">
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_rpc_monster_ability.h">

@@ -221,6 +221,8 @@ extern int g_xrr_perf_probe;
 // 0 = relative threshold only.
 extern int g_xrr_perf_stutter_ms;
 
+extern int g_xrr_phase_assert;
+
 extern int g_xrr_player_sync_ms;
 
 // fwd is unit-length in XZ, zero when facing is unknown. Mirrors XrrNetManager::PeerView.

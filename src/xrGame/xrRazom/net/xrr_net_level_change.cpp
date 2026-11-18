@@ -52,21 +52,43 @@ static XrrHostTransition s_host_transition;
 XrrHostTransition& xrr_host_transition() { return s_host_transition; }
 void xrr_host_transition_reset()         { s_host_transition.reset(); }
 
+void XrrHostTransition::enter(XrrTransitionPhase next, pcstr why)
+{
+    using P = XrrTransitionPhase;
+    static constexpr pcstr names[] = { "Steady", "Transitioning" };
+    static constexpr struct { P from, to; } legal_edges[] = {
+        { P::Steady,        P::Transitioning },
+        { P::Transitioning, P::Transitioning },
+        { P::Transitioning, P::Steady        },
+    };
+    bool legal = false;
+    for (const auto& e : legal_edges)
+        legal |= e.from == m_phase && e.to == next;
+    xrr_phase_log("transition", names[(u8)m_phase], names[(u8)next], why, legal);
+    m_phase = next;
+}
+
 void XrrHostTransition::begin()
 {
-    m_post_transition  = true;
-    m_in_flight        = true;   // drop further changer requests until live
+    enter(XrrTransitionPhase::Transitioning, in_flight() ? "host level change during transition"
+                                                         : "host level change");
     m_resume_at        = 0;      // on_level_live arms the real deadline
     m_peerdb_keep_live = true;
 }
 
 bool XrrHostTransition::on_level_live(u32 now)
 {
-    if (!m_post_transition) return false;
-    m_resume_at       = now + XRR_TRANSITION_SETTLE_MS;
-    m_post_transition = false;
-    m_in_flight       = false;
+    if (!in_flight()) return false;
+    m_resume_at = now + XRR_TRANSITION_SETTLE_MS;
+    enter(XrrTransitionPhase::Steady, "level live");
     return true;
+}
+
+void XrrHostTransition::abort()
+{
+    if (in_flight())
+        enter(XrrTransitionPhase::Transitioning, "abort during transition");
+    m_notice_sent = false;
 }
 
 void XrrHostTransition::defer_client_ready(HSteamNetConnection conn, const xr_vector<u8>& raw)
@@ -126,8 +148,8 @@ void XrrHostTransition::reset_for_level()
 
 void XrrHostTransition::reset()
 {
-    m_post_transition  = false;
-    m_in_flight        = false;
+    if (in_flight())
+        enter(XrrTransitionPhase::Steady, "session end");
     m_resume_at        = 0;
     m_notice_sent      = false;
     m_peerdb_keep_live = false;

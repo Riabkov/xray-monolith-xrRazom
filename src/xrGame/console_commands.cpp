@@ -2773,6 +2773,14 @@ private:
 	u32 m_mask;
 };
 
+// xrRazom: never written to user.ltx, so the compiled default decides every launch.
+class CCC_XrrUnsavedInteger : public CCC_Integer
+{
+public:
+	CCC_XrrUnsavedInteger(LPCSTR N, int* V, int _min, int _max) : CCC_Integer(N, V, _min, _max) {};
+	virtual void Save(IWriter* F) {}
+};
+
 class CCC_XrrPlayerName : public CCC_String
 {
 public:
@@ -2912,6 +2920,9 @@ void CCC_RegisterCommands()
 	// capture (the latter needs rs_stats 1).
 	CMD4(CCC_Integer, "xrr_perf_probe", &g_xrr_perf_probe, 0, 1);
 	CMD4(CCC_Integer, "xrr_perf_stutter_ms", &g_xrr_perf_stutter_ms, 0, 1000);
+
+	// xrRazom: an illegal phase edge also asserts (0 = logged only).
+	CMD4(CCC_XrrUnsavedInteger, "xrr_phase_assert", &g_xrr_phase_assert, 0, 1);
 
 	// xrRazom: name the keys the actor-pstor ownership filter drops at join
 	// (0 = count only).
