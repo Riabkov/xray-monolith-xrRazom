@@ -109,6 +109,12 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\lib\xrr-deploy.ps1"
 . "$PSScriptRoot\lib\xrr-gamma.ps1"
 
+# Behind a locked desktop both games drop to a few frames a second, which voids the run.
+# The request holds the display on, so the idle lock never starts; it ends with this process.
+Add-Type -Namespace Xrr -Name Power -MemberDefinition `
+    '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+[void][Xrr.Power]::SetThreadExecutionState([uint32]2147483651)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+
 $xrr     = Initialize-XrrBuild -Root $PSScriptRoot -Quiet
 $runner  = Join-Path $PSScriptRoot 'tools\xrr_test\modxml_xrr_test.script'
 $agentPs = Join-Path $PSScriptRoot 'tools\xrr_test\remote_agent.ps1'

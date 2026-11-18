@@ -79,6 +79,11 @@ The tests run like this:
   their part (`<run>|<k>|skip`) and goes on with *k+1*. A test that aborts skips
   the rest of its own body, so anything a later test depends on (god mode, held
   health, spawned NPCs) is put back in `t.defer`.
+- `test.ps1` holds the display on for as long as it runs (`SetThreadExecutionState`),
+  so the idle screen lock does not start: behind a locked desktop both games drop to
+  a few frames a second and the run is void. A lock forced by policy or by hand
+  still voids it; the `[RPC-stats] N frames` lines show a throttled run (about 18
+  per 5 s against 80 and up).
 - Every test starts with `g_god on` on each machine (set at its `BEGIN`, where the
   exe has the command: `-dbg`). Only a test of incoming damage, or of the downed
   state, whose condition tick god mode skips, turns it off, and it clears the
