@@ -29,12 +29,12 @@ constexpr float HEAD_OFFSET_Y = 0.30f;
 constexpr float MID_SIZE = 0.097f;
 constexpr float UP_SIZE  = 0.33f;
 
-struct NameplateSessionState
+struct NameplateObjectsState
 {
     // Object id → head bone; BI_NONE = resolved, no head bone.
     std::unordered_map<u16, u16> head_bones;
 };
-XrrPerSession<NameplateSessionState> s_session;
+XrrPerObjects<NameplateObjectsState> s_objects;
 
 // Pushed from Lua: render runs concurrently with mt_Thread's a-life update, which
 // calls into Lua, so the render path must never touch the lua_State.
@@ -42,7 +42,7 @@ std::atomic<bool> s_show_names{ false };
 
 u16 resolve_head_bone(CObject* obj)
 {
-    std::unordered_map<u16, u16>& head_bones = s_session->head_bones;
+    std::unordered_map<u16, u16>& head_bones = s_objects->head_bones;
     auto it = head_bones.find(obj->ID());
     if (it != head_bones.end())
         return it->second;
