@@ -850,16 +850,15 @@ void xrr_crow_set_clear()
     st.crow_peak = st.crow_wedge_peak = 0;
 }
 
-void xrr_crow_set_rebuild()
+void xrr_crow_set_rebuild(XrrHost& host)
 {
     s_crow_set.clear();
-    XrrHost* host = xrr_host();
-    if (!host || !g_pGameLevel) return;
-    const xr_vector<XrrNetManager::PeerView>& pv = host->net.sched_peer_views();
+    if (!g_pGameLevel) return;
+    const xr_vector<XrrNetManager::PeerView>& pv = host.net.sched_peer_views();
     if (pv.empty()) return;
 
     // Player dummies are always members; their held weapons crow via owner id.
-    for (u32 hid : host->net.dummies().ids())
+    for (u32 hid : host.net.dummies().ids())
         s_crow_set.push_back(static_cast<u16>(hid));
     const u32 n_dummy = static_cast<u32>(s_crow_set.size());
 
@@ -867,7 +866,7 @@ void xrr_crow_set_rebuild()
     u32 n_vanilla = 0;
     const size_t np = pv.size();
 
-    for (const auto& kv : host->net.ai_broadcast().alive_npcs())
+    for (const auto& kv : host.net.ai_broadcast().alive_npcs())
     {
         const u16 id = static_cast<u16>(kv.first);
         if (std::find(s_crow_set.begin(), s_crow_set.begin() + n_dummy, id)

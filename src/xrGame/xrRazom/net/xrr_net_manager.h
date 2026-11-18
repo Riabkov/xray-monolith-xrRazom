@@ -336,10 +336,10 @@ private:
     void replay_deferred_client_ready(lua_State* L);
     void replay_deferred_load_level(lua_State* L);
     void fire_pending_join_notices(lua_State* L);
-    void drain_mirror_queues();
+    template <class Role> void drain_mirror_queues(Role& role);
     void run_host_frame_polls(XrrHost& h, lua_State* L);
     void run_peer_frame_polls(XrrPeer& p, lua_State* L);
-    void refresh_host_peer_views(bool game_live);
+    void refresh_host_peer_views(XrrHost& h, bool game_live);
     void run_host_broadcasts(XrrHost& h, bool game_live);
     void flush_host_npc_edges(XrrHost& h, bool game_live);
     void run_peer_physics(XrrPeer& p, bool game_live);

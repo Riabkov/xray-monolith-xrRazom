@@ -229,7 +229,7 @@ void MirrorRegistry::drain_spawned_script_anims()
     m_spawned_script_anims.erase(it, m_spawned_script_anims.end());
 }
 
-void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
+void MirrorRegistry::drain_pending_mirror_spawns(XrrNetManager& net, u64 inbound_source_netid,
                                                   const PlayerDummyCallback& on_player_dummy)
 {
     if (!g_pGameLevel || m_pending_spawns.empty()) return;
@@ -314,7 +314,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
     };
 
     auto it = std::remove_if(m_pending_spawns.begin(), m_pending_spawns.end(),
-        [this, a, inbound_source_netid, &on_player_dummy, &keep_retrying, &online_mirror, &slots_ready]
+        [this, a, &net, inbound_source_netid, &on_player_dummy, &keep_retrying, &online_mirror, &slots_ready]
         (PendingMirrorSpawn& entry)
         {
             if (holds_entity(entry))
@@ -342,10 +342,9 @@ void MirrorRegistry::drain_pending_mirror_spawns(u64 inbound_source_netid,
             // The bulk sender is always the host, so the owner comes from owner_netid.
             const u64 owner = entry.owner_netid != 0 ? entry.owner_netid : inbound_source_netid;
             // A dropped entry pushes no setup, which is what clears its deferred equip.
-            auto drop = [owner]
+            auto drop = [&net, owner]
             {
-                if (XrrNetManager* mgr = XrrNetManager::get())
-                    mgr->dummies().clear_deferred_equipped(owner);
+                net.dummies().clear_deferred_equipped(owner);
                 return true;
             };
 
@@ -804,7 +803,7 @@ bool MirrorRegistry::reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimu
     return true;
 }
 
-void MirrorRegistry::drain_pending_mirror_setups()
+void MirrorRegistry::drain_pending_mirror_setups(XrrNetManager& net)
 {
     if (!g_pGameLevel || m_pending_setups.empty()) return;
 
@@ -812,7 +811,7 @@ void MirrorRegistry::drain_pending_mirror_setups()
     if (!a) return;
 
     auto it = std::remove_if(m_pending_setups.begin(), m_pending_setups.end(),
-        [this, a](PendingMirrorSetup& entry)
+        [this, a, &net](PendingMirrorSetup& entry)
         {
             // No timeout: the state is sent once and unrecoverable.
             CObject* obj = Level().Objects.net_Find(entry.id);
@@ -845,8 +844,7 @@ void MirrorRegistry::drain_pending_mirror_setups()
                     av->on_mirror_setup(entry.netid, entry.weap_slot, entry.weap_sec.c_str());
                 else
                 {
-                    if (XrrNetManager* mgr = XrrNetManager::get())
-                        mgr->dummies().clear_deferred_equipped(entry.netid);
+                    net.dummies().clear_deferred_equipped(entry.netid);
                     Msg("![xrRazom][Client] MirrorSetup: client=%u is not an avatar — dropped",
                         entry.id);
                 }
@@ -942,16 +940,16 @@ void MirrorRegistry::drain_pending_mirror_setups()
     m_pending_setups.erase(it, m_pending_setups.end());
 }
 
-void MirrorRegistry::drain_pending_grenades()
+void MirrorRegistry::drain_grenades(const std::function<void(CObject* obj, u16 id)>& on_thrown,
+                                    xr_vector<u16>& expired)
 {
     if (!g_pGameLevel || m_pending_grenades.empty()) return;
 
     CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
     if (!a) return;
 
-    xr_vector<u16> expired;
     auto it = std::remove_if(m_pending_grenades.begin(), m_pending_grenades.end(),
-        [this, a, &expired](PendingPeerGrenade& e)
+        [this, a, &expired, &on_thrown](PendingPeerGrenade& e)
         {
             // Peers only (the host pre-fills entity_id). The copy flies at the host's
             // id or not at all: its damage is the host's either way.
@@ -1012,31 +1010,41 @@ void MirrorRegistry::drain_pending_grenades()
                 if (CExplosive* explosive = smart_cast<CExplosive*>(obj))
                     explosive->SetInitiator(e.initiator_id);
 
-                if (XrrHost* host = xrr_host())
-                {
-                    // Only once the CObject exists, or on_host_tick erases the mark.
-                    host->net.phys_broadcast().mark_interesting(e.entity_id);
-                }
-                else if (XrrNetManager* mgr = XrrNetManager::get())
-                {
-                    // Seeding Disable()s the body so host snapshots drive it, not
-                    // local ODE.
-                    CPhysicsShellHolder* psh =
-                        smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
-                    if (psh && psh->PPhysicsShell() && psh->PPhysicsShell()->isActive())
-                        mgr->phys_broadcast().seed_kinematic(e.entity_id, psh->PPhysicsShell());
-                }
+                on_thrown(obj, e.entity_id);
             }
             return true;
         });
 
     m_pending_grenades.erase(it, m_pending_grenades.end());
+}
 
-    // After the erase: a peer's GE_DESTROY dispatches inline.
-    const bool host = xrr_host() != nullptr;
+void MirrorRegistry::drain_pending_grenades(XrrHost& host)
+{
+    xr_vector<u16> expired;
+    drain_grenades([&host](CObject*, u16 id)
+        {
+            // Only once the CObject exists, or on_host_tick erases the mark.
+            host.net.phys_broadcast().mark_interesting(id);
+        }, expired);
+
     for (const u16 id : expired)
-    {
-        if (host) xrr_release_entity(id);
-        else      xrr_release_ground_item_copy(id);
-    }
+        xrr_release_entity(id);
+}
+
+void MirrorRegistry::drain_pending_grenades(XrrPeer& peer)
+{
+    xr_vector<u16> expired;
+    drain_grenades([&peer](CObject* obj, u16 id)
+        {
+            // Seeding Disable()s the body so host snapshots drive it, not
+            // local ODE.
+            CPhysicsShellHolder* psh =
+                smart_cast<CGameObject*>(obj)->cast_physics_shell_holder();
+            if (psh && psh->PPhysicsShell() && psh->PPhysicsShell()->isActive())
+                peer.net.phys_broadcast().seed_kinematic(id, psh->PPhysicsShell());
+        }, expired);
+
+    // After the erase: the GE_DESTROY dispatches inline.
+    for (const u16 id : expired)
+        xrr_release_ground_item_copy(id);
 }

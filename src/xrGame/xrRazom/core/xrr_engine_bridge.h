@@ -196,8 +196,9 @@ float xrr_nearest_actor_distance(const Fvector& obj_pos, float host_actor_dist);
 // Host only. For a CWeapon pass the OWNER's id.
 bool xrr_peer_wants_crow_id(u16 id);
 
+struct XrrHost;
 // Rebuild right after refresh_sched_peer_views; clear whenever the views are cleared.
-void xrr_crow_set_rebuild();
+void xrr_crow_set_rebuild(XrrHost& host);
 void xrr_crow_set_clear();
 
 void xrr_stat_sched_bubble_hit();

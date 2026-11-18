@@ -14,6 +14,9 @@ class CSE_ALifeDynamicObject;
 struct XrrWriter;
 struct XrrReader;
 struct XrrHostRow;
+struct XrrHost;
+struct XrrPeer;
+class  XrrNetManager;
 
 // xrr_peer_world()'s lifetime: from the peer's a-life load to the removal of the
 // level's objects. The end also forgets every task shadow.
@@ -249,10 +252,12 @@ public:
     // Per-tick drains
     void drain_pending_slot_activations();
     void drain_pending_weapon_changes();
-    void drain_pending_grenades();
+    void drain_pending_grenades(XrrHost& host);
+    void drain_pending_grenades(XrrPeer& peer);
     using PlayerDummyCallback = std::function<void(u64 netid, u16 id)>;
-    void drain_pending_mirror_spawns(u64 inbound_source_netid, const PlayerDummyCallback& on_player_dummy);
-    void drain_pending_mirror_setups();
+    void drain_pending_mirror_spawns(XrrNetManager& net, u64 inbound_source_netid,
+                                     const PlayerDummyCallback& on_player_dummy);
+    void drain_pending_mirror_setups(XrrNetManager& net);
 
     // Edge-detection caches
     std::unordered_map<u16, u8>& last_flags()        { return m_last_flags; }
@@ -290,6 +295,10 @@ public:
 
 private:
     void put_out_npc_torch(u16 id);
+
+    // The role's own work on a thrown grenade's object runs in on_thrown.
+    void drain_grenades(const std::function<void(CObject* obj, u16 id)>& on_thrown,
+                        xr_vector<u16>& expired);
 
     void push_mirror_setup(const PendingMirrorSpawn& entry, u16 id, u64 inbound_netid);
     void set_script_anim(u16 id, pcstr name, u8 flags);

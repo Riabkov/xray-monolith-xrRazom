@@ -823,7 +823,7 @@ void xrr_send_monster_control_edge(u16 host_id, u8 action, u8 arg)
     w.w_u16(host_id);
     w.w_u8(action);
     w.w_u8(arg);
-    host->net.ai_broadcast().queue_edge(XrrMsgType::MONSTER_CONTROL_EDGE, w.buf);
+    host->net.ai_broadcast().queue_edge(*host, XrrMsgType::MONSTER_CONTROL_EDGE, w.buf);
 }
 
 void xrr_send_monster_jump_ground      (u16 id) { xrr_send_monster_control_edge(id, MCE_JUMP_GROUND); }

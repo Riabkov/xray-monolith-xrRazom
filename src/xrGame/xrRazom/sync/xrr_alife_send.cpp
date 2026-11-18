@@ -160,13 +160,13 @@ void xrr_alife_send_artifact_paths()
     host->net.send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
 }
 
-void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot)
+void xrr_alife_send_npc_weapon_change(XrrHost& host, u32 host_id, pcstr section, u8 slot)
 {
     XrrWriter w;
     w.w_u16(static_cast<u16>(host_id));
     w.w_str(section);
     w.w_u8(slot);
-    mgr->ai_broadcast().queue_edge(XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, w.buf);
+    host.net.ai_broadcast().queue_edge(host, XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, w.buf);
 }
 
 // NPC script animation replication

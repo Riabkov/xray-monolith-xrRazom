@@ -382,15 +382,14 @@ void XrrAiBroadcast::flush_npc_shots(XrrHost& host)
     m_pending_shots.clear();
 }
 
-void XrrAiBroadcast::queue_edge(XrrMsgType inner, const xr_vector<u8>& payload)
+void XrrAiBroadcast::queue_edge(XrrHost& host, XrrMsgType inner, const xr_vector<u8>& payload)
 {
     // flush_host_npc_edges sends nothing without peers, and a joiner takes its bulk instead.
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || mgr->get_player_manager()->peers().empty()) return;
+    if (host.net.get_player_manager()->peers().empty()) return;
 
     // Pre-flush, so an entry is never split across two sends.
     if (m_edge_count == 0xFFFF || m_edge_buf.buf.size() + 3 + payload.size() > 32 * 1024)
-        flush_edges(mgr);
+        flush_edges(host);
 
     if (m_edge_buf.buf.empty())
         m_edge_buf.w_u16(0);   // entry-count placeholder, patched in flush_edges
@@ -401,14 +400,14 @@ void XrrAiBroadcast::queue_edge(XrrMsgType inner, const xr_vector<u8>& payload)
     ++m_edge_count;
 }
 
-void XrrAiBroadcast::flush_edges(XrrNetManager* mgr)
+void XrrAiBroadcast::flush_edges(XrrHost& host)
 {
     if (m_edge_count == 0) return;
 
     VERIFY(m_edge_buf.buf.size() >= 2);            // queue_edge writes the placeholder first
     m_edge_buf.buf[0] = u8(m_edge_count);          // patch the placeholder
     m_edge_buf.buf[1] = u8(m_edge_count >> 8);
-    mgr->send_rpc_all(XrrMsgType::NPC_EDGE_BATCH, m_edge_buf.buf);
+    host.net.send_rpc_all(XrrMsgType::NPC_EDGE_BATCH, m_edge_buf.buf);
 
     m_edge_buf.buf.clear();   // capacity survives — the next tick reuses it
     m_edge_count = 0;
@@ -591,7 +590,7 @@ static void update_cache(PeerSentState& prev, const AiEntityState& cur, u32 tick
     prev.last_checked_tick = tick;
 }
 
-void XrrAiBroadcast::extract_and_dispatch_global(XrrNetManager* mgr, u32 host_id,
+void XrrAiBroadcast::extract_and_dispatch_global(XrrHost& host, u32 host_id,
                                                  CCustomMonster* mon, bool is_stalker,
                                                  AiEntityState& cur)
 {
@@ -679,7 +678,7 @@ void XrrAiBroadcast::extract_and_dispatch_global(XrrNetManager* mgr, u32 host_id
         XrrWriter pw;
         pw.w_u16(static_cast<u16>(host_id));
         pw.w_u8(cur.planner_state);
-        queue_edge(XrrMsgType::STALKER_PLANNER_EDGE, pw.buf);
+        queue_edge(host, XrrMsgType::STALKER_PLANNER_EDGE, pw.buf);
         prev.planner_state = cur.planner_state;
     }
 
@@ -690,7 +689,7 @@ void XrrAiBroadcast::extract_and_dispatch_global(XrrNetManager* mgr, u32 host_id
         // this send is what arms a mirror that comes online beside a peer.
         if (xr_strcmp(cur.weapon_section, prev.last_weapon_section.c_str()) != 0)
         {
-            xrr_alife_send_npc_weapon_change(mgr, host_id, cur.weapon_section, cur.slot);
+            xrr_alife_send_npc_weapon_change(host, host_id, cur.weapon_section, cur.slot);
             prev.last_weapon_section = cur.weapon_section;
         }
     }
@@ -870,7 +869,7 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
         if (!room) continue;
 
         AiEntityState cur;
-        extract_and_dispatch_global(&host.net, e.host_id, e.mon, e.is_stalker, cur);
+        extract_and_dispatch_global(host, e.host_id, e.mon, e.is_stalker, cur);
         ++emitted;
         // id 0 is every machine's own actor.
         if (cur.aim_target_host_id == 0)

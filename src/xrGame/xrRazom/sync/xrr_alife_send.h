@@ -1,6 +1,7 @@
 #pragma once
 
 class XrrNetManager;
+struct XrrHost;
 
 // A-Life entity mirroring, host -> peer: the writers other modules call.
 
@@ -8,7 +9,7 @@ class XrrNetManager;
 void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id);
 
 // Queued into the per-tick NPC edge batch, not sent immediately.
-void xrr_alife_send_npc_weapon_change(XrrNetManager* mgr, u32 host_id, pcstr section, u8 slot);
+void xrr_alife_send_npc_weapon_change(XrrHost& host, u32 host_id, pcstr section, u8 slot);
 
 // Re-sends the join's artifact-path table after a mid-session anomaly reshuffle.
 void xrr_alife_send_artifact_paths();

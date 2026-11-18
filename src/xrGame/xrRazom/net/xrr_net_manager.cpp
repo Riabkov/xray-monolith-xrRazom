@@ -559,13 +559,13 @@ void XrrNetManager::tick_host(XrrHost& h, lua_State* L, bool live)
         xrr_probe_zone_begin(XPZ_DISPATCH);
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
-        drain_mirror_queues();
+        drain_mirror_queues(h);
         xrr_vehicle_host_tick(h);
         xrr_mounted_gun_replay_tick();
         run_host_frame_polls(h, L);
     }
 
-    refresh_host_peer_views(live);
+    refresh_host_peer_views(h, live);
     run_host_broadcasts(h, live);
     flush_host_npc_edges(h, live);
     run_host_player_streams(h, live);
@@ -605,7 +605,7 @@ void XrrNetManager::tick_peer(XrrPeer& p, lua_State* L, bool live)
         xrr_probe_zone_begin(XPZ_DISPATCH);
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
-        drain_mirror_queues();
+        drain_mirror_queues(p);
         xrr_vehicle_peer_tick(p);
         xrr_mounted_gun_replay_tick();
         run_peer_frame_polls(p, L);
@@ -793,19 +793,20 @@ void XrrNetManager::fire_pending_join_notices(lua_State* L)
     }
 }
 
-void XrrNetManager::drain_mirror_queues()
+template <class Role>
+void XrrNetManager::drain_mirror_queues(Role& role)
 {
     PROF_EVENT("xrr::drains");
     xrr_probe_zone_begin(XPZ_DRAINS);
     m_mirrors.drain_pending_mirror_spawns(
-        m_online_bulk.inbound_source_netid(),
+        *this, m_online_bulk.inbound_source_netid(),
         [this](u64 n, u16 id) { register_player_dummy(n, id); });
-    m_mirrors.drain_pending_mirror_setups();
+    m_mirrors.drain_pending_mirror_setups(*this);
     m_mirrors.drain_spawned_script_anims();
     // Before slot activations: a weapon change resolved here queues one.
     m_mirrors.drain_pending_weapon_changes();
     m_mirrors.drain_pending_slot_activations();
-    m_mirrors.drain_pending_grenades();
+    m_mirrors.drain_pending_grenades(role);
     xrr_probe_zone_end(XPZ_DRAINS);
 }
 
@@ -869,14 +870,14 @@ void XrrNetManager::run_peer_frame_polls(XrrPeer& p, lua_State* L)
 }
 
 // Outside the broadcast settle gate: NPC scheduling must track peers mid-transition.
-void XrrNetManager::refresh_host_peer_views(bool game_live)
+void XrrNetManager::refresh_host_peer_views(XrrHost& h, bool game_live)
 {
     if (game_live && !m_players.peers().empty())
     {
         PROF_EVENT("xrr::crow");
         xrr_probe_zone_begin(XPZ_CROW);
         refresh_sched_peer_views();
-        xrr_crow_set_rebuild();
+        xrr_crow_set_rebuild(h);
         xrr_probe_zone_end(XPZ_CROW);
     }
     else
@@ -914,7 +915,7 @@ void XrrNetManager::flush_host_npc_edges(XrrHost& h, bool game_live)
     xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
     // Edges before shells: a same-tick draw-and-fire must arrive in that order,
     // or the peer fires the first shots from the old weapon.
-    m_ai_broadcast.flush_edges(&h.net);
+    m_ai_broadcast.flush_edges(h);
     m_ai_broadcast.flush_npc_shots(h);
     xrr_probe_zone_end(XPZ_PLAYER_SYNC);
 }

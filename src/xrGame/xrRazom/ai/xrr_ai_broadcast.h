@@ -116,13 +116,13 @@ public:
 
     // Coalesces the tick's MONSTER_CONTROL_EDGE / STALKER_PLANNER_EDGE /
     // ALIFE_NPC_WEAPON_CHANGE into one NPC_EDGE_BATCH. Dropped while there are no peers.
-    void queue_edge(XrrMsgType inner, const xr_vector<u8>& payload);
-    void flush_edges(class XrrNetManager* mgr);
+    void queue_edge(XrrHost& host, XrrMsgType inner, const xr_vector<u8>& payload);
+    void flush_edges(XrrHost& host);
 
     const xr_hash_map<u32, NpcClass>& alive_npcs() const { return m_alive_npcs; }
 
 private:
-    void extract_and_dispatch_global(class XrrNetManager* mgr, u32 host_id,
+    void extract_and_dispatch_global(XrrHost& host, u32 host_id,
                                      class CCustomMonster* mon, bool is_stalker,
                                      AiEntityState& cur);
 
