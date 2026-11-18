@@ -1642,7 +1642,7 @@ void XrrNetManager::reset_session_modules()
     XrrNpcInfoSync::reset();
     xrr::idspace::host_free_all_leases();
     xrr_drop_all_gear_reservations();
-    xrr_possession_clear_pending();
+    xrr_possession_end_session();
     xrr::idspace::peer_clear_lease_pool("session end");
     xrr::idspace::peer_drop_stashed_lease();
     xrr::worldseed::peer_drop_pending();

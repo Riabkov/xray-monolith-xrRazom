@@ -211,7 +211,7 @@ body in between is settled out of PeerDb, so it does not also restore.
 `xrr_note_avatar_item_reject`, which queues the id for a dead avatar; `xrr_tick_possession` decides a
 frame later. If the server entity still exists, the item was looted and its PeerDb entry is erased. If
 it is gone, it was a destroy cascade (rejoin, teardown) and the entry is kept.
-`xrr_possession_drop_level_pending` drops undecided entries at world teardown, with the pending
+`xrr_possession_end_objects` drops undecided entries at world teardown, with the pending
 materializes and gear marks. The loot window shows a dead
 player's body as empty ([below](#a-dead-players-body)), so settlement is reached mainly by host
 scripts that move items off the avatar.

@@ -765,6 +765,8 @@ namespace
     // Long enough for a 600-item spawn burst to drain, short enough that a truly
     // missing weapon still reaches the fallback.
     constexpr u32 GEAR_INFLIGHT_MS = 3000;
+    // Not declared, nor the materialize and settle queues: both the objects and the
+    // session step clear them.
     xr_map<u16, u32> s_gear_inflight;
 
     // switch_online only queues the avatar's client object; its inventory waits.
@@ -822,6 +824,7 @@ namespace
     // The deadline only names a divergence (an avatar that refused the take never
     // parents the object); it is not a timeout to lean on.
     struct PendingAvatarDrop { u16 avatar_id; u16 item_id; u8 reason; u32 deadline_frame; };
+    // Not declared: the session step clears it with the three queues it shares a step with.
     xr_vector<PendingAvatarDrop> s_pending_avatar_drops;
     constexpr u32 AVATAR_DROP_WAIT_FRAMES = 4;
 
@@ -1856,14 +1859,14 @@ void xrr_tick_possession(XrrHost& host)
     s_pending_settles.erase(dead, s_pending_settles.end());
 }
 
-void xrr_possession_drop_level_pending()
+void xrr_possession_end_objects()
 {
     s_pending_settles.clear();
     s_pending_materialize.clear();
     s_gear_inflight.clear();
 }
 
-void xrr_possession_clear_pending()
+void xrr_possession_end_session()
 {
     s_pending_avatar_drops.clear();
     s_pending_materialize.clear();

@@ -93,7 +93,7 @@ u32 xrr_promote_reported_lease_bolts(u64 netid, u16 avatar_id, const PeerPlayerD
 void xrr_drop_all_gear_reservations();
 
 // Session end: pending entries hold session ids that the next session recycles.
-void xrr_possession_clear_pending();
+void xrr_possession_end_session();
 
 // At every alife load, before the re-take: forget the marks, never free them —
 // they belong to the replaced generator, and vfFreeID does not bounds-check in Release.
@@ -182,4 +182,4 @@ void xrr_tick_possession(XrrHost& host);
 
 // World teardown: settles, materializes and gear marks hold avatar and item ids
 // that may name other objects in the next world.
-void xrr_possession_drop_level_pending();
+void xrr_possession_end_objects();

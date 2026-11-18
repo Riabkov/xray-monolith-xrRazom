@@ -494,7 +494,7 @@ void XrrNetManager::end_objects()
     // Forced: a save load's proxies re-register at the old count, so update()'s
     // compare would leave the rebuilt VM on xrr_core's seed.
     sync_lua_session_flags(true);
-    xrr_possession_drop_level_pending();
+    xrr_possession_end_objects();
     xrr_monster_ability_end_objects();
     if (dummies)
         Msg("[xrRazom] level objects removed — dropped %u dummy registrations", (u32)dummies);
