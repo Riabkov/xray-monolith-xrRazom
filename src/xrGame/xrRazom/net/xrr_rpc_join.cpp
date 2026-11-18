@@ -63,7 +63,7 @@ void XrrWorldEntry::reset()
     // new game's fake_start as a lost session.
     if (m_pending_auto_rejoin) m_coop_boot_latch = false;
     m_pending_auto_rejoin     = false;  // else host-quit during a queued rejoin boots an unwanted new game
-    m_own_pstor_kept          = false;
+    m_boot_shape              = XrrBootShape::Fresh;
     m_pending_clock_ms        = 0;      // a SOLO world must not inherit a dead session's clock
     m_await_bundle_since      = 0;
     m_await_bundle            = false;
@@ -102,7 +102,14 @@ void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
     bool legal = false;
     for (const auto& e : legal_edges)
         legal |= e.from == m_phase && e.to == next;
-    xrr_phase_log("entry", names[(u8)m_phase], names[(u8)next], why, legal);
+    static constexpr pcstr shape_names[] = { "Fresh", "ChangeLevel", "Rejoin" };
+    string64 to;
+    if (next == P::Booting)
+        xr_sprintf(to, "Booting/%s%s", shape_names[(u8)m_boot_shape],
+                   m_pending_auto_rejoin ? ", rejoin queued" : "");
+    else
+        xr_strcpy(to, names[(u8)next]);
+    xrr_phase_log("entry", names[(u8)m_phase], to, why, legal);
     m_phase = next;
 }
 
@@ -621,7 +628,7 @@ static void handle_load_level(XrrDown& c)
     // Every LOAD_LEVEL has a WORLD_CREATE and an actor-state group behind it;
     // the one branch that builds no world disarms this below.
     xrr_world_entry().arm_await_bundle();
-    xrr_world_entry().set_own_pstor_kept(false);
+    xrr_world_entry().set_boot_shape(XrrBootShape::Fresh);
 
     XrrPdaSync::invalidate_stale_stash_anchors();
     // Registry entries are kept: the host resyncs them delta-only on re-ready.
@@ -648,6 +655,7 @@ static void handle_load_level(XrrDown& c)
         mgr->set_game_loaded(false);
         mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, yaw);
         mgr->set_host_directed_level_change(true);
+        xrr_world_entry().set_boot_shape(XrrBootShape::Rejoin);
         xrr_world_entry().set_pending_auto_rejoin(true);
         xrr_world_entry().arm_coop_boot_latch();
         xrr::worldrows::peer_arm_expected();
@@ -682,7 +690,7 @@ static void handle_load_level(XrrDown& c)
     {
         // The RESTORE was minted before this peer's level-change flush reached
         // the host; a refused ChangeLevel keeps the live pstor, which is newer too.
-        xrr_world_entry().set_own_pstor_kept(true);
+        xrr_world_entry().set_boot_shape(XrrBootShape::ChangeLevel);
         if (lua_change_level(L, x, y, z, yaw, lvid, gvid))
         {
             // Only after the call returned: a refused one leaves the peer

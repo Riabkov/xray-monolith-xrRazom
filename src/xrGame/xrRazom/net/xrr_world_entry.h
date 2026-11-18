@@ -10,6 +10,10 @@ enum class XrrEntryPhase : u8
     Idle, Booting, Superseded, Resetting, Hold, HoldJoined, HoldBulk, Live, LiveUnjoined
 };
 
+// How the last LOAD_LEVEL boots: a new game from the menu (also the reset value),
+// a vanilla ChangeLevel that keeps the peer's own world, or a disconnect and rejoin.
+enum class XrrBootShape : u8 { Fresh, ChangeLevel, Rejoin };
+
 // One peer's entry into a world, state only: from asking the engine for a new
 // world to it being live with the join bulk landed. Session-scoped except where
 // a comment says otherwise.
@@ -101,10 +105,10 @@ struct XrrWorldEntry
     // does not start a second server.
     bool auto_rejoin_pending() const { return m_pending_auto_rejoin; }
 
-    // Peer: this boot keeps its own world (a ChangeLevel reloads the peer's own
-    // save), so its actor pstor is newer than the RESTORE minted beside LOAD_LEVEL.
-    void set_own_pstor_kept(bool v) noexcept { m_own_pstor_kept = v; }
-    bool own_pstor_kept() const noexcept     { return m_own_pstor_kept; }
+    void set_boot_shape(XrrBootShape s) noexcept { m_boot_shape = s; }
+    // A ChangeLevel reloads the peer's own save, refused or not, so its actor pstor
+    // is newer than the RESTORE minted beside LOAD_LEVEL.
+    bool keeps_own_world() const noexcept { return m_boot_shape == XrrBootShape::ChangeLevel; }
 
     // The only writer of the phase; an edge to the phase it is in is silent.
     void enter(XrrEntryPhase next, pcstr why);
@@ -186,7 +190,7 @@ private:
     u32       m_pending_clock_recv_ms{ 0 };
 
     bool m_pending_auto_rejoin{ false };
-    bool m_own_pstor_kept{ false };
+    XrrBootShape m_boot_shape{ XrrBootShape::Fresh };
     void settle_await() noexcept { if (!m_await_bundle && !m_await_group) m_await_bundle_since = 0; }
     u32  m_await_bundle_since{ 0 };   // Device.TimerAsync() at the arm; 0 = not waiting
     bool m_await_bundle{ false };     // cleared by WORLD_CREATE

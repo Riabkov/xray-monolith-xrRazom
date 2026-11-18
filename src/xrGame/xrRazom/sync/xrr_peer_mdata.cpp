@@ -412,7 +412,7 @@ bool xrr_peer_mdata_apply(lua_State* L, const xr_vector<u8>& blob, u64 at)
     if (!L) return false;
     // No save_state prime ahead of the overlay: at world-create there is no
     // actor for those bodies to read.
-    const bool kept = xrr_world_entry().own_pstor_kept();
+    const bool kept = xrr_world_entry().keeps_own_world();
     if (blob.empty())
         Msg("[xrRazom][PeerMData] load: empty blob — nothing to overlay%s",
             kept ? ", host-held cache kept" : "");

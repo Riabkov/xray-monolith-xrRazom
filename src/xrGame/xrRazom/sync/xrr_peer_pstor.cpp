@@ -399,7 +399,7 @@ bool apply_own_overlay(lua_State* L, const char* key, size_t klen, XrrReader& rd
 
 void handle_restore(XrrReader& rd, lua_State* L)
 {
-    const bool keep_own = xrr_world_entry().own_pstor_kept();
+    const bool keep_own = xrr_world_entry().keeps_own_world();
     const u16 count = rd.r_u16();
     if (count == 0)
     {
