@@ -458,9 +458,9 @@ namespace
             rows_ms + se_ms, rows_ms, se_ms, compress_ms);
         for (const auto& kv : b.levels)
             Msg("[xrRazom][rows]   level %-24s %6u rows %9u B", level_name(kv.first), kv.second.rows, kv.second.bytes);
-        const FilterStat& f = b.filtered;
+        const FilterStat& filtered = b.filtered;
         Msg("[xrRazom][rows]   filtered roots: actor %u, creatures %u, squads %u, debris %u",
-            f.actor, f.creatures, f.squads, f.debris);
+            filtered.actor, filtered.creatures, filtered.squads, filtered.debris);
         Msg("%s[xrRazom][rows]   refresh: %u live objects in %u ms, %u load/save mismatches, "
             "%u stale item conditions re-baked; largest row %u B (%s)",
             b.mismatched ? "!" : "", b.refreshed, u32(b.refresh_us / 1000),
@@ -565,13 +565,13 @@ bool xrr_world_rows_send(HSteamNetConnection conn, u64 netid)
             continue;
         }
         const u32 off = i * XRR_ROWS_CHUNK_BYTES;
-        const u32 n   = _min(XRR_ROWS_CHUNK_BYTES, packed_len - off);
-        XrrWriter w;
-        w.buf.reserve(4 + n);
-        w.w_u16(XRR_ROWS_CHUNK);
-        w.w_u16(u16(i));
-        w.buf.insert(w.buf.end(), cut.packed.begin() + off, cut.packed.begin() + off + n);
-        if (!XrrRpcDispatcher::send_reliable(conn, XrrMsgType::WORLD_ROWS, w.buf))
+        const u32 len = _min(XRR_ROWS_CHUNK_BYTES, packed_len - off);
+        XrrWriter chunk;
+        chunk.buf.reserve(4 + len);
+        chunk.w_u16(XRR_ROWS_CHUNK);
+        chunk.w_u16(u16(i));
+        chunk.buf.insert(chunk.buf.end(), cut.packed.begin() + off, cut.packed.begin() + off + len);
+        if (!XrrRpcDispatcher::send_reliable(conn, XrrMsgType::WORLD_ROWS, chunk.buf))
             return send_failed(conn, netid, "chunk", i, chunks);
     }
 

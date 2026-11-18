@@ -304,9 +304,9 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     xr_vector<std::pair<xr_string, xr_vector<u8>>> updates;
     for (const auto& kv : world.baseline)
     {
-        const auto n = names.find(kv.first);
+        const auto named = names.find(kv.first);
         xr_vector<u8> value;
-        if (n != names.end() && encode_capture(L, tbl, kv.first, n->second, value))
+        if (named != names.end() && encode_capture(L, tbl, kv.first, named->second, value))
         {
             if (value != kv.second) updates.emplace_back(kv.first, std::move(value));
             continue;
@@ -318,33 +318,33 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     }
 
     // A refused update keeps its previous bytes on both sides, never a delete.
-    for (const auto& u : updates)
+    for (const auto& update : updates)
     {
-        if (pcstr cap = xrr_pstor_admit(next, total, XRR_PEER_PSTOR_CAPS, u.first, u.second))
+        if (pcstr cap = xrr_pstor_admit(next, total, XRR_PEER_PSTOR_CAPS, update.first, update.second))
         {
-            note_refused(u.first, cap, true);
+            note_refused(update.first, cap, true);
             continue;
         }
-        world.refused.erase(u.first);
-        emit(u.first, u.second);
-        bytes += static_cast<u32>(u.second.size());
+        world.refused.erase(update.first);
+        emit(update.first, update.second);
+        bytes += static_cast<u32>(update.second.size());
         ++changed;
     }
 
     u32 count_refused = 0;
-    for (const auto& n : names)
+    for (const auto& named : names)
     {
-        if (world.baseline.count(n.first)) continue;
+        if (world.baseline.count(named.first)) continue;
         if (next.size() >= XRR_PEER_PSTOR_COUNT_MAX) { ++count_refused; continue; }
         xr_vector<u8> value;
-        if (!encode_capture(L, tbl, n.first, n.second, value)) continue;
-        if (pcstr cap = xrr_pstor_admit(next, total, XRR_PEER_PSTOR_CAPS, n.first, value))
+        if (!encode_capture(L, tbl, named.first, named.second, value)) continue;
+        if (pcstr cap = xrr_pstor_admit(next, total, XRR_PEER_PSTOR_CAPS, named.first, value))
         {
-            note_refused(n.first, cap, false);
+            note_refused(named.first, cap, false);
             continue;
         }
-        world.refused.erase(n.first);
-        emit(n.first, value);
+        world.refused.erase(named.first);
+        emit(named.first, value);
         bytes += static_cast<u32>(value.size());
         ++changed;
     }
@@ -574,8 +574,8 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
         return ok;
     }
 
-    const xr_string k(key, klen);
-    const std::set<FieldKey> prev_fields = host_fields_for(k);
+    const xr_string key_name(key, klen);
+    const std::set<FieldKey> prev_fields = host_fields_for(key_name);
 
     pstor_read_value(rd, L);            // live, incoming
     u32 host_n = 0, dropped_n = 0, own_kept = 0;
@@ -615,9 +615,9 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     }
     lua_pop(L, 2);                      // incoming, live (mutated in place)
 
-    s_peer_world_state->host_baseline[k].assign(val_begin, rd.p);
+    s_peer_world_state->host_baseline[key_name].assign(val_begin, rd.p);
     Msg("[xrRazom][PeerPstor] task '%s' merged: %u host fields, %u own kept%s",
-        k.c_str(), host_n, own_kept,
+        key_name.c_str(), host_n, own_kept,
         dropped_n ? " (host dropped fields removed)" : "");
     return true;
 }

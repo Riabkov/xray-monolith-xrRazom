@@ -255,17 +255,17 @@ void read_manifest(lua_State* L)
     PeerMdataWorldState& world = *s_peer_world_state;
     if (lua_istable(L, -2))
     {
-        const int n = static_cast<int>(lua_objlen(L, -2));
-        world.keys.reserve(n > 0 ? n : 0);
-        for (int i = 1; i <= n; ++i)
+        const int key_count = static_cast<int>(lua_objlen(L, -2));
+        world.keys.reserve(key_count > 0 ? key_count : 0);
+        for (int i = 1; i <= key_count; ++i)
         {
             lua_rawgeti(L, -2, i);
             if (lua_type(L, -1) == LUA_TSTRING)
             {
                 size_t klen = 0;
-                const char* k = lua_tolstring(L, -1, &klen);
+                const char* key = lua_tolstring(L, -1, &klen);
                 if (klen && klen <= XRR_PEER_PSTOR_KEY_MAX)
-                    world.keys.emplace_back(k, klen);
+                    world.keys.emplace_back(key, klen);
             }
             lua_pop(L, 1);
         }
@@ -281,21 +281,21 @@ void read_manifest(lua_State* L)
             if (lua_type(L, -2) == LUA_TSTRING && lua_istable(L, -1))
             {
                 size_t klen = 0;
-                const char* k = lua_tolstring(L, -2, &klen);
+                const char* key = lua_tolstring(L, -2, &klen);
                 xr_vector<xr_string> subs;
-                const int sn = static_cast<int>(lua_objlen(L, -1));
-                for (int i = 1; i <= sn; ++i)
+                const int sub_count = static_cast<int>(lua_objlen(L, -1));
+                for (int i = 1; i <= sub_count; ++i)
                 {
                     lua_rawgeti(L, -1, i);
                     if (lua_type(L, -1) == LUA_TSTRING)
                     {
-                        size_t sl = 0;
-                        const char* s = lua_tolstring(L, -1, &sl);
-                        if (sl) subs.emplace_back(s, sl);
+                        size_t sub_len = 0;
+                        const char* sub = lua_tolstring(L, -1, &sub_len);
+                        if (sub_len) subs.emplace_back(sub, sub_len);
                     }
                     lua_pop(L, 1);
                 }
-                if (!subs.empty()) world.subs[xr_string(k, klen)] = std::move(subs);
+                if (!subs.empty()) world.subs[xr_string(key, klen)] = std::move(subs);
             }
             lua_pop(L, 1);
         }

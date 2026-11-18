@@ -606,13 +606,13 @@ void xrr_tick_gravi_waves()
 
         while (ws.next_particle_dist <= ws.cur_dist && ws.next_particle_dist <= ws.total_dist)
         {
-            Fvector p;
-            p.mad(ws.from, ws.dir, ws.next_particle_dist);
+            Fvector point;
+            point.mad(ws.from, ws.dir, ws.next_particle_dist);
             Fmatrix xf;
             xf.identity();
             xf.k.set(ws.dir);
             Fvector::generate_orthonormal_basis_normalized(xf.k, xf.j, xf.i);
-            xf.translate_over(p);
+            xf.translate_over(point);
             CParticlesObject* ps = Particles::Details::Create(*ws.particle, TRUE).get();
             ps->SetXFORM(xf);
             ps->Play(false);

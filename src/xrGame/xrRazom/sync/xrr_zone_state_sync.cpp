@@ -51,8 +51,8 @@ void XrrZoneStateSync::handle(XrrReader& rd)
 {
     if (!g_pGameLevel) return;
 
-    const u16 n = rd.r_u16();
-    for (u16 i = 0; i < n && rd.good(); ++i)
+    const u16 count = rd.r_u16();
+    for (u16 i = 0; i < count && rd.good(); ++i)
     {
         const u16 id    = rd.r_u16();
         const u8  state = rd.r_u8();

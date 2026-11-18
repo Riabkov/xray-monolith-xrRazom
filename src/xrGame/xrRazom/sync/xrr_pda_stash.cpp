@@ -358,7 +358,7 @@ void forget_stash_object(u16 id)
 {
     s_host_world->known.erase(id);
     s_parked_adds.erase(std::remove_if(s_parked_adds.begin(), s_parked_adds.end(),
-        [id](const ParkedAdd& p) { return p.host_id == id; }), s_parked_adds.end());
+        [id](const ParkedAdd& parked) { return parked.host_id == id; }), s_parked_adds.end());
 }
 
 void emit_stash_join_bulk(HSteamNetConnection conn, u64 netid)
