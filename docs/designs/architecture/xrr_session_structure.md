@@ -303,7 +303,7 @@ reproduction before it is fixed. They are listed because most are produced by th
 | 8 | `m_ai_broadcast` keeps its state across a session end when the Lua `OnSessionEnd` chain does not run | `end_session`, `xrr_session_cleanup` | R4 |
 | 9 | `g_peer_disguise_suspicion` keeps its last value into a solo game and the next session | `sync/xrr_disguise_sync.cpp` | R4 |
 | 10 | `_G.xrr_completing_task_id` stays set when the vanilla task callback throws on the unprotected path; `_capturing` in the peer's arena-teleport patch stays a table after a throw and collects every later `alife_create` | `task_callback`, `xrr_patch_quests.script`; `xrr_patch_client.script` | Lua scope flags written by hand |
-| 11 | `CLIENT_READY` and `PEER_CHARACTER_SELECT` act on a netid from the payload; 25 more message types read one, 3 of them checked with `sent_by` | `handle_client_ready`, `handle_peer_character_select` | R5 |
+| 11 | `PEER_CHARACTER_SELECT` acts on a netid from the payload; 25 more message types read one, 4 of them checked with `xrr_sent_by`. `CLIENT_READY` was one and now is checked † | `handle_peer_character_select` | R5 |
 | 12 | Three monster functions replaced vanilla's `Actor()` targeting with `xrr_pick_player_target` and are not in the divergence table's row R6; solo equivalence was not proven | `CPolterFlame::update_schedule`, `CPolterTele::update_schedule`, the bloodsucker vampire `check_start_conditions` | engine boundary |
 
 Doc corrections found on the way are in [§2.3](#23-corrections-owed-to-other-docs).
@@ -631,60 +631,75 @@ code that genuinely runs on any machine.
 
 ```cpp
 enum class XrrEntryPhase : u8
-{ Idle, Connecting, FactionScreen,
-  BootAccepted, RejoinQueued, ChangeLevelIssued, Booting, WorldBuilt,   // booting
-  Superseded, Resetting,                                                // a boot that is ending
-  Hold, HoldJoined, HoldBulk,                                           // behind the load screen
+{ Idle,
+  Booting,                      // from an accepted LOAD_LEVEL to the new world's first update
+  Superseded, Resetting,        // a boot that is ending
+  Hold, HoldJoined, HoldBulk,   // behind the load screen
   Live, LiveUnjoined };
 enum class XrrBootShape : u8 { Fresh, ChangeLevel, Rejoin };
 
 void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why);   // the only writer
 ```
 
-`enter` logs every transition in one line format and checks it against the table of legal edges; an
-illegal edge is logged as an error and taken, so behaviour stays what it is and a scripted test
-fails on the line. A console variable, on by default, then turns the error into an `R_ASSERT`, so
-a bad edge stops at the spot with a stack trace while the table is new; turned off, the edge is
-only logged and taken. The host's per-peer stage and the host transition use the same variable.
+`enter` checks every transition against the table of legal edges and reports it through one logger
+shared by the three machines (`xrr_phase_log`, `net/xrr_phase.h`): a legal edge is one
+`[xrRazom][phase]` line, an illegal one is the error line `![xrRazom][phase] illegal edge`, which
+`test.ps1` fails a run on. The console variable `xrr_phase_assert`, on by default, then turns the
+error into an `R_ASSERT`, so a bad edge stops at the spot with a stack trace while the table is new;
+turned off, the edge is only logged and taken. The variable is never saved to `user.ltx`, so the
+compiled default decides every launch and a release sets it in one line.
 
-Three of the phases exist because the latches reach them today and a neutral move has to carry
-them: `Superseded` (a boot overtaken by a newer `LOAD_LEVEL`, waiting at the menu for it to be
-requeued), `Resetting` (a `SESSION_RESET` handled mid-boot, until `end_session` runs) and
-`LiveUnjoined` (defect 3).
+The phases are what the latches can tell apart, no more. Nothing separates "accepted",
+"`ChangeLevel` issued" and "world built" from `Booting`: the first two are the boot's shape, the
+third is the two await arrivals, which are fields. A connected peer at the menu or at the faction
+screen is `Idle`: no reader asks for either, and a phase with no reader is new state. Three phases
+exist because the latches reach them and a neutral move has to carry them: `Superseded` (a boot
+overtaken by a newer `LOAD_LEVEL`, waiting at the menu for it to be requeued), `Resetting` (a
+`SESSION_RESET` handled mid-boot, until `end_session` runs) and `LiveUnjoined` (in a world with the
+join marks cleared: the frame of a `LOAD_LEVEL`'s teardown, a `SESSION_RESET` from a world, and
+defect 3, where it lasts).
 
 The predicates are named sets of phases, not ordered comparisons, so a phase can be added without
 moving any of them:
 
-| Today | Under S4 |
+| Before | Under S4 |
 |---|---|
-| `m_pending_auto_rejoin` | `phase == RejoinQueued` |
-| `m_boot_in_flight` | `booting()`: `BootAccepted`, `RejoinQueued`, `ChangeLevelIssued`, `Booting`, `WorldBuilt`, `Resetting` |
-| `m_pending_world_sync` | `behind_load_screen()`: the `booting()` set without `Resetting`, plus `Superseded`, `Hold`, `HoldJoined`, `HoldBulk` |
-| `m_join_complete`, `m_join_bulk_received` | `joined()`: `HoldJoined`, `HoldBulk`, `Live`; and `phase` is `HoldBulk` or `Live` |
-| `game_live && !m_pending_world_sync` | `playing()`: `Live`, `LiveUnjoined` |
-| `m_host_directed_level_change` | a sub-phase of `BootAccepted` ("accepted, the engine has not consumed it") |
-| `m_own_pstor_kept`, the rows-expected flag | properties of `shape` |
-| the 18 in-world predicates | the four named sets above |
+| `m_boot_in_flight` | `booting()`: `Booting`, `Resetting` |
+| `m_pending_world_sync` | `behind_load_screen()`: `Booting`, `Superseded`, `Hold`, `HoldJoined`, `HoldBulk` |
+| `m_join_complete` | `joined()`: `HoldJoined`, `HoldBulk`, `Live` |
+| `m_join_bulk_received` | `bulk_landed()`: `HoldBulk`, `Live` |
+| `game_live && !m_pending_world_sync` on a peer | `live && !behind_load_screen()`. A set of "playing" phases would be wrong: a peer that joined from inside a solo world is live and `Idle` |
+| the same test on the host | deleted: the host's entry never leaves `Idle` |
+| `m_own_pstor_kept` | `shape == ChangeLevel` |
 
-**The entry criterion for this change is a table, written before any code:** every flag vector the
-latches can reach today (the 15 intended ones, the transients and the unintended ones of §1.4), the
-one phase it maps to, and the value of every reader's expression before and after. A row where a
+**The entry criterion for this change was a table, written before any code:** every flag vector the
+latches can reach (the intended ones, the transients and the unintended ones of §1.4), the one
+phase it maps to, and the value of every reader's expression before and after. A row where a
 reader's answer changes is either a phase that is still missing or a fix, and a fix is not part of
-the move. The phase list above is the candidate that table confirms or corrects.
+the move.
 
-What stays a field beside the phase, because it is not a phase: the coop boot latch (it outlives the
-session on purpose), the two await arrivals and their deadline, `m_live_sent` (ordered against
-nothing), the shroud's applied state, the data stashes and the held queues. `m_game_loaded` also
-stays: it has a Lua writer, a raw host write and a nested clear, and changing what it means is not a
-move.
+What stays a field beside the phase, because it is not a phase:
+- the queued auto-rejoin: it survives a `SESSION_RESET` and a late first update of the dying world,
+  where the menu's consume and `reset` still read it;
+- `m_host_directed_level_change`: it spans the queued rejoin, the boot up to the actor's
+  relocation, a superseded boot and the inside of the `ChangeLevel` call;
+- the coop boot latch (it outlives the session on purpose), the two await arrivals and their
+  deadline, `m_live_sent` (ordered against nothing), the shroud's applied state, the data stashes
+  and the held queues;
+- the rows-expected flag, which belongs to the world cut and is reset at the cut's own seams;
+- `m_game_loaded`: it has a Lua writer, a raw host write and a nested clear, and changing what it
+  means is not a move.
 
-**The host's view of one peer.** `PeerInfo` gains `XrrPeerStage { Registered, FactionScreen,
-WorldSent, Ready, Live }`, replacing the `m_ready_peers` and `m_live_peers` sets. `XrrReach` reads
-it: `Ready` is `stage >= Ready`. The world subscription and the report discard stay bits, because
-each deliberately crosses the ready reset.
+**The host's view of one peer.** `PeerInfo` gains `XrrPeerStage { Joining, Ready, LiveUnready,
+Live }`, replacing the `m_ready_peers` and `m_live_peers` sets: ready is `Ready` or `Live`, live is
+`LiveUnready` or `Live`. `LiveUnready` is a `PEER_LIVE` handled while that peer's `CLIENT_READY` is
+held (the settle window, the m_data prime); it goes only with the decision of §9 item 7. The world
+subscription and the report discard become fields of `PeerInfo` beside the stage, because each
+deliberately crosses the ready reset.
 
-**The host's own transition.** `XrrHostTransition` gets `{ Steady, Transitioning, Settling }` in
-place of `m_in_flight`, `m_post_transition` and the settle deadline's double duty.
+**The host's own transition.** `XrrHostTransition` holds `{ Steady, Transitioning }` in place of
+`m_in_flight` and `m_post_transition`. The settle deadline is not a phase: it stays a field with a
+time compare, so the window can be dropped later without touching the machine.
 
 The guide sets a bar for this change: an explicit state "only if it proves to help"
 ([code_architecture.md](../../guides/code_architecture.md#known-gaps)). The evidence meets it
@@ -1015,7 +1030,8 @@ classDiagram
         report discard
     }
     class XrrHostTransition {
-        phase Steady, Transitioning, Settling
+        phase Steady, Transitioning
+        settle deadline
     }
     class XrrUp {
         <<host receives>>
@@ -1084,40 +1100,32 @@ sequenceDiagram
     Note over D: no case in this role's switch: logged and dropped
 ```
 
-**The peer's world entry, as one phase.** The two boxes are, up to the two ending-boot phases, the
-`booting()` and `behind_load_screen()` sets of §4.4. `LiveUnjoined` is the state defect 3 leaves
-behind; the fix that follows the move removes it.
+**The peer's world entry, as one phase.** The box is the `behind_load_screen()` set of §4.4. A
+`LOAD_LEVEL` handled in a world first tears the join marks down (`LiveUnjoined`) and then takes its
+branch; a refused `ChangeLevel` stays there, which is defect 3, and the fix that follows the move
+removes that stay. Every phase reaches `Idle` at the session's end.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> Connecting: connect
-    Connecting --> FactionScreen: SHOW_START
-    Connecting --> BootAccepted: LOAD_LEVEL
-    FactionScreen --> BootAccepted: LOAD_LEVEL
-    Live --> RejoinQueued: LOAD_LEVEL, same level or save load
-    Live --> ChangeLevelIssued: LOAD_LEVEL, cross level
-    Live --> LiveUnjoined: ChangeLevel refused
+    Idle --> Booting: LOAD_LEVEL at the menu
+    Live --> LiveUnjoined: LOAD_LEVEL or SESSION_RESET, the teardown
+    LiveUnjoined --> Booting: same level or save load (rejoin), cross level (ChangeLevel)
+    LiveUnjoined --> Live: JOIN_PRE_COMPLETE
 
     state "behind the load screen" as Screen {
-        state "booting" as Boot {
-            BootAccepted --> Booting
-            RejoinQueued --> Booting
-            ChangeLevelIssued --> Booting
-            Booting --> WorldBuilt: bundle arrived
-        }
+        Booting --> Hold: first update
         Hold --> HoldJoined: JOIN_PRE_COMPLETE
         HoldJoined --> HoldBulk: JOIN_BULK_COMPLETE
+        Booting --> Superseded: a newer LOAD_LEVEL
+        Superseded --> Booting: requeued LOAD_LEVEL
     }
-    WorldBuilt --> Hold: first update
     HoldBulk --> Live: mirror queues drained
-    Booting --> Superseded: a newer LOAD_LEVEL
-    Superseded --> BootAccepted: requeued LOAD_LEVEL
+    Hold --> LiveUnjoined: LOAD_LEVEL or SESSION_RESET, the teardown
     Booting --> Resetting: SESSION_RESET
+    Resetting --> LiveUnjoined: first update
     Resetting --> Idle: end_session
-    Booting --> Idle: abort
     Live --> Idle: session end
-    LiveUnjoined --> Idle: disconnect
 ```
 
 **The host's view of one peer, and its own transition.**
@@ -1125,20 +1133,19 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     state "One peer, as the host sees it" as P {
-        [*] --> Registered: HELLO accepted
-        Registered --> FactionScreen: SHOW_START
-        Registered --> WorldSent: LOAD_LEVEL and the cut
-        FactionScreen --> WorldSent: PEER_CHARACTER_SELECT
-        WorldSent --> Ready: CLIENT_READY
+        [*] --> Joining: HELLO accepted
+        Joining --> Ready: CLIENT_READY
         Ready --> Live: PEER_LIVE
-        Ready --> WorldSent: host transition or save load
-        Live --> WorldSent: host transition or save load
+        Joining --> LiveUnready: PEER_LIVE, CLIENT_READY held
+        LiveUnready --> Live: CLIENT_READY
+        Ready --> Joining: host transition, save load, redirect
+        Live --> Joining: host transition, save load, redirect
+        LiveUnready --> Joining: host transition, save load, redirect
     }
     state "The host's level transition" as T {
         [*] --> Steady
         Steady --> Transitioning: on_host_level_change with peers
-        Transitioning --> Settling: new level live
-        Settling --> Steady: settle window elapsed
+        Transitioning --> Steady: new level live
     }
 ```
 
@@ -1265,7 +1272,7 @@ comes from. The scripts that produced them are kept outside the repository.
 | **T2. Entry points** | one module per commit: its hooks and binds test once, its interior functions take a context, its stacked guards go with their proofs, its two-role functions split | move | T1 | 656 guarded functions, about 107 splits, about 60 modules | modules done †, handler halves left to T3. Every file outside `net/xrr_rpc_*.cpp` and the dispatcher was converted or examined; what remains tests "manager and not hosting" or only a null manager, which no accessor expresses without changing a solo game or a peer whose host dropped. The manager parameter that 36 exported functions no longer read is gone. Converted: `sync/xrr_npc_lock.cpp`, `net/xrr_item_intent_send.cpp`, `sync/xrr_container_intent.cpp`, the `sync/xrr_pda_*` family, `sync/xrr_vehicle_sync.cpp`, `sync/xrr_relation_sync.cpp`, `sync/xrr_wounded.cpp`, `sync/xrr_alife_send.cpp`, `sync/xrr_possession.cpp`, `sync/xrr_peer_report.cpp`, `sync/xrr_disguise_sync.cpp`, `sync/xrr_squad_sync.cpp`, `sync/xrr_trade_sync.cpp`, `player/xrr_player_sync.cpp`, `sync/xrr_world_objects.cpp`, `sync/xrr_peer_pstor.cpp`, `sync/xrr_map_mark_sync.cpp`, `sync/xrr_artifact_sync.cpp`, `sync/xrr_mutant_loot_sync.cpp`, `sync/xrr_container_sync.cpp`, `sync/xrr_grenade_send.cpp`, `sync/xrr_npc_use.cpp`, `sync/xrr_chat.cpp`, `sync/xrr_achievement_sync.cpp`, `sync/xrr_npc_info_sync.cpp`, `sync/xrr_zone_state_sync.cpp`, `sync/xrr_destroyable_sync.cpp`, `sync/xrr_alife_teleport.cpp`, `sync/xrr_rename_sync.cpp`, and 26 smaller ones: in `sync/`, `xrr_heli_sync`, `xrr_world_mdata`, `xrr_tag_sync`, `xrr_telekinesis_sync`, `xrr_mcm_sync`, `xrr_world_seed`, `xrr_corpse_sync`, `xrr_physics_sync`, `xrr_item_facts_host`, `xrr_news_i18n`, `xrr_encyclopedia_sync`, `xrr_route_sync`, `xrr_mounted_gun_sync`, `xrr_teleport_sync`, `xrr_sound_send`, `xrr_item_join`, `xrr_item_se_data`; `ai/xrr_ai_broadcast`, `core/xrr_id_space`, `player/xrr_player_manager`, `player/xrr_peer_proxy`, `net/xrr_time_authority`, `net/xrr_net_level_change`, `mirror/xrr_mirror_spawn`, `mirror/xrr_mirror_apply`, `mirror/xrr_mirror_registry`, `ui/xrr_chat_render`, `ui/xrr_tag_render`. Examined and left as they are (no exact role shape): `sync/xrr_peer_mdata`, `xrr_item_facts_peer`, `xrr_world_rows`, `xrr_level_music_sync`, `core/xrr_settings`, `player/xrr_player_roster`, `player/xrr_peer_avatar`, `ui/xrr_nameplates` |
 | **T3. Typed dispatch** | the `dir` column; the switches cut by direction; `XrrUp` / `XrrDown` (track B of the network design, without its relay) | move, except that a message arriving against its direction is now dropped, where 84 handlers have no role test today; then two fixes, the peer side asking `xrr_peer()` and the unknown-connection drop | T1 | 171 dispatched types (33 up, 97 down, 43 either way), switches in 7 files; fingerprint change | in progress †: the column is in and hashed; the dispatcher builds `XrrUp` / `XrrDown` and runs one chain; every switch is cut (the six domains, the `ITEM_INTENT` ops, the residual pair), the pre-gates sit under the role, and a message with no case on its role is logged once and dropped. Both fixes are in: the peer side asks `xrr_peer()` and `XrrDown` holds the `XrrPeer`; a connection with no player record is dropped, so `XrrUp::sender` is never 0. The senders beside the handlers ask the role once. Owed: the three-instance run, and the by-eye checks of the disconnect paths |
 | **T4. Tick routing** | the prologue and the two lists (§4.8) | move, except what §4.8 lists: no list runs without a session, and a peer's link-drop frame runs its list on a dead link or not at all; one fix first, the peer-view cache and the crow set cleared at session end | T2 for the ticks' signatures; T0 for the six queues | the manager's `update`, nine two-role ticks split, nineteen one-role ticks given their context | code complete †: `update` is the prologue plus `tick_host` / `tick_peer`; the two-role ticks are a host entry and a peer entry; the one-role ticks take their context; the manager's steps test no role, and nothing reached from a list asks an accessor or fetches the manager. The scripted suite passed on the routing commit, after the guard removal and on the final commits; it throws no grenade and runs no helicopter, mounted gun or quickslot change, so those paths are unrun. Not built: the `end_session` depth check of §4.2. Owed: the by-eye checks (a solo game, a host without a peer, the disconnect paths) |
-| **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | not started |
+| **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | in progress †: the shared edge logger, `xrr_phase_assert` and the host transition phase are in; `CLIENT_READY` is refused when it names another player, so the per-peer stage can live on the player record. Owed: the per-peer stage, the entry phase, the boot shape; nothing built or run yet |
 | **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | not started |
 | **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests | not started |
 | **T8. Engine boundary** | the bridge header trimmed to what the engine calls; `mirror/xrr_mirror_registry.cpp` split; large in-function hunks behind bridge functions | move | T1 | 34 declarations, 45 definitions, 9 large hunks | not started |
