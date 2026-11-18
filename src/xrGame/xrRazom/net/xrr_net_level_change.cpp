@@ -510,9 +510,27 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
     XrrHostTransition& tr = xrr_host_transition();
     const bool notice_already_sent = tr.consume_notice_sent();
 
-    if (!m_is_host || m_players.peers().empty())
+    if (!m_is_host)
     {
         tr.abort();
+        return;
+    }
+
+    // Peers or none: what the host keeps of the level being left would meet the next joiner.
+    auto leave_level = [this] {
+        end_level("level transition");
+        // Written raw: the host never calls set_game_loaded(false) for its own transition.
+        m_game_loaded = false;
+        m_ai_broadcast.reset();
+        m_phys_broadcast.reset();
+        m_corpse_broadcast.reset();
+        xrr_player_sync_reset();
+    };
+
+    if (m_players.peers().empty())
+    {
+        tr.abort();
+        leave_level();
         return;
     }
 
@@ -620,17 +638,10 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
         ++peer_idx;
     }
 
-    end_level("level transition");
+    leave_level();
 
     for (const auto& peer : m_players.peers())
         m_players.clear_ready(peer.netid, "transition");
-
-    // Written raw: the host never calls set_game_loaded(false) for its own transition.
-    m_game_loaded = false;
-    m_ai_broadcast.reset();
-    m_phys_broadcast.reset();
-    m_corpse_broadcast.reset();
-    xrr_player_sync_reset();
 
     // Lets set_game_loaded(true) tell this transition from an initial join.
     tr.begin();
@@ -654,6 +665,20 @@ bool xrr_block_host_save_load()
     return true;
 }
 
+// Peers or none: the next joiner meets the loaded world only.
+static void reset_for_save_load(XrrNetManager& net)
+{
+    // Spots, queued creation rows, squad rows and the se_object send state outlive a transition but
+    // not a save load: they are keyed on the discarded world's ids and timeline.
+    net.end_world("level transition", "save load");
+    XrrPdaSync::on_world_reload();
+    net.ai_broadcast().reset();
+    net.phys_broadcast().reset();
+    net.corpse_broadcast().reset();
+    xrr_player_sync_reset();
+    xrr_host_transition().clear_settle_deadline();
+}
+
 void xrr_level_on_host_save_load(pcstr save_name)
 {
     XrrHost* const host = xrr_host();
@@ -675,10 +700,9 @@ void xrr_level_on_host_save_load(pcstr save_name)
 
     if (host->net.get_player_manager()->peers().empty())
     {
+        reset_for_save_load(host->net);
         // Even without peers, PeerDb must follow the save or the next joiner
         // is mis-routed to the faction screen.
-        host->net.end_world("level transition", "save load");
-        XrrPdaSync::on_world_reload();
         xrr_level_on_alife_load(&host->net, save_name, /*loaded_from_save=*/true);
         Msg("[xrRazom] on_host_save_load: no peers — PeerDb refreshed from '%s' (%s)",
             save_name, host->net.peer_db().empty() ? "no sidecar/empty" : "entries loaded");
@@ -807,10 +831,7 @@ void xrr_level_on_host_save_load(pcstr save_name)
         }
     }
 
-    // Spots, queued creation rows, squad rows and the se_object send state outlive a transition but
-    // not a save load: they are keyed on the discarded world's ids and timeline.
-    host->net.end_world("level transition", "save load");
-    XrrPdaSync::on_world_reload();
+    reset_for_save_load(host->net);
 
     // Each peer gets a fresh cut once the save is loaded; nothing until then.
     for (const auto& peer : host->net.get_player_manager()->peers())
@@ -821,11 +842,6 @@ void xrr_level_on_host_save_load(pcstr save_name)
 
     // Never set game_loaded false here: a same-level QuickLoad never fires
     // actor_on_first_update, so dispatch would stay gated forever.
-    host->net.ai_broadcast().reset();
-    host->net.phys_broadcast().reset();
-    host->net.corpse_broadcast().reset();
-    xrr_player_sync_reset();
-    xrr_host_transition().clear_settle_deadline();
     host->net.set_game_loaded(true);
 
     // Rerun once the load has restored its ids; idempotent.

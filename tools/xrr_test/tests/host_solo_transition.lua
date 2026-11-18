@@ -17,6 +17,10 @@ local LEFT       = "[xrr_test][peer] host_solo_transition: leaving"
 local MALFORMED = "[xrRazom][RPC] Malformed message"
 local SESSION_IDLE = "-> Idle (session end)"
 local LIVE         = "-> Live (world ready)"
+local LEVEL_END    = "[xrRazom] lifetime end: level ("
+local SYNC_RESET   = "[xrRazom][player-sync] reset"
+local ARRIVED      = "[xrRazom] set_game_loaded(true)"
+local SOLO_LOADED  = "on_host_save_load: no peers"
 
 local function obj(id) return id and level.object_by_id(id) end
 
@@ -55,6 +59,21 @@ local function last_index(lines, needle)
     for i = #lines, 1, -1 do
         if lines[i]:find(needle, 1, true) then return i end
     end
+end
+
+local function first_index_after(lines, from, needle)
+    for i = (from or 0) + 1, #lines do
+        if lines[i]:find(needle, 1, true) then return i end
+    end
+end
+
+-- Lines strictly between from and upto; no upto counts to the end.
+local function count_between(lines, from, upto, needle)
+    local count = 0
+    for i = (from or 0) + 1, (upto or #lines + 1) - 1 do
+        if lines[i]:find(needle, 1, true) then count = count + 1 end
+    end
+    return count
 end
 
 local function count_after(lines, from, needle, also)
@@ -228,6 +247,11 @@ return {
             t.check(level.name() == "jupiter", "host on Jupiter", level.name())
             local with_peers = count_after(lines, level_at, "[xrRazom] Host level change -> ")
             t.check(with_peers == 0, "the level change ran with no peer", with_peers .. " with-peer lines")
+            local arrived = first_index_after(lines, level_at, ARRIVED)
+            local level_ends = count_between(lines, level_at, arrived, LEVEL_END)
+            t.check(level_ends >= 1, "the solo level change ended the host's level", level_ends .. " lines")
+            local level_resets = count_between(lines, level_at, arrived, SYNC_RESET)
+            t.check(level_resets >= 1, "the solo level change reset player sync", level_resets .. " lines")
             host_join_checks(t, players, nick, level_at, "level")
             host_world_round(t, players, nick, "level")
             -- Saved with the peer in, so the loaded record is this session's.
@@ -241,8 +265,11 @@ return {
             t.fail("the load of " .. SAVE .. " never started")
         end
 
-        local solo = count_after(lines, load_at, "on_host_save_load: no peers")
+        local solo = count_after(lines, load_at, SOLO_LOADED)
         t.check(solo == 1, "the save load ran with no peer", solo .. " no-peer lines")
+        -- The reset runs ahead of the no-peer line, which closes the branch.
+        local load_resets = count_between(lines, load_at, first_index_after(lines, load_at, SOLO_LOADED), SYNC_RESET)
+        t.check(load_resets >= 1, "the solo save load reset player sync", load_resets .. " lines")
         host_join_checks(t, players, nick, load_at, "load")
         host_world_round(t, players, nick, "load")
     end,
