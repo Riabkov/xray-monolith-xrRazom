@@ -33,7 +33,6 @@
 #include "../sync/xrr_map_mark_sync.h"
 #include "../sync/xrr_pda_sync.h"
 #include "../sync/xrr_possession.h"
-#include "../sync/xrr_zone_state_sync.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "game_graph.h"
@@ -495,8 +494,6 @@ void XrrNetManager::end_objects()
     // Forced: a save load's proxies re-register at the old count, so update()'s
     // compare would leave the rebuilt VM on xrr_core's seed.
     sync_lua_session_flags(true);
-    // Here, not in clear_level_sync_state, so quit-to-menu and save-load clear it too.
-    XrrZoneStateSync::reset();
     xrr_possession_drop_level_pending();
     // Raw particle pointers into the dead world; a transition keeps the session alive.
     xrr_cleanup_monster_ability_effects();

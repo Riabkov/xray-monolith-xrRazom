@@ -22,7 +22,4 @@ namespace XrrZoneStateSync
 
     // The host released this id; drop its cached state before the id is re-minted.
     void forget(u16 id);
-
-    // Level change / session teardown.
-    void reset();
 }
