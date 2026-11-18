@@ -6,6 +6,7 @@
 #include "xrr_player_manager.h"
 
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_dispatch_ctx.h"
 
@@ -18,8 +19,12 @@ namespace {
 
 struct RosterEntry { u64 netid; u8 index; };
 
-// The table last sent (host) or received (peer); read every frame by the tint.
-xr_vector<RosterEntry> s_table;
+struct RosterSessionState
+{
+    // The table last sent (host) or received (peer); read every frame by the tint.
+    xr_vector<RosterEntry> table;
+};
+XrrPerSession<RosterSessionState> s_session;
 
 // A connected player's index is taken; an offline one's is kept for its rejoin unless
 // nothing else is free. Index 0 is the host's.
@@ -50,22 +55,23 @@ void assign(XrrNetManager* mgr, PeerPlayerData& pd)
 
 void send_table(XrrNetManager* mgr)
 {
-    s_table.clear();
-    s_table.push_back({ mgr->get_my_snetid(), 0 });
+    xr_vector<RosterEntry>& table = s_session->table;
+    table.clear();
+    table.push_back({ mgr->get_my_snetid(), 0 });
     XrrPlayerManager* pm = mgr->get_player_manager();
-    for (const auto& p : pm->peers())
+    for (const auto& peer : pm->peers())
     {
-        const PeerPlayerData* pd = mgr->peer_db().find(pm->peer_nickname(p.netid).c_str());
+        const PeerPlayerData* pd = mgr->peer_db().find(pm->peer_nickname(peer.netid).c_str());
         if (pd && pd->palette_index < CMapMarkManager::palette_size())
-            s_table.push_back({ p.netid, pd->palette_index });
+            table.push_back({ peer.netid, pd->palette_index });
     }
 
     XrrWriter w;
-    w.w_u8(u8(s_table.size()));
-    for (const RosterEntry& e : s_table)
+    w.w_u8(u8(table.size()));
+    for (const RosterEntry& entry : table)
     {
-        w.w_u64(e.netid);
-        w.w_u8(e.index);
+        w.w_u64(entry.netid);
+        w.w_u8(entry.index);
     }
     mgr->send_rpc_all(XrrMsgType::PLAYER_ROSTER, w.buf);
     xrr_player_roster_tint_arrows(mgr);
@@ -77,9 +83,9 @@ u8 xrr_player_palette_index(u64 netid)
 {
     if (netid == 0)
         return 0;
-    for (const RosterEntry& e : s_table)
-        if (e.netid == netid)
-            return e.index;
+    for (const RosterEntry& entry : s_session->table)
+        if (entry.netid == netid)
+            return entry.index;
     return XRR_PALETTE_NONE;
 }
 
@@ -101,23 +107,18 @@ void xrr_player_roster_receive(XrrDown& c)
     XrrReader& rd = c.rd;
     const u8 count = rd.r_u8();
     xr_vector<RosterEntry> table(count);
-    for (RosterEntry& e : table)
+    for (RosterEntry& entry : table)
     {
-        e.netid = rd.r_u64();
-        e.index = rd.r_u8();
+        entry.netid = rd.r_u64();
+        entry.index = rd.r_u8();
     }
     if (!rd.good())
     {
         Msg("![xrRazom][Roster] dropped: malformed table");
         return;
     }
-    s_table.swap(table);
+    s_session->table.swap(table);
     xrr_player_roster_tint_arrows(&c.peer.net);
-}
-
-void xrr_player_roster_reset()
-{
-    s_table.clear();
 }
 
 void xrr_player_roster_tint_arrows(XrrNetManager* mgr)
