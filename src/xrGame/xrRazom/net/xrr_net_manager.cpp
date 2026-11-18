@@ -529,47 +529,47 @@ void XrrNetManager::update(lua_State* L)
     m_rpc.dispatch_pending_join(L);
     xrr_probe_zone_end(XPZ_DISPATCH);
 
-    // Above the game_live gate: the shroud's whole window is the load screen.
-    shroud_reconcile();
-
     maybe_host_auto_start(L);
 
     // m_game_loaded alone is not enough: a same-level reload's late
     // actor_on_first_update can re-raise it after LOAD_LEVEL tore the level down.
-    bool game_live = m_game_loaded && g_pGameLevel;
-
-    if (game_live)
-    {
+    const bool live = m_game_loaded && g_pGameLevel;
+    if (live)
         check_coop_boot_landing(L);
+
+    if (XrrHost* h = xrr_host())
+        tick_host(*h, L, live);
+    else if (XrrPeer* p = xrr_peer())
+        tick_peer(*p, L, live);
+}
+
+// update()'s steps
+
+void XrrNetManager::tick_host(XrrHost& h, lua_State* L, bool live)
+{
+    if (live)
+    {
         replay_deferred_client_ready(L);
-        replay_deferred_load_level(L);
-        // A replayed LOAD_LEVEL leaves this world: nothing below may report it live.
-        game_live = m_game_loaded && g_pGameLevel;
+        live = m_game_loaded && g_pGameLevel;
     }
 
-    if (game_live)
+    if (live)
     {
         fire_pending_join_notices(L);
-
-        m_pending_restore.tick(xrr_player_sync_state());
-        send_peer_live_if_settled();
         xrr_probe_zone_begin(XPZ_DISPATCH);
         m_rpc.dispatch_pending(L);
         xrr_probe_zone_end(XPZ_DISPATCH);
         drain_mirror_queues();
         xrr_vehicle_tick();
         xrr_mounted_gun_replay_tick();
-        run_frame_polls(L);
+        run_host_frame_polls(L);
     }
 
-    refresh_peer_view_caches(game_live);
-    run_host_broadcasts(game_live);
-    flush_host_npc_edges(game_live);
-    run_peer_physics(game_live);
-    tick_peer_world_entry(L, game_live);
-    run_player_streams(game_live);
+    refresh_peer_view_caches(live);
+    run_host_broadcasts(live);
+    flush_host_npc_edges(live);
+    run_player_streams(live);
 
-    XrrPdaSync::update();
     xrr_probe_zone_begin(XPZ_SQUAD);
     XrrSquadSync::update();
     xrr_probe_zone_end(XPZ_SQUAD);
@@ -589,7 +589,49 @@ void XrrNetManager::update(lua_State* L)
     m_had_peers = has_peers;
 }
 
-// update()'s steps
+void XrrNetManager::tick_peer(XrrPeer& p, lua_State* L, bool live)
+{
+    // Outside the live gate: the shroud's whole window is the load screen.
+    shroud_reconcile();
+
+    if (live)
+    {
+        replay_deferred_load_level(L);
+        // A replayed LOAD_LEVEL leaves this world: nothing below may report it live.
+        live = m_game_loaded && g_pGameLevel;
+    }
+
+    if (live)
+    {
+        m_pending_restore.tick(xrr_player_sync_state());
+        send_peer_live_if_settled();
+        xrr_probe_zone_begin(XPZ_DISPATCH);
+        m_rpc.dispatch_pending(L);
+        xrr_probe_zone_end(XPZ_DISPATCH);
+        drain_mirror_queues();
+        xrr_vehicle_tick();
+        xrr_mounted_gun_replay_tick();
+        run_peer_frame_polls(L);
+    }
+
+    run_peer_physics(live);
+    tick_peer_world_entry(L, live);
+    run_player_streams(live);
+
+    XrrPdaSync::update();
+    xrr_probe_zone_begin(XPZ_SQUAD);
+    XrrSquadSync::update();
+    xrr_probe_zone_end(XPZ_SQUAD);
+
+    update_connection_health();
+
+    if (is_session_active())
+    {
+        if (Device.dwTimeGlobal >= xrr_stats().next_log_ms)
+            m_mirrors.sample_stats();
+        xrr_stats_maybe_log(Device.dwTimeGlobal);
+    }
+}
 
 bool XrrNetManager::service_session_lifecycle(lua_State* L)
 {
@@ -773,24 +815,18 @@ void XrrNetManager::drain_mirror_queues()
     xrr_probe_zone_end(XPZ_DRAINS);
 }
 
-void XrrNetManager::run_frame_polls(lua_State* L)
+void XrrNetManager::run_host_frame_polls(lua_State* L)
 {
     PROF_EVENT("xrr::polls");
     xrr_probe_zone_begin(XPZ_POLLS);
     // First: the reply and fact senders below must see this frame's creations announced.
-    if (m_is_host) xrr_creation_rows_host_tick();
-    if (m_is_host) xrr::squadrows::host_flush();
-    else           xrr::squadrows::peer_tick();
+    xrr_creation_rows_host_tick();
+    xrr::squadrows::host_flush();
     // A peerless host has no receivers; a join re-seeds via send_full/send_equipped.
-    if (!m_is_host || !m_players.peers().empty())
+    if (!m_players.peers().empty())
         xrr_player_sync_poll_equipped();
-    xrr_player_quickslots_poll();
-    xrr_peer_progress_poll();
-    xrr_tick_gravi_waves();
     xrr_tick_container_suppression();
     xrr_tick_container_refresh();
-    xrr_tick_intent_takes();
-    xrr_tick_window_creates();
     xrr_tick_deferred_box_send();
     xrr_tick_deferred_trader_ready();
     xrr_tick_pending_news();
@@ -799,11 +835,35 @@ void XrrNetManager::run_frame_polls(lua_State* L)
     xrr_peer_progress_delta_tick();
     xrr_tick_pending_item_props();
     xrr_tick_possession();
-    if (is_host()) xrr_item_facts_host_tick(); else xrr_item_facts_peer_tick();
+    xrr_item_facts_host_tick();
+    xrr::worldseed::tick();
+    xrr_npc_lock_tick();
+    xrr_trade_lock_tick();
+    xrr_wounded_frame(L);
+    xrr_tag_update();
+    xrr_map_focus_update();
+    xrr_world_mdata_tick(L);
+    xrr_probe_zone_end(XPZ_POLLS);
+}
+
+void XrrNetManager::run_peer_frame_polls(lua_State* L)
+{
+    PROF_EVENT("xrr::polls");
+    xrr_probe_zone_begin(XPZ_POLLS);
+    xrr::squadrows::peer_tick();
+    xrr_player_sync_poll_equipped();
+    xrr_player_quickslots_poll();
+    xrr_peer_progress_poll();
+    xrr_tick_gravi_waves();
+    xrr_tick_container_suppression();
+    xrr_tick_container_refresh();
+    xrr_tick_intent_takes();
+    xrr_tick_window_creates();
+    xrr_tick_pending_item_props();
+    xrr_item_facts_peer_tick();
     xrr_tick_pending_explosions();
     xrr_world_objects_tick();
     xrr::worldseed::tick();
-    xrr_npc_lock_tick();
     xrr_trade_lock_tick();
     xrr_tick_trade_open();
     xrr_wounded_frame(L);
@@ -811,7 +871,6 @@ void XrrNetManager::run_frame_polls(lua_State* L)
     xrr_map_focus_update();
     xrr_peer_pstor_tick(this, L);
     xrr_peer_mdata_tick(this, L);
-    xrr_world_mdata_tick(L);
     xrr_probe_zone_end(XPZ_POLLS);
 }
 

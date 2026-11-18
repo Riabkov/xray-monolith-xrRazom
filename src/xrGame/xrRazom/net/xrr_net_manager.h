@@ -322,16 +322,20 @@ private:
     void drain_pending_disconnects(lua_State* L);
     void pull_inbound_messages();
 
-    // update()'s steps, in tick order. game_live is passed, never recomputed: a
-    // dispatch can flip m_game_loaded, and every gate in the tick must agree.
+    // update()'s steps, in tick order. Each role's list recomputes game_live once,
+    // after its replay, and passes it on: a dispatch can flip m_game_loaded, and
+    // every later gate in the tick must agree.
     bool service_session_lifecycle(lua_State* L);   // false = abandon this tick
     void maybe_host_auto_start(lua_State* L);
     void check_coop_boot_landing(lua_State* L);
+    void tick_host(XrrHost& h, lua_State* L, bool live);
+    void tick_peer(XrrPeer& p, lua_State* L, bool live);
     void replay_deferred_client_ready(lua_State* L);
     void replay_deferred_load_level(lua_State* L);
     void fire_pending_join_notices(lua_State* L);
     void drain_mirror_queues();
-    void run_frame_polls(lua_State* L);
+    void run_host_frame_polls(lua_State* L);
+    void run_peer_frame_polls(lua_State* L);
     void refresh_peer_view_caches(bool game_live);
     void run_host_broadcasts(bool game_live);
     void flush_host_npc_edges(bool game_live);
