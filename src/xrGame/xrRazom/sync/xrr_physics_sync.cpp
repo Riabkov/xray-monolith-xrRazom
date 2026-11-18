@@ -954,5 +954,5 @@ void xrr_physics_sync_reset()
     XrrNetManager* mgr = XrrNetManager::get();
     if (mgr)
         mgr->phys_broadcast().reset();
-    xrr_tele_reset();
+    xrr_tele_cleanup_peer_effects();
 }

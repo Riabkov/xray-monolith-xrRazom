@@ -40,7 +40,6 @@ void xrr_handle_tele_release(XrrReader& rd);
 
 // Lifecycle
 
-void xrr_tele_reset();
 void xrr_tele_cleanup_peer_effects();
 
 // Join-time bulk
