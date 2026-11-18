@@ -21,7 +21,7 @@ void xrr_on_detector_beep();
 void xrr_handle_detector_beep_up(XrrUp& c);
 void xrr_handle_detector_beep_down(XrrDown& c);
 
-void xrr_artifact_sync_clear();
+void xrr_artifact_end_level();
 void xrr_artifact_release_sound();
 
 bool xrr_is_remote_reveal(u16 id);

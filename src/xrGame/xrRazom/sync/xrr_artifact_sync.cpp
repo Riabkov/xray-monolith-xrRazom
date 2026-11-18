@@ -5,6 +5,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Artefact.h"
@@ -19,37 +20,47 @@ static constexpr float CORRECT_THRESHOLD  = 0.1f;  // ignore sub-decimetre jitte
 static constexpr float SNAP_THRESHOLD     = 0.5f;  // teleport if drift exceeds half a metre
 static constexpr float IMPULSE_STRENGTH   = 20.f;  // correction impulse scalar (0.1–0.5 m window)
 
-static u32 s_pos_accum = 0;
-
-static std::unordered_set<u16> s_known_artifacts;
-
 static constexpr float ART_SENT_DELTA_SQ = 0.05f * 0.05f;  // 5 cm — below the peer's CORRECT_THRESHOLD
 static constexpr u32   ART_KEEPALIVE_MS  = 2000;           // refresh vs lost unreliable packets + late arrivals
 struct ArtSentState { Fvector pos; u16 vertex; u32 last_ms; };
-static std::unordered_map<u16, ArtSentState> s_art_sent;
+
+struct HostArtifactLevelState
+{
+    u32 pos_accum = 0;
+    std::unordered_map<u16, ArtSentState> art_sent;
+};
+static XrrPerLevel<HostArtifactLevelState> s_host_level;
+
+// Reveal echo suppression
+struct RevealEntry { u16 id; u32 expire; };
+
+struct ArtifactLevelState
+{
+    std::unordered_set<u16> known_artifacts;
+    xr_vector<RevealEntry> remote_reveals;
+    u32 last_beep_send = 0;
+    u32 last_reveal_ping = 0;
+};
+static XrrPerLevel<ArtifactLevelState> s_level;
 
 void xrr_artifact_register(u16 id)
 {
-    s_known_artifacts.insert(id);
+    s_level->known_artifacts.insert(id);
 }
 
 void xrr_artifact_unregister(u16 id)
 {
-    s_known_artifacts.erase(id);
-    s_art_sent.erase(id);
+    s_level->known_artifacts.erase(id);
+    s_host_level->art_sent.erase(id);
 }
-
-// Reveal echo suppression
-
-struct RevealEntry { u16 id; u32 expire; };
-static xr_vector<RevealEntry> s_remote_reveals;
 
 bool xrr_is_remote_reveal(u16 id)
 {
+    xr_vector<RevealEntry>& reveals = s_level->remote_reveals;
     const u32 now = Device.dwTimeGlobal;
-    for (auto it = s_remote_reveals.begin(); it != s_remote_reveals.end(); )
+    for (auto it = reveals.begin(); it != reveals.end(); )
     {
-        if (now > it->expire) { it = s_remote_reveals.erase(it); continue; }
+        if (now > it->expire) { it = reveals.erase(it); continue; }
         if (it->id == id) return true;
         ++it;
     }
@@ -58,16 +69,16 @@ bool xrr_is_remote_reveal(u16 id)
 
 static void mark_remote_reveal(u16 id)
 {
-    for (auto& e : s_remote_reveals)
+    for (auto& entry : s_level->remote_reveals)
     {
-        if (e.id == id) { e.expire = Device.dwTimeGlobal + 6000; return; }
+        if (entry.id == id) { entry.expire = Device.dwTimeGlobal + 6000; return; }
     }
-    s_remote_reveals.push_back({ id, Device.dwTimeGlobal + 6000 });
+    s_level->remote_reveals.push_back({ id, Device.dwTimeGlobal + 6000 });
 }
 
-static u32 s_last_beep_send = 0;
 static constexpr u32 BEEP_MIN_INTERVAL_MS = 100;
 
+// Freed by xrr_artifact_end_level and at shutdown, not declared: a default value leaks the sound.
 static ref_sound s_beep_snd;
 static bool      s_beep_loaded = false;
 
@@ -85,12 +96,13 @@ static void ensure_beep_sound()
 
 void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
 {
-    s_pos_accum += dt_ms;
-    if (s_pos_accum < POS_TICK_MS) return;
-    s_pos_accum -= POS_TICK_MS;
+    s_host_level->pos_accum += dt_ms;
+    if (s_host_level->pos_accum < POS_TICK_MS) return;
+    s_host_level->pos_accum -= POS_TICK_MS;
 
     if (!g_pGameLevel) return;
-    if (s_known_artifacts.empty()) return;
+    std::unordered_set<u16>& known = s_level->known_artifacts;
+    if (known.empty()) return;
 
     const u32 now = Device.dwTimeGlobal;
 
@@ -99,7 +111,7 @@ void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
     u8 count = 0;
 
     xr_vector<u16> to_erase;
-    for (u16 id : s_known_artifacts)
+    for (u16 id : known)
     {
         CObject* obj = Level().Objects.net_Find(id);
         if (!obj) { to_erase.push_back(id); continue; }
@@ -118,7 +130,7 @@ void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
 
         // Vertex too: the peer runs its own FollowByPath and must hear a re-bind
         // even before the artefact has moved.
-        ArtSentState& sent = s_art_sent[id];
+        ArtSentState& sent = s_host_level->art_sent[id];
         if (sent.last_ms != 0
             && sent.pos.distance_to_sqr(p) < ART_SENT_DELTA_SQ
             && sent.vertex == vertex
@@ -138,8 +150,8 @@ void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
 
     for (u16 id : to_erase)
     {
-        s_known_artifacts.erase(id);
-        s_art_sent.erase(id);
+        known.erase(id);
+        s_host_level->art_sent.erase(id);
     }
 
     if (count == 0) return;
@@ -275,7 +287,6 @@ void xrr_handle_artifact_reveal_down(XrrDown& c)
     reveal_local_artifact(id);
 }
 
-static u32 s_last_reveal_ping = 0;
 static constexpr u32 REVEAL_PING_MS = 500;
 
 void xrr_reveal_keepalive(u16 id)
@@ -285,8 +296,8 @@ void xrr_reveal_keepalive(u16 id)
     if (!host && !peer) return;
 
     const u32 now = Device.dwTimeGlobal;
-    if (now - s_last_reveal_ping < REVEAL_PING_MS) return;
-    s_last_reveal_ping = now;
+    if (now - s_level->last_reveal_ping < REVEAL_PING_MS) return;
+    s_level->last_reveal_ping = now;
 
     XrrWriter w;
     w.w_u32(id);
@@ -306,8 +317,8 @@ void xrr_on_detector_beep()
     if (!host && !peer) return;
 
     const u32 now = Device.dwTimeGlobal;
-    if (now - s_last_beep_send < BEEP_MIN_INTERVAL_MS) return;
-    s_last_beep_send = now;
+    if (now - s_level->last_beep_send < BEEP_MIN_INTERVAL_MS) return;
+    s_level->last_beep_send = now;
 
     // The receiver plays it at this sender's own proxy, not the first dummy.
     XrrWriter w;
@@ -406,14 +417,8 @@ void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w)
     lua_pop(L, 1);   // the borrowed path
 }
 
-void xrr_artifact_sync_clear()
+void xrr_artifact_end_level()
 {
-    s_pos_accum = 0;
-    s_remote_reveals.clear();
-    s_known_artifacts.clear();
-    s_art_sent.clear();
-    s_last_beep_send = 0;
-    s_last_reveal_ping = 0;
     xrr_artifact_release_sound();
 }
 
