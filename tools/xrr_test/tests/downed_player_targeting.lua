@@ -8,6 +8,13 @@ local PHASE = "xrr_t_phase"   -- host -> peer: "down" | "end"
 local STATE = "xrr_t_state"   -- peer -> host: "downed"
 local HELD_HP = 0.08          -- under XRR_WND_ENTER_T, above death
 
+-- alife_release does nothing for a creature with no squad, as in vanilla.
+local function release(id)
+    local se = alife_object(id)
+    if not se then return end
+    if IsMonster(nil, se:clsid()) then xrr_release_entity(id) else alife_release(se) end
+end
+
 local function peer_entry()
     local p = XrrPlayers()
     for i = 1, p:GetPeerCount() do
@@ -57,9 +64,7 @@ return {
         local nick, av, idx
         local spawned = {}
         t.defer(function()
-            for _, id in ipairs(spawned) do
-                if alife_object(id) then alife_release_id(id) end
-            end
+            for _, id in ipairs(spawned) do release(id) end
             if db.actor:alive() then db.actor:set_health_ex(1) end
             if nick then
                 p:SetPeerVarOf(nick, PHASE, "")
@@ -104,11 +109,11 @@ return {
         st:force_set_goodwill(-5000, av)
         hit_from_host(st)
         watch(st, true, nil, av:id(), 15, "stalker: takes another enemy over the downed peer")
-        alife_release_id(st_se.id)
+        release(st_se.id)
 
         -- Alone: the peer stands, walks off from the host, shoots a fresh dog (relayed, so the
         -- dog knows it the way a fight would) and goes down again. The dog must stay on it.
-        alife_release_id(dog_se.id)
+        release(dog_se.id)
         local function phase(name)
             p:SetPeerVarOf(nick, PHASE, name)
             t.wait_until(function() return p:GetPeerVarOf(nick, STATE) == name end, 60, "peer " .. name)
@@ -123,7 +128,7 @@ return {
         p:SetPeerVarOf(nick, PHASE, "down")
         t.wait_until(function() return p:IsPeerWoundedAt(idx) end, 30, "the peer downed again")
         watch(lone, false, av:id(), nil, 20, "dog: a lone downed peer is still its target")
-        alife_release_id(lone_se.id)
+        release(lone_se.id)
         p:SetPeerVarOf(nick, PHASE, "end")
         t.wait_until(function() return not p:IsPeerWoundedAt(idx) end, 30, "the peer back up")
         t.wait(3)

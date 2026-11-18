@@ -270,7 +270,7 @@ shadow id. Remove it with `xrr_release_direct(id)`.
 | `t.cmd("time_factor <x>")` | — | — | Engine slow-mo; refused for anything other than 1 while a session is active. |
 | `level.set_weather("w_rain1", true)` then `XrrWorld():SendWeatherChanged(true)` | H | RPC | `set_weather` alone does **not** replicate. The weather manager overrides it at its next period change. The peer ignores weather during a surge or psi-storm. |
 | `level.set_weather_fx(name)` | H | RPC | Relays itself. |
-| `t.cmd("g_god 1")` | both, per machine | sync | Exists only when launched with `-dbg` (`src/xrGame/console_commands.cpp:3059`). `test.ps1` does not pass it, but the engine appends `<install>\commandline.txt`, and both local installs carry `-smap2048 -dbg` there. Check the log's `command line` line. Hits on a player apply on that player's machine, so each side needs its own. |
+| `t.cmd("g_god 1")` | both, per machine | sync | Exists only when launched with `-dbg` (`src/xrGame/console_commands.cpp:3059`). `test.ps1` does not pass it, but the engine appends `<install>\commandline.txt`, and both local installs carry `-smap2048 -dbg` there. Check the log's `command line` line. Hits on a player apply on that player's machine, so each side needs its own. The runner turns it on at every test's `BEGIN`. |
 | `db.actor:set_health_ex(1)` | both | sync | No-`-dbg` alternative: top up in a loop. |
 | `t.cmd("xrr_rpc_stats 1")` | both | — | Logs `[xrRazom][RPC-out] NAME:count(bytesB) …` once 5 s of wall time pass at a send, and `[xrRazom][RPC-stats] N frames … \| NAME:count(…)` on frames with inbound traffic. |
 

@@ -79,6 +79,11 @@ The tests run like this:
   their part (`<run>|<k>|skip`) and goes on with *k+1*. A test that aborts skips
   the rest of its own body, so anything a later test depends on (god mode, held
   health, spawned NPCs) is put back in `t.defer`.
+- Every test starts with `g_god on` on each machine (set at its `BEGIN`, where the
+  exe has the command: `-dbg`). Only a test of incoming damage, or of the downed
+  state, whose condition tick god mode skips, turns it off, and it clears the
+  hostile NPCs it spawned before it ends. `alife_release` does nothing for a
+  creature with no squad; release a lone mutant with `xrr_release_entity(id)`.
 - The launch ends early only when a peer leaves outside a world's last test or a
   `reloads` test, on a crash, or on a stall (a test past its timeout + 60 s by the
   wall clock, e.g. a dead actor that no longer ticks). `test.ps1` then relaunches

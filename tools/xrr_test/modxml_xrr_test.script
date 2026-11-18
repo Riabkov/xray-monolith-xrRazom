@@ -262,6 +262,11 @@ local function begin_test(i, resumed)
     use_spec(k)
     if not resumed then test_failures = failures end
     if SUITE then write_cursor("run") end
+    -- Every test starts invulnerable; one that needs incoming damage turns it off itself.
+    -- g_god exists only with -dbg.
+    if pcall(function() return get_console():get_bool("g_god") end) then
+        exec_console_cmd("g_god on")
+    end
     local timeout = spec.timeout or 300
     out((resumed and "RESUME " or "BEGIN ") .. name .. " timeout=" .. timeout)
     deadline = time_global() + timeout * 1000
