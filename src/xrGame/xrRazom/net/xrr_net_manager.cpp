@@ -1638,7 +1638,7 @@ void XrrNetManager::reset_session_modules()
     xrr::squadrows::peer_clear();
     xrr_world_rows_end_session();
     XrrPdaSync::on_session_end();
-    XrrSquadSync::clear();
+    XrrSquadSync::end_session();
     xrr_nameplates_reset();
     xrr_tags_clear();
     xrr_map_focus_end_session();

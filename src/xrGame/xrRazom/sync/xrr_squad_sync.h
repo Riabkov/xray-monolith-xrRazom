@@ -14,8 +14,9 @@ namespace XrrSquadSync
     void host_update(XrrHost& host);
     void peer_update(XrrPeer& peer);
 
-    // Session end: also removes the peer's spots and beacons.
-    void clear();
+    // Session end: removes the peer's spots and beacons; the registry and the host's
+    // last-sent state are session state.
+    void end_session();
 
     // The peer's next join then gets a full snapshot instead of a catch-up.
     void on_peer_disconnected(u64 netid);

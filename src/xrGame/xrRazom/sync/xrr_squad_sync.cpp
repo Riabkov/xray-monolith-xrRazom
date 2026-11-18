@@ -10,6 +10,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "script_engine.h"
 #include "Level.h"
 #include "map_manager.h"
@@ -157,15 +158,28 @@ namespace
         xr_vector<u16> members;
     };
 
-    std::unordered_map<u32, HostSquad> s_host;      // squad_srv → last-sent state
     struct Tombstone { u32 squad; u32 tick; };
-    xr_vector<Tombstone>               s_removed;   // REMOVEs kept for catch-up
-    std::unordered_map<u64, u32>       s_peer_tick; // netid → registry tick delivered
-    u32                                s_tick = 0;
-    u32                                s_last_scan_ms = 0;
 
     // The scan keeps only a hash of the members, so a pass allocates nothing per squad.
     struct CurSquad { u32 squad; u32 comm; u8 fac; u16 gvid; Fvector pos; bool warfare; u32 members_crc; };
+
+    // Paired with the peer's registry, which survives its LOAD_LEVEL: the catch-up
+    // diffs against this, so a host save load keeps it too.
+    struct HostSquadSessionState
+    {
+        std::unordered_map<u32, HostSquad> squads;      // squad_srv → last-sent state
+        xr_vector<Tombstone>               removed;     // REMOVEs kept for catch-up
+        std::unordered_map<u64, u32>       peer_tick;   // netid → registry tick delivered
+        u32                                tick = 0;
+        u32                                last_scan_ms = 0;
+
+        // The registry runs to tens of thousands of entries, so the periodic scan walks
+        // a chunk per frame. xr_map order lets the lower_bound cursor survive churn.
+        xr_vector<CurSquad> partial;
+        ALife::_OBJECT_ID   scan_cursor = 0;
+        bool                pass_active = false;
+    };
+    XrrPerSession<HostSquadSessionState> s_host_session;
 
     constexpr u32 MAX_WIRE_MEMBERS = 255;
 
@@ -267,41 +281,37 @@ namespace
         }
     }
 
-    // The registry runs to tens of thousands of entries, so the periodic scan walks
-    // a chunk per frame. xr_map order lets the lower_bound cursor survive churn.
-    xr_vector<CurSquad> s_partial;
-    ALife::_OBJECT_ID   s_scan_cursor = 0;
-    bool                s_pass_active = false;
-
     void begin_pass()
     {
+        HostSquadSessionState& host_state = *s_host_session;
         read_warfare_squad_set(s_warfare_ids);
-        s_partial.clear();
-        s_scan_cursor = 0;
-        s_pass_active = true;
+        host_state.partial.clear();
+        host_state.scan_cursor = 0;
+        host_state.pass_active = true;
     }
 
-    // Returns true when the pass just completed (s_partial is the snapshot).
+    // Returns true when the pass just completed (partial is the snapshot).
     bool collect_chunk()
     {
+        HostSquadSessionState& host_state = *s_host_session;
         const auto& objects = ai().alife().objects().objects();
-        const u32 n = static_cast<u32>(objects.size());
-        u32 chunk = n / 64 + 1;                 // full pass in <64 frames (~1 s)
+        const u32 object_count = static_cast<u32>(objects.size());
+        u32 chunk = object_count / 64 + 1;      // full pass in <64 frames (~1 s)
         if (chunk < 256) chunk = 256;           // small registries: finish fast
 
-        auto it = objects.lower_bound(s_scan_cursor);
+        auto it = objects.lower_bound(host_state.scan_cursor);
         for (; it != objects.end() && chunk > 0; ++it, --chunk)
         {
             CurSquad cs;
             if (classify_squad(it->second, cs))
-                s_partial.push_back(cs);
+                host_state.partial.push_back(cs);
         }
         if (it == objects.end())
         {
-            s_pass_active = false;
+            host_state.pass_active = false;
             return true;
         }
-        s_scan_cursor = it->first;
+        host_state.scan_cursor = it->first;
         return false;
     }
 
@@ -389,19 +399,21 @@ namespace
 
     void prune_tombstones()
     {
-        if (s_removed.empty() || s_peer_tick.empty()) return;
+        HostSquadSessionState& host_state = *s_host_session;
+        if (host_state.removed.empty() || host_state.peer_tick.empty()) return;
         u32 min_tick = u32(-1);
-        for (const auto& kv : s_peer_tick)
+        for (const auto& kv : host_state.peer_tick)
             if (kv.second < min_tick) min_tick = kv.second;
-        s_removed.erase(
-            std::remove_if(s_removed.begin(), s_removed.end(),
-                           [min_tick](const Tombstone& t) { return t.tick <= min_tick; }),
-            s_removed.end());
+        host_state.removed.erase(
+            std::remove_if(host_state.removed.begin(), host_state.removed.end(),
+                           [min_tick](const Tombstone& tombstone) { return tombstone.tick <= min_tick; }),
+            host_state.removed.end());
     }
 
     void diff_and_broadcast(XrrHost& host, const xr_vector<CurSquad>& cur)
     {
-        ++s_tick;
+        HostSquadSessionState& host_state = *s_host_session;
+        const u32 tick = ++host_state.tick;
 
         XrrWriter upserts; u16 n_upsert = 0;
         XrrWriter moves;   u16 n_move   = 0;
@@ -410,48 +422,50 @@ namespace
         static std::unordered_map<u32, bool> seen;
         seen.clear();
 
-        for (const CurSquad& c : cur)
+        for (const CurSquad& current : cur)
         {
-            seen[c.squad] = true;
-            auto it = s_host.find(c.squad);
-            if (it == s_host.end())
+            seen[current.squad] = true;
+            auto it = host_state.squads.find(current.squad);
+            if (it == host_state.squads.end())
             {
-                HostSquad e{ c.comm, c.fac, c.gvid, c.pos, c.warfare, s_tick, s_tick, c.members_crc, {} };
-                read_members(c.squad, e.members);
-                SquadEntry::of(c.squad, e).write_upsert(upserts); ++n_upsert;
-                s_host.emplace(c.squad, std::move(e));
+                HostSquad entry{ current.comm, current.fac, current.gvid, current.pos, current.warfare,
+                                 tick, tick, current.members_crc, {} };
+                read_members(current.squad, entry.members);
+                SquadEntry::of(current.squad, entry).write_upsert(upserts); ++n_upsert;
+                host_state.squads.emplace(current.squad, std::move(entry));
                 continue;
             }
 
-            HostSquad& e = it->second;
-            const bool members_changed  = e.members_crc != c.members_crc;
-            const bool identity_changed = (e.comm_srv != c.comm) || (e.fac_id != c.fac)
-                                       || (e.warfare != c.warfare) || members_changed;
-            const bool moved = (e.gvid != c.gvid)
-                            || (e.pos.distance_to_sqr(c.pos) > MOVE_THRESHOLD_SQ);
+            HostSquad& entry = it->second;
+            const bool members_changed  = entry.members_crc != current.members_crc;
+            const bool identity_changed = (entry.comm_srv != current.comm) || (entry.fac_id != current.fac)
+                                       || (entry.warfare != current.warfare) || members_changed;
+            const bool moved = (entry.gvid != current.gvid)
+                            || (entry.pos.distance_to_sqr(current.pos) > MOVE_THRESHOLD_SQ);
             if (!identity_changed && !moved) continue;
 
-            e.comm_srv = c.comm; e.fac_id = c.fac; e.gvid = c.gvid; e.pos = c.pos;
-            e.warfare = c.warfare;
+            entry.comm_srv = current.comm; entry.fac_id = current.fac;
+            entry.gvid = current.gvid; entry.pos = current.pos;
+            entry.warfare = current.warfare;
             if (members_changed)
             {
-                e.members_crc = c.members_crc;
-                read_members(c.squad, e.members);
+                entry.members_crc = current.members_crc;
+                read_members(current.squad, entry.members);
             }
             if (identity_changed)
             {
-                e.upsert_tick = e.move_tick = s_tick;
-                SquadEntry::of(c.squad, e).write_upsert(upserts); ++n_upsert;
+                entry.upsert_tick = entry.move_tick = tick;
+                SquadEntry::of(current.squad, entry).write_upsert(upserts); ++n_upsert;
             }
             else
             {
-                e.move_tick = s_tick;
-                SquadEntry::write_move(moves, c.squad, e);
+                entry.move_tick = tick;
+                SquadEntry::write_move(moves, current.squad, entry);
                 ++n_move;
             }
         }
 
-        for (auto it = s_host.begin(); it != s_host.end(); )
+        for (auto it = host_state.squads.begin(); it != host_state.squads.end(); )
         {
             if (seen.count(it->first)) { ++it; continue; }
             // The amortized walk can miss an entry through mid-pass churn, and a false
@@ -466,8 +480,8 @@ namespace
                 }
             }
             removes.w_u32(it->first); ++n_remove;
-            s_removed.push_back({ it->first, s_tick });
-            it = s_host.erase(it);
+            host_state.removed.push_back({ it->first, tick });
+            it = host_state.squads.erase(it);
         }
 
         if (n_upsert || n_move || n_remove)
@@ -476,15 +490,15 @@ namespace
             send_delta_batch(host, SUB_MOVE,   n_move,   moves);
             send_delta_batch(host, SUB_REMOVE, n_remove, removes);
             Msg("[xrRazom][SQD] scan t=%u: %u upsert / %u move / %u remove (%u tracked)",
-                s_tick, n_upsert, n_move, n_remove, (u32)s_host.size());
+                tick, n_upsert, n_move, n_remove, (u32)host_state.squads.size());
         }
 
         // send_rpc_all reached exactly the ready peers; the rest keep their old tick
         // and get emit_join_bulk's catch-up.
         XrrPlayerManager* pm = host.net.get_player_manager();
-        for (const auto& p : pm->peers())
-            if (pm->is_ready(p.netid) && s_peer_tick.count(p.netid))
-                s_peer_tick[p.netid] = s_tick;
+        for (const auto& peer : pm->peers())
+            if (pm->is_ready(peer.netid) && host_state.peer_tick.count(peer.netid))
+                host_state.peer_tick[peer.netid] = tick;
 
         prune_tombstones();
     }
@@ -494,7 +508,7 @@ namespace
     {
         static xr_vector<CurSquad> cur;
         collect(cur);
-        s_pass_active = false;
+        s_host_session->pass_active = false;
         diff_and_broadcast(host, cur);
     }
 
@@ -514,9 +528,14 @@ namespace
         xr_vector<u16> members;
     };
 
-    std::unordered_map<u32, PeerSquad> s_reg;              // squad_srv → registry entry
-    std::unordered_map<u32, u32>       s_comm_to_squad;    // comm_srv → squad_srv (reverse index)
-    u32 s_last_render_ms = 0;
+    // Survives the peer's LOAD_LEVEL: the host's catch-up sends only what changed since.
+    struct PeerSquadSessionState
+    {
+        std::unordered_map<u32, PeerSquad> registry;        // squad_srv → registry entry
+        std::unordered_map<u32, u32>       comm_to_squad;   // comm_srv → squad_srv (reverse index)
+        u32 last_render_ms = 0;
+    };
+    XrrPerSession<PeerSquadSessionState> s_peer_session;
 
     // A task spot riding the anchor keeps the beacon alive while the mark is hidden.
     // Every check_task pass restamps it via anchor_for_host_id; it lapses once the task moves on.
@@ -641,35 +660,37 @@ namespace
         return e.beacon_id;
     }
 
-    void apply_upsert(SquadEntry& s)
+    void apply_upsert(SquadEntry& upsert)
     {
-        const u32 squad = s.squad;
-        auto old = s_reg.find(squad);
-        if (old != s_reg.end())
+        PeerSquadSessionState& peer_state = *s_peer_session;
+        const u32 squad = upsert.squad;
+        auto old = peer_state.registry.find(squad);
+        if (old != peer_state.registry.end())
         {
-            if (old->second.comm_srv != s.comm)
+            if (old->second.comm_srv != upsert.comm)
             {
-                auto r = s_comm_to_squad.find(old->second.comm_srv);
-                if (r != s_comm_to_squad.end() && r->second == squad)
-                    s_comm_to_squad.erase(r);
+                auto reverse = peer_state.comm_to_squad.find(old->second.comm_srv);
+                if (reverse != peer_state.comm_to_squad.end() && reverse->second == squad)
+                    peer_state.comm_to_squad.erase(reverse);
             }
         }
-        s_comm_to_squad[s.comm] = squad;
+        peer_state.comm_to_squad[upsert.comm] = squad;
 
-        PeerSquad& e = s_reg[squad];
-        e.comm_srv = s.comm;
-        e.fac_id   = s.fac;
-        e.gvid     = s.gvid;
-        e.pos      = s.pos;
-        e.warfare  = s.warfare;
-        e.members  = std::move(s.members);
-        update_beacon_position(e);
+        PeerSquad& entry = peer_state.registry[squad];
+        entry.comm_srv = upsert.comm;
+        entry.fac_id   = upsert.fac;
+        entry.gvid     = upsert.gvid;
+        entry.pos      = upsert.pos;
+        entry.warfare  = upsert.warfare;
+        entry.members  = std::move(upsert.members);
+        update_beacon_position(entry);
     }
 
     void apply_move(u32 squad, u16 gvid, const Fvector& pos)
     {
-        auto it = s_reg.find(squad);
-        if (it == s_reg.end()) return;   // pre-snapshot delta — bulk will carry it
+        auto& registry = s_peer_session->registry;
+        auto it = registry.find(squad);
+        if (it == registry.end()) return;   // pre-snapshot delta — bulk will carry it
         it->second.gvid = gvid;
         it->second.pos  = pos;
         update_beacon_position(it->second);
@@ -677,14 +698,15 @@ namespace
 
     void apply_remove(u32 squad)
     {
-        auto it = s_reg.find(squad);
-        if (it == s_reg.end()) return;
-        auto r = s_comm_to_squad.find(it->second.comm_srv);
-        if (r != s_comm_to_squad.end() && r->second == squad)
-            s_comm_to_squad.erase(r);
+        PeerSquadSessionState& peer_state = *s_peer_session;
+        auto it = peer_state.registry.find(squad);
+        if (it == peer_state.registry.end()) return;
+        auto reverse = peer_state.comm_to_squad.find(it->second.comm_srv);
+        if (reverse != peer_state.comm_to_squad.end() && reverse->second == squad)
+            peer_state.comm_to_squad.erase(reverse);
         hide_spot(it->second);
         release_beacon(it->second);
-        s_reg.erase(it);
+        peer_state.registry.erase(it);
     }
 
     float dist_xz_sq(const Fvector& a, const Fvector& b)
@@ -767,18 +789,18 @@ namespace
             if (!af_cand_built)
             {
                 af_cand_built = true;
-                for (const auto& kv : s_reg)
+                for (const auto& kv : s_peer_session->registry)
                 {
-                    const PeerSquad& f = kv.second;
-                    if (!valid_gvid(f.gvid)) continue;
-                    if (std::strcmp(faction_id_to_name(f.fac_id), my_comm) != 0) continue;
-                    af_cand.push_back({ level_id_of(f.gvid), f.pos });
+                    const PeerSquad& friendly = kv.second;
+                    if (!valid_gvid(friendly.gvid)) continue;
+                    if (std::strcmp(faction_id_to_name(friendly.fac_id), my_comm) != 0) continue;
+                    af_cand.push_back({ level_id_of(friendly.gvid), friendly.pos });
                 }
             }
-            for (const auto& c : af_cand)
+            for (const auto& candidate : af_cand)
             {
-                if (c.level != s_level) continue;
-                if (dist_xz_sq(c.pos, e.pos) < fog_dist_sq) { vis = true; break; }
+                if (candidate.level != s_level) continue;
+                if (dist_xz_sq(candidate.pos, e.pos) < fog_dist_sq) { vis = true; break; }
             }
         }
         if (is_enemy && hide_unfriendly) vis = false;
@@ -817,7 +839,7 @@ namespace
         af_cand.clear();
         bool af_cand_built = false;
 
-        for (auto& kv : s_reg)
+        for (auto& kv : s_peer_session->registry)
         {
             PeerSquad& e = kv.second;
             pcstr fac = faction_id_to_name(e.fac_id);
@@ -897,53 +919,43 @@ void host_update(XrrHost& host)
     if (!g_pGameLevel || !ai().get_alife()) return;
 
     // The interval gates pass starts; a pass then walks a chunk per frame.
-    if (s_pass_active)
+    HostSquadSessionState& host_state = *s_host_session;
+    if (host_state.pass_active)
     {
         if (collect_chunk())
-            diff_and_broadcast(host, s_partial);
+            diff_and_broadcast(host, host_state.partial);
         return;
     }
-    if (now - s_last_scan_ms < SCAN_INTERVAL_MS) return;
-    s_last_scan_ms = now;
+    if (now - host_state.last_scan_ms < SCAN_INTERVAL_MS) return;
+    host_state.last_scan_ms = now;
     begin_pass();
     if (collect_chunk())            // small registry: finished in one chunk
-        diff_and_broadcast(host, s_partial);
+        diff_and_broadcast(host, host_state.partial);
 }
 
 void peer_update(XrrPeer& peer)
 {
     PROF_EVENT("xrr::squad");
     const u32 now = Device.dwTimeGlobal;
-    if (s_reg.empty()) return;
-    if (now - s_last_render_ms < RENDER_INTERVAL_MS) return;
-    s_last_render_ms = now;
+    PeerSquadSessionState& peer_state = *s_peer_session;
+    if (peer_state.registry.empty()) return;
+    if (now - peer_state.last_render_ms < RENDER_INTERVAL_MS) return;
+    peer_state.last_render_ms = now;
     render(peer);
 }
 
-void clear()
+void end_session()
 {
-    for (auto& kv : s_reg)
+    for (auto& kv : s_peer_session->registry)
     {
         hide_spot(kv.second);
         release_beacon(kv.second);
     }
-    s_reg.clear();
-    s_comm_to_squad.clear();
-    s_last_render_ms = 0;
-
-    s_host.clear();
-    s_removed.clear();
-    s_peer_tick.clear();
-    s_tick = 0;
-    s_last_scan_ms = 0;
-    s_pass_active = false;
-    s_partial.clear();
-    s_scan_cursor = 0;
 }
 
 void on_peer_disconnected(u64 netid)
 {
-    s_peer_tick.erase(netid);
+    s_host_session->peer_tick.erase(netid);
     prune_tombstones();
 }
 
@@ -954,12 +966,13 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
 
     // Read before host_scan(): a re-joining peer is already ready again, so the scan
     // would advance its tick and leave the catch-up below empty.
-    auto pt = s_peer_tick.find(netid);
-    const bool have_prev = (pt != s_peer_tick.end());
+    HostSquadSessionState& host_state = *s_host_session;
+    auto pt = host_state.peer_tick.find(netid);
+    const bool have_prev = (pt != host_state.peer_tick.end());
     const u32  since     = have_prev ? pt->second : 0u;
 
     host_scan(*host);
-    s_last_scan_ms = Device.dwTimeGlobal;
+    host_state.last_scan_ms = Device.dwTimeGlobal;
 
     if (have_prev)
     {
@@ -968,42 +981,42 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
         XrrWriter moves;   u16 n_move   = 0;
         XrrWriter removes; u16 n_remove = 0;
 
-        for (const auto& kv : s_host)
+        for (const auto& kv : host_state.squads)
         {
-            const HostSquad& e = kv.second;
-            if (e.upsert_tick > since)
+            const HostSquad& entry = kv.second;
+            if (entry.upsert_tick > since)
             {
-                SquadEntry::of(kv.first, e).write_upsert(upserts); ++n_upsert;
+                SquadEntry::of(kv.first, entry).write_upsert(upserts); ++n_upsert;
             }
-            else if (e.move_tick > since)
+            else if (entry.move_tick > since)
             {
-                SquadEntry::write_move(moves, kv.first, e);
+                SquadEntry::write_move(moves, kv.first, entry);
                 ++n_move;
             }
         }
-        for (const Tombstone& t : s_removed)
-            if (t.tick > since) { removes.w_u32(t.squad); ++n_remove; }
+        for (const Tombstone& tombstone : host_state.removed)
+            if (tombstone.tick > since) { removes.w_u32(tombstone.squad); ++n_remove; }
 
         send_delta_batch(*host, SUB_UPSERT, n_upsert, upserts, conn);
         send_delta_batch(*host, SUB_MOVE,   n_move,   moves,   conn);
         send_delta_batch(*host, SUB_REMOVE, n_remove, removes, conn);
 
-        s_peer_tick[netid] = s_tick;
+        host_state.peer_tick[netid] = host_state.tick;
         Msg("[xrRazom][SQD] catch-up (since t=%u): %u upsert / %u move / %u remove -> peer %llu",
             since, n_upsert, n_move, n_remove, netid);
         return;
     }
 
-    JoinBulkChunker c(conn, XrrMsgType::JOIN_SQUAD_REGISTRY);
-    for (const auto& kv : s_host)
+    JoinBulkChunker chunker(conn, XrrMsgType::JOIN_SQUAD_REGISTRY);
+    for (const auto& kv : host_state.squads)
     {
-        c.next_entry();
-        SquadEntry::of(kv.first, kv.second).write_upsert(c.w);
+        chunker.next_entry();
+        SquadEntry::of(kv.first, kv.second).write_upsert(chunker.w);
     }
-    const u32 total = c.finish();
-    s_peer_tick[netid] = s_tick;
+    const u32 total = chunker.finish();
+    host_state.peer_tick[netid] = host_state.tick;
     Msg("[xrRazom][SQD] join bulk: %u squads (%u chunks) -> peer %llu",
-        total, c.chunks(), netid);
+        total, chunker.chunks(), netid);
 }
 
 void recv_join_chunk(XrrReader& rd)
@@ -1011,11 +1024,12 @@ void recv_join_chunk(XrrReader& rd)
     const u16 count = rd.r_u16();
     for (u16 i = 0; i < count && rd.good(); ++i)
     {
-        SquadEntry s;
-        if (!s.read_upsert(rd)) break;
-        apply_upsert(s);
+        SquadEntry upsert;
+        if (!upsert.read_upsert(rd)) break;
+        apply_upsert(upsert);
     }
-    Msg("[xrRazom][SQD] join chunk: %u squads (%u tracked)", count, (u32)s_reg.size());
+    Msg("[xrRazom][SQD] join chunk: %u squads (%u tracked)", count,
+        (u32)s_peer_session->registry.size());
 }
 
 void recv_delta(XrrReader& rd)
@@ -1028,16 +1042,16 @@ void recv_delta(XrrReader& rd)
         {
         case SUB_UPSERT:
         {
-            SquadEntry s;
-            if (!s.read_upsert(rd)) return;
-            apply_upsert(s);
+            SquadEntry upsert;
+            if (!upsert.read_upsert(rd)) return;
+            apply_upsert(upsert);
             break;
         }
         case SUB_MOVE:
         {
-            SquadEntry s;
-            if (!s.read_move(rd)) return;
-            apply_move(s.squad, s.gvid, s.pos);
+            SquadEntry move;
+            if (!move.read_move(rd)) return;
+            apply_move(move.squad, move.gvid, move.pos);
             break;
         }
         case SUB_REMOVE:
@@ -1056,30 +1070,31 @@ u16 anchor_for_host_id(u32 host_id)
     if (!mgr || mgr->is_host() || !ai().get_alife()) return u16(-1);
 
     // The host re-anchors squad task targets to the commander, so host_id may be either.
-    auto it = s_reg.find(host_id);
-    if (it == s_reg.end())
+    PeerSquadSessionState& peer_state = *s_peer_session;
+    auto it = peer_state.registry.find(host_id);
+    if (it == peer_state.registry.end())
     {
-        auto r = s_comm_to_squad.find(host_id);
-        if (r == s_comm_to_squad.end()) return u16(-1);
-        it = s_reg.find(r->second);
-        if (it == s_reg.end()) return u16(-1);
+        auto reverse = peer_state.comm_to_squad.find(host_id);
+        if (reverse == peer_state.comm_to_squad.end()) return u16(-1);
+        it = peer_state.registry.find(reverse->second);
+        if (it == peer_state.registry.end()) return u16(-1);
     }
-    PeerSquad& e = it->second;
+    PeerSquad& entry = it->second;
 
     // Independent of the mark's show decision: a task may target a hidden squad.
     u16 anchor = u16(-1);
-    if (commander_mirror_here(e.comm_srv))
-        anchor = static_cast<u16>(e.comm_srv);
+    if (commander_mirror_here(entry.comm_srv))
+        anchor = static_cast<u16>(entry.comm_srv);
     else
-        anchor = ensure_beacon(e);
+        anchor = ensure_beacon(entry);
 
     if (anchor != u16(-1))
     {
         // Logs acquisitions only, not the per-check_task restamp.
-        if (!task_referenced(e))
+        if (!task_referenced(entry))
             Msg("[xrRazom][SQD] task anchor host=%u -> squad %u anchor %u",
                 host_id, it->first, u32(anchor));
-        e.task_ref_ms = Device.dwTimeGlobal;
+        entry.task_ref_ms = Device.dwTimeGlobal;
     }
     return anchor;
 }
@@ -1087,26 +1102,27 @@ u16 anchor_for_host_id(u32 host_id)
 bool host_id_is_squad(u32 host_id)
 {
     if (!xrr_host()) return false;
-    if (s_host.count(host_id)) return true;
+    const auto& squads = s_host_session->squads;
+    if (squads.count(host_id)) return true;
     // Linear: called only from the task drift path, seconds apart.
-    for (const auto& kv : s_host)
+    for (const auto& kv : squads)
         if (kv.second.comm_srv == host_id) return true;
     return false;
 }
 
 bool is_tracked_squad(u16 squad_id)
 {
-    return s_reg.count(squad_id) != 0;
+    return s_peer_session->registry.count(squad_id) != 0;
 }
 
 void invalidate_local_anchors()
 {
-    for (auto& kv : s_reg)
+    for (auto& kv : s_peer_session->registry)
     {
-        PeerSquad& e = kv.second;
-        e.spot.clear();
-        e.anchor_id = u16(-1);
-        e.beacon_id = u16(-1);
+        PeerSquad& entry = kv.second;
+        entry.spot.clear();
+        entry.anchor_id = u16(-1);
+        entry.beacon_id = u16(-1);
     }
 }
 
