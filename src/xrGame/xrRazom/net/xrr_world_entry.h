@@ -14,9 +14,9 @@ enum class XrrEntryPhase : u8
 // a vanilla ChangeLevel that keeps the peer's own world, or a disconnect and rejoin.
 enum class XrrBootShape : u8 { Fresh, ChangeLevel, Rejoin };
 
-// One peer's entry into a world, state only: from asking the engine for a new
-// world to it being live with the join bulk landed. Session-scoped except where
-// a comment says otherwise.
+// One peer's entry into a world, from asking the engine for it to the join bulk landed.
+// Session and boot state; fields that survive reset() say so. end_session calls reset();
+// no other seam resets it: the LOAD_LEVEL and SESSION_RESET handlers enter() a phase.
 struct XrrWorldEntry
 {
     // Pending join

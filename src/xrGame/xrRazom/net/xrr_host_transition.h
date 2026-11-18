@@ -24,7 +24,8 @@ struct XrrPendingSaveLoadNotify
 enum class XrrTransitionPhase : u8 { Steady, Transitioning };
 
 // One host level transition, from the injected change to the settled new level.
-// Every latch and queue is session-scoped.
+// Session state, plus a level part (the deferred CLIENT_READY, the notice latch):
+// end_level calls reset_for_level(), end_session calls reset().
 struct XrrHostTransition
 {
     // Once LOAD_LEVEL is out to every peer.

@@ -23,6 +23,8 @@ struct DeferredPlayerEquipped {
     u16       worn_light_id{ u16(-1) };
 };
 
+// The deferred PLAYER_EQUIPPED is level state (end_level calls drop_deferred_equipped());
+// the rest is objects state (end_objects calls clear(), as end_session does).
 class XrrPlayerDummyRegistry
 {
     // Private: a dummy's arrival and departure also drive the mirror registry, map
@@ -61,7 +63,7 @@ public:
     // A newer live-applied PLAYER_EQUIPPED must drop the deferral, or the setup
     // drain later in the same tick replays the older snapshot over it.
     void clear_deferred_equipped(u64 netid) { m_deferred_equipped.erase(netid); }
-    // Level teardown: the next level's setup must not replay this one's snapshot.
+    // The next level's setup must not replay this one's snapshot.
     void drop_deferred_equipped() { m_deferred_equipped.clear(); }
 
 private:

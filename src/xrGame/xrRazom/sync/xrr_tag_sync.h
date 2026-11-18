@@ -38,5 +38,5 @@ void xrr_tag_update();
 void xrr_tags_end_level();
 void xrr_tags_end_session();
 
-// Icon shaders + head-bone cache; called by both of the above.
+// Icon shaders; called by both of the above.
 void xrr_tag_render_destroy();

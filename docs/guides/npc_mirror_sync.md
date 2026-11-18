@@ -792,8 +792,8 @@ share one shape.
   peer's local `npcx_` write to a host creature unless the sync itself is applying. That also drops
   vanilla `xr_motivator`'s `npcx_is_companion` strip at `net_spawn`. Avatars never take this path:
   `CXrrPeerAvatar::TransferInfo` forwards to the local actor.
-- **Forget.** `ENTITY_RELEASED` calls `XrrNpcInfoSync::forget(id)` (via `xrr_teardown_mirror`). The end
-  of a session calls `reset()` (`reset_session_modules`).
+- **Forget.** `ENTITY_RELEASED` calls `XrrNpcInfoSync::forget(id)` (via `xrr_teardown_mirror`). The sets
+  and the roster are session state (`PeerNpcInfoSessionState`), reset at the end of `end_session`.
 
 ### The peer's roster
 

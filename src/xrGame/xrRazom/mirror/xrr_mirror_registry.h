@@ -187,9 +187,9 @@ struct PendingPeerGrenade {
     u32       since_frame{ 0 };
 };
 
-// Peer-side per-id state for mirror NPCs (weapon/torch sub-state, edge-detection
-// caches) and the per-tick deferred-action queues; no membership. Avatars use the
-// spawn, setup and weapon-arm queues; their own state is in the player module.
+// Peer-side state for mirror NPCs, no membership. Torch sub-state and edge caches are objects
+// state (end_objects calls clear()); the weapon tracking and the per-tick deferred-action
+// queues, avatars' too, are level state (end_level calls begin_level_teardown()).
 class MirrorRegistry
 {
 public:
@@ -206,7 +206,6 @@ public:
     // Non-dummy entries only: creates the CSE at the host id and registers it,
     // held offline. Never touches the spawn queue.
     MirrorClaim register_mirror(const PendingMirrorSpawn& entry);
-    // Drops the queues; the per-id state waits for clear(), after remove_objects.
     void begin_level_teardown();
     void clear();
     // Live or dead mirror, or avatar → its CObject, else nullptr; a wire id this

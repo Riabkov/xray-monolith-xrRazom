@@ -912,10 +912,31 @@ wrong seam or at none: eleven have no session-end reset, five that follow live o
 before the objects die or not at phase 2, three host squad statics miss the host's save load, and
 four are reset at seams their lifetime does not include or miss the peer's world end.
 
-The seams run 93 reset operations between them. 48 are pure clears. The other 45 do more: 32 have
-a side effect (a send, a Lua call, an engine object stopped or freed, a map spot removed, a console
-variable restored), 19 read state that another reset clears, so their order matters, and 18 keep a
-survivor on purpose.
+**As built, the 23 were decided as follows.** Fixed earlier, by T0: `g_peer_disguise_suspicion`, and the
+missing session-end reset of `s_pending_parts_resync`, `s_window_creates`, `s_pending_take_batches` and
+`s_rel_sync_slots`, now session state. Resolved by T5: the world entry's extra level reset. Not
+mismatches on reading (ten): stamps and values read only under a flag (`s_xrr_always_active_prev`,
+`s_request_medkit`, `s_request_deadline_ms`, `s_pool_world_gen`), map focus's last-sent mark (now level
+state), the two multi-lifetime role objects, the lease stash that is the next world's on purpose
+(`s_peer_lease_stash`), the self-maintained `s_guns`, and the peer's telekinesis effects stopped a few
+frames early on purpose. Left by decision: the host's squad state at a save load
+(`HostSquadSessionState`) is a pair with the peer's registry, which survives its `LOAD_LEVEL`, and the
+rejoin catch-up in `XrrSquadSync::emit_join_bulk` reconciles the two; clearing the host half alone would
+leave the peer holding squads the host no longer tombstones †. `s_disguise_mem` is cleared by
+`xrr_disguise_host_tick` whenever no peer is active, so a next session clears it before a proxy id is
+read. Fixed †, each in its own commit: the head-bone caches of `ui/xrr_nameplates.cpp` and
+`ui/xrr_tag_render.cpp` are objects state, and the avatar-drop queue (`s_pending_avatar_drops`) is
+also dropped at phase 2. Reading for the move found five more. One is fixed †: a hosting host's level
+change with no peer ran no `end_level`, and its save load with no peer skipped the stream resets. The
+rest are left:
+the stream resets are none of the four lifetimes (below); the host's MCM queues survive its session end,
+which re-sends harmless duplicates; `s_client_create_gate` is reset only by Lua, until the network
+design's C.1 arms the gate at session start.
+
+The seams ran 93 reset operations between them; the move's plan recounted 98 on its tree. 53 were
+pure clears. The other 45 did more: 34 had a side effect (a send, a Lua call, an engine object stopped
+or freed, a map spot removed, a console variable restored), 19 read state that another reset clears, so
+their order matters, and 17 kept a survivor on purpose.
 
 **The rule has three parts.**
 
@@ -927,34 +948,55 @@ survivor on purpose.
    A world ends at the host's save load, at a peer's `LOAD_LEVEL` and with the session; a host's
    world outlives its level change. `end_objects` is separate and is not part of a session end:
    the peer-world flag, the mirrors and the avatars stay until their objects are destroyed, or
-   un-gated vanilla code runs on a live mirror. No seam repeats a list or adds direct resets of its
-   own, so a module is reset once per seam, under one name.
+   un-gated vanilla code runs on a live mirror. No seam repeats a list. `end_world` serves both roles
+   with no role test, because the squad-row and PDA clears were split into a host half and a peer
+   half, each empty on the other role. As built, three things stay outside the four functions:
+   `set_game_loaded(false)` with its own resets, the "stream" resets (the three broadcasters and
+   player sync, which a host's level change and save load also run directly, so the physics and
+   corpse broadcasters are still reset twice there under two names), and the two anchor prunes only
+   a `LOAD_LEVEL` needs, which stay in `handle_load_level` after its `end_world`.
 2. **Pure state is declared with its lifetime and has no reset function.** A module groups its
    state by role and lifetime into plain structs with default member initialisers, and declares
    each with the wrapper of its lifetime:
 
    ```cpp
-   struct PeerLockState { u32 pending_npc = 0; XrrLockPurpose purpose = XRR_LOCK_TALK;
-                          bool trade_granted = false; xr_map<u16, u8> npc_flags; };
-   static XrrPerLevel<PeerLockState> s_peer;      // read and written as s_peer->pending_npc
+   struct PeerNpcLockLevelState { PeerPendingNpcLock pending; xr_map<u16, u8> npc_flags; };
+   static XrrPerLevel<PeerNpcLockLevelState> s_peer_level;   // read as s_peer_level->pending
    ```
 
    The wrapper links itself into its lifetime's list when it is constructed, and ending a lifetime
    assigns a default-constructed value to every entry. A field added to the struct cannot be
-   missed, a module cannot be left out of a list, and the 48 pure-clear functions go. Of the 160
-   statics, 86 are reset today only by pure clears and can be declared outright, and 12 have no
-   reset at any seam and gain one.
+   missed, a module cannot be left out of a list, and the pure-clear functions go. The registered
+   entries reset at the end of their seam function, after its last step, so a static is declared
+   only if nothing between its old reset point and that end reads or writes it, including what the
+   steps re-enter; one whose old reset point had a reader or writer after it stayed a step. As
+   built: 59 wrappers (25 level, 8 world, 4 objects, 22 session) in 42 files, after the head-bone
+   fix moved one struct from session to objects and added one; 26 of the plan's 30
+   pure-clear functions are gone, two stay as steps under `end_` names
+   (`xrr_possession_end_session`, `xrr_world_rows_end_session`) and two stay as they were
+   (`xrr_clear_monster_ability_state`, `xrr_peer_world_end`). The design counted 86 statics
+   declarable outright and 12 with no reset; the plan counted 119 declarable and 7 with no reset
+   (T0 gave five a reset), before its review kept nine more in steps. The declared statics were not
+   recounted on the tree.
 3. **A reset that does more than clear stays an explicit, ordered step** of the function that ends
    its lifetime, named `xrr_<module>_end_<lifetime>`, with the comment that fixes its position. The
    45 operations above stay, as do the final reports and the peer notify that must run while the
-   role is still set. 62 statics sit behind such a step; their module keeps the step and declares
-   the fields that are plain data.
+   role is still set. 62 statics sit behind such a step (the plan's table: 30, before its review
+   added nine); their module keeps the step and declares the fields that are plain data. As built,
+   `reset_session_modules` holds 15 such steps (37 calls before) and `clear_level_sync_state` 9 (17
+   before).
 
 What the wrapper is not used for, stated where the state is declared:
 - **survivors**: the coop boot latch, `m_live_sent` (reset at the start of a lifetime, not its
   end), the vehicle's saved seat (from a save to the next load), the dispatcher's watermark,
   PeerDb (it belongs to the loaded save, not the session), and the fields of `XrrWorldEntry`,
-  `XrrHostTransition` and `MirrorRegistry`, which hold two or three lifetimes in one object;
+  `XrrHostTransition`, `MirrorRegistry` and the dummy registry, which hold two or three lifetimes
+  in one object;
+- **state the beacon release writes**: `XrrSquadSync::end_session` releases a never-online beacon
+  synchronously, and the release hook's forget calls write `s_row_owned` and the PDA stash's peer
+  half inside `end_session`, so both stay in their steps;
+- **the "stream" resets**: `set_game_loaded(false)`'s own resets and the three broadcasters and
+  player sync are none of the four lifetimes and stay where they are;
 - **state under a lock**: the squad rows' dirty set (`s_lock`; the a-life thread writes it), the
   link's hand-off fields, the dispatcher's queues, the news caches. Their clears take the lock and
   stay explicit;
@@ -966,19 +1008,21 @@ Constraints the mechanism has to respect:
 - **Threads.** Several statics are written from the a-life thread with no lock (the creation-row
   and item-fact queues, the task shadows, the lease pool, the vehicle table); they are safe today
   because the main thread touches them only inside its own frame step. Ending a lifetime runs on
-  the main thread at the points today's resets run, so the same rule holds. Whether phase 2, the
-  a-life load and the host's save load can overlap the a-life tick was not established † and is
-  settled before a state reset at those three seams is declared.
+  the main thread at the points today's resets run, so the same rule holds. Read for the move:
+  phase 2, the a-life load and the host's save load run on the main thread with the a-life tick
+  stopped. A host level change sent by a silent level changer from `shedule_Update` would run on
+  the game thread †, so the move left every reset of the host level change where it ran.
 - **Order.** Ending a lifetime resets entries in no stated order, which is why only pure clears
   qualify.
 - **Linkage.** The wrapper's list head is a constant-initialised pointer, so construction order
   between translation units does not matter. xrRazom is a static library with no whole-archive
   link, so a wrapper lives in the module's own `.cpp`, beside the functions that keep that file
-  linked.
+  linked. Each lifetime's end logs `lifetime end: <lifetime> (<n> entries)`: the count is fixed per
+  build, and a different count on host and peer of one build is a dropped translation unit.
 
 | Mechanism | What it buys | What it costs |
 |---|---|---|
-| **Declared lifetime** (proposed) | a missing reset cannot be written for pure state; 48 functions and their list entries go | the first self-registering statics in a tree where the engine and xrRazom both register by explicit list (console commands, script exports); state access changes spelling |
+| **Declared lifetime** (built) | a missing reset cannot be written for pure state; 48 functions and their list entries go | the first self-registering statics in a tree where the engine and xrRazom both register by explicit list (console commands, script exports); state access changes spelling |
 | One state table in the manner of `net/xrr_msg_table.h`: a row per module and lifetime, expanded by the four seam functions, with `s_peer = {}` in the module's reset | house style; one file shows every piece of co-op state and when it dies; a missed field is impossible | a missing row is still possible, which is how six queues got no reset; nothing but review catches it |
 | Role-owned session objects (candidate C) | reset by destruction | §3.2 |
 
@@ -996,7 +1040,7 @@ classDiagram
         <<composition root, process lifetime>>
         link, dispatcher, peer db
         update() routes the tick by role
-        end_level() end_world() end_session()
+        end_level() end_world() end_objects() end_session()
     }
     class Accessors {
         <<core/xrr_roles.h>>
@@ -1162,10 +1206,10 @@ flowchart LR
     SR["peer SESSION_RESET"] --> EL
     OBJ["CLevel::remove_objects finished"] --> EO["end_objects"]
 
-    ES --> S1["explicit steps: final reports, peer notify,<br/>link close, then Session state"]
-    EW --> S2["World state"]
+    ES --> S1["final reports, peer notify, link close,<br/>role cleared, then end_world,<br/>session steps, then Session state"]
+    EW --> S2["squad-row and rows steps,<br/>then World state"]
     EL --> S3["explicit steps with engine objects,<br/>then Level state"]
-    EO --> S4["Objects state, the peer-world flag"]
+    EO --> S4["mirrors, dummies, the peer-world flag,<br/>then Objects state"]
 ```
 
 ## 5. Four specimens
@@ -1273,7 +1317,7 @@ comes from. The scripts that produced them are kept outside the repository.
 | **T3. Typed dispatch** | the `dir` column; the switches cut by direction; `XrrUp` / `XrrDown` (track B of the network design, without its relay) | move, except that a message arriving against its direction is now dropped, where 84 handlers have no role test today; then two fixes, the peer side asking `xrr_peer()` and the unknown-connection drop | T1 | 171 dispatched types (33 up, 97 down, 43 either way), switches in 7 files; fingerprint change | in progress †: the column is in and hashed; the dispatcher builds `XrrUp` / `XrrDown` and runs one chain; every switch is cut (the six domains, the `ITEM_INTENT` ops, the residual pair), the pre-gates sit under the role, and a message with no case on its role is logged once and dropped. Both fixes are in: the peer side asks `xrr_peer()` and `XrrDown` holds the `XrrPeer`; a connection with no player record is dropped, so `XrrUp::sender` is never 0. The senders beside the handlers ask the role once. Owed: the three-instance run, and the by-eye checks of the disconnect paths |
 | **T4. Tick routing** | the prologue and the two lists (§4.8) | move, except what §4.8 lists: no list runs without a session, and a peer's link-drop frame runs its list on a dead link or not at all; one fix first, the peer-view cache and the crow set cleared at session end | T2 for the ticks' signatures; T0 for the six queues | the manager's `update`, nine two-role ticks split, nineteen one-role ticks given their context | code complete †: `update` is the prologue plus `tick_host` / `tick_peer`; the two-role ticks are a host entry and a peer entry; the one-role ticks take their context; the manager's steps test no role, and nothing reached from a list asks an accessor or fetches the manager. The scripted suite passed on the routing commit, after the guard removal and on the final commits; it throws no grenade and runs no helicopter, mounted gun or quickslot change, so those paths are unrun. Not built: the `end_session` depth check of §4.2. Owed: the by-eye checks (a solo game, a host without a peer, the disconnect paths) |
 | **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | code complete †: the shared edge logger and `xrr_phase_assert`; the host transition phase; the host's per-peer stage on the player record (after `CLIENT_READY` was made to refuse another player's netid); the peer's entry phase and boot shape, with the four progression flags, `reset_for_level` and the host's dead test of the peer flag gone. The scripted suite passed on the host-side phases and again on the whole move, with the assert off and with it on: every world entry it runs walked a legal chain and no illegal edge was logged. It never reaches `Superseded`, `Resetting`, a queued rejoin consumed after a late first update, a boot abort, a peer live before ready or a redirect, so those edges and the assert's own path are unrun. Defect 3 is left unfixed (its trigger, a Lua error inside `ChangeLevel`, is not known to occur), as defect 4 is; defect 5 was dropped as unreachable. Owed: the by-eye checks |
-| **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | not started |
+| **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | code complete †: `core/xrr_lifetime.{h,cpp}` and the four seam functions, `end_session` running `end_world` running `end_level`; 59 wrappers in 42 files replace the pure clears, one module per commit, and the steps left are named for the lifetime they end. The scripted suite passed on two gates, the first after the nesting and the second on all batches (58 wrappers then), with every `lifetime end:` count equal on both roles; two new tests walk a second session in one process (`session_reentry`) and a host transition with no peer (`host_solo_transition`). The second gate's one new failure is an item race that two suite runs from before the refactor also show; it is not proven unrelated to the item-facts conversion and is recorded in [code_issues_to_revalidate.md](../../plans/code_issues_to_revalidate.md). No run walked the `Superseded` boot's teardown or the unfinished-cut rows line. The mismatches are decided (§4.9): the host's level change and save load with no peer, the head-bone caches and the avatar-drop queue are fixed after the second gate, in their own commits, not built and not run †. Owed: a gate for those three fixes, and the by-eye checks |
 | **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests | not started |
 | **T8. Engine boundary** | the bridge header trimmed to what the engine calls; `mirror/xrr_mirror_registry.cpp` split; large in-function hunks behind bridge functions | move | T1 | 34 declarations, 45 definitions, 9 large hunks | not started |
 
@@ -1401,8 +1445,8 @@ conventions.
    depends on nothing.
 3. **The Lua renames.** `XrrIsHost()` → `XrrOwnsWorld` and its siblings change a shipped mod API
    and cost a deprecation cycle. The alternative keeps the names and corrects only the docs.
-4. **The lifetime mechanism** (§4.9): decided: the declared lifetime, which makes a missing reset
-   impossible for plain state. The state table in the house style was the alternative; review
+4. **The lifetime mechanism** (§4.9): decided and built: the declared lifetime, which makes a
+   missing reset impossible for plain state. The state table in the house style was the alternative; review
    would have had to keep it complete.
 5. **An illegal phase edge:** decided: logged, and an `R_ASSERT` under a console variable that
    is on by default; with the variable off the edge is logged and taken (§4.4).

@@ -135,14 +135,16 @@ such as `host_session()` (`sync/xrr_creation_rows.cpp`, `sync/xrr_item_facts_hos
 purpose when no host session is running.
 
 `XrrNetManager::run_host_frame_polls` and `run_peer_frame_polls` (`net/xrr_net_manager.cpp`) are
-hand-kept lists of about twenty module ticks each, and `XrrNetManager::reset_session_modules`, called from `end_session`, the matching list
-of resets, with a few more resets in `end_session`'s tail. A new module adds its tick or reset line by
-hand, and nothing flags one that is missing.
+hand-kept lists of about twenty module ticks each. A new module adds its tick line by hand, and
+nothing flags one that is missing. The reset lists are smaller: pure state declares its lifetime and
+needs no line, so `XrrNetManager::reset_session_modules` and `clear_level_sync_state` list only the
+steps with a side effect or an order constraint; a missing step is still caught only by review.
 
 **Direction:** no design yet. Creating the manager at boot and keeping it to shutdown would make
-`get()` non-null and let the dispatcher-only checks go. The stated rule for the two lists is in
+`get()` non-null and let the dispatcher-only checks go. The stated rule for the tick lists is in
 [guides/code_architecture.md](guides/code_architecture.md) ("`update()` and `end_session()` are a
-cross-cut"); the reset seams are listed there under Known gaps.
+cross-cut"); the rule for resets is its [state lifetimes](guides/code_architecture.md#state-lifetimes)
+section.
 
 ## Use gestures keyed by section name
 
