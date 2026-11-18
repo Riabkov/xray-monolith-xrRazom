@@ -1555,7 +1555,6 @@ void XrrNetManager::end_session()
     // Unordered per-module resets; ones with an ordering constraint live in the steps above.
     xrr_teleport_sync_reset();
     xrr_player_sync_reset();
-    xrr_relation_sync_reset();
     xrr_lifetime_end(XrrLifetime::Session);
 }
 

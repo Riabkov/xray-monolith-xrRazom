@@ -6,6 +6,7 @@
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_data.h"
 #include "Level.h"
@@ -503,26 +504,33 @@ namespace
         u32  window_end_tg;
         bool dirty;
     };
-    xr_vector<RelSyncSlot> s_rel_sync_slots;
+
+    // The throttle slots are keyed by the session's proxy ids.
+    struct RelationSessionState
+    {
+        xr_vector<RelSyncSlot> slots;
+    };
+    XrrPerSession<RelationSessionState> s_session;
 }
 
 // The slots advance on every machine; only a host sends.
 static bool relation_sync_leading_edge(u16 proxy_id)
 {
     const u32 tg = Device.dwTimeGlobal;
-    for (RelSyncSlot& s : s_rel_sync_slots)
+    xr_vector<RelSyncSlot>& slots = s_session->slots;
+    for (RelSyncSlot& slot : slots)
     {
-        if (s.proxy_id != proxy_id) continue;
-        if (tg >= s.window_end_tg)
+        if (slot.proxy_id != proxy_id) continue;
+        if (tg >= slot.window_end_tg)
         {
-            s.window_end_tg = tg + REL_SYNC_WINDOW_MS;
-            s.dirty = false;
+            slot.window_end_tg = tg + REL_SYNC_WINDOW_MS;
+            slot.dirty = false;
             return true;
         }
-        s.dirty = true;
+        slot.dirty = true;
         return false;
     }
-    s_rel_sync_slots.push_back({ proxy_id, tg + REL_SYNC_WINDOW_MS, false });
+    slots.push_back({ proxy_id, tg + REL_SYNC_WINDOW_MS, false });
     return true;
 }
 
@@ -541,9 +549,10 @@ void xrr_request_relation_sync(u16 proxy_id)
 
 void xrr_relation_sync_flush_tick(XrrHost& host)
 {
-    if (s_rel_sync_slots.empty()) return;
+    xr_vector<RelSyncSlot>& slots = s_session->slots;
+    if (slots.empty()) return;
     const u32 tg = Device.dwTimeGlobal;
-    for (auto it = s_rel_sync_slots.begin(); it != s_rel_sync_slots.end(); )
+    for (auto it = slots.begin(); it != slots.end(); )
     {
         if (tg < it->window_end_tg) { ++it; continue; }
         if (it->dirty)
@@ -554,13 +563,8 @@ void xrr_relation_sync_flush_tick(XrrHost& host)
             ++it;
         }
         else
-            it = s_rel_sync_slots.erase(it);   // idle slot — released proxy ids must not pile up
+            it = slots.erase(it);   // idle slot — released proxy ids must not pile up
     }
-}
-
-void xrr_relation_sync_reset()
-{
-    s_rel_sync_slots.clear();
 }
 
 // Sent even at goodwill 0: the peer's per-id cache survives mirror

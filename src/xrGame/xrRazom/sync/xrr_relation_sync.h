@@ -27,8 +27,6 @@ void xrr_send_relation_sync(u16 proxy_id);
 // sends and hits inside the 250 ms window collapse into one flush.
 void xrr_request_relation_sync(u16 proxy_id);
 void xrr_relation_sync_flush_tick(XrrHost& host);
-// Session end: the throttle slots are keyed by the ending session's proxy ids.
-void xrr_relation_sync_reset();
 
 void xrr_handle_relation_sync(XrrDown& c);
 
