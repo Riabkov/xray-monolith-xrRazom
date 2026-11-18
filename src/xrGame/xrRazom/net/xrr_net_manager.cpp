@@ -1610,9 +1610,6 @@ void XrrNetManager::notify_and_close_peer_links(lua_State* L)
     if (!m_is_host)
         XrrMcmSync::reset();
 
-    // DLL statics outlive the script VM; a disconnect mid-travel would re-arm next session.
-    xrr_time_authority_reset();
-
     m_link.close_session(m_is_host, conns);
 }
 

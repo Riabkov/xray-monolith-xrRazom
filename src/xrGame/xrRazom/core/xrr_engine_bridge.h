@@ -941,9 +941,6 @@ u64 xrr_game_time_now_ms();
 // True when applied; the caller then fires the Lua OnTimeAdvanced latches.
 bool xrr_time_advance_host_apply(u32 sender_conn, u16 minutes, u8 reason);
 
-// DLL statics outlive the script VM, so call this at session teardown.
-void xrr_time_authority_reset();
-
 // Call before the vanilla apply; true = block.
 bool xrr_time_factor_blocked(float tf);
 

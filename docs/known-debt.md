@@ -164,7 +164,7 @@ can add one without code. No design yet.
 - **Log throttles:** `xrr_log_budget` (a line cap, `sync/xrr_item_facts.h`), `ReleaseLogBudget` with
   `release_log_tick` (a per-second count, `sync/xrr_alife_send.cpp`), last-log-time gates
   (`s_last_error_log_ms` in `sync/xrr_squad_sync.cpp`, `last_stutter_log_ms` in
-  `net/xrr_perf_probe.cpp`), next-log-time gates (`s_next_block_log_ms` in
+  `net/xrr_perf_probe.cpp`), next-log-time gates (`next_block_log_ms` in
   `net/xrr_time_authority.cpp`) and value-change gates (`s_logged_steps` in
   `player/xrr_peer_avatar.cpp`).
 - **Calls into Lua:** the by-name helpers in `core/xrr_lua_call.h` (`xrr_lua_call_safe`,
