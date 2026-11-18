@@ -12,6 +12,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "xrServer.h"
 #include "xrMessages.h"
@@ -27,8 +28,12 @@
 namespace
 {
     struct PendingCreation { u16 id; shared_str section; };
-    // Pushed from the main thread and the game thread, which never overlap; drained on main.
-    xr_vector<PendingCreation> s_pending;
+    struct HostCreationRowsWorldState
+    {
+        // Pushed from the main thread and the game thread, which never overlap; drained on main.
+        xr_vector<PendingCreation> pending;
+    };
+    XrrPerWorld<HostCreationRowsWorldState> s_host_world;
 
     // A restock or a box fill is hundreds of roots in one host frame.
     constexpr u32 ROOTS_PER_TICK = 128;
@@ -173,80 +178,84 @@ void xrr_on_alife_object_added(u16 id)
     const CALifeSimulator* alife = ai().get_alife();
     CSE_Abstract* se = alife ? alife->objects().object(id, true) : nullptr;
     if (se)
-        s_pending.push_back({ id, se->s_name });
+        s_host_world->pending.push_back({ id, se->s_name });
 }
 
 void xrr_creation_rows_forget(u16 id)
 {
-    if (s_pending.empty()) return;
-    s_pending.erase(std::remove_if(s_pending.begin(), s_pending.end(),
-                                   [id](const PendingCreation& p) { return p.id == id; }),
-                    s_pending.end());
+    xr_vector<PendingCreation>& pending = s_host_world->pending;
+    if (pending.empty()) return;
+    pending.erase(std::remove_if(pending.begin(), pending.end(),
+                                 [id](const PendingCreation& entry) { return entry.id == id; }),
+                  pending.end());
 }
 
 bool xrr_creation_rows_pending(u16 id)
 {
-    for (const PendingCreation& p : s_pending)
-        if (p.id == id) return true;
+    for (const PendingCreation& entry : s_host_world->pending)
+        if (entry.id == id) return true;
     return false;
 }
 
 u32 xrr_creation_rows_pending_in(u16 parent_id)
 {
+    const xr_vector<PendingCreation>& pending = s_host_world->pending;
     const CALifeSimulator* alife = ai().get_alife();
-    if (s_pending.empty() || !alife) return 0;
-    u32 n = 0;
-    for (const PendingCreation& p : s_pending)
-        if (const CSE_Abstract* se = alife->objects().object(p.id, true))
-            if (se->ID_Parent == parent_id) ++n;
-    return n;
+    if (pending.empty() || !alife) return 0;
+    u32 count = 0;
+    for (const PendingCreation& entry : pending)
+        if (const CSE_Abstract* se = alife->objects().object(entry.id, true))
+            if (se->ID_Parent == parent_id) ++count;
+    return count;
 }
 
 void xrr_creation_rows_forget_subtree(CSE_ALifeDynamicObject* root)
 {
-    if (s_pending.empty() || !root) return;
+    xr_vector<PendingCreation>& pending = s_host_world->pending;
+    if (pending.empty() || !root) return;
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
     xr_set<u16> ids;
     collect_subtree(alife, root, ids);
-    s_pending.erase(std::remove_if(s_pending.begin(), s_pending.end(),
-                                   [&ids](const PendingCreation& p) { return ids.count(p.id) != 0; }),
-                    s_pending.end());
+    pending.erase(std::remove_if(pending.begin(), pending.end(),
+                                 [&ids](const PendingCreation& entry) { return ids.count(entry.id) != 0; }),
+                  pending.end());
 }
 
 void xrr_creation_rows_host_tick()
 {
     log_stats_once_a_second();
-    if (s_pending.empty()) return;
+    xr_vector<PendingCreation>& pending = s_host_world->pending;
+    if (pending.empty()) return;
 
     XrrNetManager* mgr = host_session();
     const CALifeSimulator* alife = ai().get_alife();
     if (!mgr || !mgr->has_active_peers() || !alife || !g_pGameLevel)
     {
-        s_pending.clear();
+        pending.clear();
         return;
     }
     // A peer between connect and its cut gets these in the cut.
     if (mgr->ready_conns(k_HSteamNetConnection_Invalid, XrrReach::World).empty())
     {
-        s_pending.clear();
+        pending.clear();
         return;
     }
 
     xr_set<u16> pending_ids;
-    for (const PendingCreation& p : s_pending)
-        pending_ids.insert(p.id);
+    for (const PendingCreation& entry : pending)
+        pending_ids.insert(entry.id);
 
     xr_set<u16> written;
     Batch batch;
     size_t i = 0;
     u32 roots = 0;
-    for (; i < s_pending.size() && roots < ROOTS_PER_TICK; ++i)
+    for (; i < pending.size() && roots < ROOTS_PER_TICK; ++i)
     {
-        const PendingCreation& p = s_pending[i];
-        if (written.count(p.id)) continue;
-        CSE_ALifeDynamicObject* se = alife->objects().object(p.id, true);
-        if (!se || se->s_name != p.section) continue;
+        const PendingCreation& queued = pending[i];
+        if (written.count(queued.id)) continue;
+        CSE_ALifeDynamicObject* se = alife->objects().object(queued.id, true);
+        if (!se || se->s_name != queued.section) continue;
 
         CSE_ALifeDynamicObject* top = top_of(alife, se, pending_ids);
         if (written.count(static_cast<u16>(top->ID))) continue;
@@ -276,16 +285,11 @@ void xrr_creation_rows_host_tick()
     batch.flush(mgr);
     s_stats.roots += roots;
 
-    s_pending.erase(s_pending.begin(), s_pending.begin() + i);
-    if (!written.empty() && !s_pending.empty())
-        s_pending.erase(std::remove_if(s_pending.begin(), s_pending.end(),
-                                       [&written](const PendingCreation& p) { return written.count(p.id) != 0; }),
-                        s_pending.end());
-}
-
-void xrr_creation_rows_clear()
-{
-    s_pending.clear();
+    pending.erase(pending.begin(), pending.begin() + i);
+    if (!written.empty() && !pending.empty())
+        pending.erase(std::remove_if(pending.begin(), pending.end(),
+                                     [&written](const PendingCreation& entry) { return written.count(entry.id) != 0; }),
+                      pending.end());
 }
 
 // Peer
@@ -300,6 +304,7 @@ namespace
         u32           since_ms;
         u32           since_frame;
     };
+    // Not declared: peer_drop_pending logs what it drops, also at a rows cut and a boot abort.
     xr_vector<ParkedEntry> s_parked;
 
     // An entry still waiting after both is lost for good: its id stays held here.

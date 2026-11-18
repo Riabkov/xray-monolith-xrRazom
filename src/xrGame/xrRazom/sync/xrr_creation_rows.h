@@ -30,9 +30,6 @@ void xrr_creation_rows_forget_subtree(CSE_ALifeDynamicObject* root);
 // Host, main thread, before the tick's other world broadcasts.
 void xrr_creation_rows_host_tick();
 
-// Host save load and session end.
-void xrr_creation_rows_clear();
-
 namespace xrr
 {
 namespace creationrows
