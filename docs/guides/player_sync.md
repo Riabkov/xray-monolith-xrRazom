@@ -535,8 +535,8 @@ world loads normally.
 at default values (rank 15, empty statistics) before the host's restore arrives. A report sent then
 would ship those defaults over PeerDb. So each reporter disarms when it sees a new `CActor`, and the
 restore's seed re-arms it; either arrival order converges. The actor pointer is not enough on its own,
-because the allocator can reuse the old address; the session reset disarms too
-(`xrr_peer_report_session_reset`). That is why the restore is sent even when empty: it is what arms a
+because the allocator can reuse the old address; the session end disarms too (the reporters are
+session state, `PeerReportSessionState`). That is why the restore is sent even when empty: it is what arms a
 first-time joiner.
 
 **A clean session end sends each report's last window.** `XrrNetManager::send_final_peer_reports`

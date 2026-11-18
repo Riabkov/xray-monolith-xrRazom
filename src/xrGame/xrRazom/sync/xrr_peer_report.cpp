@@ -5,6 +5,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_roles.h"
 #include "../player/xrr_player_manager.h"
@@ -46,8 +47,9 @@ struct PeerReporter
     }
 };
 
-// One object so the session reset restates every field by construction.
-struct PeerReportState
+// The actor-ptr guard alone won't do: the allocator can reuse the actor
+// address on rejoin, and a zeroed blob shipped before RESTORE clobbers PeerDb.
+struct PeerReportSessionState
 {
     PeerReporter progress;
     s32          last_sent_rank{ 0 };
@@ -61,7 +63,7 @@ struct PeerReportState
     PeerReporter condition;
     xr_string    last_sent_condition_blob;
 };
-static PeerReportState s_pr;
+static XrrPerSession<PeerReportSessionState> s_peer_session;
 
 static void send_peer_progress_report(XrrPeer& peer, s32 rank, s32 rep, u32 money)
 {
@@ -113,7 +115,7 @@ void xrr_send_peer_condition_restore(XrrNetManager* mgr, u64 peer_netid, pcstr b
 // Peer-authored: a dozen local game_statistics sources the host never sees.
 static bool progress_reportable(XrrPeer& peer)
 {
-    if (!s_pr.progress.armed()) return false;
+    if (!s_peer_session->progress.armed()) return false;
     // The gear restore sets the money; before it the actor holds a fresh default.
     return !peer.net.pending_restore().has_pending();
 }
@@ -127,21 +129,23 @@ static void send_progress_if_changed(XrrPeer& peer)
     const s32 rep   = iown->Reputation();
     const u32 money = iown->get_money();
 
-    if (rank == s_pr.last_sent_rank && rep == s_pr.last_sent_rep
-        && money == s_pr.last_sent_money)
+    PeerReportSessionState& session = *s_peer_session;
+    if (rank == session.last_sent_rank && rep == session.last_sent_rep
+        && money == session.last_sent_money)
         return;
 
-    s_pr.last_sent_rank  = rank;
-    s_pr.last_sent_rep   = rep;
-    s_pr.last_sent_money = money;
+    session.last_sent_rank  = rank;
+    session.last_sent_rep   = rep;
+    session.last_sent_money = money;
     send_peer_progress_report(peer, rank, rep, money);
 }
 
 void xrr_peer_progress_poll(XrrPeer& peer)
 {
     if (!progress_reportable(peer)) return;
-    if (++s_pr.progress_ctr < 30) return;   // ~0.5 s at 60 fps
-    s_pr.progress_ctr = 0;
+    u32& progress_ctr = s_peer_session->progress_ctr;
+    if (++progress_ctr < 30) return;   // ~0.5 s at 60 fps
+    progress_ctr = 0;
     send_progress_if_changed(peer);
 }
 
@@ -153,18 +157,20 @@ static void peer_progress_flush(XrrPeer& peer)
 
 static void xrr_seed_peer_progress_baseline(s32 rank, s32 rep, u32 money)
 {
-    s_pr.last_sent_rank  = rank;
-    s_pr.last_sent_rep   = rep;
-    s_pr.last_sent_money = money;
-    s_pr.progress.seed();
+    PeerReportSessionState& session = *s_peer_session;
+    session.last_sent_rank  = rank;
+    session.last_sent_rep   = rep;
+    session.last_sent_money = money;
+    session.progress.seed();
 }
 
 static void peer_stats_set(XrrPeer& peer, pcstr blob)
 {
-    if (!s_pr.stats.armed()) return;
-    if (!blob || !blob[0] || s_pr.last_sent_stats_blob == blob) return;
+    PeerReportSessionState& session = *s_peer_session;
+    if (!session.stats.armed()) return;
+    if (!blob || !blob[0] || session.last_sent_stats_blob == blob) return;
 
-    s_pr.last_sent_stats_blob = blob;
+    session.last_sent_stats_blob = blob;
     send_peer_stats_report(peer, blob);
 }
 
@@ -176,16 +182,17 @@ void xrr_peer_stats_set(pcstr blob)
 
 static void xrr_seed_peer_stats_baseline(pcstr blob)
 {
-    s_pr.last_sent_stats_blob = blob ? blob : "";
-    s_pr.stats.seed();
+    s_peer_session->last_sent_stats_blob = blob ? blob : "";
+    s_peer_session->stats.seed();
 }
 
 static void peer_condition_set(XrrPeer& peer, pcstr blob)
 {
-    if (!s_pr.condition.armed()) return;
-    if (!blob || !blob[0] || s_pr.last_sent_condition_blob == blob) return;
+    PeerReportSessionState& session = *s_peer_session;
+    if (!session.condition.armed()) return;
+    if (!blob || !blob[0] || session.last_sent_condition_blob == blob) return;
 
-    s_pr.last_sent_condition_blob = blob;
+    session.last_sent_condition_blob = blob;
     send_peer_condition_report(peer, blob);
 }
 
@@ -197,8 +204,8 @@ void xrr_peer_condition_set(pcstr blob)
 
 static void xrr_seed_peer_condition_baseline(pcstr blob)
 {
-    s_pr.last_sent_condition_blob = blob ? blob : "";
-    s_pr.condition.seed();
+    s_peer_session->last_sent_condition_blob = blob ? blob : "";
+    s_peer_session->condition.seed();
 }
 
 static bool collect_blob(lua_State* L, pcstr collector, xr_string& blob)
@@ -224,35 +231,34 @@ void xrr_peer_reports_final_flush(lua_State* L)
     if (peer) peer_progress_flush(*peer);
 }
 
-static std::map<xr_string, xr_string> s_local_peer_vars;
+// The next session re-seeds a peer's vars from the host's restore push.
+struct PeerVarSessionState
+{
+    std::map<xr_string, xr_string> local;
+};
+static XrrPerSession<PeerVarSessionState> s_var_session;
 
 void xrr_local_peer_var_store(pcstr key, pcstr value)
 {
     if (!key || !key[0]) return;
     if (!value || !value[0])
-        s_local_peer_vars.erase(key);
+        s_var_session->local.erase(key);
     else
-        s_local_peer_vars[key] = value;
+        s_var_session->local[key] = value;
 }
 
 bool xrr_local_peer_var_fits(pcstr key)
 {
-    return s_local_peer_vars.count(key) || s_local_peer_vars.size() < XRR_PEER_VAR_COUNT_MAX;
+    const std::map<xr_string, xr_string>& local = s_var_session->local;
+    return local.count(key) || local.size() < XRR_PEER_VAR_COUNT_MAX;
 }
 
 pcstr xrr_local_peer_var(pcstr key)
 {
     if (!key || !key[0]) return "";
-    auto it = s_local_peer_vars.find(key);
-    return (it != s_local_peer_vars.end()) ? it->second.c_str() : "";
-}
-
-// The actor-ptr guard alone won't do: the allocator can reuse the actor
-// address on rejoin, and a zeroed blob shipped before RESTORE clobbers PeerDb.
-void xrr_peer_report_session_reset()
-{
-    s_pr = PeerReportState{};
-    s_local_peer_vars.clear();   // next session re-seeds from the host's restore push
+    const std::map<xr_string, xr_string>& local = s_var_session->local;
+    auto it = local.find(key);
+    return (it != local.end()) ? it->second.c_str() : "";
 }
 
 // Engine cascades (per-hit ATTACK rep, per-kill rep, fight-help rep) credit the

@@ -58,10 +58,6 @@ void xrr_peer_condition_set(pcstr blob);
 // return values. The caller ensures a live actor.
 void xrr_peer_reports_final_flush(lua_State* L);
 
-// Re-arms the three reporters and clears the PEER_VAR local mirror. Session
-// boundary only (end_session) — it discards live peer vars.
-void xrr_peer_report_session_reset();
-
 // PEER_VAR: peer-authored key->value store
 
 // peer->host set (persist into PeerDb; empty value deletes) or host->peer
@@ -76,7 +72,7 @@ void xrr_send_peer_var_set(XrrNetManager* mgr, pcstr key, pcstr value);
 void xrr_send_peer_var_push(XrrNetManager* mgr, u64 peer_netid, pcstr key, pcstr value);
 
 // This machine's own vars. On a peer, seeded by the host's restore push and
-// updated on every set. Cleared by xrr_peer_report_session_reset().
+// updated on every set. Session state: cleared when the session ends.
 void  xrr_local_peer_var_store(pcstr key, pcstr value);  // empty value deletes
 pcstr xrr_local_peer_var(pcstr key);                     // "" when unset
 bool  xrr_local_peer_var_fits(pcstr key);                // the host's count cap admits it
