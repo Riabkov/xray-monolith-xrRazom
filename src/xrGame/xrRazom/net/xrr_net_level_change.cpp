@@ -163,7 +163,6 @@ void XrrHostTransition::reset()
 void XrrNetManager::clear_level_sync_state(pcstr level_reason)
 {
     m_online_bulk.reset();
-    xrr_destroyed_clear();
     xrr_artifact_sync_clear();
     xrr_item_facts_clear(level_reason);   // no entity release
     xrr_item_mdata_hold_reset();

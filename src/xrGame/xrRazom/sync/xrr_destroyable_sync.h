@@ -7,7 +7,6 @@ struct XrrUp;
 
 // Destroyed-object tracking
 void xrr_destroyed_add(u16 object_id);
-void xrr_destroyed_clear();
 // Id recycled by a new spawn — drop the stale join-replay entry so a late
 // joiner never force-destroys the unrelated object the id was re-minted to.
 void xrr_destroyed_prune(u16 object_id);

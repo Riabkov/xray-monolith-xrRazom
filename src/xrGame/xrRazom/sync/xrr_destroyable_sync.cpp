@@ -7,6 +7,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_hit_wire.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Hit.h"
@@ -21,7 +22,11 @@
 #include "xrr_world_rows.h"
 #include "xrServer_Objects_ALife.h"
 
-static xr_set<u16> s_destroyed_ids;
+struct DestroyableLevelState
+{
+    xr_set<u16> destroyed_ids;
+};
+static XrrPerLevel<DestroyableLevelState> s_level;
 
 // A host explosion that arrived before the peer's copy of the object was up.
 struct PendingExplosion : XrrDeferred
@@ -31,17 +36,16 @@ struct PendingExplosion : XrrDeferred
     Fvector    pos;
     Fvector    normal;
 };
-static xr_vector<PendingExplosion> s_pending_explosions;
+
+struct PeerDestroyableLevelState
+{
+    xr_vector<PendingExplosion> pending_explosions;
+};
+static XrrPerLevel<PeerDestroyableLevelState> s_peer_level;
 static constexpr u32 EXPLOSION_WAIT_FRAMES = 600;
 
-void xrr_destroyed_add(u16 object_id)   { s_destroyed_ids.insert(object_id); }
-void xrr_destroyed_prune(u16 object_id) { s_destroyed_ids.erase(object_id); }
-
-void xrr_destroyed_clear()
-{
-    s_destroyed_ids.clear();
-    s_pending_explosions.clear();
-}
+void xrr_destroyed_add(u16 object_id)   { s_level->destroyed_ids.insert(object_id); }
+void xrr_destroyed_prune(u16 object_id) { s_level->destroyed_ids.erase(object_id); }
 
 static bool s_peer_explosion_in_progress = false;
 
@@ -198,16 +202,16 @@ void xrr_handle_explosive_explode(XrrReader& rd)
     CSE_ALifeObject* ao = se ? smart_cast<CSE_ALifeObject*>(se) : nullptr;
     if (!ao || !(ao->m_bOnline || ao->m_tSpawnID == ALife::_SPAWN_ID(-1))) return;
 
-    s_pending_explosions.push_back({ { object_id, Device.dwFrame,
-                                       Device.dwFrame + EXPLOSION_WAIT_FRAMES },
-                                     ao->s_name, initiator_id, pos, normal });
+    s_peer_level->pending_explosions.push_back({ { object_id, Device.dwFrame,
+                                                   Device.dwFrame + EXPLOSION_WAIT_FRAMES },
+                                                 ao->s_name, initiator_id, pos, normal });
 }
 
 void xrr_tick_pending_explosions()
 {
-    if (s_pending_explosions.empty()) return;
+    if (s_peer_level->pending_explosions.empty()) return;
 
-    xrr_drain_deferred(s_pending_explosions, "EXPLOSIVE_EXPLODE(deferred)",
+    xrr_drain_deferred(s_peer_level->pending_explosions, "EXPLOSIVE_EXPLODE(deferred)",
                        [](PendingExplosion& e, bool)
     {
         CObject* obj = xrr_net_find(e.id);
@@ -225,16 +229,17 @@ void xrr_tick_pending_explosions()
 
 void xrr_send_join_destroyed_objects(HSteamNetConnection conn, u64 netid)
 {
-    if (s_destroyed_ids.empty()) return;
+    const xr_set<u16>& destroyed = s_level->destroyed_ids;
+    if (destroyed.empty()) return;
 
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(s_destroyed_ids.size()));
-    for (u16 id : s_destroyed_ids)
-        w.w_u16(id);
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(destroyed.size()));
+    for (u16 id : destroyed)
+        writer.w_u16(id);
 
-    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::JOIN_DESTROYED_OBJECTS, w.buf);
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::JOIN_DESTROYED_OBJECTS, writer.buf);
     Msg("[xrRazom] SyncJoinDestroyedObjects: %u entries -> peer %llu",
-        static_cast<u32>(s_destroyed_ids.size()), netid);
+        static_cast<u32>(destroyed.size()), netid);
 }
 
 // The xrr_force_* calls report a type match, not a change, so the state they would
