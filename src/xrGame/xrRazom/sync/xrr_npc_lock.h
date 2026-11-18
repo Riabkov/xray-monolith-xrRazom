@@ -22,8 +22,6 @@ void xrr_host_force_unlock_npc(u32 npc_host_id);
 // Every frame: auto-releases stale locks.
 void xrr_npc_lock_tick();
 
-void xrr_npc_lock_clear();
-
 // What the holder opened the lock FOR: a dialog's lock must outlive a trade
 // window nested inside it (closing trade mid-conversation leaves you still talking).
 enum XrrLockPurpose : u8 { XRR_LOCK_TALK, XRR_LOCK_TRADE };

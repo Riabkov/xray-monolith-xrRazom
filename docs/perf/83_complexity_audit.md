@@ -243,8 +243,8 @@ fix would add code for nothing):
   grow monotonically across a session.
 - **Talkable maps**: host side pruned by `xrr_npc_talkable_forget` on
   release/offline; peer side bounded by design (a recycled id is overwritten
-  before its mirror exists — comment at the store); both cleared in
-  `xrr_npc_lock_clear`.
+  before its mirror exists — comment at the store); both are level state
+  (`XrrPerLevel` in `sync/xrr_npc_lock.cpp`).
 - **`m_culled`**: erased on corpse register (id-recycle guard) and on scan
   re-add, cleared on reset — bounded by per-level corpse population.
 - **`s_synced_containers`**: TTL erase happens only on lookup, but the map is

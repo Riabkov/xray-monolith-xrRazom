@@ -162,10 +162,8 @@ void XrrHostTransition::reset()
 // Leaves mirrors, dummy maps and the NPC broadcaster to the caller.
 void XrrNetManager::clear_level_sync_state(pcstr level_reason)
 {
-    xrr_clear_pending_npc_lock();
     m_online_bulk.reset();
     xrr_trade_sync_clear();
-    xrr_npc_lock_clear();
     xrr_destroyed_clear();
     xrr_artifact_sync_clear();
     xrr_item_facts_clear(level_reason);   // no entity release
