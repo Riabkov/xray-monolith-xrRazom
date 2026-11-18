@@ -69,7 +69,6 @@ bool xrr_npc_inventory_converged(u16 npc_id, u16* offender = nullptr);
 
 void xrr_mark_container_synced(u16 box_id);
 bool xrr_is_container_synced(u16 box_id);
-void xrr_clear_synced_containers();
 
 // Peer: the container or trader whose panel this machine opened last. An item that
 // comes online inside it refreshes that panel.

@@ -14,6 +14,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "Actor.h"
 #include "../../xrEngine/xr_object_list.h"
@@ -33,28 +34,42 @@
 // One entry per id: another holder's fact must not steal the open panel's refresh.
 
 struct PendingRefresh { u16 id; u32 deadline; };
-static xr_vector<PendingRefresh> s_pending_refresh;
+
+struct PendingItemProps
+{
+    u16             item_id;
+    u16             container_id;   // u16(-1) unless spawned into a box/corpse
+    u32             deadline;
+    XrrItemSnapshot snap;
+};
+
+struct ContainerSyncLevelState
+{
+    xr_vector<PendingRefresh>   pending_refresh;
+    xr_vector<PendingItemProps> pending_props;
+};
+static XrrPerLevel<ContainerSyncLevelState> s_level;
 
 void xrr_schedule_container_refresh(u16 box_id, u32 delay_ms)
 {
     const u32 deadline = Device.dwTimeGlobal + delay_ms;
-    for (PendingRefresh& p : s_pending_refresh)
-        if (p.id == box_id) { p.deadline = deadline; return; }
-    s_pending_refresh.push_back({box_id, deadline});
+    for (PendingRefresh& pending : s_level->pending_refresh)
+        if (pending.id == box_id) { pending.deadline = deadline; return; }
+    s_level->pending_refresh.push_back({box_id, deadline});
 }
 
 void xrr_tick_container_refresh()
 {
-    if (s_pending_refresh.empty()) return;
+    if (s_level->pending_refresh.empty()) return;
     const u32 now = Device.dwTimeGlobal;
 
     // Collect first: the Lua refresh may schedule again through a fact apply.
     xr_vector<u16> due;
-    for (auto it = s_pending_refresh.begin(); it != s_pending_refresh.end(); )
+    for (auto it = s_level->pending_refresh.begin(); it != s_level->pending_refresh.end(); )
     {
         if (now < it->deadline) { ++it; continue; }
         due.push_back(it->id);
-        it = s_pending_refresh.erase(it);
+        it = s_level->pending_refresh.erase(it);
     }
     if (due.empty() || !g_pGameLevel) return;
 
@@ -83,7 +98,19 @@ struct DeferredBoxSend
     bool                poll;
 };
 
-static xr_vector<DeferredBoxSend> s_deferred_box_sends;
+struct DeferredTraderReady
+{
+    u16                 npc_id;
+    HSteamNetConnection requester;
+    u32                 deadline;
+};
+
+struct HostContainerSyncLevelState
+{
+    xr_vector<DeferredBoxSend>     deferred_box_sends;
+    xr_vector<DeferredTraderReady> deferred_trader_ready;
+};
+static XrrPerLevel<HostContainerSyncLevelState> s_host_level;
 
 void xrr_schedule_deferred_box_send(HSteamNetConnection peer_conn, u16 box_id, u8 kind, bool poll,
                                     u32 pending_new)
@@ -99,18 +126,19 @@ void xrr_schedule_deferred_box_send(HSteamNetConnection peer_conn, u16 box_id, u
         if (CInventoryBox* box = obj ? smart_cast<CInventoryBox*>(obj) : nullptr)
             min_items = static_cast<u32>(box->m_items.size()) + pending_new;
     }
-    s_deferred_box_sends.push_back({peer_conn, box_id, Device.dwTimeGlobal + BOX_SEND_DEADLINE_MS,
-                                    Device.dwTimeGlobal + (corpse ? CORPSE_SEND_DELAY_MS : 0),
-                                    Device.dwFrame + (corpse ? 0 : BOX_SETTLE_FRAMES),
-                                    min_items, kind, poll});
+    s_host_level->deferred_box_sends.push_back({peer_conn, box_id, Device.dwTimeGlobal + BOX_SEND_DEADLINE_MS,
+                                                Device.dwTimeGlobal + (corpse ? CORPSE_SEND_DELAY_MS : 0),
+                                                Device.dwFrame + (corpse ? 0 : BOX_SETTLE_FRAMES),
+                                                min_items, kind, poll});
 }
 
 void xrr_tick_deferred_box_send()
 {
-    if (s_deferred_box_sends.empty()) return;
+    if (s_host_level->deferred_box_sends.empty()) return;
     const u32 now = Device.dwTimeGlobal;
 
-    for (auto it = s_deferred_box_sends.begin(); it != s_deferred_box_sends.end(); )
+    xr_vector<DeferredBoxSend>& sends = s_host_level->deferred_box_sends;
+    for (auto it = sends.begin(); it != sends.end(); )
     {
         // A fill of more than one drain tick's roots is still going out as rows.
         bool ready = now >= it->deadline;
@@ -130,7 +158,7 @@ void xrr_tick_deferred_box_send()
             xrr_send_container_ready(it->conn,
                                      it->kind == 1 ? XrrSnapKind::Corpse : XrrSnapKind::Box,
                                      it->box_id);
-            it = s_deferred_box_sends.erase(it);
+            it = sends.erase(it);
         }
         else
             ++it;
@@ -138,16 +166,6 @@ void xrr_tick_deferred_box_send()
 }
 
 // Deferred item property queue
-
-struct PendingItemProps
-{
-    u16             item_id;
-    u16             container_id;   // u16(-1) unless spawned into a box/corpse
-    u32             deadline;
-    XrrItemSnapshot snap;
-};
-
-static xr_vector<PendingItemProps> s_pending_props;
 
 // For an item whose holder comes up later; outlasts join stalls.
 static constexpr u32 HOLDER_ONLINE_PROPS_DEADLINE_MS = 120000;
@@ -159,27 +177,28 @@ void xrr_defer_item_props(u16 item_id, XrrItemSnapshot snap, u16 container_id,
     // binder runs; the deferred apply_to touches engine state only.
     snap.apply_se_data_to_cse(item_id);
 
-    PendingItemProps p;
-    p.item_id      = item_id;
-    p.container_id = container_id;
-    p.deadline     = Device.dwTimeGlobal + deadline_ms;
-    p.snap         = std::move(snap);
+    PendingItemProps props;
+    props.item_id      = item_id;
+    props.container_id = container_id;
+    props.deadline     = Device.dwTimeGlobal + deadline_ms;
+    props.snap         = std::move(snap);
 
     // Peer: one entry per id, or an update lands on an older copy that the newer one
     // then overwrites. The later deadline stays: a holder still awaiting its online
     // needs the long one.
+    xr_vector<PendingItemProps>& pending = s_level->pending_props;
     if (xrr_peer())
     {
-        const auto it = std::find_if(s_pending_props.begin(), s_pending_props.end(),
-                                     [item_id](const PendingItemProps& e) { return e.item_id == item_id; });
-        if (it != s_pending_props.end())
+        const auto it = std::find_if(pending.begin(), pending.end(),
+                                     [item_id](const PendingItemProps& entry) { return entry.item_id == item_id; });
+        if (it != pending.end())
         {
-            p.deadline = std::max(p.deadline, it->deadline);
-            *it = std::move(p);
+            props.deadline = std::max(props.deadline, it->deadline);
+            *it = std::move(props);
             return;
         }
     }
-    s_pending_props.push_back(std::move(p));
+    pending.push_back(std::move(props));
 }
 
 bool xrr_defer_child_props(u16 item_id, const XrrItemSnapshot& snap, u16 holder, bool holder_live)
@@ -198,10 +217,11 @@ bool xrr_defer_child_props(u16 item_id, const XrrItemSnapshot& snap, u16 holder,
         if (se && !(ao && ao->m_bOnline))
             snap.bake_into_cse(se);
         snap.apply_se_data_to_cse(item_id);
-        s_pending_props.erase(
-            std::remove_if(s_pending_props.begin(), s_pending_props.end(),
-                           [item_id](const PendingItemProps& e) { return e.item_id == item_id; }),
-            s_pending_props.end());
+        xr_vector<PendingItemProps>& pending = s_level->pending_props;
+        pending.erase(
+            std::remove_if(pending.begin(), pending.end(),
+                           [item_id](const PendingItemProps& entry) { return entry.item_id == item_id; }),
+            pending.end());
         return false;
     }
     return true;
@@ -210,18 +230,19 @@ bool xrr_defer_child_props(u16 item_id, const XrrItemSnapshot& snap, u16 holder,
 void xrr_merge_pending_item_props(u16 item_id, u16 field_mask, const PeerInventoryItem& diff)
 {
     // Every entry: the drain applies them in order, so an unmerged later one would win.
-    for (PendingItemProps& p : s_pending_props)
-        if (p.item_id == item_id)
-            xrr_merge_inv_fields(field_mask, diff, p.snap);
+    for (PendingItemProps& props : s_level->pending_props)
+        if (props.item_id == item_id)
+            xrr_merge_inv_fields(field_mask, diff, props.snap);
 }
 
 void xrr_tick_pending_item_props()
 {
-    if (s_pending_props.empty()) return;
+    xr_vector<PendingItemProps>& pending = s_level->pending_props;
+    if (pending.empty()) return;
     const u32 now = Device.dwTimeGlobal;
 
-    auto write = s_pending_props.begin();
-    for (auto read = s_pending_props.begin(); read != s_pending_props.end(); ++read)
+    auto write = pending.begin();
+    for (auto read = pending.begin(); read != pending.end(); ++read)
     {
         CObject* obj = xrr_live_object(read->item_id);
         if (!obj)
@@ -259,7 +280,7 @@ void xrr_tick_pending_item_props()
         if (read->container_id != u16(-1))
             xrr_schedule_container_refresh(read->container_id);
     }
-    s_pending_props.erase(write, s_pending_props.end());
+    pending.erase(write, pending.end());
 }
 
 // The CSE, not getDestroy() or m_items: a taken item is transferred, not
@@ -325,19 +346,12 @@ void xrr_receive_container_ready(XrrDown& c)
 // Deferred trader reply (host-side)
 static constexpr u32 TRADER_READY_DEADLINE_MS = 3000;
 
-struct DeferredTraderReady
-{
-    u16                 npc_id;
-    HSteamNetConnection requester;
-    u32                 deadline;
-};
-static xr_vector<DeferredTraderReady> s_deferred_trader_ready;
-
 void xrr_schedule_trader_ready(u16 npc_id, HSteamNetConnection requester)
 {
-    for (const auto& e : s_deferred_trader_ready)
-        if (e.npc_id == npc_id && e.requester == requester) return;
-    s_deferred_trader_ready.push_back({npc_id, requester, Device.dwTimeGlobal + TRADER_READY_DEADLINE_MS});
+    xr_vector<DeferredTraderReady>& pending = s_host_level->deferred_trader_ready;
+    for (const auto& entry : pending)
+        if (entry.npc_id == npc_id && entry.requester == requester) return;
+    pending.push_back({npc_id, requester, Device.dwTimeGlobal + TRADER_READY_DEADLINE_MS});
 }
 
 // A destroyed item stays in m_all until the client drains its event, and a
@@ -390,11 +404,12 @@ static void log_unconverged_at_deadline(u16 npc_id, u16 offender)
 
 void xrr_tick_deferred_trader_ready(XrrHost& host)
 {
-    if (s_deferred_trader_ready.empty()) return;
+    xr_vector<DeferredTraderReady>& pending = s_host_level->deferred_trader_ready;
+    if (pending.empty()) return;
     if (!g_pGameLevel) return;
     const u32 now = Device.dwTimeGlobal;
 
-    for (auto it = s_deferred_trader_ready.begin(); it != s_deferred_trader_ready.end(); )
+    for (auto it = pending.begin(); it != pending.end(); )
     {
         CObject* obj = Level().Objects.net_Find(it->npc_id);
         CInventoryOwner* owner = obj ? smart_cast<CInventoryOwner*>(obj) : nullptr;
@@ -403,7 +418,7 @@ void xrr_tick_deferred_trader_ready(XrrHost& host)
         // gone peer drops it; an empty or dead NPC still answers.
         if (!owner || !host.net.get_player_manager()->netid_by_conn(it->requester))
         {
-            it = s_deferred_trader_ready.erase(it);
+            it = pending.erase(it);
             continue;
         }
         u16 offender = u16(-1);
@@ -413,7 +428,7 @@ void xrr_tick_deferred_trader_ready(XrrHost& host)
             log_unconverged_at_deadline(it->npc_id, offender);
         }
         xrr_send_container_ready(it->requester, XrrSnapKind::Npc, it->npc_id);
-        it = s_deferred_trader_ready.erase(it);
+        it = pending.erase(it);
     }
 }
 
@@ -421,37 +436,35 @@ void xrr_tick_deferred_trader_ready(XrrHost& host)
 // A TTL, not a latch: the open-time request is what runs the host's loot and
 // restock work again.
 static constexpr u32 CONTAINER_SYNC_TTL_MS = 5000;
-static xr_map<u16, u32> s_synced_containers;   // wire id → reply time
-static u16 s_open_partner = u16(-1);
 
-void xrr_mark_container_synced(u16 box_id)    { s_synced_containers[box_id] = Device.dwTimeGlobal; }
+struct PeerContainerSyncLevelState
+{
+    xr_map<u16, u32> synced_containers;   // wire id → reply time
+    u16              open_partner = u16(-1);
+};
+static XrrPerLevel<PeerContainerSyncLevelState> s_peer_level;
+
+void xrr_mark_container_synced(u16 box_id)    { s_peer_level->synced_containers[box_id] = Device.dwTimeGlobal; }
 bool xrr_is_container_synced(u16 box_id)
 {
-    auto it = s_synced_containers.find(box_id);
-    if (it == s_synced_containers.end()) return false;
+    xr_map<u16, u32>& synced = s_peer_level->synced_containers;
+    auto it = synced.find(box_id);
+    if (it == synced.end()) return false;
     if (Device.dwTimeGlobal - it->second < CONTAINER_SYNC_TTL_MS) return true;
-    s_synced_containers.erase(it);
+    synced.erase(it);
     return false;
 }
-void xrr_clear_synced_containers()
-{
-    s_synced_containers.clear();
-    s_deferred_box_sends.clear();
-    s_deferred_trader_ready.clear();
-    s_pending_refresh.clear();
-    s_pending_props.clear();
-    s_open_partner = u16(-1);
-}
 
-void xrr_note_open_partner(u16 id) { s_open_partner = id; }
+void xrr_note_open_partner(u16 id) { s_peer_level->open_partner = id; }
 
 void xrr_refresh_open_partner_on_arrival(u16 item_id)
 {
-    if (s_open_partner == u16(-1)) return;
+    const u16 partner = s_peer_level->open_partner;
+    if (partner == u16(-1)) return;
     // The CSE parent: the client ownership lands after net_Spawn.
     const CSE_Abstract* se = xrr_server_entity(item_id);
-    if (se && se->ID_Parent == s_open_partner)
-        xrr_schedule_container_refresh(s_open_partner);
+    if (se && se->ID_Parent == partner)
+        xrr_schedule_container_refresh(partner);
 }
 
 // kind: 0 = box, 1 = corpse.

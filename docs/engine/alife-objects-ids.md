@@ -898,7 +898,7 @@ a deadline safe against id reuse.
   `pending item props EXPIRED` at the deadline and `pending item props DROPPED` when another section now
   wears the id.
 
-`xrr_clear_synced_containers` empties the queue at session end and on a level change. Within a level
+The queue is level state (`XrrPerLevel` in `sync/xrr_container_sync.cpp`): it empties at session end and on a level change. Within a level
 the deadline stays: an entry that never resolves would otherwise persist, and the fingerprint drop
 fires only once the id resolves.
 
