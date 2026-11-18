@@ -7,6 +7,7 @@
 #include "../net/xrr_rpc_pda.h"
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_lua_call.h"
 #include "../player/xrr_player_manager.h"
 #include "../ai/xrr_ai_broadcast.h"
@@ -263,21 +264,20 @@ static void host_expose_proxy(XrrHost& host, u16 proxy_id, u8 is_enem, const cha
         send_disguise_expose(host, netid, is_enem, npc_community ? npc_community : "");
 }
 
-static u8 g_peer_disguise_suspicion = 0;
+struct PeerDisguiseSessionState
+{
+    u8 suspicion = 0;   // the host-computed meter, 0..100
+};
+static XrrPerSession<PeerDisguiseSessionState> s_peer_session;
 
 void xrr_handle_disguise_suspicion(XrrReader& rd)
 {
-    g_peer_disguise_suspicion = rd.r_u8();
+    s_peer_session->suspicion = rd.r_u8();
 }
 
 u8 xrr_peer_disguise_suspicion()
 {
-    return g_peer_disguise_suspicion;
-}
-
-void xrr_disguise_session_reset()
-{
-    g_peer_disguise_suspicion = 0;
+    return s_peer_session->suspicion;
 }
 
 // Scans peers() for the connection: there is no unreliable send-to-netid lane.
@@ -337,6 +337,7 @@ namespace
         u64     stat_minute_from = 0;   // game ms; vanilla's last_min_scan
     };
 
+    // Not declared: the host tick clears it whenever no peer is active.
     xr_map<u16, DisguiseProxyMem> s_disguise_mem;
     u32 s_disguise_next_tg = 0;
 
