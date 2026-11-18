@@ -5,8 +5,8 @@ row is re-checked against the tree and fixed, or withdrawn, in its own later wor
 the cleanup package, one letter per area (V vehicles, S session, Q quests, U UI, A world actions,
 I items, P players, N NPC mirrors, W1/W2 world sync, M modding, E engine, G GAMMA, T MT, C code
 architecture), "perf 84/85" and "issue 62" the folded review docs, "structure step" the follow-up pass, "T2" the
-entry-point track of [the session structure](../designs/architecture/xrr_session_structure.md) and "T3" its
-typed-dispatch track.
+entry-point track of [the session structure](../designs/architecture/xrr_session_structure.md) "T3" its
+typed-dispatch track and "T4" its tick-routing track.
 
 Severity (`Sev`):
 
@@ -108,6 +108,7 @@ Severity is a triage call from the row text, not a re-check against the tree.
 | S4 | The host's "joined" tip repeated after every host transition and save load: `OnClientReady`'s dedup was a Lua local and every host world entry builds a new VM; `OnPlayerDisconnected`'s `was_ready` had the same flaw. Fixed: `PeerInfo::ever_ready`, passed as `first_ready` / `was_ready` | `xrr_net_server.script` `OnClientReady`, `OnPlayerDisconnected`; `net/xrr_rpc_join.cpp` `handle_client_ready`; `net/xrr_net_manager.cpp` `drain_pending_disconnects` | fixed; `tools/xrr_test/tests/level_transition.lua` passes, host + peer: one joined tip on Zaton, none after the move to Jupiter | S |
 | S4 | The `PEER_LIVE` log said "past the load screen", but it can be sent while the load-screen hold is up; `handle_load_level`'s "the host's PEER_LIVE barrier should make this impossible" did not hold on the redirect and replay paths. Fixed: the log says "world live", the comment says a redirect is not barrier-gated | `net/xrr_net_manager.cpp` `send_peer_live_if_settled`; `net/xrr_rpc_join.cpp` `handle_load_level` | fixed; log/comment only | structure step |
 | S4 | pstor `report` wrote every change before every delete, while the host admits entry by entry, so a change could be refused for total space that a later delete in the same delta would free. Fixed by `xrr_pstor_admit`'s order: both channels send deletes first | `sync/xrr_peer_pstor.cpp` `report`; `sync/xrr_peer_mdata.cpp` `sweep` | fixed, untested in-game | revalidation |
+| S3 | A peer whose link dies during a world load can start hosting in the host's world. `on_local_actor_net_spawned` re-arms the auto-host latch on every local actor spawn, peer worlds included. If the session ends before that world's first ready frame, `maybe_host_auto_start` finds no session and, with `xrr_host_session` on, starts a host session over a world built from the host's cut, for the frames until the deferred `disconnect` lands. Rests on `xrr_tick` running before the actor binder's first update in that frame, which was not established † | `net/xrr_net_manager.cpp` `maybe_host_auto_start`, `host_session_intended`; `net/xrr_net_send_level.cpp` `on_local_actor_net_spawned` | suspected from reading, not run | T4 |
 
 ## Quests, tasks, info and news
 
