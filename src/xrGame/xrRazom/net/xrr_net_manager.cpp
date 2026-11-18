@@ -1602,6 +1602,9 @@ void XrrNetManager::reset_owned_subsystems()
     // must still write its sidecar.
 
     m_dummies.clear();
+    // Engine files read the crow set with no role test.
+    m_sched_peer_views.clear();
+    xrr_crow_set_clear();
 
     m_link.clear_handoff();
     m_pending_session_reset = false;
