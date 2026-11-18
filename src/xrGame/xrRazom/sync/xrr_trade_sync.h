@@ -51,6 +51,3 @@ u16  xrr_trade_stock_pending_npc();
 void xrr_trade_clear_stock_pending();
 
 u16  xrr_trade_deferred_open_npc();
-
-// Cleanup
-void xrr_trade_sync_clear();

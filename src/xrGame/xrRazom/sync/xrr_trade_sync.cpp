@@ -9,6 +9,7 @@
 #include "../ai/xrr_ai_broadcast.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_roles.h"
 #include "Level.h"
@@ -31,48 +32,51 @@
 #include "xrServer_Objects_ALife.h"
 #include <unordered_map>
 
-// Open-pending flag
-static bool s_trade_open_pending = false;
-static u16  s_stock_pending_npc  = u16(-1);
-
 // A TTL, not a latch: the peer's stock solicit is what triggers the host's lazy
 // restock check, so a permanent latch would leave the trader stale forever.
 static constexpr u32 TRADER_SYNC_TTL_MS = 5000;
-static xr_map<u32, u32> s_synced_traders;   // host_id → stock-apply time
-
-static u32 s_stock_request_sent_ms = 0;
 static constexpr u32 STOCK_REQUEST_RETRY_MS = 5000;
 
-bool xrr_trade_is_open_pending()         { return s_trade_open_pending; }
-u16  xrr_trade_stock_pending_npc()       { return s_stock_pending_npc; }
-void xrr_trade_clear_stock_pending()     { s_stock_pending_npc = u16(-1); }
+struct PeerTradeLevelState
+{
+    bool trade_open_pending = false;
+    u16  stock_pending_npc  = u16(-1);
+    u32  stock_request_sent_ms = 0;
+    xr_map<u32, u32> synced_traders;   // host_id → stock-apply time
+    // Deferred trade UI open, from the frame polls, never inside the reply's dispatch.
+    // Items still landing fill the open window through the arrival refresh.
+    u16  pending_trade_npc  = u16(-1);
+};
+static XrrPerLevel<PeerTradeLevelState> s_peer_level;
+
+bool xrr_trade_is_open_pending()         { return s_peer_level->trade_open_pending; }
+u16  xrr_trade_stock_pending_npc()       { return s_peer_level->stock_pending_npc; }
+void xrr_trade_clear_stock_pending()     { s_peer_level->stock_pending_npc = u16(-1); }
 bool xrr_trade_is_synced(u32 host_id)
 {
-    auto it = s_synced_traders.find(host_id);
-    if (it == s_synced_traders.end()) return false;
+    xr_map<u32, u32>& synced = s_peer_level->synced_traders;
+    auto it = synced.find(host_id);
+    if (it == synced.end()) return false;
     if (Device.dwTimeGlobal - it->second < TRADER_SYNC_TTL_MS) return true;
-    s_synced_traders.erase(it);
+    synced.erase(it);
     return false;
 }
 
 // Deferred trade UI open
-// From the frame polls, never inside the reply's dispatch. Items still landing fill
-// the open window through the arrival refresh.
-static u16 s_pending_trade_npc = u16(-1);
 
-u16 xrr_trade_deferred_open_npc() { return s_pending_trade_npc; }
+u16 xrr_trade_deferred_open_npc() { return s_peer_level->pending_trade_npc; }
 
 void xrr_schedule_trade_open(u16 npc_id)
 {
-    s_pending_trade_npc = npc_id;
+    s_peer_level->pending_trade_npc = npc_id;
 }
 
 void xrr_tick_trade_open()
 {
-    if (s_pending_trade_npc == u16(-1)) return;
+    if (s_peer_level->pending_trade_npc == u16(-1)) return;
 
-    u16 npc_id = s_pending_trade_npc;
-    s_pending_trade_npc = u16(-1);
+    u16 npc_id = s_peer_level->pending_trade_npc;
+    s_peer_level->pending_trade_npc = u16(-1);
 
     if (!g_pGameLevel) return;
 
@@ -92,9 +96,9 @@ void xrr_tick_trade_open()
     if (!game_sp) return;
 
     Msg("[xrRazom] xrr_tick_trade_open: opening trade UI for npc=%u", npc_id);
-    s_trade_open_pending = true;
+    s_peer_level->trade_open_pending = true;
     game_sp->StartTrade(actor_owner, npc_owner);
-    s_trade_open_pending = false;
+    s_peer_level->trade_open_pending = false;
 }
 
 // Peer: the trader's ready reply
@@ -117,7 +121,7 @@ void xrr_trader_ready_arrived(u16 npc_id, u32 money, const char* cfg, size_t cfg
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    const bool open_ui = (s_stock_pending_npc == npc_id);
+    const bool open_ui = (s_peer_level->stock_pending_npc == npc_id);
     if (open_ui) xrr_trade_clear_stock_pending();
 
     // A static CAI_Trader is never mirror-registered but shares the host id too.
@@ -135,7 +139,7 @@ void xrr_trader_ready_arrived(u16 npc_id, u32 money, const char* cfg, size_t cfg
 
     apply_trader_profile(npc_id, cfg, cfg_len);
     owner->set_money(money, false);
-    s_synced_traders[npc_id] = Device.dwTimeGlobal;
+    s_peer_level->synced_traders[npc_id] = Device.dwTimeGlobal;
     if (open_ui)
         xrr_schedule_trade_open(npc_id);
 
@@ -382,12 +386,12 @@ bool xrr_trade_request_stock_if_needed(u16 npc_id)
     if (xrr_trade_is_synced(npc_id)) return false;
 
     // Trade-button spam must not send duplicate requests.
-    if (s_stock_pending_npc == npc_id &&
-        Device.dwTimeGlobal - s_stock_request_sent_ms < STOCK_REQUEST_RETRY_MS)
+    if (s_peer_level->stock_pending_npc == npc_id &&
+        Device.dwTimeGlobal - s_peer_level->stock_request_sent_ms < STOCK_REQUEST_RETRY_MS)
         return true;
 
-    s_stock_pending_npc     = npc_id;
-    s_stock_request_sent_ms = Device.dwTimeGlobal;
+    s_peer_level->stock_pending_npc     = npc_id;
+    s_peer_level->stock_request_sent_ms = Device.dwTimeGlobal;
     peer_request_trader_stock(*peer, npc_id);
     return true;
 }
@@ -397,15 +401,4 @@ void xrr_trade_open_after_lock(u16 npc_id)
     if (xrr_trade_request_stock_if_needed(npc_id))
         return;                              // the stock response opens the window
     xrr_schedule_trade_open(npc_id);
-}
-
-// Cleanup
-
-void xrr_trade_sync_clear()
-{
-    s_pending_trade_npc     = u16(-1);
-    s_trade_open_pending    = false;
-    s_stock_pending_npc     = u16(-1);
-    s_stock_request_sent_ms = 0;
-    s_synced_traders.clear();
 }
