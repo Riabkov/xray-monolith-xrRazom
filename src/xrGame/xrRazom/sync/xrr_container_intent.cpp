@@ -14,6 +14,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Inventory_item.h"
@@ -27,7 +28,11 @@
 // Suppression map
 // The 2 s window also covers a follow-up auto-destruction (item_money → balance).
 
-static xr_map<u16, u32> s_suppressed_items;
+struct ContainerIntentSessionState
+{
+    xr_map<u16, u32> suppressed_items;
+};
+static XrrPerSession<ContainerIntentSessionState> s_session;
 
 void xrr_suppress_if_container(u16 from_id, u16 to_id, u16 item_id)
 {
@@ -40,30 +45,32 @@ void xrr_suppress_if_container(u16 from_id, u16 to_id, u16 item_id)
         return;
 
     if (xrr_container_kind(from_obj) != XRR_CONT_NONE || xrr_container_kind(to_obj) != XRR_CONT_NONE)
-        s_suppressed_items[item_id] = Device.dwTimeGlobal;
+        s_session->suppressed_items[item_id] = Device.dwTimeGlobal;
 }
 
 bool xrr_is_container_transfer(u16 item_id)
 {
-    auto it = s_suppressed_items.find(item_id);
-    if (it != s_suppressed_items.end())
+    xr_map<u16, u32>& suppressed_items = s_session->suppressed_items;
+    auto it = suppressed_items.find(item_id);
+    if (it != suppressed_items.end())
     {
         if (Device.dwTimeGlobal - it->second < 2000)
             return true;
-        s_suppressed_items.erase(it);
+        suppressed_items.erase(it);
     }
     return false;
 }
 
 void xrr_tick_container_suppression()
 {
-    if (!s_suppressed_items.empty())
+    xr_map<u16, u32>& suppressed_items = s_session->suppressed_items;
+    if (!suppressed_items.empty())
     {
         const u32 now = Device.dwTimeGlobal;
-        for (auto it = s_suppressed_items.begin(); it != s_suppressed_items.end(); )
+        for (auto it = suppressed_items.begin(); it != suppressed_items.end(); )
         {
             if (now - it->second >= 2000)
-                it = s_suppressed_items.erase(it);
+                it = suppressed_items.erase(it);
             else
                 ++it;
         }
@@ -119,16 +126,31 @@ void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
 // channel reports; PUT's no-entity arm promotes it on the host. Sent once the client
 // object exists, so the snapshot carries what the creating script set.
 struct WindowCreate { u16 id; shared_str section; u32 until_frame; };
-static xr_vector<WindowCreate> s_window_creates;
 static constexpr u32 WINDOW_CREATE_WAIT_FRAMES = 120;
+
+// A Take-All loops Action_Move over every item in one frame; batching makes it
+// one message per container.
+struct PendingTakeBatch
+{
+    XrrIntentContKind kind;
+    u32 cont_host_id;
+    xr_vector<std::pair<u16, xr_string>> items;
+};
+
+struct PeerContainerIntentSessionState
+{
+    xr_vector<WindowCreate>     window_creates;
+    xr_vector<PendingTakeBatch> pending_take_batches;
+};
+static XrrPerSession<PeerContainerIntentSessionState> s_peer_session;
 
 CSE_Abstract* xrr_note_client_alife_create(CSE_Abstract* se)
 {
     if (!se || se->ID_Parent == u16(-1)) return se;
     XrrPeer* peer = xrr_peer();
     if (!peer || !peer->net.peer_chain_window()) return se;
-    s_window_creates.push_back({ static_cast<u16>(se->ID), se->s_name,
-                                 Device.dwFrame + WINDOW_CREATE_WAIT_FRAMES });
+    s_peer_session->window_creates.push_back({ static_cast<u16>(se->ID), se->s_name,
+                                               Device.dwFrame + WINDOW_CREATE_WAIT_FRAMES });
     return se;
 }
 
@@ -141,13 +163,14 @@ static bool window_create_spawn_queued(const WindowCreate& wc)
 
 void xrr_tick_window_creates(XrrPeer& peer)
 {
-    if (s_window_creates.empty()) return;
+    xr_vector<WindowCreate>& window_creates = s_peer_session->window_creates;
+    if (window_creates.empty()) return;
     if (!g_pGameLevel)
     {
-        s_window_creates.clear();
+        window_creates.clear();
         return;
     }
-    for (auto it = s_window_creates.begin(); it != s_window_creates.end(); )
+    for (auto it = window_creates.begin(); it != window_creates.end(); )
     {
         CObject* obj = Level().Objects.net_Find(it->id);
         if (!obj && Device.dwFrame < it->until_frame) { ++it; continue; }
@@ -172,64 +195,49 @@ void xrr_tick_window_creates(XrrPeer& peer)
             Msg("![xrRazom][route] chain-window create %s(%u) dropped: no client object of that "
                 "section, and no spawn queued for it — the host never learns of it",
                 it->section.c_str(), u32(it->id));
-        it = s_window_creates.erase(it);
+        it = window_creates.erase(it);
     }
 }
 
 // Routing
 
-// A Take-All loops Action_Move over every item in one frame; batching makes it
-// one message per container.
-struct PendingTakeBatch
-{
-    XrrIntentContKind kind;
-    u32 cont_host_id;
-    xr_vector<std::pair<u16, xr_string>> items;
-};
-static xr_vector<PendingTakeBatch> s_pending_take_batches;
-
 static void queue_container_take(XrrIntentContKind kind, u32 cont_host_id, u16 item_id, pcstr section)
 {
-    for (auto& b : s_pending_take_batches)
-        if (b.kind == kind && b.cont_host_id == cont_host_id)
+    xr_vector<PendingTakeBatch>& batches = s_peer_session->pending_take_batches;
+    for (auto& batch : batches)
+        if (batch.kind == kind && batch.cont_host_id == cont_host_id)
         {
-            b.items.emplace_back(item_id, section);
+            batch.items.emplace_back(item_id, section);
             return;
         }
-    PendingTakeBatch b;
-    b.kind         = kind;
-    b.cont_host_id = cont_host_id;
-    b.items.emplace_back(item_id, section);
-    s_pending_take_batches.push_back(std::move(b));
+    PendingTakeBatch batch;
+    batch.kind         = kind;
+    batch.cont_host_id = cont_host_id;
+    batch.items.emplace_back(item_id, section);
+    batches.push_back(std::move(batch));
 }
 
 void xrr_tick_intent_takes(XrrPeer& peer)
 {
-    if (s_pending_take_batches.empty()) return;
-    for (const auto& b : s_pending_take_batches)
+    xr_vector<PendingTakeBatch>& batches = s_peer_session->pending_take_batches;
+    if (batches.empty()) return;
+    for (const auto& batch : batches)
     {
         XrrWriter w;
         w.w_u8(XRR_INTENT_TAKE);
-        w.w_u8(b.kind);
-        w.w_u32(b.cont_host_id);
-        w.w_u16(static_cast<u16>(b.items.size()));
-        for (const auto& e : b.items)
+        w.w_u8(batch.kind);
+        w.w_u32(batch.cont_host_id);
+        w.w_u16(static_cast<u16>(batch.items.size()));
+        for (const auto& item : batch.items)
         {
-            w.w_u16(e.first);
-            w.w_str(e.second.c_str());
+            w.w_u16(item.first);
+            w.w_str(item.second.c_str());
         }
         peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
         Msg("[xrRazom][route] TAKE intent: cont=%u kind=%u items=%u",
-            b.cont_host_id, b.kind, static_cast<u32>(b.items.size()));
+            batch.cont_host_id, batch.kind, static_cast<u32>(batch.items.size()));
     }
-    s_pending_take_batches.clear();
-}
-
-void xrr_container_intent_session_reset()
-{
-    s_suppressed_items.clear();
-    s_window_creates.clear();
-    s_pending_take_batches.clear();
+    batches.clear();
 }
 
 bool xrr_route_transfer_item(u16 from_id, u16 to_id, u16 item_id)
@@ -447,14 +455,14 @@ void xrr_apply_container_put(XrrHost&, u16 cont_id,
     // xrr_on_box_item_added double-claims the ITEM_MOVE.
     if (can_move && xrr_avatar_holds_item(taker_avatar_id, snap.item_id, snap.section.c_str()))
     {
-        s_suppressed_items[snap.item_id] = Device.dwTimeGlobal;
+        s_session->suppressed_items[snap.item_id] = Device.dwTimeGlobal;
         if (xrr_transfer_item(snap.item_id, cont_id, nullptr, &snap,
                               u32(-1), u16(-1), sender_conn))
             return;
         Msg("![xrRazom][possess] container-put: %s(%u) avatar %u -> container %u FAILED "
             "— nothing moved anywhere", snap.section.c_str(), snap.item_id,
             taker_avatar_id, cont_id);
-        s_suppressed_items.erase(snap.item_id);
+        s_session->suppressed_items.erase(snap.item_id);
     }
     else
     {
@@ -471,7 +479,7 @@ void xrr_apply_container_put(XrrHost&, u16 cont_id,
         if (se)
         {
             xrr_defer_item_props(se->ID, snap, cont_id);
-            s_suppressed_items[se->ID] = Device.dwTimeGlobal;
+            s_session->suppressed_items[se->ID] = Device.dwTimeGlobal;
             return;
         }
         // Refused: never a fresh spawn under a number the peer can't reach.

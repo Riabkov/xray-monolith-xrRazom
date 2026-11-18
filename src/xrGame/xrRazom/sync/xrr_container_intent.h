@@ -49,9 +49,6 @@ void xrr_tick_intent_takes(XrrPeer& peer);
 // Peer, every frame: PUTs the chain-window creates that landed in a box or corpse.
 void xrr_tick_window_creates(XrrPeer& peer);
 
-// Session end: the marks and queues hold the ending world's item ids.
-void xrr_container_intent_session_reset();
-
 // Host: a resolve failure refuses; nothing is destroyed.
 void xrr_apply_container_take(XrrHost& host, u16 cont_id,
                               const xr_vector<std::pair<u16, xr_string>>& items,
