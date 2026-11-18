@@ -533,10 +533,10 @@ void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason)
     report(mgr, L, reason);
 }
 
-void xrr_peer_pstor_on_level_change(XrrNetManager& net, lua_State* L)
+void xrr_peer_pstor_on_level_change(XrrPeer& peer, lua_State* L)
 {
-    xrr_peer_pstor_flush(&net, L, "level change");
-    xrr_peer_mdata_on_level_change(&net, L);
+    xrr_peer_pstor_flush(&peer.net, L, "level change");
+    xrr_peer_mdata_on_level_change(peer, L);
     s_armed = false;
     s_baseline.clear();
     s_host_baseline.clear();

@@ -38,7 +38,7 @@ void xrr_peer_pstor_tick(XrrPeer& peer, lua_State* L);
 void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason);
 
 // Peer: flush + disarm at level-transition start, m_data channel included.
-void xrr_peer_pstor_on_level_change(XrrNetManager& net, lua_State* L);
+void xrr_peer_pstor_on_level_change(XrrPeer& peer, lua_State* L);
 
 // Host: DELTA and MDATA. Peer: RESTORE and SNAPSHOT_END.
 void xrr_peer_pstor_handle(XrrUp& c);

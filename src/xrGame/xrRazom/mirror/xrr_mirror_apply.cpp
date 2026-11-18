@@ -493,12 +493,6 @@ static void apply_monster_flags(XrrNetManager* mgr, CBaseMonster* bm, u8 flags,
     apply_monster_locomotion(bm, vtier, /*clear_override=*/ !in_ability);
 }
 
-// Null for an id that is not our mirror or not online: callers drop the message.
-static CObject* xrr_resolve_mirror_obj(XrrNetManager* mgr, u16 id)
-{
-    return mgr ? mgr->mirrors().resolve_obj(id) : nullptr;
-}
-
 void xrr_handle_stalker_planner_edge(XrrDown& c)
 {
     XrrReader& rd = c.rd;
@@ -506,7 +500,7 @@ void xrr_handle_stalker_planner_edge(XrrDown& c)
     u8  planner_state = rd.r_u8();
     if (!rd.good()) return;
 
-    CObject* obj = xrr_resolve_mirror_obj(&c.peer.net, npc_id);
+    CObject* obj = c.peer.net.mirrors().resolve_obj(npc_id);
     if (!obj) return;
 
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
@@ -751,7 +745,7 @@ void xrr_apply_npc_shots(XrrDown& c)
         u8  shells = rd.r_u8();
         if (!rd.good()) return;
 
-        CObject* obj = xrr_resolve_mirror_obj(mgr, npc_id);
+        CObject* obj = mgr->mirrors().resolve_obj(npc_id);
         if (!obj) continue;
 
         CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
@@ -786,7 +780,7 @@ void xrr_apply_npc_script_anim(XrrDown& c)
 
     mgr->mirrors().note_script_anim(npc_id, anim_name, flags);
 
-    CObject* obj = xrr_resolve_mirror_obj(mgr, npc_id);
+    CObject* obj = mgr->mirrors().resolve_obj(npc_id);
     if (!obj) return;
 
     CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
@@ -850,7 +844,7 @@ void xrr_handle_monster_control_edge(XrrDown& c)
     const u8  arg    = rd.r_u8();
     if (!rd.good()) return;
 
-    CObject* obj = xrr_resolve_mirror_obj(&c.peer.net, npc_id);
+    CObject* obj = c.peer.net.mirrors().resolve_obj(npc_id);
     if (!obj) return;
 
     switch (action)

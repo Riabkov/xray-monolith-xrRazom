@@ -42,7 +42,7 @@ void xrr_peer_mdata_send(XrrNetManager* mgr, lua_State* L, pcstr reason, bool fi
 // skeleton until the WORLD_CREATE blob lands, and sweeping that would delete
 // the host's every key. The blob re-seeds the cache, except on a cross-level
 // move, which sends none and keeps the cache the flush left.
-void xrr_peer_mdata_on_level_change(XrrNetManager* mgr, lua_State* L);
+void xrr_peer_mdata_on_level_change(XrrPeer& peer, lua_State* L);
 
 // Peer: overlay the blob and fire load_state at world-create, ahead of the
 // gear. `at` is the host game time behind the bytes (0 = unknown). Returns

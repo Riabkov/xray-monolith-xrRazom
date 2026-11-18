@@ -401,10 +401,9 @@ void xrr_peer_mdata_send(XrrNetManager* mgr, lua_State* L, pcstr reason, bool fi
     sweep(mgr, L, reason);
 }
 
-void xrr_peer_mdata_on_level_change(XrrNetManager* mgr, lua_State* L)
+void xrr_peer_mdata_on_level_change(XrrPeer& peer, lua_State* L)
 {
-    if (!mgr || mgr->is_host()) return;
-    xrr_peer_mdata_send(mgr, L, "level change");
+    xrr_peer_mdata_send(&peer.net, L, "level change");
     disarm();
 }
 

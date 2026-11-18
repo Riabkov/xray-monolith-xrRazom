@@ -1264,7 +1264,7 @@ bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& c)
     {
     case XrrMsgType::LOAD_LEVEL:
         // Last own-pstor flush before the transition tears the VM down.
-        xrr_peer_pstor_on_level_change(c.peer.net, c.L);
+        xrr_peer_pstor_on_level_change(c.peer, c.L);
         handle_load_level(c);
         return true;
     case XrrMsgType::SHOW_START:             handle_show_start(c); return true;
