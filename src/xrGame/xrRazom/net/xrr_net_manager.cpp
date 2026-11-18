@@ -1647,7 +1647,7 @@ void XrrNetManager::reset_session_modules()
     xrr::idspace::peer_drop_stashed_lease();
     xrr::worldseed::peer_drop_pending();
     xrr::squadrows::peer_clear();
-    xrr_world_rows_clear();
+    xrr_world_rows_end_session();
     XrrPdaSync::on_session_end();
     XrrSquadSync::clear();
     xrr_nameplates_reset();

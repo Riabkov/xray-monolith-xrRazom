@@ -57,8 +57,8 @@ struct XrrWorldRowsBatch
     ~XrrWorldRowsBatch();
 };
 
-// Session end.
-void xrr_world_rows_clear();
+// The peer's owned-row and kept-data sets.
+void xrr_world_rows_end_session();
 
 // Peer: a parentless non-item the last build registered from a host row. Such an
 // entity is the host's, like any static; the set lives across cross-level reloads.

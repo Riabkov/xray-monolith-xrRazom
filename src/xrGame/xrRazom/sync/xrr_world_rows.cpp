@@ -11,6 +11,7 @@
 #include "../net/xrr_net_sockets.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "GameObject.h"
 #include "ai_space.h"
@@ -392,7 +393,11 @@ namespace
         u32  raw_crc = 0;
     };
 
-    Cut  s_cut;
+    struct HostWorldRowsSessionState
+    {
+        Cut cut;
+    };
+    XrrPerSession<HostWorldRowsSessionState> s_host_session;
     u32  s_batch_depth = 0;
 
     void build_cut(const CALifeSimulator* alife, u64 netid)
@@ -435,20 +440,21 @@ namespace
         patch_u32(b.raw.buf, se_count_at, se_count);
         const u32 se_ms = ms_since(t_se);
 
-        s_cut.valid   = true;
-        s_cut.codec   = current_codec();
-        s_cut.raw_len = u32(b.raw.buf.size());
-        s_cut.raw_crc = crc32(b.raw.buf.data(), s_cut.raw_len);
+        Cut& cut = s_host_session->cut;
+        cut.valid   = true;
+        cut.codec   = current_codec();
+        cut.raw_len = u32(b.raw.buf.size());
+        cut.raw_crc = crc32(b.raw.buf.data(), cut.raw_len);
 
         const auto t_c = Clock::now();
-        compress(s_cut.codec, b.raw.buf, s_cut.packed);
+        compress(cut.codec, b.raw.buf, cut.packed);
         const u32 compress_ms = ms_since(t_c);
-        s_cut.packed_crc = crc32(s_cut.packed.data(), u32(s_cut.packed.size()));
+        cut.packed_crc = crc32(cut.packed.data(), u32(cut.packed.size()));
 
         Msg("[xrRazom][rows] cut for peer %llu: %u rows + %u se blobs, raw %u B -> %s %u B (%.2fx); "
             "serialize %u ms (rows %u, se %u), compress %u ms",
-            netid, u32(b.ids.size()), se_count, s_cut.raw_len, codec_name(s_cut.codec),
-            u32(s_cut.packed.size()), ratio(s_cut.raw_len, s_cut.packed.size()),
+            netid, u32(b.ids.size()), se_count, cut.raw_len, codec_name(cut.codec),
+            u32(cut.packed.size()), ratio(cut.raw_len, cut.packed.size()),
             rows_ms + se_ms, rows_ms, se_ms, compress_ms);
         for (const auto& kv : b.levels)
             Msg("[xrRazom][rows]   level %-24s %6u rows %9u B", level_name(kv.first), kv.second.rows, kv.second.bytes);
@@ -511,15 +517,16 @@ bool xrr_world_rows_send(HSteamNetConnection conn, u64 netid)
     // their joiner's only copy.
     xrr_creation_rows_host_tick();
 
-    const bool reuse = s_batch_depth && s_cut.valid && s_cut.codec == current_codec();
+    const Cut& cut = s_host_session->cut;
+    const bool reuse = s_batch_depth && cut.valid && cut.codec == current_codec();
     if (reuse)
         Msg("[xrRazom][rows] cut for peer %llu: reusing the batch's cut (%u B %s)",
-            netid, u32(s_cut.packed.size()), codec_name(s_cut.codec));
+            netid, u32(cut.packed.size()), codec_name(cut.codec));
     else
         build_cut(alife, netid);
 
     constexpr u32 XRR_ROWS_CHUNK_BYTES = 64 * 1024;
-    const u32 packed_len = u32(s_cut.packed.size());
+    const u32 packed_len = u32(cut.packed.size());
     const u32 chunks     = (packed_len + XRR_ROWS_CHUNK_BYTES - 1) / XRR_ROWS_CHUNK_BYTES;
 
     // Checked up front: a send that overflows is dropped, not queued, and the
@@ -542,7 +549,7 @@ bool xrr_world_rows_send(HSteamNetConnection conn, u64 netid)
     {
         XrrWriter begin;
         begin.w_u16(XRR_ROWS_BEGIN);
-        begin.w_u8(s_cut.codec);
+        begin.w_u8(cut.codec);
         begin.w_u8(has_rtc9_dict() ? 1 : 0);
         if (!XrrRpcDispatcher::send_reliable(conn, XrrMsgType::WORLD_ROWS, begin.buf))
             return send_failed(conn, netid, "BEGIN", 0, chunks);
@@ -563,7 +570,7 @@ bool xrr_world_rows_send(HSteamNetConnection conn, u64 netid)
         w.buf.reserve(4 + n);
         w.w_u16(XRR_ROWS_CHUNK);
         w.w_u16(u16(i));
-        w.buf.insert(w.buf.end(), s_cut.packed.begin() + off, s_cut.packed.begin() + off + n);
+        w.buf.insert(w.buf.end(), cut.packed.begin() + off, cut.packed.begin() + off + n);
         if (!XrrRpcDispatcher::send_reliable(conn, XrrMsgType::WORLD_ROWS, w.buf))
             return send_failed(conn, netid, "chunk", i, chunks);
     }
@@ -572,9 +579,9 @@ bool xrr_world_rows_send(HSteamNetConnection conn, u64 netid)
     end.w_u16(XRR_ROWS_END);
     end.w_u16(u16(chunks));
     end.w_u32(packed_len);
-    end.w_u32(s_cut.packed_crc);
-    end.w_u32(s_cut.raw_len);
-    end.w_u32(s_cut.raw_crc);
+    end.w_u32(cut.packed_crc);
+    end.w_u32(cut.raw_len);
+    end.w_u32(cut.raw_crc);
     if (!XrrRpcDispatcher::send_reliable(conn, XrrMsgType::WORLD_ROWS, end.buf))
         return send_failed(conn, netid, "END", chunks, chunks);
 
@@ -655,7 +662,7 @@ u16 xrr_write_creation_rows(XrrWriter& w, CSE_ALifeDynamicObject* top)
 void xrr_world_rows_cut_done()
 {
     if (!s_batch_depth)
-        s_cut = Cut{};
+        s_host_session->cut = Cut{};
 }
 
 XrrWorldRowsBatch::XrrWorldRowsBatch()
@@ -666,21 +673,21 @@ XrrWorldRowsBatch::XrrWorldRowsBatch()
 XrrWorldRowsBatch::~XrrWorldRowsBatch()
 {
     if (--s_batch_depth == 0)
-        s_cut = Cut{};
+        s_host_session->cut = Cut{};
 }
 
 namespace
 {
-    // Section-fingerprinted: a recycled id must not inherit host ownership.
+    // Section-fingerprinted: a recycled id must not inherit host ownership. Not declared:
+    // the squad-beacon releases after the session step erase from it.
     xr_map<u16, shared_str> s_row_owned;
     // Ground items the last build made with the host's client_data, until a boot or a
     // move. Once one has been online, switch_offline clears its data anyway.
     xr_set<u16> s_row_data_kept;
 }
 
-void xrr_world_rows_clear()
+void xrr_world_rows_end_session()
 {
-    s_cut = Cut{};
     s_row_owned.clear();
     s_row_data_kept.clear();
 }
