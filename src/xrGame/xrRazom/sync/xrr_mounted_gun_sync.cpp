@@ -6,6 +6,7 @@
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "Actor.h"
 #include "Car.h"
@@ -16,15 +17,24 @@ static constexpr u32 EMIT_PERIOD_MS  = 100;
 static constexpr u32 FIRE_TIMEOUT_MS = 1000;
 static constexpr u8  FLAG_FIRING     = 0x1;
 
+// Follows the car guns' spawn and destroy, not declared: a solo world after a session keeps them.
 static xr_vector<u16> s_guns;
 
-// id → time of the last snapshot that had the replayed gun firing.
-static xr_hash_map<u16, u32> s_firing;
+struct MountedGunLevelState
+{
+    // id → time of the last snapshot that had the replayed gun firing.
+    xr_hash_map<u16, u32> firing;
+    u32 emit_accum = 0;
+};
+static XrrPerLevel<MountedGunLevelState> s_level;
 
-// Host: guns a peer driver's stream has activated here.
-static xr_vector<u16> s_replayed;
+struct HostMountedGunLevelState
+{
+    // Guns a peer driver's stream has activated here.
+    xr_vector<u16> replayed;
+};
+static XrrPerLevel<HostMountedGunLevelState> s_host_level;
 
-static u32       s_emit_accum = 0;
 static XrrWriter s_writer;
 
 static CCar* car_of(u16 id)
@@ -61,8 +71,8 @@ void xrr_on_car_weapon_spawn(u16 id)
 void xrr_on_car_weapon_destroy(u16 id)
 {
     erase_id(s_guns, id);
-    erase_id(s_replayed, id);
-    s_firing.erase(id);
+    erase_id(s_host_level->replayed, id);
+    s_level->firing.erase(id);
 }
 
 bool xrr_local_actor_mans(CHolderCustom* holder)
@@ -95,9 +105,9 @@ void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms)
 {
     if (!host.net.has_active_peers()) return;
 
-    s_emit_accum += dt_ms;
-    if (s_emit_accum < EMIT_PERIOD_MS) return;
-    s_emit_accum %= EMIT_PERIOD_MS;
+    s_level->emit_accum += dt_ms;
+    if (s_level->emit_accum < EMIT_PERIOD_MS) return;
+    s_level->emit_accum %= EMIT_PERIOD_MS;
 
     if (!g_pGameLevel || s_guns.empty()) return;
 
@@ -124,9 +134,9 @@ void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms)
 
 void xrr_mounted_gun_peer_tick(XrrPeer& peer, u32 dt_ms)
 {
-    s_emit_accum += dt_ms;
-    if (s_emit_accum < EMIT_PERIOD_MS) return;
-    s_emit_accum %= EMIT_PERIOD_MS;
+    s_level->emit_accum += dt_ms;
+    if (s_level->emit_accum < EMIT_PERIOD_MS) return;
+    s_level->emit_accum %= EMIT_PERIOD_MS;
 
     CActor* actor = Actor();
     CHolderCustom* holder = actor ? actor->Holder() : nullptr;
@@ -170,16 +180,16 @@ static bool read_gun(XrrReader& rd, GunEntry& g)
 }
 
 // False for a gun this machine owns: the replay tick hands it back.
-static bool replay_gun(CCar* car, const GunEntry& g, u32 now)
+static bool replay_gun(CCar* car, const GunEntry& gun, u32 now)
 {
     if (!car || xrr_car_gun_authority(car)) return false;
 
     car->Action(CCarWeapon::eWpnActivate, 1);
-    car->SetParam(CCarWeapon::eWpnDesiredDir, Fvector2().set(g.heading, g.pitch));
-    car->Action(CCarWeapon::eWpnFire, g.firing ? 1 : 0);
+    car->SetParam(CCarWeapon::eWpnDesiredDir, Fvector2().set(gun.heading, gun.pitch));
+    car->Action(CCarWeapon::eWpnFire, gun.firing ? 1 : 0);
 
-    if (g.firing) s_firing[g.id] = now;
-    else          s_firing.erase(g.id);
+    if (gun.firing) s_level->firing[gun.id] = now;
+    else            s_level->firing.erase(gun.id);
     return true;
 }
 
@@ -188,18 +198,19 @@ void xrr_handle_mounted_gun_state(XrrUp& c)
     u8 count;
     if (!read_gun_count(c.rd, count)) return;
     const u32 now = Device.dwTimeGlobal;
+    xr_vector<u16>& replayed = s_host_level->replayed;
     for (u8 i = 0; i < count; ++i)
     {
-        GunEntry g;
-        if (!read_gun(c.rd, g)) return;
+        GunEntry gun;
+        if (!read_gun(c.rd, gun)) return;
 
-        CCar* car = car_of(g.id);
+        CCar* car = car_of(gun.id);
         // Only the player driving that car aims its gun; a lost seat race ends here.
         if (!car || !xrr_vehicle_sender_drives(c.host, c.sender, car)) return;
-        if (!replay_gun(car, g, now)) continue;
+        if (!replay_gun(car, gun, now)) continue;
 
-        if (std::find(s_replayed.begin(), s_replayed.end(), g.id) == s_replayed.end())
-            s_replayed.push_back(g.id);
+        if (std::find(replayed.begin(), replayed.end(), gun.id) == replayed.end())
+            replayed.push_back(gun.id);
     }
 
     c.host.net.relay_player_state_to_all_except(c.conn, c.raw);
@@ -224,34 +235,34 @@ void xrr_mounted_gun_replay_tick()
 {
     // Host: the driver left or the host actor took the seat. Off, or the host's stream
     // would carry the driver's last word over whatever the driver's own copy now shows.
-    for (size_t i = 0; i < s_replayed.size();)
+    xr_vector<u16>& replayed = s_host_level->replayed;
+    xr_hash_map<u16, u32>& firing = s_level->firing;
+    for (size_t i = 0; i < replayed.size();)
     {
-        const u16 id = s_replayed[i];
+        const u16 id = replayed[i];
         CCar* car = car_of(id);
         if (car && !xrr_car_gun_authority(car)) { ++i; continue; }
         if (car) car->Action(CCarWeapon::eWpnActivate, 0);
-        s_firing.erase(id);
-        s_replayed.erase(s_replayed.begin() + i);
+        firing.erase(id);
+        replayed.erase(replayed.begin() + i);
     }
 
     const u32 now = Device.dwTimeGlobal;
-    for (auto it = s_firing.begin(); it != s_firing.end();)
+    for (auto it = firing.begin(); it != firing.end();)
     {
         CCar* car = car_of(it->first);
         // Peer: the local actor took the seat; one stop, then the trigger is the player's.
         if (car && now - it->second <= FIRE_TIMEOUT_MS && !xrr_car_gun_authority(car)) { ++it; continue; }
         if (car) car->Action(CCarWeapon::eWpnFire, 0);
-        it = s_firing.erase(it);
+        it = firing.erase(it);
     }
 }
 
-void xrr_mounted_gun_sync_reset()
+// No clear: both containers are level state and reset after this step.
+void xrr_mounted_gun_end_level()
 {
-    for (u16 id : s_replayed)
+    for (u16 id : s_host_level->replayed)
         if (CCar* car = car_of(id)) car->Action(CCarWeapon::eWpnActivate, 0);
-    for (auto& kv : s_firing)
+    for (auto& kv : s_level->firing)
         cease_fire(kv.first);
-    s_firing.clear();
-    s_replayed.clear();
-    s_emit_accum = 0;
 }

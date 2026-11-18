@@ -421,8 +421,8 @@ particles, light, tracers and sound.
   one cease-fire and is forgotten. A replayed gun is never deactivated on a peer, so the barrel
   finishes turning to the last direction. This one rule covers a lost packet, a destroyed or offline
   host copy and a host that left; a late joiner is correct after one snapshot.
-- `xrr_mounted_gun_sync_reset` deactivates every replayed gun, cease-fires every firing one and
-  clears both sets, at level transition and session end.
+- `xrr_mounted_gun_end_level` deactivates every replayed gun and cease-fires every firing one, at
+  level transition and session end; both sets are `XrrPerLevel` state and reset after it.
 
 A scheme activates its gun the first time a gunner mans it and never deactivates it, so a turret
 manned once streams 11 B at 10 Hz for as long as it is online. The base game has seven such

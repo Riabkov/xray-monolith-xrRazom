@@ -18,4 +18,4 @@ void xrr_mounted_gun_replay_tick();
 void xrr_handle_mounted_gun_state(XrrUp& c);
 void xrr_handle_mounted_gun_state(XrrDown& c);
 
-void xrr_mounted_gun_sync_reset();
+void xrr_mounted_gun_end_level();
