@@ -231,34 +231,35 @@ void xrr_peer_reports_final_flush(lua_State* L)
     if (peer) peer_progress_flush(*peer);
 }
 
-// The next session re-seeds a peer's vars from the host's restore push.
-struct PeerVarSessionState
+// This machine's own peer vars, on either role. The next session re-seeds a
+// peer's from the host's restore push.
+struct LocalPeerVarSessionState
 {
-    std::map<xr_string, xr_string> local;
+    std::map<xr_string, xr_string> vars;
 };
-static XrrPerSession<PeerVarSessionState> s_var_session;
+static XrrPerSession<LocalPeerVarSessionState> s_session;
 
 void xrr_local_peer_var_store(pcstr key, pcstr value)
 {
     if (!key || !key[0]) return;
     if (!value || !value[0])
-        s_var_session->local.erase(key);
+        s_session->vars.erase(key);
     else
-        s_var_session->local[key] = value;
+        s_session->vars[key] = value;
 }
 
 bool xrr_local_peer_var_fits(pcstr key)
 {
-    const std::map<xr_string, xr_string>& local = s_var_session->local;
-    return local.count(key) || local.size() < XRR_PEER_VAR_COUNT_MAX;
+    const std::map<xr_string, xr_string>& vars = s_session->vars;
+    return vars.count(key) || vars.size() < XRR_PEER_VAR_COUNT_MAX;
 }
 
 pcstr xrr_local_peer_var(pcstr key)
 {
     if (!key || !key[0]) return "";
-    const std::map<xr_string, xr_string>& local = s_var_session->local;
-    auto it = local.find(key);
-    return (it != local.end()) ? it->second.c_str() : "";
+    const std::map<xr_string, xr_string>& vars = s_session->vars;
+    auto it = vars.find(key);
+    return (it != vars.end()) ? it->second.c_str() : "";
 }
 
 // Engine cascades (per-hit ATTACK rep, per-kill rep, fight-help rep) credit the
