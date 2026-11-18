@@ -961,6 +961,8 @@ static void handle_client_ready(XrrUp& c)
     s32        reputation = rd.r_s32();
     s32        rank       = rd.r_s32();
 
+    if (!xrr_sent_by(c, snetid, "CLIENT_READY")) return;
+
     XrrNetManager* const mgr = &c.host.net;
 
     // Checked here, not via sync_join_all: the lease grant below must never
