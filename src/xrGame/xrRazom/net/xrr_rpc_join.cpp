@@ -990,7 +990,7 @@ static void handle_client_ready(XrrUp& c)
             {
                 xrr_host_transition().note_redirect(snetid);
                 // Not live until the redirected world is: the barrier must hold for it.
-                mgr->get_player_manager()->clear_ready(snetid);
+                mgr->get_player_manager()->clear_ready(snetid, "redirect");
                 Msg("! [xrRazom] CLIENT_READY from '%s' on level '%s' but host is on '%s' "
                     "— redirect #%u", rnick.c_str(), peer_level, host_level, (u32)tries + 1);
 

@@ -622,7 +622,7 @@ void XrrNetManager::on_host_level_change(u16 target_gvid, u32 target_lvid,
     reset_level_state();
 
     for (const auto& peer : m_players.peers())
-        m_players.clear_ready(peer.netid);
+        m_players.clear_ready(peer.netid, "transition");
 
     // Written raw: the host never calls set_game_loaded(false) for its own transition.
     m_game_loaded = false;
@@ -817,7 +817,7 @@ void xrr_level_on_host_save_load(pcstr save_name)
     // Each peer gets a fresh cut once the save is loaded; nothing until then.
     for (const auto& peer : host->net.get_player_manager()->peers())
     {
-        host->net.get_player_manager()->clear_ready(peer.netid);
+        host->net.get_player_manager()->clear_ready(peer.netid, "save load");
         host->net.get_player_manager()->clear_world(peer.netid);
     }
 

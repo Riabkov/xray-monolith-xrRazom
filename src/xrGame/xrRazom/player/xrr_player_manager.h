@@ -8,6 +8,9 @@ struct XrrHost;
 struct XrrUp;
 class XrrNetManager;
 
+// LiveUnready: PEER_LIVE handled while the peer's CLIENT_READY is held or dropped.
+enum class XrrPeerStage : u8 { Joining, Ready, LiveUnready, Live };
+
 // Per-player routing state and the join-time sync (Lua: XrrPlayers()).
 class XrrPlayerManager
 {
@@ -26,7 +29,8 @@ public:
     bool sync_join_all(u64 netid, lua_State* L);
 
     // Allows re-sync on reconnect without removing the peer from the registry.
-    void clear_ready(u64 netid);
+    // Back to Joining; why names the cause in the phase line.
+    void clear_ready(u64 netid, pcstr why);
 
     void reset();
 
@@ -35,12 +39,17 @@ public:
         u64                 netid;
         HSteamNetConnection conn;
         xr_string           nickname;
-        // Once per connection, unlike the ready set: survives transitions and
+        // Once per connection, unlike the stage: survives transitions and
         // save loads, which also rebuild the host's Lua VM.
         bool                ever_ready{ false };
         // The transport already closed `conn`; the disconnect teardown still needs
         // the record, but nothing may be sent to it.
         bool                departing{ false };
+        XrrPeerStage        stage{ XrrPeerStage::Joining };
+        // world and the report discard cross clear_ready.
+        bool                world{ false };
+        bool                discarding{ false };
+        u32                 discard_dropped{ 0 };
     };
     const xr_vector<PeerInfo>& peers() const { return m_peers; }
     void mark_departing(u64 netid);
@@ -75,17 +84,12 @@ public:
     bool end_report_discard(u64 netid, u32& dropped);
 
 private:
-    struct ReportDiscard
-    {
-        u64 netid;
-        u32 dropped;
-    };
+    PeerInfo*       find(u64 netid);
+    const PeerInfo* find(u64 netid) const;
+    // The only writer of PeerInfo::stage.
+    void enter(PeerInfo& p, XrrPeerStage next, pcstr why);
 
     xr_vector<PeerInfo>  m_peers;
-    xr_vector<u64>       m_ready_peers;
-    xr_vector<u64>       m_world_peers;
-    xr_vector<u64>       m_live_peers;
-    xr_vector<ReportDiscard> m_report_discard;
 };
 
 // nullptr, with out_netid 0, for a sender whose reports a host save load discards;
