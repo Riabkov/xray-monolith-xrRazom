@@ -9,6 +9,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "Level.h"
 #include "Actor.h"
@@ -55,7 +56,12 @@ struct PendingObjectFixup
     Fquaternion quat;
     u32     frame;
 };
-static xr_vector<PendingObjectFixup> s_pending_fixups;
+
+struct PeerWorldObjectsLevelState
+{
+    xr_vector<PendingObjectFixup> pending_fixups;
+};
+static XrrPerLevel<PeerWorldObjectsLevelState> s_peer_level;
 
 // Helpers
 
@@ -234,7 +240,7 @@ static void spawn_world_object(u32 host_id, const char* section, const char* vis
         alife->add_online(dyn, true);
         // The wire pose is the source's pivot; a split part already stands where it broke off.
         if (!split_copy)
-            s_pending_fixups.push_back({ se->ID, pos, quat, Device.dwFrame });
+            s_peer_level->pending_fixups.push_back({ se->ID, pos, quat, Device.dwFrame });
     }
 }
 
@@ -324,35 +330,36 @@ void xrr_on_world_object_offline(u16 object_id)
 
 static void apply_pending_fixups()
 {
-    if (s_pending_fixups.empty()) return;
+    xr_vector<PendingObjectFixup>& fixups = s_peer_level->pending_fixups;
+    if (fixups.empty()) return;
     const u32 now = Device.dwFrame;
 
-    auto w = s_pending_fixups.begin();
-    for (auto r = s_pending_fixups.begin(); r != s_pending_fixups.end(); ++r)
+    auto write = fixups.begin();
+    for (auto read = fixups.begin(); read != fixups.end(); ++read)
     {
-        if (now <= r->frame) { if (w != r) *w = std::move(*r); ++w; continue; }
+        if (now <= read->frame) { if (write != read) *write = std::move(*read); ++write; continue; }
 
-        CObject* obj = Level().Objects.net_Find(r->id);
+        CObject* obj = Level().Objects.net_Find(read->id);
         CPhysicsShellHolder* psh = obj ? smart_cast<CGameObject*>(obj)->cast_physics_shell_holder() : nullptr;
         if (psh && psh->PPhysicsShell() && psh->PHGetSyncItemsNumber() > 0)
         {
-            // r->pos is the pivot, so a BONE-space setter: SetGlTransformDynamic adds
+            // The pos is the pivot, so a BONE-space setter: SetGlTransformDynamic adds
             // mass_center itself. set_State and push_kinematic_snapshot take the
             // body COM and would land the shell off by mass_center.
-            Fmatrix m;
-            m.mk_xform(r->quat, r->pos);
-            psh->XFORM().set(m);
-            psh->PPhysicsShell()->SetGlTransformDynamic(m);
+            Fmatrix xform;
+            xform.mk_xform(read->quat, read->pos);
+            psh->XFORM().set(xform);
+            psh->PPhysicsShell()->SetGlTransformDynamic(xform);
             continue;
         }
 
-        if (now - r->frame <= 60)
+        if (now - read->frame <= 60)
         {
-            if (w != r) *w = std::move(*r);
-            ++w;
+            if (write != read) *write = std::move(*read);
+            ++write;
         }
     }
-    s_pending_fixups.erase(w, s_pending_fixups.end());
+    fixups.erase(write, fixups.end());
 }
 
 void xrr_world_objects_tick()
@@ -412,13 +419,6 @@ void xrr_handle_world_object_remove(XrrReader& rd)
         return;
     }
     release_local_object(static_cast<u16>(host_id));
-}
-
-// Reset
-
-void xrr_world_objects_clear()
-{
-    s_pending_fixups.clear();
 }
 
 // Debug

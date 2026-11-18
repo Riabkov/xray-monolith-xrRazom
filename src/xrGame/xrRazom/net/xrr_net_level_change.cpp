@@ -165,7 +165,6 @@ void XrrNetManager::clear_level_sync_state(pcstr level_reason)
     m_online_bulk.reset();
     xrr_artifact_end_level();
     xrr_item_facts_end_level(level_reason);
-    xrr_world_objects_clear();
     xrr_physics_sync_reset();
     xrr_corpse_sync_reset();
     xrr_heli_sync_reset();
