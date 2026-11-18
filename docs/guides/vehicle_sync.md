@@ -477,8 +477,9 @@ to teleport an occupied car, any seat.
 **After the load** each occupant reattaches through the actor's saved `m_holderID`
 (`CActor::on_requested_spawn`, see [Saves](#saves)); a host claim on a car not yet online is parked
 until it spawns. The transition resets the module (`clear_level_sync_state`), as does session end:
-`xrr_vehicle_sync_reset` releases every frozen copy, so a solo game goes on with live cars, and
-clears wants and pending entries, keeping the saved seat note.
+`xrr_vehicle_end_level` releases every frozen copy, so a solo game goes on with live cars, and
+drops pending entries, keeping the saved seat note; the seat wants and flags are `XrrPerLevel`
+state and reset after it.
 
 **GAMMA.** Darkasleif's Cars Fixes and YACS eject the player in `on_before_level_changing`, raised
 only on the accepting machine. `xrr_patch_level_change_cars.script` wraps

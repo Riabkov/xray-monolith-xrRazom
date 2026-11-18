@@ -168,7 +168,7 @@ void XrrNetManager::clear_level_sync_state(pcstr level_reason)
     xrr_physics_sync_reset();
     xrr_corpse_sync_reset();
     xrr_mounted_gun_end_level();
-    xrr_vehicle_sync_reset();
+    xrr_vehicle_end_level();
     xrr_tags_on_level_change();
     xrr_map_focus_on_world_entry();
 }

@@ -179,7 +179,7 @@ Severity is a triage call from the row text, not a re-check against the tree.
 | Sev | Issue | Where | Status | Found by |
 |---|---|---|---|---|
 | S3 | A peer that plays on solo after a session keeps level-2-damaged cars with no fuse armed until the next hit | `Car.cpp` `CCar::ApplyDamage` (fuse gated on `!xrr_is_peer_session()`) | confirmed in code, impact unassessed | V |
-| S3 | At session end the host releases its frozen cars without `UnblockBreaking()`: `end_session` runs `reset_session_flags` (which clears the host flag) before `end_world`, so `xrr_vehicle_sync_reset` asks the role after it is gone. A car a peer was driving when the session ended may stay unbreakable in the solo game that follows † | `net/xrr_net_manager.cpp` `end_session`; `sync/xrr_vehicle_sync.cpp` `xrr_vehicle_sync_reset`, `release` | suspected from reading, not run | T2 |
+| S3 | At session end the host releases its frozen cars without `UnblockBreaking()`: `end_session` runs `reset_session_flags` (which clears the host flag) before `end_world`, so `xrr_vehicle_end_level` asks the role after it is gone. A car a peer was driving when the session ended may stay unbreakable in the solo game that follows † | `net/xrr_net_manager.cpp` `end_session`; `sync/xrr_vehicle_sync.cpp` `xrr_vehicle_end_level`, `release` | suspected from reading, not run | T2 |
 
 ## GAMMA mod patches
 

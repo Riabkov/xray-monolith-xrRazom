@@ -9,6 +9,7 @@
 #include "../player/xrr_peer_avatar.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "Actor.h"
 #include "Car.h"
@@ -61,8 +62,23 @@ struct SeatRef
     u8  seat;  // 0 = the driver's
 };
 
-// Remote player netid → the seat its avatar should sit in.
-static xr_hash_map<u64, SeatRef> s_wanted;
+struct VehicleLevelState
+{
+    // Remote player netid → the seat its avatar should sit in.
+    xr_hash_map<u64, SeatRef> wanted;
+    // The last tick left an avatar seated: with wanted empty too, a tick has nothing to do.
+    bool any_seated = false;
+    u32  housekeep_accum = 0;
+};
+static XrrPerLevel<VehicleLevelState> s_level;
+
+struct PeerVehicleLevelState
+{
+    // A refused seat the local actor still holds; the tick retries the eject.
+    SeatRef must_leave{ NO_CAR, 0 };
+    bool    damage_mismatch_logged = false;
+};
+static XrrPerLevel<PeerVehicleLevelState> s_peer_level;
 
 // A frozen part's bone transform in the chassis frame, as freeze found it.
 struct PartRef
@@ -72,12 +88,6 @@ struct PartRef
     Fmatrix          in_root;
     bool             wheel{ false };
 };
-
-// The last tick left an avatar seated: with s_wanted empty too, a tick has nothing to do.
-static bool s_any_seated = false;
-
-// Peer: a refused seat the local actor still holds; the tick retries the eject.
-static SeatRef s_must_leave{ NO_CAR, 0 };
 
 // The local actor's passenger seat as of the last save. Outlives the transition's own reset: the
 // reattach that reads it comes after.
@@ -127,33 +137,35 @@ struct VehicleNet
     xr_vector<float> damage_doors;
 };
 
+// Not declared: the level step keeps the spawned rows and releases the cars it pinned.
 static xr_hash_map<u16, VehicleNet> s_cars;
 static XrrWriter     s_state_writer;
 static XrrWriter     s_damage_writer;
-static bool          s_damage_mismatch_logged = false;
 static xr_vector<u8> s_relay;
-static u32           s_housekeep_accum = 0;
 
 static void forget_wanted(u64 netid, u16 car_id, u8 seat)
 {
-    auto it = s_wanted.find(netid);
-    if (it != s_wanted.end() && it->second.car == car_id && it->second.seat == seat) s_wanted.erase(it);
+    xr_hash_map<u64, SeatRef>& wanted = s_level->wanted;
+    auto it = wanted.find(netid);
+    if (it != wanted.end() && it->second.car == car_id && it->second.seat == seat) wanted.erase(it);
 }
 
 static void forget_seat(u16 car_id, u8 seat)
 {
-    for (auto it = s_wanted.begin(); it != s_wanted.end();)
+    xr_hash_map<u64, SeatRef>& wanted = s_level->wanted;
+    for (auto it = wanted.begin(); it != wanted.end();)
     {
-        if (it->second.car == car_id && it->second.seat == seat) it = s_wanted.erase(it);
+        if (it->second.car == car_id && it->second.seat == seat) it = wanted.erase(it);
         else                                                     ++it;
     }
 }
 
 static void forget_car(u16 car_id)
 {
-    for (auto it = s_wanted.begin(); it != s_wanted.end();)
+    xr_hash_map<u64, SeatRef>& wanted = s_level->wanted;
+    for (auto it = wanted.begin(); it != wanted.end();)
     {
-        if (it->second.car == car_id) it = s_wanted.erase(it);
+        if (it->second.car == car_id) it = wanted.erase(it);
         else                          ++it;
     }
 }
@@ -863,8 +875,8 @@ static void apply_damage(CCar* car, float health, const xr_vector<float>& wheels
 {
     // Death is EXPLOSIVE_EXPLODE's; a zero here would also run scripts' destroyed-car paths.
     if (health <= 0.f || !car->g_Alive() || car->CPHDestroyable::Destroyed()) return;
-    if (car->xrr_damage_apply(health, wheels, doors) || s_damage_mismatch_logged) return;
-    s_damage_mismatch_logged = true;
+    if (car->xrr_damage_apply(health, wheels, doors) || s_peer_level->damage_mismatch_logged) return;
+    s_peer_level->damage_mismatch_logged = true;
     Msg("![xrRazom][vehicle] car %u: host has %u wheels / %u doors, this copy %u / %u; parts left undamaged",
         car->ID(), u32(wheels.size()), u32(doors.size()),
         u32(car->xrr_wheels().size()), u32(car->xrr_doors().size()));
@@ -908,9 +920,10 @@ void xrr_handle_vehicle_damage(XrrReader& rd)
 
 static bool housekeep_due()
 {
-    s_housekeep_accum += Device.dwTimeDelta;
-    const bool housekeep = s_housekeep_accum >= HOUSEKEEP_MS;
-    if (housekeep) s_housekeep_accum %= HOUSEKEEP_MS;
+    u32& accum = s_level->housekeep_accum;
+    accum += Device.dwTimeDelta;
+    const bool housekeep = accum >= HOUSEKEEP_MS;
+    if (housekeep) accum %= HOUSEKEEP_MS;
     return housekeep;
 }
 
@@ -1264,8 +1277,8 @@ static void reconcile(CActor* avatar, u64 netid)
     SeatRef want{ NO_CAR, 0 };
     if (avatar->g_Alive())
     {
-        auto it = s_wanted.find(netid);
-        if (it != s_wanted.end()) want = it->second;
+        auto it = s_level->wanted.find(netid);
+        if (it != s_level->wanted.end()) want = it->second;
     }
 
     if (CCar* held = held_car(avatar))
@@ -1309,7 +1322,7 @@ static void host_on_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u
         // for the car to spawn near the avatar.
         if (!car && car_on_this_level(car_id))
         {
-            s_wanted[netid] = SeatRef{ car_id, seat };
+            s_level->wanted[netid] = SeatRef{ car_id, seat };
             return;
         }
         // Gone or being destroyed: the host owns the switch.
@@ -1329,7 +1342,7 @@ static void host_on_seat(XrrHost& host, HSteamNetConnection sender, u64 netid, u
             else             refuse_seat(host, sender, netid, car_id, seat);
             return;
         }
-        s_wanted[netid] = SeatRef{ car_id, seat };
+        s_level->wanted[netid] = SeatRef{ car_id, seat };
     }
     else
         forget_wanted(netid, car_id, seat);
@@ -1347,7 +1360,7 @@ static void peer_on_seat(XrrNetManager* mgr, u16 car_id, u64 occupant, u8 seat)
     if (occupant == SEAT_REFUSED)
     {
         if (!holding) return;
-        s_must_leave = SeatRef{ car_id, seat };
+        s_peer_level->must_leave = SeatRef{ car_id, seat };
         actor->use_HolderEx(nullptr, true);
         return;
     }
@@ -1360,7 +1373,7 @@ static void peer_on_seat(XrrNetManager* mgr, u16 car_id, u64 occupant, u8 seat)
     if (holding)
         actor->use_HolderEx(nullptr, true);
 
-    s_wanted[occupant] = SeatRef{ car_id, seat };
+    s_level->wanted[occupant] = SeatRef{ car_id, seat };
 }
 
 // Peer: the edge's own eject can fail (detach_Vehicle bails when the capsule does not fit).
@@ -1370,11 +1383,12 @@ static void leave_lost_car()
     CActor* actor = Actor();
     CCar* mine = actor ? held_car(actor) : nullptr;
     const int seat = mine ? mine->SeatOf(actor) : -1;
-    if (!mine || mine->ID() != s_must_leave.car || seat != s_must_leave.seat) s_must_leave.car = NO_CAR;
+    SeatRef& must_leave = s_peer_level->must_leave;
+    if (!mine || mine->ID() != must_leave.car || seat != must_leave.seat) must_leave.car = NO_CAR;
     if (!mine) return;
 
-    bool lost = s_must_leave.car != NO_CAR;
-    for (auto it = s_wanted.begin(); !lost && it != s_wanted.end(); ++it)
+    bool lost = must_leave.car != NO_CAR;
+    for (auto it = s_level->wanted.begin(); !lost && it != s_level->wanted.end(); ++it)
         lost = it->second.car == mine->ID() && it->second.seat == seat;
     if (lost)
         actor->use_HolderEx(nullptr, true);
@@ -1402,7 +1416,7 @@ void xrr_handle_vehicle_seat(XrrDown& c)
 
 static bool seats_idle()
 {
-    return s_wanted.empty() && !s_any_seated && s_must_leave.car == NO_CAR;
+    return s_level->wanted.empty() && !s_level->any_seated && s_peer_level->must_leave.car == NO_CAR;
 }
 
 static void reconcile_avatars(XrrNetManager& net)
@@ -1415,7 +1429,7 @@ static void reconcile_avatars(XrrNetManager& net)
         reconcile(avatar, kv.first);
         if (avatar->Holder()) any_seated = true;
     }
-    s_any_seated = any_seated;
+    s_level->any_seated = any_seated;
 }
 
 static void host_seat_tick(XrrHost& host)
@@ -1493,7 +1507,7 @@ void xrr_vehicle_send_join(HSteamNetConnection conn)
 
 void xrr_vehicle_on_peer_departed(XrrNetManager* mgr, u64 netid)
 {
-    s_wanted.erase(netid);
+    s_level->wanted.erase(netid);
     if (!mgr || !g_pGameLevel) return;
 
     if (CActor* avatar = avatar_of(*mgr, netid))
@@ -1508,12 +1522,8 @@ u16 xrr_vehicle_held_by(XrrNetManager* mgr, u64 netid)
     return car ? car->ID() : NO_CAR;
 }
 
-void xrr_vehicle_sync_reset()
+void xrr_vehicle_end_level()
 {
-    s_wanted.clear();
-    s_any_seated = false;
-    s_must_leave = SeatRef{ NO_CAR, 0 };
-
     // A solo game may go on with these cars: none stays pinned or keeps a replayed engine.
     for (auto it = s_cars.begin(); it != s_cars.end();)
     {
@@ -1530,6 +1540,4 @@ void xrr_vehicle_sync_reset()
         n.spawned = true;
         ++it;
     }
-    s_housekeep_accum = 0;
-    s_damage_mismatch_logged = false;
 }

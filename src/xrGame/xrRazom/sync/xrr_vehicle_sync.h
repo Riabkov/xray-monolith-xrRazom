@@ -47,4 +47,4 @@ void xrr_vehicle_resume_saved_seat(u16 car_id, u8 seat);
 // The sender's avatar is in the car's driver seat.
 bool xrr_vehicle_sender_drives(XrrHost& host, u64 sender, CCar* car);
 
-void xrr_vehicle_sync_reset();
+void xrr_vehicle_end_level();
