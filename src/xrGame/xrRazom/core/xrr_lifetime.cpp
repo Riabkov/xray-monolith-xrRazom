@@ -17,17 +17,17 @@ static pcstr lifetime_name(XrrLifetime life)
     return "?";
 }
 
-void xrr_lifetime_register(XrrLifetime life, XrrLifetimeEntry& e)
+void xrr_lifetime_register(XrrLifetime life, XrrLifetimeEntry& entry)
 {
     XrrLifetimeEntry*& head = s_heads[static_cast<u8>(life)];
-    e.next = head;
-    head = &e;
+    entry.next = head;
+    head = &entry;
 }
 
 void xrr_lifetime_end(XrrLifetime life)
 {
-    u32 n = 0;
-    for (XrrLifetimeEntry* e = s_heads[static_cast<u8>(life)]; e; e = e->next, ++n)
-        e->reset(e);
-    Msg("[xrRazom] lifetime end: %s (%u entries)", lifetime_name(life), n);
+    u32 count = 0;
+    for (XrrLifetimeEntry* entry = s_heads[static_cast<u8>(life)]; entry; entry = entry->next, ++count)
+        entry->reset(entry);
+    Msg("[xrRazom] lifetime end: %s (%u entries)", lifetime_name(life), count);
 }

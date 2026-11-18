@@ -13,7 +13,7 @@ struct XrrLifetimeEntry
     void (*reset)(XrrLifetimeEntry*);
 };
 
-void xrr_lifetime_register(XrrLifetime life, XrrLifetimeEntry& e);
+void xrr_lifetime_register(XrrLifetime life, XrrLifetimeEntry& entry);
 void xrr_lifetime_end(XrrLifetime life);
 
 template <XrrLifetime Life, class State>
@@ -27,11 +27,11 @@ public:
     const State* operator->() const { return &m_value; }
     State&       operator*()        { return m_value; }
 private:
-    static void reset_entry(XrrLifetimeEntry* e) { static_cast<XrrScoped*>(e)->m_value = State{}; }
+    static void reset_entry(XrrLifetimeEntry* entry) { static_cast<XrrScoped*>(entry)->m_value = State{}; }
     State m_value{};
 };
 
-template <class S> using XrrPerLevel   = XrrScoped<XrrLifetime::Level,   S>;
-template <class S> using XrrPerObjects = XrrScoped<XrrLifetime::Objects, S>;
-template <class S> using XrrPerWorld   = XrrScoped<XrrLifetime::World,   S>;
-template <class S> using XrrPerSession = XrrScoped<XrrLifetime::Session, S>;
+template <class State> using XrrPerLevel   = XrrScoped<XrrLifetime::Level,   State>;
+template <class State> using XrrPerObjects = XrrScoped<XrrLifetime::Objects, State>;
+template <class State> using XrrPerWorld   = XrrScoped<XrrLifetime::World,   State>;
+template <class State> using XrrPerSession = XrrScoped<XrrLifetime::Session, State>;
