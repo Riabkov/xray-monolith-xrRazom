@@ -28,6 +28,11 @@ and no `FATAL ERROR`, then exited cleanly: its log ends with
 `[xrLogger] InternalCloseLog called` and the process returned 0. A role that
 passed but failed that last check is reported as `CRASH at exit`.
 
+A role whose log holds a `![xrRazom][phase] illegal edge` line fails too; the count
+and the first lines are printed like a `FATAL ERROR`. By default such an edge also
+asserts and ends the process; `-PhaseAssertOff` forces `xrr_phase_assert 0` on every
+role, so the edge is only logged and one launch shows every illegal edge of the run.
+
 ## Suites: many tests per launch
 
 ```powershell

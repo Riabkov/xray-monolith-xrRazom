@@ -76,6 +76,11 @@
     Host save to load instead of the test file's own, e.g. the GAMMA fixture for a
     test written against a vanilla one.
 
+.PARAMETER PhaseAssertOff
+    Force xrr_phase_assert 0 on every role: an illegal phase edge is logged and
+    taken instead of asserting, so one launch shows them all. Either way a role
+    whose log holds an illegal-edge line fails.
+
 .EXAMPLE
     .\test.ps1 -Test tools\xrr_test\tests\smoke.lua
     .\test.ps1 -Test tools\xrr_test\tests\smoke.lua -Peer
@@ -101,7 +106,8 @@ param(
     [string] $ExtraArgs = '',
     [string] $Exe = 'AnomalyDX11AVX.exe',
     [int] $TimeoutSec = 600,
-    [string] $Save = ''
+    [string] $Save = '',
+    [switch] $PhaseAssertOff
 )
 
 $ErrorActionPreference = 'Stop'
@@ -216,6 +222,7 @@ $forced = @{
     peer = @('g_always_active on', 'keypress_on_start off', 'log_timestamps 1')
 }
 $forced.peer2 = $forced.peer
+if ($PhaseAssertOff) { foreach ($k in @($forced.Keys)) { $forced[$k] += 'xrr_phase_assert 0' } }
 
 if ($Peer2 -and -not $Peer) { throw '-Peer2 needs -Peer.' }
 $roles = @(@{ Role = 'host'; Target = $HostTarget })
@@ -581,8 +588,11 @@ foreach ($r in $roles) {
     }
     $fatal = @($lines | Where-Object { $_ -cmatch 'FATAL ERROR' })
     $fatal | Select-Object -First 5 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    $illegal = @($lines | Where-Object { $_ -cmatch '!\[xrRazom\]\[phase\] illegal edge' })
+    if ($illegal.Count) { Write-Host "  $($illegal.Count) illegal phase edge(s)" -ForegroundColor Red }
+    $illegal | Select-Object -First 5 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 
-    $ok = -not $r.Killed -and -not $foreign -and -not $fatal.Count -and ($ours -cmatch "\[xrr_test\]\[$($r.Role)\] DONE ok ")
+    $ok = -not $r.Killed -and -not $foreign -and -not $fatal.Count -and -not $illegal.Count -and ($ours -cmatch "\[xrr_test\]\[$($r.Role)\] DONE ok ")
     # DONE ok precedes quit, so a crash in shutdown still follows it. Steam's crash
     # handler can end the process without xray's `at address` line or any exit trace.
     $closed  = [bool]($lines | Where-Object { $_.Contains('[xrLogger] InternalCloseLog called') })
