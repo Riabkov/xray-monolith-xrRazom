@@ -51,3 +51,9 @@ player_record
 ---
 save 29
 refused_change_level
+---
+save 29
+session_reentry
+---
+save test_place
+host_solo_transition

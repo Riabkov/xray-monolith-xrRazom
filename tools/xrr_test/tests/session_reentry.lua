@@ -32,11 +32,11 @@ if level.present() and news_manager then
 end
 
 local function joined_tips(nick, from)
-    local joined, n = string.format(game.translate_string("ui_xrr_join_joined"), nick), 0
+    local joined, count = string.format(game.translate_string("ui_xrr_join_joined"), nick), 0
     for i = from + 1, #tips do
-        if tips[i] == joined then n = n + 1 end
+        if tips[i] == joined then count = count + 1 end
     end
-    return n
+    return count
 end
 
 -- flush() only asks the logger thread; the wait lets it write before the read. The
@@ -44,11 +44,11 @@ end
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -59,11 +59,11 @@ local function last_index(lines, needle)
 end
 
 local function count_after(lines, from, needle, also)
-    local n = 0
+    local count = 0
     for i = (from or 0) + 1, #lines do
-        if lines[i]:find(needle, 1, true) and (not also or lines[i]:find(also, 1, true)) then n = n + 1 end
+        if lines[i]:find(needle, 1, true) and (not also or lines[i]:find(also, 1, true)) then count = count + 1 end
     end
-    return n
+    return count
 end
 
 -- Logged, not asserted: some are routine; the counts are the before/after data.
@@ -83,48 +83,48 @@ local function eventually(t, pred, sec)
 end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
 
 -- Every name set and none twice; returns how many entries are the host's avatar.
 local function roster_checks(t, label)
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     t.check(eventually(t, function()
-        for i = 1, p:GetPeerCount() do
-            if p:GetPeerNicknameAt(i) == "" then return false end
+        for i = 1, players:GetPeerCount() do
+            if players:GetPeerNicknameAt(i) == "" then return false end
         end
         return true
     end, 30), label .. ": every roster name set")
     local seen, dup, hosts = {}, nil, 0
-    for i = 1, p:GetPeerCount() do
-        local nk = p:GetPeerNicknameAt(i)
-        if seen[nk] then dup = nk end
-        seen[nk] = true
-        if p:IsPeerHostAt(i) then hosts = hosts + 1 end
+    for i = 1, players:GetPeerCount() do
+        local name = players:GetPeerNicknameAt(i)
+        if seen[name] then dup = name end
+        seen[name] = true
+        if players:IsPeerHostAt(i) then hosts = hosts + 1 end
     end
     t.check(dup == nil, label .. ": no player twice in the roster", dup)
-    t.check(eventually(t, function() return XrrPeerCount == p:GetPeerCount() end, 5),
-            label .. ": XrrPeerCount matches the roster", tostring(XrrPeerCount) .. " vs " .. p:GetPeerCount())
+    t.check(eventually(t, function() return XrrPeerCount == players:GetPeerCount() end, 5),
+            label .. ": XrrPeerCount matches the roster", tostring(XrrPeerCount) .. " vs " .. players:GetPeerCount())
     return hosts
 end
 
 -- from: the log line the join's window starts at; tip_from: the tips seen before it.
 local function host_join_checks(t, label, nick, from, tip_from)
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     t.check(XrrIsHosted() and XrrHosting == true and XrrSessionActive == true,
             label .. ": hosting", string.format("hosted=%s XrrHosting=%s XrrSessionActive=%s",
             tostring(XrrIsHosted()), tostring(XrrHosting), tostring(XrrSessionActive)))
     roster_checks(t, label)
-    local n = 0
-    for i = 1, p:GetPeerCount() do
-        if p:GetPeerNicknameAt(i) == nick then n = n + 1 end
+    local entries = 0
+    for i = 1, players:GetPeerCount() do
+        if players:GetPeerNicknameAt(i) == nick then entries = entries + 1 end
     end
-    t.check(n == 1, label .. ": the peer once in the roster", n .. " entries")
+    t.check(entries == 1, label .. ": the peer once in the roster", entries .. " entries")
     t.check(eventually(t, function() return joined_tips(nick, tip_from) >= 1 end, 20), label .. ": a joined tip")
     t.wait(2)
     t.check(joined_tips(nick, tip_from) == 1, label .. ": exactly one joined tip", joined_tips(nick, tip_from) .. " shown")
@@ -139,7 +139,7 @@ end
 
 -- The peer's join window starts at its last session end.
 local function peer_join_checks(t, label)
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     local ok = t.check(XrrNet():IsConnected() and XrrSessionActive == true and XrrHosting == false,
                        label .. ": a client session", string.format("connected=%s XrrSessionActive=%s XrrHosting=%s",
                        tostring(XrrNet():IsConnected()), tostring(XrrSessionActive), tostring(XrrHosting)))
@@ -168,34 +168,34 @@ local function leave(t)
     t.wait(1e6)   -- this VM dies; the runner reconnects from the menu
 end
 
-local function host_second_join(t, p, nick)
-    local before = p:GetPeerCount()
-    p:SetPeerVar(SCRATCH, "1")
+local function host_second_join(t, players, nick)
+    local before = players:GetPeerCount()
+    players:SetPeerVar(SCRATCH, "1")
     t.defer(function()
-        p:SetPeerVar(SCRATCH, "")
+        players:SetPeerVar(SCRATCH, "")
         if XrrIsHosted() then
-            for _, k in ipairs({ STAGE, PROBE, DONE }) do p:SetPeerVarOf(nick, k, "") end
+            for _, key in ipairs({ STAGE, PROBE, DONE }) do players:SetPeerVarOf(nick, key, "") end
         end
     end)
 
     local mark, tip_mark = #log_lines(t), #tips
-    p:SetPeerVarOf(nick, PROBE, "1")
-    p:SetPeerVarOf(nick, STAGE, "leave")
-    t.wait_until(function() return p:GetPeerCount() == 0 end, 90, "the peer to leave")
+    players:SetPeerVarOf(nick, PROBE, "1")
+    players:SetPeerVarOf(nick, STAGE, "leave")
+    t.wait_until(function() return players:GetPeerCount() == 0 end, 90, "the peer to leave")
     -- Stored, not pushed: the restore push of the next join must not carry them.
-    p:SetPeerVarOf(nick, STAGE, "")
-    p:SetPeerVarOf(nick, PROBE, "")
+    players:SetPeerVarOf(nick, STAGE, "")
+    players:SetPeerVarOf(nick, PROBE, "")
     t.check(XrrIsHosted() and XrrHosting == true, "still hosting after the peer left")
     t.check(eventually(t, function() return XrrPeerCount == 0 end, 5), "XrrPeerCount 0 after the leave",
             tostring(XrrPeerCount))
 
     local avatar
     t.wait_until(function()
-        local n
-        n, avatar = peer_nick_and_avatar()
-        return n == nick and obj(avatar)
+        local found_nick
+        found_nick, avatar = peer_nick_and_avatar()
+        return found_nick == nick and obj(avatar)
     end, 300, "the peer to join again")
-    t.check(p:GetPeerCount() == before, "the roster is back to its size", p:GetPeerCount() .. " vs " .. before)
+    t.check(players:GetPeerCount() == before, "the roster is back to its size", players:GetPeerCount() .. " vs " .. before)
     host_join_checks(t, "second join", nick, mark, tip_mark)
     local lines = log_lines(t)
     local drained = last_index(lines, DRAIN)
@@ -212,25 +212,25 @@ local function host_second_join(t, p, nick)
         t.check(unreg == 0, "the closed connection not drained twice", unreg .. " lines")
     end
 
-    t.wait_until(function() return p:GetPeerVarOf(nick, DONE):find("^second:") ~= nil end, 180,
+    t.wait_until(function() return players:GetPeerVarOf(nick, DONE):find("^second:") ~= nil end, 180,
                  "the peer's second-join verdict")
-    t.check(p:GetPeerVarOf(nick, DONE) == "second:ok", "peer: the second join is fresh", p:GetPeerVarOf(nick, DONE))
+    t.check(players:GetPeerVarOf(nick, DONE) == "second:ok", "peer: the second join is fresh", players:GetPeerVarOf(nick, DONE))
 end
 
-local function host_end_and_reload(t, p, nick)
-    p:SetPeerVarOf(nick, DONE, "")
-    p:SetPeerVarOf(nick, STAGE, "end")
+local function host_end_and_reload(t, players, nick)
+    players:SetPeerVarOf(nick, DONE, "")
+    players:SetPeerVarOf(nick, STAGE, "end")
     t.wait(3)   -- the peer parks before the end clears its vars
     t.cmd("save " .. SAVE)
-    t.check(p:GetPeerVar(SCRATCH) == "1", "host scratch var set before the end")
+    t.check(players:GetPeerVar(SCRATCH) == "1", "host scratch var set before the end")
     t.log("session_reentry: ending the session")
     XrrNet():EndSession()
     t.check(not XrrIsHosted() and XrrHosting == false and XrrSessionActive == false, "the host's session ended",
             string.format("hosted=%s XrrHosting=%s XrrSessionActive=%s",
                           tostring(XrrIsHosted()), tostring(XrrHosting), tostring(XrrSessionActive)))
-    t.check(p:GetPeerCount() == 0 and XrrPeerCount == 0, "no peers after the end",
-            p:GetPeerCount() .. " / " .. tostring(XrrPeerCount))
-    t.check(p:GetPeerVar(SCRATCH) == "", "the session end cleared the host's scratch var", p:GetPeerVar(SCRATCH))
+    t.check(players:GetPeerCount() == 0 and XrrPeerCount == 0, "no peers after the end",
+            players:GetPeerCount() .. " / " .. tostring(XrrPeerCount))
+    t.check(players:GetPeerVar(SCRATCH) == "", "the session end cleared the host's scratch var", players:GetPeerVar(SCRATCH))
     t.wait(5)   -- as host_ends and the world load after it
     for _ = 1, 3 do
         t.cmd("load " .. SAVE)
@@ -239,17 +239,17 @@ local function host_end_and_reload(t, p, nick)
     t.fail("the load of " .. SAVE .. " never started")
 end
 
-local function host_third_join(t, p, nick, lines)
+local function host_third_join(t, players, nick, lines)
     t.defer(function()
-        for _, k in ipairs({ STAGE, PROBE, DONE }) do p:SetPeerVarOf(nick, k, "") end
+        for _, key in ipairs({ STAGE, PROBE, DONE }) do players:SetPeerVarOf(nick, key, "") end
     end)
     local from = last_index(lines, "end_session: is_host=1")
     t.check(from ~= nil, "the host's session end is in the log")
-    t.check(p:GetPeerVar(SCRATCH) == "", "the new session starts with no host scratch var", p:GetPeerVar(SCRATCH))
+    t.check(players:GetPeerVar(SCRATCH) == "", "the new session starts with no host scratch var", players:GetPeerVar(SCRATCH))
     host_join_checks(t, "third join", nick, from, 0)
-    t.wait_until(function() return p:GetPeerVarOf(nick, DONE):find("^third:") ~= nil end, 180,
+    t.wait_until(function() return players:GetPeerVarOf(nick, DONE):find("^third:") ~= nil end, 180,
                  "the peer's third-join verdict")
-    t.check(p:GetPeerVarOf(nick, DONE) == "third:ok", "peer: the third join is fresh", p:GetPeerVarOf(nick, DONE))
+    t.check(players:GetPeerVarOf(nick, DONE) == "third:ok", "peer: the third join is fresh", players:GetPeerVarOf(nick, DONE))
 end
 
 return {
@@ -259,38 +259,38 @@ return {
     reloads      = true,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
             return nick and nick ~= "" and obj(avatar)
         end, 120, "the peer's avatar")
         local lines = log_lines(t)
-        if last_index(lines, ENDING) then return host_third_join(t, p, nick, lines) end
-        host_second_join(t, p, nick)
-        host_end_and_reload(t, p, nick)
+        if last_index(lines, ENDING) then return host_third_join(t, players, nick, lines) end
+        host_second_join(t, players, nick)
+        host_end_and_reload(t, players, nick)
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local lines = log_lines(t)
         if last_index(lines, PARKED) then
             local ok = peer_join_checks(t, "third join")
-            p:SetPeerVar(DONE, "third:" .. (ok and "ok" or "fail"))
+            players:SetPeerVar(DONE, "third:" .. (ok and "ok" or "fail"))
             t.wait(3)
             return
         end
         if not last_index(lines, LEFT) then
-            t.wait_until(function() return p:GetPeerVar(STAGE) == "leave" end, 120, "the host's go to leave")
-            t.check(p:GetPeerVar(PROBE) == "1", "the host's probe var arrived before the leave", p:GetPeerVar(PROBE))
+            t.wait_until(function() return players:GetPeerVar(STAGE) == "leave" end, 120, "the host's go to leave")
+            t.check(players:GetPeerVar(PROBE) == "1", "the host's probe var arrived before the leave", players:GetPeerVar(PROBE))
             leave(t)
         end
 
         local ok = peer_join_checks(t, "second join")
-        ok = t.check(p:GetPeerVar(PROBE) == "", "a var the host erased while we were away is gone",
-                     p:GetPeerVar(PROBE)) and ok
-        p:SetPeerVar(DONE, "second:" .. (ok and "ok" or "fail"))
-        t.wait_until(function() return p:GetPeerVar(STAGE) == "end" end, 180, "the host's session end")
+        ok = t.check(players:GetPeerVar(PROBE) == "", "a var the host erased while we were away is gone",
+                     players:GetPeerVar(PROBE)) and ok
+        players:SetPeerVar(DONE, "second:" .. (ok and "ok" or "fail"))
+        t.wait_until(function() return players:GetPeerVar(STAGE) == "end" end, 180, "the host's session end")
         t.log("session_reentry: parked for the host's end")
         t.wait(1e6)   -- the reset disconnects this world; the runner reconnects from the menu
     end,

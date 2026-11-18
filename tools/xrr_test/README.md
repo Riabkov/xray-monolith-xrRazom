@@ -44,7 +44,7 @@ role, so the edge is only logged and one launch shows every illegal edge of the 
 The regression passes are suite files too, one command each:
 
 ```powershell
-.\test.ps1 -Suite base_pass -Peer               # base Anomaly, 5 worlds in one launch
+.\test.ps1 -Suite base_pass -Peer               # base Anomaly, 7 worlds in one launch
 .\test.ps1 -Suite gamma_pass -Peer -Gamma       # GAMMA, 5 worlds in one launch
 .\test.ps1 -Suite gamma_pass -Peer -Gamma -Launch 1    # only the first world
 ```

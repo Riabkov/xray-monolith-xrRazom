@@ -31,11 +31,11 @@ if level.present() and news_manager then
 end
 
 local function joined_tips(nick)
-    local joined, n = string.format(game.translate_string("ui_xrr_join_joined"), nick), 0
+    local joined, count = string.format(game.translate_string("ui_xrr_join_joined"), nick), 0
     for _, text in ipairs(tips) do
-        if text == joined then n = n + 1 end
+        if text == joined then count = count + 1 end
     end
-    return n
+    return count
 end
 
 -- flush() only asks the logger thread; the wait lets it write before the read. The
@@ -43,11 +43,11 @@ end
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -58,11 +58,11 @@ local function last_index(lines, needle)
 end
 
 local function count_after(lines, from, needle, also)
-    local n = 0
+    local count = 0
     for i = (from or 0) + 1, #lines do
-        if lines[i]:find(needle, 1, true) and (not also or lines[i]:find(also, 1, true)) then n = n + 1 end
+        if lines[i]:find(needle, 1, true) and (not also or lines[i]:find(also, 1, true)) then count = count + 1 end
     end
-    return n
+    return count
 end
 
 -- Logged, not asserted: some are routine; the counts are the before/after data.
@@ -83,10 +83,10 @@ end
 
 -- The roster calls are 1-based.
 local function peer_slot()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerNetidAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerNetidAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
@@ -97,28 +97,28 @@ local function parent_of(id)
 end
 
 local function held_by_actor(id)
-    local o = level.object_by_id(id)
-    local p = o and o:parent()
-    return p ~= nil and p:id() == db.actor:id()
+    local object = level.object_by_id(id)
+    local parent = object and object:parent()
+    return parent ~= nil and parent:id() == db.actor:id()
 end
 
 -- No wait between the leave and the caller's transition: a quick rejoin would turn
 -- it into one with a peer.
-local function send_away(t, p, nick)
-    p:SetPeerVarOf(nick, STAGE, "leave")
-    t.wait_until(function() return p:GetPeerCount() == 0 end, 90, "the peer to leave")
-    p:SetPeerVarOf(nick, STAGE, "")
+local function send_away(t, players, nick)
+    players:SetPeerVarOf(nick, STAGE, "leave")
+    t.wait_until(function() return players:GetPeerCount() == 0 end, 90, "the peer to leave")
+    players:SetPeerVarOf(nick, STAGE, "")
     t.check(XrrIsHosted(), "still hosting with no peer")
 end
 
-local function host_join_checks(t, p, nick, from, round)
+local function host_join_checks(t, players, nick, from, round)
     local lines = log_lines(t)
     local hello = count_after(lines, from, "HELLO accepted: peer_id=", " nick=" .. nick .. " ")
     -- At least one: an attempt held over the host's load screen may be closed and retried.
     t.check(hello >= 1, round .. ": a HELLO accepted for the peer", hello .. " lines")
     t.check(count_after(lines, from, "HELLO from already-known peer") == 0, round .. ": no HELLO taken for a known peer")
-    t.check(eventually(t, function() return XrrPeerCount == p:GetPeerCount() end, 5),
-            round .. ": XrrPeerCount matches the roster", tostring(XrrPeerCount) .. " vs " .. p:GetPeerCount())
+    t.check(eventually(t, function() return XrrPeerCount == players:GetPeerCount() end, 5),
+            round .. ": XrrPeerCount matches the roster", tostring(XrrPeerCount) .. " vs " .. players:GetPeerCount())
     t.check(eventually(t, function() return joined_tips(nick) >= 1 end, 20), round .. ": a joined tip")
     t.wait(2)
     t.check(joined_tips(nick) == 1, round .. ": exactly one joined tip", joined_tips(nick) .. " shown")
@@ -127,31 +127,31 @@ local function host_join_checks(t, p, nick, from, round)
     log_stale_id_counts(t, lines, from)
 end
 
-local function host_world_round(t, p, nick, round)
+local function host_world_round(t, players, nick, round)
     local _, netid, avatar = peer_slot()
-    t.wait_until(function() local o = obj(avatar) return o and o:position():distance_to(db.actor:position()) < 60 end,
+    t.wait_until(function() local object = obj(avatar) return object and object:position():distance_to(db.actor:position()) < 60 end,
                  60, "the peer's avatar near the host")
-    local a = db.actor
-    local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 6)
-    local se = alife():create("sim_default_stalker_0", level.vertex_position(lvid), lvid, a:game_vertex_id())
+    local actor = db.actor
+    local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 6)
+    local se = alife():create("sim_default_stalker_0", level.vertex_position(lvid), lvid, actor:game_vertex_id())
     t.wait_until(function() return se and obj(se.id) end, 30, "the stalker online")
-    p:SetPeerVarOf(nick, IDS, tostring(se.id))
+    players:SetPeerVarOf(nick, IDS, tostring(se.id))
     t.wait(6)
     obj(se.id):kill(db.actor)
 
-    local g = alife_create_item("bandage", db.actor)
-    if not g then t.fail("bandage not created") end
-    t.wait_until(function() return held_by_actor(g.id) end, 10, "the bandage in the host's inventory")
-    p:SendGiveItem(netid, g.id)
-    t.wait_until(function() return parent_of(g.id) == avatar end, 15, "the gift in the avatar")
-    p:SetPeerVarOf(nick, GIFT, tostring(g.id))
-    t.wait_until(function() return parent_of(g.id) == 65535 end, 60, "the peer's drop on the host's ground")
+    local gift = alife_create_item("bandage", db.actor)
+    if not gift then t.fail("bandage not created") end
+    t.wait_until(function() return held_by_actor(gift.id) end, 10, "the bandage in the host's inventory")
+    players:SendGiveItem(netid, gift.id)
+    t.wait_until(function() return parent_of(gift.id) == avatar end, 15, "the gift in the avatar")
+    players:SetPeerVarOf(nick, GIFT, tostring(gift.id))
+    t.wait_until(function() return parent_of(gift.id) == 65535 end, 60, "the peer's drop on the host's ground")
     t.check(true, round .. ": the gift went to the peer and its drop came back")
 
-    t.wait_until(function() return p:GetPeerVarOf(nick, DONE):find("^" .. round .. ":") ~= nil end, 180,
+    t.wait_until(function() return players:GetPeerVarOf(nick, DONE):find("^" .. round .. ":") ~= nil end, 180,
                  "the peer's " .. round .. " verdict")
-    t.check(p:GetPeerVarOf(nick, DONE) == round .. ":ok", "peer: " .. round .. " round", p:GetPeerVarOf(nick, DONE))
-    for _, k in ipairs({ IDS, GIFT, DONE }) do p:SetPeerVarOf(nick, k, "") end
+    t.check(players:GetPeerVarOf(nick, DONE) == round .. ":ok", "peer: " .. round .. " round", players:GetPeerVarOf(nick, DONE))
+    for _, key in ipairs({ IDS, GIFT, DONE }) do players:SetPeerVarOf(nick, key, "") end
 end
 
 -- The join window starts at this peer's last session end.
@@ -168,20 +168,20 @@ local function peer_join_checks(t, round)
 end
 
 local function peer_world_round(t, round, ok)
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     local id
-    t.wait_until(function() id = tonumber(p:GetPeerVar(IDS)); return id ~= nil end, 120, "the host's stalker")
+    t.wait_until(function() id = tonumber(players:GetPeerVar(IDS)); return id ~= nil end, 120, "the host's stalker")
     t.wait_until(function() return obj(id) ~= nil end, 60, "the stalker mirror")
-    t.wait_until(function() local o = obj(id) return o and not o:alive() end, 30, "the host's kill")
+    t.wait_until(function() local object = obj(id) return object and not object:alive() end, 30, "the host's kill")
     t.check(true, round .. ": the mirror died with the host's kill")
 
     local gift
-    t.wait_until(function() gift = tonumber(p:GetPeerVar(GIFT)); return gift ~= nil end, 60, "the host's gift")
+    t.wait_until(function() gift = tonumber(players:GetPeerVar(GIFT)); return gift ~= nil end, 60, "the host's gift")
     t.wait_until(function() return held_by_actor(gift) end, 20, "the gift in our inventory")
     ok = t.check(level.object_by_id(gift):section() == "bandage", round .. ": the gift arrived as sent") and ok
     db.actor:drop_item(level.object_by_id(gift))
     t.wait_until(function() return not held_by_actor(gift) end, 10, "the gift dropped")
-    p:SetPeerVar(DONE, round .. ":" .. (ok and "ok" or "fail"))
+    players:SetPeerVar(DONE, round .. ":" .. (ok and "ok" or "fail"))
 end
 
 local function leave(t)
@@ -199,17 +199,17 @@ return {
     reloads      = true,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function()
-            local n, _, avatar = peer_slot()
-            nick = n
+            local found_nick, _, avatar = peer_slot()
+            nick = found_nick
             return nick and nick ~= "" and obj(avatar)
         end, 120, "the peer's avatar")
         local lines = log_lines(t)
         local level_at, load_at = last_index(lines, SOLO_LEVEL), last_index(lines, SOLO_LOAD)
         t.defer(function()
-            for _, k in ipairs({ STAGE, IDS, GIFT, DONE }) do p:SetPeerVarOf(nick, k, "") end
+            for _, key in ipairs({ STAGE, IDS, GIFT, DONE }) do players:SetPeerVarOf(nick, key, "") end
         end)
 
         if not level_at then
@@ -217,8 +217,8 @@ return {
             local smart = SIMBOARD.smarts_by_names["jup_b1"]
             local se = smart and alife_object(smart.id)
             if not se then t.fail("no jup_b1 smart terrain") end
-            host_world_round(t, p, nick, "zaton")
-            send_away(t, p, nick)
+            host_world_round(t, players, nick, "zaton")
+            send_away(t, players, nick)
             t.log("host_solo_transition: solo level change")
             ChangeLevel(se.position, se.m_level_vertex_id, se.m_game_vertex_id, vector():set(0, 0, 0))
             t.wait(1e6)   -- this VM dies with the load
@@ -228,11 +228,11 @@ return {
             t.check(level.name() == "jupiter", "host on Jupiter", level.name())
             local with_peers = count_after(lines, level_at, "[xrRazom] Host level change -> ")
             t.check(with_peers == 0, "the level change ran with no peer", with_peers .. " with-peer lines")
-            host_join_checks(t, p, nick, level_at, "level")
-            host_world_round(t, p, nick, "level")
+            host_join_checks(t, players, nick, level_at, "level")
+            host_world_round(t, players, nick, "level")
             -- Saved with the peer in, so the loaded record is this session's.
             t.cmd("save " .. SAVE)
-            send_away(t, p, nick)
+            send_away(t, players, nick)
             t.log("host_solo_transition: solo save load")
             for _ = 1, 3 do
                 t.cmd("load " .. SAVE)
@@ -243,22 +243,22 @@ return {
 
         local solo = count_after(lines, load_at, "on_host_save_load: no peers")
         t.check(solo == 1, "the save load ran with no peer", solo .. " no-peer lines")
-        host_join_checks(t, p, nick, load_at, "load")
-        host_world_round(t, p, nick, "load")
+        host_join_checks(t, players, nick, load_at, "load")
+        host_world_round(t, players, nick, "load")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local left = count_after(log_lines(t), 0, LEFT)
         if left == 0 then
             peer_world_round(t, "zaton", true)
-            t.wait_until(function() return p:GetPeerVar(STAGE) == "leave" end, 120, "the host's go to leave")
+            t.wait_until(function() return players:GetPeerVar(STAGE) == "leave" end, 120, "the host's go to leave")
             leave(t)
         end
         local round = left == 1 and "level" or "load"
         peer_world_round(t, round, peer_join_checks(t, round))
         if left == 1 then
-            t.wait_until(function() return p:GetPeerVar(STAGE) == "leave" end, 240, "the host's second go to leave")
+            t.wait_until(function() return players:GetPeerVar(STAGE) == "leave" end, 240, "the host's second go to leave")
             leave(t)
         end
         t.wait(3)
