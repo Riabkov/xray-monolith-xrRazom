@@ -37,7 +37,8 @@ void xrr_peer_pstor_tick(XrrPeer& peer, lua_State* L);
 // Peer: immediate report, for a clean leave while the link is still up.
 void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason);
 
-// Peer: flush + disarm at level-transition start, m_data channel included.
+// Peer: flush at level-transition start, m_data channel included; the world end
+// after it disarms both.
 void xrr_peer_pstor_on_level_change(XrrPeer& peer, lua_State* L);
 
 // Host: DELTA and MDATA. Peer: RESTORE and SNAPSHOT_END.
@@ -50,8 +51,6 @@ void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid);
 // Task-id table values merge field-wise: host fields win, the peer's own fields
 // survive, fields the host dropped are removed. Everything else plain-applies.
 bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrReader& rd);
-
-void xrr_peer_pstor_reset();
 
 // Shared by both PEER_PSTOR buckets
 

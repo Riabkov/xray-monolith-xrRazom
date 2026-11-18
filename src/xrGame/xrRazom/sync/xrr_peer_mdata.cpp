@@ -9,6 +9,7 @@
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_peer_data.h"
@@ -42,25 +43,36 @@ constexpr int MDATA_VALUE_DEPTH = 7;
 // Only a key truly nil in m_data is a delete.
 enum class KeyEncode { ENCODED, ABSENT, SKIPPED };
 
-bool s_applied = false;
-bool s_armed   = false;
+// The sweep channel: armed again in each world once the host's blob is applied.
+struct PeerMdataWorldState
+{
+    bool applied = false;
+    bool armed   = false;
+    xr_vector<xr_string> keys;                        // manifest, read once at arm
+    std::map<xr_string, xr_vector<xr_string>> subs;   // key -> travelling sub-keys
+    u32  next_ms = 0;
+    bool timing_reported = false;
+    std::set<xr_string> over_cap;   // keys already reported over cap, until they shrink
+    u32  timing_next_ms = 0;
+    u32  runs = 0, total_us = 0, max_us = 0, key_max_us = 0;
+    xr_string key_max_name;
+};
+XrrPerWorld<PeerMdataWorldState> s_peer_world_state;
 
-xr_vector<xr_string> s_keys;                        // manifest, read once at arm
-std::map<xr_string, xr_vector<xr_string>> s_subs;   // key -> travelling sub-keys
-XrrPstorByteMap s_cache;                            // key -> the bytes the host holds
+// After a level change's flush the cache is the host's live record, which a
+// cross-level move does not resend.
+struct PeerMdataSessionState
+{
+    XrrPstorByteMap cache;   // key -> the bytes the host holds
+};
+XrrPerSession<PeerMdataSessionState> s_peer_session;
 
 // Reused across sweeps, so a steady-state sweep allocates nothing.
 XrrWriter s_scratch;
 XrrWriter s_delta;
 
-u32       s_next_ms = 0;
 bool      s_timing  = false;   // xrr_peer_mdata.dump_timing
 bool      s_sends   = false;   // xrr_peer_mdata.dump_sends
-bool      s_timing_reported = false;
-std::set<xr_string> s_over_cap;   // keys already reported over cap, until they shrink
-u32       s_timing_next_ms = 0;
-u32       s_runs = 0, s_total_us = 0, s_max_us = 0, s_key_max_us = 0;
-xr_string s_key_max_name;
 
 void read_flags(lua_State* L)
 {
@@ -112,8 +124,9 @@ KeyEncode encode_live_key(lua_State* L, int m_idx, const xr_string& key)
     if (lua_isnil(L, -1)) { lua_pop(L, 1); return KeyEncode::ABSENT; }
 
     KeyEncode state = KeyEncode::ENCODED;
-    auto sub = s_subs.find(key);
-    if (sub == s_subs.end())
+    const auto& subs = s_peer_world_state->subs;
+    auto sub = subs.find(key);
+    if (sub == subs.end())
         pstor_write_mdata_value(s_scratch, L, -1, MDATA_VALUE_DEPTH);
     else if (!encode_sub_filtered(L, lua_gettop(L), sub->second))
         state = KeyEncode::SKIPPED;
@@ -137,9 +150,12 @@ void emit_entry(XrrNetManager* mgr, const xr_string& key, const u8* data, u32 le
 // converges on the manifest instead of carrying orphans.
 void sweep(XrrNetManager* mgr, lua_State* L, pcstr reason)
 {
+    PeerMdataWorldState& world = *s_peer_world_state;
+    XrrPstorByteMap& cache = s_peer_session->cache;
+
     // With no manifest the orphan pass below would read every host-held key as
     // one to delete.
-    if (s_keys.empty())
+    if (world.keys.empty())
     {
         Msg("![xrRazom][PeerMData] sweep(%s): manifest empty — nothing swept", reason);
         return;
@@ -160,51 +176,51 @@ void sweep(XrrNetManager* mgr, lua_State* L, pcstr reason)
     u32 changed = 0, deleted = 0, bytes = 0;
     xr_string names;
 
-    for (auto it = s_cache.begin(); it != s_cache.end(); )
+    for (auto it = cache.begin(); it != cache.end(); )
     {
-        if (std::find(s_keys.begin(), s_keys.end(), it->first) != s_keys.end()) { ++it; continue; }
+        if (std::find(world.keys.begin(), world.keys.end(), it->first) != world.keys.end()) { ++it; continue; }
         emit_entry(mgr, it->first, nullptr, 0, count);
         names += " -" + it->first;
         ++deleted;
-        it = s_cache.erase(it);
+        it = cache.erase(it);
     }
 
     u32 total = 0;
-    for (const auto& kv : s_cache) total += static_cast<u32>(kv.second.size());
+    for (const auto& kv : cache) total += static_cast<u32>(kv.second.size());
 
-    for (const xr_string& key : s_keys)
+    for (const xr_string& key : world.keys)
     {
         CTimerBase key_timer;
         key_timer.Start();
         const KeyEncode state = encode_live_key(L, m_idx, key);
         const u32 key_us = u32(key_timer.GetElapsed_sec() * 1000000.f);
-        if (key_us > s_key_max_us) { s_key_max_us = key_us; s_key_max_name = key; }
+        if (key_us > world.key_max_us) { world.key_max_us = key_us; world.key_max_name = key; }
         if (state == KeyEncode::SKIPPED) continue;
 
-        auto it = s_cache.find(key);
+        auto it = cache.find(key);
         if (state == KeyEncode::ABSENT)
         {
-            if (it == s_cache.end()) continue;
+            if (it == cache.end()) continue;
             total -= static_cast<u32>(it->second.size());
-            s_cache.erase(it);
+            cache.erase(it);
             emit_entry(mgr, key, nullptr, 0, count);
             names += " -" + key;
             ++deleted;
             continue;
         }
-        if (it != s_cache.end() && it->second == s_scratch.buf) continue;
+        if (it != cache.end() && it->second == s_scratch.buf) continue;
 
         // The cache is what the host holds: a refused entry is never recorded as
         // sent, so it is retried.
         const u32 len = static_cast<u32>(s_scratch.buf.size());
-        if (pcstr cap = xrr_pstor_admit(s_cache, total, XRR_PEER_MDATA_CAPS, key, s_scratch.buf))
+        if (pcstr cap = xrr_pstor_admit(cache, total, XRR_PEER_MDATA_CAPS, key, s_scratch.buf))
         {
-            if (s_over_cap.insert(key).second)
+            if (world.over_cap.insert(key).second)
                 Msg("![xrRazom][PeerMData] key '%s' over %s cap (%u B) — not reported until it "
                     "fits, the host keeps its last copy", key.c_str(), cap, len);
             continue;
         }
-        s_over_cap.erase(key);
+        world.over_cap.erase(key);
 
         emit_entry(mgr, key, s_scratch.buf.data(), len, count);
         names += " " + key;
@@ -223,22 +239,6 @@ void sweep(XrrNetManager* mgr, lua_State* L, pcstr reason)
             reason, changed, deleted, bytes, names.c_str());
 }
 
-// Keeps s_cache: after a level change's flush it is the host's live record,
-// which a cross-level move does not resend.
-void disarm()
-{
-    s_armed   = false;
-    s_applied = false;
-    s_keys.clear();
-    s_subs.clear();
-    s_next_ms = 0;
-    s_timing_next_ms = 0;
-    s_timing_reported = false;
-    s_runs = s_total_us = s_max_us = s_key_max_us = 0;
-    s_key_max_name.clear();
-    s_over_cap.clear();
-}
-
 // manifest, sub_filter — both from the one call, so the two can never be read
 // a session apart.
 void read_manifest(lua_State* L)
@@ -252,10 +252,11 @@ void read_manifest(lua_State* L)
     }
     if (!xrr_lua_pcall(L, 0, 2, "PeerMData: manifest")) return;
 
+    PeerMdataWorldState& world = *s_peer_world_state;
     if (lua_istable(L, -2))
     {
         const int n = static_cast<int>(lua_objlen(L, -2));
-        s_keys.reserve(n > 0 ? n : 0);
+        world.keys.reserve(n > 0 ? n : 0);
         for (int i = 1; i <= n; ++i)
         {
             lua_rawgeti(L, -2, i);
@@ -264,7 +265,7 @@ void read_manifest(lua_State* L)
                 size_t klen = 0;
                 const char* k = lua_tolstring(L, -1, &klen);
                 if (klen && klen <= XRR_PEER_PSTOR_KEY_MAX)
-                    s_keys.emplace_back(k, klen);
+                    world.keys.emplace_back(k, klen);
             }
             lua_pop(L, 1);
         }
@@ -294,7 +295,7 @@ void read_manifest(lua_State* L)
                     }
                     lua_pop(L, 1);
                 }
-                if (!subs.empty()) s_subs[xr_string(k, klen)] = std::move(subs);
+                if (!subs.empty()) world.subs[xr_string(k, klen)] = std::move(subs);
             }
             lua_pop(L, 1);
         }
@@ -307,11 +308,12 @@ void read_manifest(lua_State* L)
 void arm_channel(lua_State* L)
 {
     read_manifest(L);
-    s_armed   = true;
-    s_applied = false;
-    s_next_ms = 0;
+    PeerMdataWorldState& world = *s_peer_world_state;
+    world.armed   = true;
+    world.applied = false;
+    world.next_ms = 0;
     Msg("[xrRazom][PeerMData] sweep armed: %u manifest keys, %u host-held",
-        static_cast<u32>(s_keys.size()), static_cast<u32>(s_cache.size()));
+        static_cast<u32>(world.keys.size()), static_cast<u32>(s_peer_session->cache.size()));
 }
 
 bool apply_blob(lua_State* L, const xr_vector<u8>& blob, u64 at)
@@ -355,10 +357,11 @@ bool apply_blob(lua_State* L, const xr_vector<u8>& blob, u64 at)
 
 void xrr_peer_mdata_tick(XrrPeer& peer, lua_State* L)
 {
-    if (!s_armed || !L || s_keys.empty()) return;
+    PeerMdataWorldState& world = *s_peer_world_state;
+    if (!world.armed || !L || world.keys.empty()) return;
     const u32 now = Device.dwTimeGlobal;
-    if (now < s_next_ms) return;
-    s_next_ms = now + REPORT_PERIOD_MS;
+    if (now < world.next_ms) return;
+    world.next_ms = now + REPORT_PERIOD_MS;
 
     CTimerBase sweep_timer;
     sweep_timer.Start();
@@ -367,25 +370,25 @@ void xrr_peer_mdata_tick(XrrPeer& peer, lua_State* L)
 
     // On its own clock, never off a send: an UNCHANGED sweep's cost is the number
     // that matters. The first report is unconditional.
-    ++s_runs;
-    s_total_us += us;
-    if (us > s_max_us) s_max_us = us;
-    if (!s_timing_next_ms) { s_timing_next_ms = now + TIMING_PERIOD_MS; return; }
-    if (now < s_timing_next_ms) return;
-    s_timing_next_ms = now + TIMING_PERIOD_MS;
-    if (s_timing || !s_timing_reported)
+    ++world.runs;
+    world.total_us += us;
+    if (us > world.max_us) world.max_us = us;
+    if (!world.timing_next_ms) { world.timing_next_ms = now + TIMING_PERIOD_MS; return; }
+    if (now < world.timing_next_ms) return;
+    world.timing_next_ms = now + TIMING_PERIOD_MS;
+    if (s_timing || !world.timing_reported)
         Msg("[xrRazom][PeerMData] sweep: %u runs, max %uus, avg %uus (slowest key '%s' %uus)",
-            s_runs, s_max_us, s_runs ? s_total_us / s_runs : 0,
-            s_key_max_name.c_str(), s_key_max_us);
-    s_timing_reported = true;
-    s_runs = s_total_us = s_max_us = s_key_max_us = 0;
-    s_key_max_name.clear();
+            world.runs, world.max_us, world.runs ? world.total_us / world.runs : 0,
+            world.key_max_name.c_str(), world.key_max_us);
+    world.timing_reported = true;
+    world.runs = world.total_us = world.max_us = world.key_max_us = 0;
+    world.key_max_name.clear();
 }
 
 void xrr_peer_mdata_send(XrrNetManager* mgr, lua_State* L, pcstr reason, bool final)
 {
     if (!mgr || mgr->is_host() || !L) return;
-    if (!s_armed)
+    if (!s_peer_world_state->armed)
     {
         // Only a skipped LAST boundary is an error: the next join re-applies the
         // host's old keys over live state.
@@ -404,7 +407,6 @@ void xrr_peer_mdata_send(XrrNetManager* mgr, lua_State* L, pcstr reason, bool fi
 void xrr_peer_mdata_on_level_change(XrrPeer& peer, lua_State* L)
 {
     xrr_peer_mdata_send(&peer.net, L, "level change");
-    disarm();
 }
 
 bool xrr_peer_mdata_apply(lua_State* L, const xr_vector<u8>& blob, u64 at)
@@ -424,33 +426,28 @@ bool xrr_peer_mdata_apply(lua_State* L, const xr_vector<u8>& blob, u64 at)
     // channel was down. Seeded here — XrrPendingRestore drops the bytes on return.
     if (!kept)
     {
-        s_cache.clear();
-        if (!blob.empty() && !xrr_peer_mdata_split_blob(blob, s_cache))
+        XrrPstorByteMap& cache = s_peer_session->cache;
+        cache.clear();
+        if (!blob.empty() && !xrr_peer_mdata_split_blob(blob, cache))
         {
-            s_cache.clear();
+            cache.clear();
             Msg("![xrRazom][PeerMData] load: blob did not split — the first sweep re-sends every key");
         }
     }
 
     // Latched even with nothing applied: a first-time peer's own session is
     // what the channel exists to capture.
-    s_applied = true;
+    s_peer_world_state->applied = true;
     return true;
 }
 
 void xrr_peer_mdata_fire_if_ready(XrrPeer&, lua_State* L)
 {
     if (!L) return;
-    if (s_armed || !s_applied) return;
+    if (s_peer_world_state->armed || !s_peer_world_state->applied) return;
     if (!xrr_lua_call_safe(L, "xrr_peer_mdata_prime", 0))
         Msg("![xrRazom][PeerMData] prime failed — the sweep reads a stale m_data");
     arm_channel(L);
-}
-
-void xrr_peer_mdata_reset()
-{
-    disarm();
-    s_cache.clear();
 }
 
 // Host

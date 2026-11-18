@@ -12,6 +12,7 @@
 #include "../player/xrr_peer_db.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_roles.h"
+#include "../core/xrr_lifetime.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "xrr_pstor_types.h"
 #include <map>
@@ -23,18 +24,27 @@ namespace
 
 constexpr u32 REPORT_PERIOD_MS = 5000;
 
-// The reporter stays disarmed until the join RESTORE seeds s_baseline: a fresh
-// VM's first diff would otherwise read as a mass delete.
-bool s_armed = false;
-u32  s_next_report_ms = 0;
-u32  s_restore_applied = 0;
-XrrPstorByteMap s_baseline;
-std::set<xr_string> s_refused;      // keys already logged as refused at capture
-u32 s_count_refused = 0;            // new keys past the count cap at the last report
+struct PeerPstorWorldState
+{
+    // The reporter stays disarmed until the join RESTORE seeds the baseline: a fresh
+    // VM's first diff would otherwise read as a mass delete.
+    bool armed = false;
+    u32  restore_applied = 0;
+    XrrPstorByteMap baseline;
+    std::set<xr_string> refused;   // keys already logged as refused at capture
+    u32  count_refused = 0;        // new keys past the count cap at the last report
 
-// The host's last delivery per task-id key. Its fields are host-owned: capture
-// skips them, and merge-apply removes the ones the host dropped since.
-XrrPstorByteMap s_host_baseline;
+    // The host's last delivery per task-id key. Its fields are host-owned: capture
+    // skips them, and merge-apply removes the ones the host dropped since.
+    XrrPstorByteMap host_baseline;
+};
+XrrPerWorld<PeerPstorWorldState> s_peer_world_state;
+
+struct PeerPstorSessionState
+{
+    u32 next_report_ms = 0;
+};
+XrrPerSession<PeerPstorSessionState> s_peer_session;
 
 // Top-level field set of a serialized table value
 
@@ -112,8 +122,9 @@ void push_live_pstor_value(lua_State* L, const char* key, size_t klen)
 std::set<FieldKey> host_fields_for(const xr_string& key)
 {
     std::set<FieldKey> out;
-    auto it = s_host_baseline.find(key);
-    if (it != s_host_baseline.end())
+    const XrrPstorByteMap& host_baseline = s_peer_world_state->host_baseline;
+    auto it = host_baseline.find(key);
+    if (it != host_baseline.end())
         parse_top_fields(it->second, out);
     return out;
 }
@@ -187,15 +198,16 @@ bool collect_capturable(lua_State* L, std::map<xr_string, Capture>& out)
 
     // A repeatable task's finished instance must not leave a stale host-owned
     // field set for the next instance's merge.
-    for (auto it = s_host_baseline.begin(); it != s_host_baseline.end(); )
+    XrrPstorByteMap& host_baseline = s_peer_world_state->host_baseline;
+    for (auto it = host_baseline.begin(); it != host_baseline.end(); )
     {
-        const xr_string& k = it->first;
-        if (XrrPstorEssentials::is_task_id_key(k.c_str(), k.size()))
+        const xr_string& key = it->first;
+        if (XrrPstorEssentials::is_task_id_key(key.c_str(), key.size()))
         {
-            const size_t bl = XrrPstorEssentials::task_id_base_len(k.c_str(), k.size());
-            if (!live_tasks.count(xr_string(k.c_str(), bl)))
+            const size_t base_len = XrrPstorEssentials::task_id_base_len(key.c_str(), key.size());
+            if (!live_tasks.count(xr_string(key.c_str(), base_len)))
             {
-                it = s_host_baseline.erase(it);
+                it = host_baseline.erase(it);
                 continue;
             }
         }
@@ -243,7 +255,7 @@ bool encode_capture(lua_State* L, int tbl, const xr_string& key, Capture kind, x
 
 void note_refused(const xr_string& key, pcstr cap, bool held)
 {
-    if (s_refused.insert(key).second)
+    if (s_peer_world_state->refused.insert(key).second)
         Msg("![xrRazom][PeerPstor] key '%s' over %s cap at capture — %s", key.c_str(), cap,
             held ? "not reported, the host keeps its last copy" : "not stored");
 }
@@ -284,12 +296,13 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
             xrr_pstor_send_delta_chunk(mgr, w, count, XRR_PSTOR_DELTA);
     };
 
-    XrrPstorByteMap next = s_baseline;
+    PeerPstorWorldState& world = *s_peer_world_state;
+    XrrPstorByteMap next = world.baseline;
     u32 total = 0;
     for (const auto& kv : next) total += static_cast<u32>(kv.second.size());
 
     xr_vector<std::pair<xr_string, xr_vector<u8>>> updates;
-    for (const auto& kv : s_baseline)
+    for (const auto& kv : world.baseline)
     {
         const auto n = names.find(kv.first);
         xr_vector<u8> value;
@@ -312,7 +325,7 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
             note_refused(u.first, cap, true);
             continue;
         }
-        s_refused.erase(u.first);
+        world.refused.erase(u.first);
         emit(u.first, u.second);
         bytes += static_cast<u32>(u.second.size());
         ++changed;
@@ -321,7 +334,7 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     u32 count_refused = 0;
     for (const auto& n : names)
     {
-        if (s_baseline.count(n.first)) continue;
+        if (world.baseline.count(n.first)) continue;
         if (next.size() >= XRR_PEER_PSTOR_COUNT_MAX) { ++count_refused; continue; }
         xr_vector<u8> value;
         if (!encode_capture(L, tbl, n.first, n.second, value)) continue;
@@ -330,7 +343,7 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
             note_refused(n.first, cap, false);
             continue;
         }
-        s_refused.erase(n.first);
+        world.refused.erase(n.first);
         emit(n.first, value);
         bytes += static_cast<u32>(value.size());
         ++changed;
@@ -341,12 +354,12 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     if (changed || deleted)
         Msg("[xrRazom][PeerPstor] report(%s): %u keys, %u deleted (%u B, %u held)",
             reason, changed, deleted, bytes, static_cast<u32>(next.size()));
-    if (count_refused != s_count_refused && count_refused)
+    if (count_refused != world.count_refused && count_refused)
         Msg("![xrRazom][PeerPstor] %u new key(s) over the %u-key cap at capture — not stored",
             count_refused, XRR_PEER_PSTOR_COUNT_MAX);
-    s_count_refused = count_refused;
+    world.count_refused = count_refused;
 
-    s_baseline = std::move(next);
+    world.baseline = std::move(next);
 }
 
 void handle_delta(XrrUp& c)
@@ -399,15 +412,16 @@ bool apply_own_overlay(lua_State* L, const char* key, size_t klen, XrrReader& rd
 
 void handle_restore(XrrReader& rd, lua_State* L)
 {
+    PeerPstorWorldState& world = *s_peer_world_state;
     const bool keep_own = xrr_world_entry().keeps_own_world();
     const u16 count = rd.r_u16();
     if (count == 0)
     {
-        s_armed = true;
-        s_next_report_ms = 0;
+        world.armed = true;
+        s_peer_session->next_report_ms = 0;
         Msg("[xrRazom][PeerPstor] restore: %s %u keys — reporter armed",
-            keep_own ? "kept own pstor over" : "applied", s_restore_applied);
-        s_restore_applied = 0;
+            keep_own ? "kept own pstor over" : "applied", world.restore_applied);
+        world.restore_applied = 0;
         return;
     }
 
@@ -425,8 +439,8 @@ void handle_restore(XrrReader& rd, lua_State* L)
         // values, and deletes what the peer dropped.
         if (keep_own)
         {
-            ++s_restore_applied;
-            s_baseline[xr_string(key.ptr, key.len)] = std::move(value);
+            ++world.restore_applied;
+            world.baseline[xr_string(key.ptr, key.len)] = std::move(value);
             continue;
         }
 
@@ -439,8 +453,8 @@ void handle_restore(XrrReader& rd, lua_State* L)
             : pstor_apply_actor_var(L, key.ptr, key.len, vr));
         if (applied)
         {
-            ++s_restore_applied;
-            s_baseline[xr_string(key.ptr, key.len)] = std::move(value);
+            ++world.restore_applied;
+            world.baseline[xr_string(key.ptr, key.len)] = std::move(value);
         }
     }
 }
@@ -520,16 +534,17 @@ XrrPstorStoreStats xrr_pstor_store_delta_entries(XrrReader& rd, XrrPstorByteMap&
 
 void xrr_peer_pstor_tick(XrrPeer& peer, lua_State* L)
 {
-    if (!s_armed || !L) return;
+    if (!s_peer_world_state->armed || !L) return;
     const u32 now = Device.dwTimeGlobal;
-    if (now < s_next_report_ms) return;
-    s_next_report_ms = now + REPORT_PERIOD_MS;
+    u32& next_report_ms = s_peer_session->next_report_ms;
+    if (now < next_report_ms) return;
+    next_report_ms = now + REPORT_PERIOD_MS;
     report(&peer.net, L, "tick");
 }
 
 void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason)
 {
-    if (!mgr || mgr->is_host() || !s_armed || !L) return;
+    if (!mgr || mgr->is_host() || !s_peer_world_state->armed || !L) return;
     report(mgr, L, reason);
 }
 
@@ -537,12 +552,6 @@ void xrr_peer_pstor_on_level_change(XrrPeer& peer, lua_State* L)
 {
     xrr_peer_pstor_flush(&peer.net, L, "level change");
     xrr_peer_mdata_on_level_change(peer, L);
-    s_armed = false;
-    s_baseline.clear();
-    s_host_baseline.clear();
-    s_restore_applied = 0;
-    s_refused.clear();
-    s_count_refused = 0;
 }
 
 bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrReader& rd)
@@ -561,7 +570,7 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
         lua_pop(L, 1);
         const bool ok = pstor_apply_actor_var(L, key, klen, rd);
         if (ok)
-            s_host_baseline[xr_string(key, klen)].assign(val_begin, rd.p);
+            s_peer_world_state->host_baseline[xr_string(key, klen)].assign(val_begin, rd.p);
         return ok;
     }
 
@@ -606,7 +615,7 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     }
     lua_pop(L, 2);                      // incoming, live (mutated in place)
 
-    s_host_baseline[k].assign(val_begin, rd.p);
+    s_peer_world_state->host_baseline[k].assign(val_begin, rd.p);
     Msg("[xrRazom][PeerPstor] task '%s' merged: %u host fields, %u own kept%s",
         k.c_str(), host_n, own_kept,
         dropped_n ? " (host dropped fields removed)" : "");
@@ -677,16 +686,4 @@ void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid)
     if (total)
         Msg("[xrRazom][PeerPstor] restore → %s: %u keys (%u chunks)",
             nick.c_str(), total, chunks);
-}
-
-void xrr_peer_pstor_reset()
-{
-    s_armed = false;
-    s_next_report_ms = 0;
-    s_restore_applied = 0;
-    s_baseline.clear();
-    s_host_baseline.clear();
-    s_refused.clear();
-    s_count_refused = 0;
-    xrr_peer_mdata_reset();
 }

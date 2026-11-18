@@ -432,8 +432,9 @@ the gear ids of the host's freshly loaded world.
 drop](../engine/networking.md#the-inbound-queue-and-the-dispatch-pumps)). Each also drops the held
 actor-state messages: they describe the world it replaces, and a union snapshot could not undo a held
 give, such as one a peer on the faction screen held across a host save load †. Every dispatched `LOAD_LEVEL`, of any
-kind, first flushes the peer's pstor and m_data to the host and disarms both
-(`xrr_dispatch_join_down`, see [Actor pstor and m_data](#actor-pstor-and-m_data)).
+kind, first flushes the peer's pstor and m_data to the host (`xrr_dispatch_join_down`); the world end
+in the handler then disarms both, whose channel state is world state (see
+[Actor pstor and m_data](#actor-pstor-and-m_data)).
 
 **A refused ChangeLevel rolls back.** If `lua_change_level` does not issue the change, the handler
 clears the pending join and the await flags. Left armed, they would make the next changer contact
@@ -836,7 +837,7 @@ mid-session host → peer pstor path; other essentials reach a peer at join only
 **One function applies a host value** (`xrr_pstor_apply_host_value`, `sync/xrr_peer_pstor.cpp`), from
 the snapshot and from the task rider. Under a task-id key a table merges: host fields overwrite,
 peer-only fields survive, and a field the previous host delivery had but this one lacks is removed (the
-peer keeps the last delivery per key, `s_host_baseline`). Scalars replace.
+peer keeps the last delivery per key, `host_baseline`). Scalars replace.
 
 ### The peer's own pstor
 
@@ -844,7 +845,7 @@ peer keeps the last delivery per key, `s_host_baseline`). Scalars replace.
 capturable key of `xrr_get_actor_pstor()` against what it last sent and reports changes and deletions
 as `DELTA` (`collect_capturable`, `report`):
 - every non-essential key, whole; function, userdata and thread values are skipped;
-- of a task-id table, only the peer's own fields (those absent from `s_host_baseline`);
+- of a task-id table, only the peer's own fields (those absent from `host_baseline`);
 - not a task key whose task is gone from `task_manager`'s `task_info`, so the next diff deletes it on the
   host.
 
