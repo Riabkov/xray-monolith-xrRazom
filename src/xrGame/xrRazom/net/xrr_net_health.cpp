@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "xrr_net_health.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "ui_base.h"
 #include "string_table.h"
 
@@ -39,7 +40,6 @@ namespace
         u32  quiet_since_ms   = 0;
         bool dumped           = false;  // one diagnostic dump per stall episode
     };
-    std::unordered_map<HSteamNetConnection, ConnState> s_conns;
 
     // Written by the main tick, read by OnRender: both on the primary thread.
     struct Entry
@@ -50,13 +50,20 @@ namespace
         string64 label;     // empty = the peer's host link
     };
     constexpr u32 MAX_ENTRIES = 8;
+    // Not declared: only the first entry_count rows are ever read.
     Entry s_entries[MAX_ENTRIES];
-    u32   s_entry_count = 0;
+
+    struct NetHealthSessionState
+    {
+        std::unordered_map<HSteamNetConnection, ConnState> conns;
+        u32 entry_count = 0;
+        u32 next_ms     = 0;
+    };
+    XrrPerSession<NetHealthSessionState> s_session;
 
     bool s_show = true;
 
     constexpr u32 WINDOW_MS = 1000;
-    u32           s_next_ms = 0;
 
     // Peer-side lines hide ping wobble the player cannot act on; the host's
     // named per-peer lines stay unfiltered.
@@ -131,7 +138,7 @@ namespace
 
         const u32 now     = Device.dwTimeGlobal;
         const int backlog = st.m_cbPendingReliable + st.m_cbSentUnackedReliable;
-        ConnState& cs = s_conns[conn];
+        ConnState& cs = s_session->conns[conn];
         if (backlog > BACKLOG_BYTES)
         {
             // A shrinking backlog is a bulk being acked, not a stall.
@@ -184,42 +191,37 @@ namespace
 
 void evaluate(const xr_vector<WatchedConn>& conns)
 {
-    s_entry_count = 0;
+    NetHealthSessionState& session = *s_session;
+    session.entry_count = 0;
     for (const WatchedConn& wc : conns)
     {
         if (wc.conn == k_HSteamNetConnection_Invalid) continue;
         int  ping    = 0;
         bool stalled = false;
         int  tier    = evaluate_conn(wc.conn, wc.label, ping, stalled);
-        if (tier <= 0 || s_entry_count >= MAX_ENTRIES) continue;
+        if (tier <= 0 || session.entry_count >= MAX_ENTRIES) continue;
 
-        Entry& e = s_entries[s_entry_count++];
-        e.tier    = tier;
-        e.ping    = ping;
-        e.stalled = stalled;
-        xr_strcpy(e.label, (wc.label && *wc.label) ? wc.label : "");
+        Entry& entry = s_entries[session.entry_count++];
+        entry.tier    = tier;
+        entry.ping    = ping;
+        entry.stalled = stalled;
+        xr_strcpy(entry.label, (wc.label && *wc.label) ? wc.label : "");
     }
 
-    for (auto it = s_conns.begin(); it != s_conns.end(); )
+    for (auto it = session.conns.begin(); it != session.conns.end(); )
     {
         const bool present = std::find_if(conns.begin(), conns.end(),
             [&](const WatchedConn& wc) { return wc.conn == it->first; }) != conns.end();
-        it = present ? std::next(it) : s_conns.erase(it);
+        it = present ? std::next(it) : session.conns.erase(it);
     }
 }
 
 bool try_consume_window(u32 now_ms)
 {
-    if (now_ms < s_next_ms) return false;
-    s_next_ms = now_ms + WINDOW_MS;
+    u32& next_ms = s_session->next_ms;
+    if (now_ms < next_ms) return false;
+    next_ms = now_ms + WINDOW_MS;
     return true;
-}
-
-void clear()
-{
-    s_conns.clear();
-    s_entry_count = 0;
-    s_next_ms     = 0;
 }
 
 void set_show(bool on)
@@ -234,7 +236,8 @@ void xrr_render_net_health()
     PROF_EVENT("xrr::net_health");
     using namespace xrr::nethealth;
 
-    if (s_entry_count == 0 || !s_show) return;
+    const u32 entry_count = s_session->entry_count;
+    if (entry_count == 0 || !s_show) return;
 
     CGameFont* font = UI().Font().pFontGraffiti22Russian;
     if (!font) return;
@@ -261,21 +264,21 @@ void xrr_render_net_health()
     const STRING_VALUE no_response = CStringTable().translate("st_xrr_net_health_no_response");
     const STRING_VALUE ms_unit     = CStringTable().translate("st_xrr_unit_ms");
 
-    for (u32 i = 0; i < s_entry_count; ++i)
+    for (u32 i = 0; i < entry_count; ++i)
     {
-        const Entry& e = s_entries[i];
-        if (!e.label[0] && e.tier < PEER_MIN_DISPLAY_TIER) continue;
-        if (e.tier >= 4 && blanked) { y += line_h; continue; }
+        const Entry& entry = s_entries[i];
+        if (!entry.label[0] && entry.tier < PEER_MIN_DISPLAY_TIER) continue;
+        if (entry.tier >= 4 && blanked) { y += line_h; continue; }
 
         string128 buf;
-        pcstr who = e.label[0] ? e.label : host_link.c_str();
-        if (e.stalled)
+        pcstr who = entry.label[0] ? entry.label : host_link.c_str();
+        if (entry.stalled)
             xr_sprintf(buf, "%s: %s", who, no_response.c_str());
         else
-            xr_sprintf(buf, "%s: %d %s", who, e.ping, ms_unit.c_str());
+            xr_sprintf(buf, "%s: %d %s", who, entry.ping, ms_unit.c_str());
 
         font->SetAligment(CGameFont::alCenter);
-        font->SetColor(tier_colors[e.tier]);
+        font->SetColor(tier_colors[entry.tier]);
         font->Out(x, y, "%s", buf);
         y += line_h;
     }
