@@ -28,6 +28,3 @@ void xrr_chat_release_sound();
 // Open shows the full history unfaded; closed lets lines fade out.
 void xrr_chat_set_input_open(bool open);
 bool xrr_chat_input_open();
-
-// end_session only: unlike tags, chat survives level transitions.
-void xrr_chat_clear();

@@ -47,7 +47,7 @@ Lines are counted with `git blame -w -C -C`, leaving out blank and `--` comment 
 | B12 | `xrr_patch_weather` `OnWeatherChanged` | A `WEATHER_SYNC` that arrives during the peer's own surge or psi storm is dropped, not deferred, so the peer can stay on the old cycle. The else-branch (empty name → peer's own `select_weather`) cannot be reached, so delete it. | plausible |
 | B13 | `xrr_patch_common` `wrap_reward("arena_give_reward")` | The vanilla function charges the actor rather than paying them. The host-side re-call with `(nil, nil)` errors and leaves `_capture` stuck. This only matters if the old arena's victory phrase can still be reached. | plausible |
 | B14 | `xrr_patch_encyclopedia` `apply_section` | A note apply runs unmuted, so the "notes" stat counts on every recipient. Articles are muted. | plausible |
-| B15 | `xrr_chat` | Chat open during a level change leaves the C++ `s_input_open` set, so the overlay stays in open mode. | plausible |
+| B15 | `xrr_chat` | Chat open during a level change leaves the C++ `ChatSessionState::input_open` set, so the overlay stays in open mode. | plausible |
 
 ## Approach: solo play is changed ([CONTRIBUTING.md: baseline must be unchanged](../../CONTRIBUTING.md#engine-edits))
 

@@ -5,6 +5,7 @@
 
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
 
@@ -20,8 +21,13 @@ constexpr size_t MAX_LINES = 50;
 // Must cover chatbox.xml's max_symb_count: xr_strcpy faults on overflow, it never truncates.
 constexpr size_t MAX_TEXT = 200;
 
-xr_vector<XrrChatLine> s_lines;
-bool                   s_input_open = false;
+// Unlike tags, chat survives level transitions.
+struct ChatSessionState
+{
+    xr_vector<XrrChatLine> lines;
+    bool                   input_open = false;
+};
+XrrPerSession<ChatSessionState> s_session;
 
 constexpr pcstr CHAT_SND_PATH   = "device\\pda\\pda_beep_1";
 constexpr u32   SND_DEBOUNCE_MS = 150;
@@ -55,14 +61,15 @@ void push_line(const char* nick, const char* text)
     line.nick.assign(nick ? nick : "");
     line.text.assign(text ? text : "");
     line.received_at = Device.dwTimeGlobal;
-    s_lines.push_back(std::move(line));
-    if (s_lines.size() > MAX_LINES)
-        s_lines.erase(s_lines.begin());
+    xr_vector<XrrChatLine>& lines = s_session->lines;
+    lines.push_back(std::move(line));
+    if (lines.size() > MAX_LINES)
+        lines.erase(lines.begin());
 }
 
 } // namespace
 
-xr_vector<XrrChatLine>& xrr_chat_lines() { return s_lines; }
+xr_vector<XrrChatLine>& xrr_chat_lines() { return s_session->lines; }
 
 void xrr_chat_send(const char* text)
 {
@@ -114,14 +121,8 @@ void xrr_chat_release_sound()
     s_snd_loaded = false;
 }
 
-void xrr_chat_set_input_open(bool open) { s_input_open = open; }
-bool xrr_chat_input_open()              { return s_input_open; }
-
-void xrr_chat_clear()
-{
-    s_lines.clear();
-    s_input_open = false;
-}
+void xrr_chat_set_input_open(bool open) { s_session->input_open = open; }
+bool xrr_chat_input_open()              { return s_session->input_open; }
 
 void xrr_chat_toggle_input()
 {
