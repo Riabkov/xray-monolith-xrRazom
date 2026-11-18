@@ -483,6 +483,17 @@ void XrrNetManager::end_level(pcstr level_reason)
     xrr_lifetime_end(XrrLifetime::Level);
 }
 
+// No role test: each step clears host or peer state that is empty on the other role.
+void XrrNetManager::end_world(pcstr level_reason, pcstr world_reason)
+{
+    end_level(level_reason);
+    XrrPdaSync::on_world_end();
+    xrr_world_seed_clear();
+    xrr::idspace::peer_reset_world_ids_latch();
+    xrr::worldrows::peer_reset(world_reason);
+    xrr_lifetime_end(XrrLifetime::World);
+}
+
 // Runs once every live CObject is destroyed, on net_Stop and on a same-level
 // QuickLoad (which never reaches net_Stop); idempotent across both.
 void XrrNetManager::end_objects()
@@ -680,9 +691,8 @@ void xrr_level_on_host_save_load(pcstr save_name)
     {
         // Even without peers, PeerDb must follow the save or the next joiner
         // is mis-routed to the faction screen.
-        host->net.end_level("level transition");
+        host->net.end_world("level transition", "save load");
         XrrPdaSync::on_world_reload();
-        xrr_world_seed_clear();
         xrr_level_on_alife_load(&host->net, save_name, /*loaded_from_save=*/true);
         Msg("[xrRazom] on_host_save_load: no peers — PeerDb refreshed from '%s' (%s)",
             save_name, host->net.peer_db().empty() ? "no sidecar/empty" : "entries loaded");
@@ -811,12 +821,10 @@ void xrr_level_on_host_save_load(pcstr save_name)
         }
     }
 
-    host->net.end_level("level transition");
-
     // Spots, queued creation rows, squad rows and the se_object send state outlive a transition but
     // not a save load: they are keyed on the discarded world's ids and timeline.
+    host->net.end_world("level transition", "save load");
     XrrPdaSync::on_world_reload();
-    xrr_world_seed_clear();
 
     // Each peer gets a fresh cut once the save is loaded; nothing until then.
     for (const auto& peer : host->net.get_player_manager()->peers())

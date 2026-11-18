@@ -37,7 +37,13 @@ void peer_tick();
 // parked row.
 void peer_forget(u16 id);
 
-// Host save load, session end, a peer's new world.
+// End of a world: the locked host sets. Empty on a peer.
+void host_clear();
+
+// Session end: the peer's row bookkeeping. Empty on the host.
+void peer_clear();
+
+// A peer's new world: both halves.
 void clear();
 }
 }

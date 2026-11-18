@@ -137,7 +137,7 @@ void append_sterrain_to_join_bulk(JoinBulkChunker& c)
 
 namespace detail
 {
-    void sterrain_clear()
+    void sterrain_host_clear()
     {
         s_host_known.clear();
     }

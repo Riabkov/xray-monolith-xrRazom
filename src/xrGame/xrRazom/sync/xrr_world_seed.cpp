@@ -97,7 +97,7 @@ void xrr_world_seed_forget(u16 id)
 void xrr_world_seed_clear()
 {
     xrr_creation_rows_clear();
-    xrr::squadrows::clear();
+    xrr::squadrows::host_clear();
     s_se_dirty.clear();
     s_se_last_sent.clear();
 }

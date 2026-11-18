@@ -398,10 +398,14 @@ void emit_stash_join_bulk(HSteamNetConnection conn, u64 netid)
 
 namespace detail
 {
-    void stash_clear()
+    void stash_host_clear()
     {
         s_host_known.clear();
         s_host_scanned = false;
+    }
+
+    void stash_peer_clear()
+    {
         s_tracked.clear();
         s_pending_removal.clear();
         s_parked_adds.clear();

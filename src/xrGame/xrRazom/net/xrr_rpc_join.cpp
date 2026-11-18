@@ -611,7 +611,9 @@ static void handle_load_level(XrrDown& c)
         Msg("! [xrRazom] LOAD_LEVEL | the gear restore is still pending — "
             "money and slots will not survive it");
 
-    mgr->end_level("level transition");
+    // Every boot that expects a bundle starts here, so an id-space latch or a
+    // world cut left by a boot that failed before its world step dies here too.
+    mgr->end_world("level transition", "LOAD_LEVEL");
     xrr_world_entry().enter(xrr_world_entry().booting() ? XrrEntryPhase::Resetting
                             : mgr->is_game_loaded()     ? XrrEntryPhase::LiveUnjoined
                                                         : XrrEntryPhase::Idle, "LOAD_LEVEL teardown");
@@ -619,11 +621,6 @@ static void handle_load_level(XrrDown& c)
     // Held messages describe the world this one replaces, which the snapshot
     // behind it covers; a union snapshot could not undo a held give.
     xrr_world_entry().drop_held_actor_state("LOAD_LEVEL");
-
-    // Every boot that expects a bundle starts here, so an id-space latch or a
-    // world cut left by a boot that failed before its world step dies here too.
-    xrr::idspace::peer_reset_world_ids_latch();
-    xrr::worldrows::peer_reset("LOAD_LEVEL");
 
     // Every LOAD_LEVEL has a WORLD_CREATE and an actor-state group behind it;
     // the one branch that builds no world disarms this below.

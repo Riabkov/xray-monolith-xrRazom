@@ -62,19 +62,22 @@ void on_session_start(bool as_host)
     Msg("[xrRazom][PDA] session start as_host=%d", as_host ? 1 : 0);
 }
 
+void on_world_end()
+{
+    detail::sterrain_host_clear();
+    detail::role_host_clear();
+    detail::stash_host_clear();
+}
+
 void on_session_end()
 {
-    detail::sterrain_clear();
-    detail::role_clear();
-    detail::stash_clear();
+    detail::role_peer_clear();
+    detail::stash_peer_clear();
     Msg("[xrRazom][PDA] session end");
 }
 
 void on_world_reload()
 {
-    detail::sterrain_clear();
-    detail::role_clear();
-    detail::stash_clear();
     Msg("[xrRazom][PDA] world reload — spot tracking cleared");
 }
 

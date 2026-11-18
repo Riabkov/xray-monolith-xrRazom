@@ -10,9 +10,12 @@ struct XrrNewsPart;
 namespace XrrPdaSync
 {
     void on_session_start(bool as_host);
+    // The peer's received spots, after on_world_end.
     void on_session_end();
 
-    // Host world replaced mid-session: drops spot bookkeeping keyed by the old world's ids.
+    // Drops the host's spot bookkeeping, keyed by the ending world's ids.
+    void on_world_end();
+    // Host save load: the log line only; on_world_end has run.
     void on_world_reload();
 
     void update(XrrPeer& peer);

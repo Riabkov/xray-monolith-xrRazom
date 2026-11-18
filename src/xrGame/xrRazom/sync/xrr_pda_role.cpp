@@ -261,10 +261,14 @@ void append_role_to_join_bulk(JoinBulkChunker& c)
 
 namespace detail
 {
-    void role_clear()
+    void role_host_clear()
     {
         s_host_known.clear();
         s_host_scanned = false;
+    }
+
+    void role_peer_clear()
+    {
         s_tracked.clear();
         s_pending.clear();
         s_last_retry_tick_ms = 0;

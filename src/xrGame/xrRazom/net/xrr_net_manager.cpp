@@ -1546,6 +1546,8 @@ void XrrNetManager::end_session()
     send_final_peer_reports(L);
     notify_and_close_peer_links(L);
     reset_session_flags();
+    // After the role is cleared: the level steps run as for a solo world that goes on.
+    end_world("session end", "session end");
     reset_session_modules();
     reset_owned_subsystems();
     sync_lua_session_flags(true);
@@ -1560,7 +1562,6 @@ void XrrNetManager::end_session()
     xrr_pending_news_clear();
     xrr_relation_sync_reset();
     xrr_disguise_session_reset();
-    xrr_lifetime_end(XrrLifetime::World);
     xrr_lifetime_end(XrrLifetime::Session);
 }
 
@@ -1633,37 +1634,20 @@ void XrrNetManager::reset_session_flags()
     shroud_release("session teardown");
     xrr_world_entry_reset();
     m_pending_join_notices.clear();
-    m_pending_restore.clear();
 }
 
 // Module resets that must run before the maps are cleared; the rest end end_session.
 void XrrNetManager::reset_session_modules()
 {
-    xrr_clear_synced_containers();
-    xrr_clear_pending_npc_lock();
-    xrr_item_facts_clear("session end");
-    xrr_item_mdata_hold_reset();
-    xrr_world_objects_clear();
-    xrr_artifact_sync_clear();
-    xrr_npc_lock_clear();
     XrrNpcInfoSync::reset();
-    xrr_trade_sync_clear();
-    xrr_destroyed_clear();
     xrr::idspace::host_free_all_leases();
     xrr_drop_all_gear_reservations();
     xrr_possession_clear_pending();
     xrr::idspace::peer_clear_lease_pool("session end");
     xrr::idspace::peer_drop_stashed_lease();
-    xrr::idspace::peer_reset_world_ids_latch();
     xrr::worldseed::peer_drop_pending();
-    xrr_world_seed_clear();
-    xrr::worldrows::peer_reset("session end");
+    xrr::squadrows::peer_clear();
     xrr_world_rows_clear();
-    xrr_physics_sync_reset();
-    xrr_corpse_sync_reset();
-    xrr_heli_sync_reset();
-    xrr_mounted_gun_sync_reset();
-    xrr_vehicle_sync_reset();
     XrrPdaSync::on_session_end();
     XrrSquadSync::clear();
     xrr_nameplates_reset();
@@ -1694,7 +1678,6 @@ void XrrNetManager::reset_owned_subsystems()
     m_link.clear_handoff();
     m_pending_session_reset = false;
 
-    m_online_bulk.reset();
     m_ai_broadcast.reset();
 
     m_rpc.flush();

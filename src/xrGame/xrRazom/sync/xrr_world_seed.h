@@ -28,7 +28,7 @@ void xrr_mark_se_object_dirty(u16 id);
 // stale crc suppresses the next tenant's first mutation.
 void xrr_world_seed_forget(u16 id);
 
-// Session end and host save load, not a level change: ids are global.
+// End of a world, not a level change: ids are global. Host state only, empty on a peer.
 void xrr_world_seed_clear();
 
 namespace xrr

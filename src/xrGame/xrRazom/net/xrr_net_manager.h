@@ -169,6 +169,10 @@ public:
     // or un-gated vanilla UpdateCL crashes.
     void    end_level(pcstr level_reason);
 
+    // end_level, then the world: a host's save load, a peer's LOAD_LEVEL, a session end.
+    // A host's world outlives its level change.
+    void    end_world(pcstr level_reason, pcstr world_reason);
+
     // Phase 2: end of CLevel::remove_objects(), after every CObject is destroyed.
     void    end_objects();
 

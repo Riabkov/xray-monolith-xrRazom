@@ -370,15 +370,23 @@ void xrr::squadrows::peer_forget(u16 id)
     s_owner.erase(o);
 }
 
-void xrr::squadrows::clear()
+void xrr::squadrows::host_clear()
 {
-    {
-        std::lock_guard<std::mutex> lk(s_lock);
-        s_dirty.clear();
-        s_sent_online.clear();
-        s_held.clear();
-    }
+    std::lock_guard<std::mutex> lk(s_lock);
+    s_dirty.clear();
+    s_sent_online.clear();
+    s_held.clear();
+}
+
+void xrr::squadrows::peer_clear()
+{
     s_wanted.clear();
     s_owner.clear();
     s_parked.clear();
+}
+
+void xrr::squadrows::clear()
+{
+    host_clear();
+    peer_clear();
 }
