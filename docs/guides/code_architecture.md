@@ -257,7 +257,7 @@ module, not on `XrrNetManager`. Before adding a member to the manager, find its 
 | Rank and reputation, stats and condition blobs, peer vars | `sync/xrr_peer_report.{h,cpp}` | `xrr_peer_progress_poll`, `xrr_handle_peer_progress`, `xrr_send_peer_stats_restore`, `xrr_send_peer_condition_restore`; the reporters and vars are session state (`PeerReportSessionState`, `PeerVarSessionState`) |
 | Connection-health throttle | `net/xrr_net_health.{h,cpp}`, `xrr::nethealth` | the manager keeps only `update_host_connection_health` / `update_peer_connection_health` |
 | Player-sync state | `player/xrr_player_sync.h` `XrrPlayerSyncState`, a file static behind `xrr_player_sync_state()` | reset by `xrr_player_sync_reset` |
-| Teleport | `sync/xrr_teleport_sync.{h,cpp}` | the `TELEPORT_ALL` / `PEER_TELEPORT_REQUEST` pair, `XrrTeleportWire`, the dedup state; `xrr_teleport_sync_reset()` from `end_session` |
+| Teleport | `sync/xrr_teleport_sync.{h,cpp}` | the `TELEPORT_ALL` / `PEER_TELEPORT_REQUEST` pair, `XrrTeleportWire`, the dedup state (session state, `TeleportSessionState`) |
 | Peer-proxy coordination | `player/xrr_peer_proxy.{h,cpp}` | free functions (`xrr_proxy_spawn`, `xrr_proxy_release`, `xrr_proxy_emit_join_sync_to`, …); the host actor's wire id is a file static |
 | Level-transition writers and seams | `net/xrr_net_level_change.{h,cpp}`, `net/xrr_net_send_level.cpp` | `xrr_level_send_load_level`, `xrr_level_send_world_create`, `xrr_level_send_show_start`, `xrr_level_on_host_save_load`, `xrr_level_handle_peer_request`, … |
 | The reflexive-broadcast guards | the module that owns each message | [Reflexive-broadcast guards](#reflexive-broadcast-guards) |

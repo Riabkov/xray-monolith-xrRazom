@@ -41,5 +41,3 @@ void xrr_teleport_handle_request(XrrUp& c);
 // Moves the local actor only when dest is on this level,
 // the actor is within radius of origin, and it is not a repeat of the last teleport.
 void xrr_teleport_apply_filtered(const XrrTeleportWire& tp);
-
-void xrr_teleport_sync_reset();

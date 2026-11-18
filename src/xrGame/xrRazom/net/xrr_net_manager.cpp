@@ -1553,7 +1553,6 @@ void XrrNetManager::end_session()
     sync_lua_session_flags(true);
 
     // Unordered per-module resets; ones with an ordering constraint live in the steps above.
-    xrr_teleport_sync_reset();
     xrr_player_sync_reset();
     xrr_lifetime_end(XrrLifetime::Session);
 }

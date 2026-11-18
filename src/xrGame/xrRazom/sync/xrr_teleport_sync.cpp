@@ -5,6 +5,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_settings.h"
 #include "Actor.h"
 #include "../xrEngine/CameraBase.h"
@@ -15,17 +16,13 @@
 static constexpr u32   TELEPORT_DEDUP_MS   = 1500;  // ignore repeat applies to ~same dest
 static constexpr float TELEPORT_DEDUP_DIST = 2.0f;  // metres
 
-struct TeleportDedup
+// The last teleport applied here, for the dedup.
+struct TeleportSessionState
 {
-    Fvector dest{};
-    u32     ms{ 0 };
+    Fvector last_dest{};
+    u32     last_ms{ 0 };
 };
-static TeleportDedup s_dedup;
-
-void xrr_teleport_sync_reset()
-{
-    s_dedup = TeleportDedup{};
-}
+static XrrPerSession<TeleportSessionState> s_session;
 
 // Wire form — adjacent on purpose, read them as a diff.
 
@@ -72,11 +69,12 @@ void xrr_teleport_apply_filtered(const XrrTeleportWire& tp)
 
     // Absorbs info-portion re-fires: host and local logic can both reach the effect.
     const u32 now = Device.dwTimeGlobal;
-    if (s_dedup.ms != 0 && (now - s_dedup.ms) < TELEPORT_DEDUP_MS &&
-        s_dedup.dest.distance_to(dest) < TELEPORT_DEDUP_DIST)
+    TeleportSessionState& session = *s_session;
+    if (session.last_ms != 0 && (now - session.last_ms) < TELEPORT_DEDUP_MS &&
+        session.last_dest.distance_to(dest) < TELEPORT_DEDUP_DIST)
         return;
-    s_dedup.ms   = now;
-    s_dedup.dest = dest;
+    session.last_ms   = now;
+    session.last_dest = dest;
 
     // Spreads a stacked party; kept to ±0.5 m so a spot near a level changer
     // is not nudged across it.
