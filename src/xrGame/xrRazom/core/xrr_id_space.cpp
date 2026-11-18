@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "xrr_id_space.h"
 #include "xrr_engine_bridge.h"
+#include "xrr_lifetime.h"
 
 #include "Level.h"
 #include "xrServer.h"
@@ -148,8 +149,12 @@ namespace
     // The host answers nothing when it holds no lease record or has no free ids.
     constexpr u32 REFILL_RETRY_FRAMES = 1200;
 
-    bool s_world_ids_prepared = false;
-    bool s_lease_from_queue   = false;   // this boot's lease came from the await step
+    struct PeerIdSpaceWorldState
+    {
+        bool world_ids_prepared = false;
+        bool lease_from_queue   = false;   // this boot's lease came from the await step
+    };
+    XrrPerWorld<PeerIdSpaceWorldState> s_peer_world_state;
 
     xrServer* xrr_server()
     {
@@ -424,7 +429,7 @@ void xrr::idspace::peer_apply_lease_grant(const u16* ids, u32 count)
 
 void xrr::idspace::peer_stash_lease(const u16* ids, u32 count)
 {
-    if (s_lease_from_queue)
+    if (s_peer_world_state->lease_from_queue)
     {
         Msg("[xrRazom][idspace] lease: %u ids in WORLD_CREATE already taken by the await step — not re-stashed",
             count);
@@ -438,7 +443,7 @@ void xrr::idspace::peer_stash_lease(const u16* ids, u32 count)
 void xrr::idspace::peer_stash_queued_lease(const u16* ids, u32 count)
 {
     s_peer_lease_stash.assign(ids, ids + count);
-    s_lease_from_queue = true;
+    s_peer_world_state->lease_from_queue = true;
     Msg("[xrRazom][idspace] lease: %u ids stashed from the queued WORLD_CREATE — applied in the build",
         count);
 }
@@ -514,8 +519,8 @@ void xrr::idspace::peer_prepare_world_ids(const char* tag)
 {
     // A second bump would mark the pool just applied as a previous world's, so
     // its undrawn ids would be forgotten instead of freed.
-    if (s_world_ids_prepared) return;
-    s_world_ids_prepared = true;
+    if (s_peer_world_state->world_ids_prepared) return;
+    s_peer_world_state->world_ids_prepared = true;
 
     // Before the lease apply, so the lease is stamped with this world's generation.
     peer_note_world_built();
@@ -527,8 +532,7 @@ void xrr::idspace::peer_prepare_world_ids(const char* tag)
 
 void xrr::idspace::peer_reset_world_ids_latch()
 {
-    s_world_ids_prepared = false;
-    s_lease_from_queue   = false;
+    *s_peer_world_state = {};
 }
 
 u16 xrr_lease_draw()
