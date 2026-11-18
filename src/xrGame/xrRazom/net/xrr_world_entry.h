@@ -2,6 +2,14 @@
 #include "xrr_net_rpc.h"
 #include "xrCore/_stl_extensions.h"
 
+// A peer's progress into a world. Superseded: a boot overtaken by a newer LOAD_LEVEL;
+// Resetting: a SESSION_RESET mid-boot; LiveUnjoined: a world no join completed for
+// (after a teardown or a refused ChangeLevel). The host and solo stay Idle.
+enum class XrrEntryPhase : u8
+{
+    Idle, Booting, Superseded, Resetting, Hold, HoldJoined, HoldBulk, Live, LiveUnjoined
+};
+
 // One peer's entry into a world, state only: from asking the engine for a new
 // world to it being live with the join bulk landed. Session-scoped except where
 // a comment says otherwise.
@@ -70,7 +78,13 @@ struct XrrWorldEntry
              bool v = m_pending_auto_rejoin;
              m_pending_auto_rejoin = false;
              // The menu calls StartGame the moment this returns true.
-             if (v) { arm_boot_in_flight(); arm_coop_boot_latch(); }
+             if (v)
+             {
+                 if (!booting())
+                     enter(m_phase == XrrEntryPhase::LiveUnjoined ? XrrEntryPhase::Resetting
+                                                                  : XrrEntryPhase::Booting, "menu rejoin");
+                 arm_coop_boot_latch();
+             }
              return v;
          }
 
@@ -92,11 +106,12 @@ struct XrrWorldEntry
     void set_own_pstor_kept(bool v) noexcept { m_own_pstor_kept = v; }
     bool own_pstor_kept() const noexcept     { return m_own_pstor_kept; }
 
-    // Peer: spans all three boot shapes (auto-rejoin, pre-game StartGame,
-    // host-directed ChangeLevel); pending_world_sync is reset per LOAD_LEVEL.
-    void arm_boot_in_flight() noexcept   { m_boot_in_flight = true; }
-    void clear_boot_in_flight() noexcept { m_boot_in_flight = false; }
-    bool boot_in_flight() const noexcept { return m_boot_in_flight; }
+    // The only writer of the phase; an edge to the phase it is in is silent.
+    void enter(XrrEntryPhase next, pcstr why);
+
+    // A boot from LOAD_LEVEL (any of the three shapes) until its first update.
+    bool booting() const noexcept
+         { return m_phase == XrrEntryPhase::Booting || m_phase == XrrEntryPhase::Resetting; }
 
     // Survives reset() once booted: a session dying mid-boot is what it catches.
     void arm_coop_boot_latch() noexcept { m_coop_boot_latch = true; }
@@ -114,7 +129,7 @@ struct XrrWorldEntry
          { const bool v = m_pending_show_connecting; m_pending_show_connecting = false; return v; }
 
     // LOAD_LEVEL held across a world build, replayed once the world is live.
-    // Cleared in reset(), not reset_for_level(), which runs inside the boot it
+    // Cleared in reset(), not by a level teardown, which runs inside the boot it
     // outlives. seq lets the replay drop the backlog that preceded it.
     void defer_load_level(HSteamNetConnection conn, const xr_vector<u8>& raw, u32 seq)
          { m_deferred_load_level.push_back(XrrRawMessage{ conn, raw, 0, seq }); }
@@ -134,28 +149,28 @@ struct XrrWorldEntry
 
     // The load-screen hold
 
+    bool behind_load_screen() const noexcept
+         {
+             return m_phase == XrrEntryPhase::Booting || m_phase == XrrEntryPhase::Superseded
+                 || m_phase == XrrEntryPhase::Hold || m_phase == XrrEntryPhase::HoldJoined
+                 || m_phase == XrrEntryPhase::HoldBulk;
+         }
+
+    // Read it through XrrNetManager::is_join_complete(), true for solo/host.
+    bool joined() const noexcept
+         {
+             return m_phase == XrrEntryPhase::HoldJoined || m_phase == XrrEntryPhase::HoldBulk
+                 || m_phase == XrrEntryPhase::Live;
+         }
+
     // Only half the question: XrrNetManager::world_sync_ready() also asks the
     // mirror registry.
-    void set_pending_world_sync(bool v) noexcept { m_pending_world_sync = v; }
-    bool pending_world_sync() const noexcept     { return m_pending_world_sync; }
-
-    void mark_join_bulk_received() noexcept { m_join_bulk_received = true; }
-    bool join_bulk_received() const noexcept { return m_join_bulk_received; }
+    bool bulk_landed() const noexcept
+         { return m_phase == XrrEntryPhase::HoldBulk || m_phase == XrrEntryPhase::Live; }
 
     // The applied state of the hold shroud, not the request.
     bool shroud_on() const   { return m_shroud_on; }
     void set_shroud_on(bool v) { m_shroud_on = v; }
-
-    // Read it through XrrNetManager::is_join_complete(), true for solo/host.
-    void mark_join_complete() noexcept { m_join_complete = true; }
-    bool join_complete() const noexcept { return m_join_complete; }
-
-    // Resets
-
-    // The gate starts closed: the peer waits for the new level's
-    // JOIN_PRE_COMPLETE. Leaves the LOAD_LEVEL backlog and actor-state hold alone.
-    void reset_for_level() noexcept
-         { m_pending_world_sync = false; m_join_bulk_received = false; m_join_complete = false; }
 
     void reset();
 
@@ -177,14 +192,11 @@ private:
     bool m_await_bundle{ false };     // cleared by WORLD_CREATE
     bool m_await_group{ false };      // cleared when SNAPSHOT_END is held
     bool m_pending_show_connecting{ false };
-    bool m_boot_in_flight{ false };
     bool m_coop_boot_latch{ false };
     bool m_host_auto_attempted{ false };
 
-    bool m_pending_world_sync{ false };
-    bool m_join_bulk_received{ false };
+    XrrEntryPhase m_phase{ XrrEntryPhase::Idle };
     bool m_shroud_on{ false };
-    bool m_join_complete{ false };
 
     xr_vector<XrrRawMessage> m_deferred_load_level;
     xr_vector<XrrRawMessage> m_held_actor_state;

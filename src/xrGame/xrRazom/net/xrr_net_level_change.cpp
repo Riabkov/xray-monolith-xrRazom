@@ -211,7 +211,7 @@ bool xrr_intercept_level_change(u16 gvid, u32 lvid,
     {
         // Behind the load screen a changer contact is the blind actor standing in
         // one. Dropped, not deferred: a queued request would fire a stale group transition.
-        if (xrr_world_entry().pending_world_sync())
+        if (xrr_world_entry().behind_load_screen())
         {
             Msg("! [xrRazom] PEER_LEVEL_REQUEST suppressed — load-screen hold active");
             return true;
@@ -335,7 +335,10 @@ static XrrBootHold boot_abort_superseded(XrrNetManager* mgr, pcstr reason)
     }
     mgr->requeue_superseded_boot(front);
 
-    xrr_world_entry().clear_boot_in_flight();
+    // A boot already resetting holds no load screen to keep.
+    xrr_world_entry().enter(xrr_world_entry().behind_load_screen() ? XrrEntryPhase::Superseded
+                                                                   : XrrEntryPhase::Idle,
+                            "boot superseded");
     xrr_world_entry().drop_held_actor_state("boot superseded");
     xrr::worldrows::peer_reset("boot superseded");
     xrr::worldseed::peer_drop_pending();
@@ -473,8 +476,6 @@ void XrrNetManager::reset_level_state()
     m_dummies.drop_deferred_equipped();
     clear_level_sync_state();
     m_pending_restore.clear();
-
-    xrr_world_entry().reset_for_level();
 
     // Also clears the notice latch: a peer sets it and never consumes it.
     xrr_host_transition().reset_for_level();

@@ -183,7 +183,10 @@ void XrrNetManager::set_game_loaded(bool loaded)
             xrr::idspace::peer_apply_stashed_lease();
 
         // From here a LOAD_LEVEL is a new move, not this boot's request.
-        xrr_world_entry().clear_boot_in_flight();
+        if (xrr_world_entry().booting())
+            xrr_world_entry().enter(xrr_world_entry().behind_load_screen() ? XrrEntryPhase::Hold
+                                                                           : XrrEntryPhase::LiveUnjoined,
+                                    "first update");
 
         // This call is the binder's first update, ahead of every actor_on_first_update
         // reader, and m_game_loaded is already true, so the held messages dispatch now.
@@ -448,7 +451,7 @@ extern bool g_bDisableAllInput;   // the flag behind level.disable_input()
 
 void XrrNetManager::shroud_reconcile()
 {
-    if (xrr_world_entry().pending_world_sync())
+    if (xrr_world_entry().behind_load_screen())
     {
         // Every tick: the engine restores master volume when precache ends, and a
         // load-time script may call show_indicators().
@@ -934,14 +937,14 @@ void XrrNetManager::run_peer_physics(XrrPeer& p, bool game_live)
 
 void XrrNetManager::tick_peer_world_entry(XrrPeer& p, lua_State* L, bool game_live)
 {
-    if (game_live && !xrr_world_entry().pending_world_sync())
+    if (game_live && !xrr_world_entry().behind_load_screen())
         xrr_peer_mdata_fire_if_ready(p, L);
 
     // Joined dead: the actor spawns alive (a dead world-create hangs the load
     // screen) and dies here through the ordinary Die() path. last_alive waits
     // until peers have seen a standing avatar for the death edge to kill.
     if (xrr_world_entry().join_died() && game_live
-        && !xrr_world_entry().pending_world_sync()
+        && !xrr_world_entry().behind_load_screen()
         && xrr_player_sync_state().last_alive)
     {
         CActor* actor = Actor();
@@ -958,9 +961,8 @@ void XrrNetManager::tick_peer_world_entry(XrrPeer& p, lua_State* L, bool game_li
 void XrrNetManager::run_host_player_streams(XrrHost& h, bool game_live)
 {
     PROF_EVENT("xrr::player_sync");
-    // Not during the load-screen hold: the actor isn't placed yet. A peerless host
-    // skips it; a later joiner learns alive/dead from the snapshot.
-    if (game_live && !xrr_world_entry().pending_world_sync() && !m_players.peers().empty())
+    // A peerless host skips it; a later joiner learns alive/dead from the snapshot.
+    if (game_live && !m_players.peers().empty())
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         xrr_player_sync_host_tick(h);
@@ -990,7 +992,7 @@ void XrrNetManager::run_peer_player_streams(XrrPeer& p, bool game_live)
 {
     PROF_EVENT("xrr::player_sync");
     // Not during the load-screen hold: the actor isn't placed yet.
-    if (game_live && !xrr_world_entry().pending_world_sync())
+    if (game_live && !xrr_world_entry().behind_load_screen())
     {
         xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
         xrr_player_sync_peer_tick(p);
@@ -1378,12 +1380,12 @@ bool XrrNetManager::is_join_complete() const noexcept
 {
     if (!is_session_active()) return true;
     if (m_is_host)            return true;
-    return xrr_world_entry().join_complete();
+    return xrr_world_entry().joined();
 }
 
 bool XrrNetManager::world_sync_ready() const noexcept
 {
-    return xrr_world_entry().join_bulk_received() && !m_mirrors.has_pending_spawns();
+    return xrr_world_entry().bulk_landed() && !m_mirrors.has_pending_spawns();
 }
 
 // Hosting / joining

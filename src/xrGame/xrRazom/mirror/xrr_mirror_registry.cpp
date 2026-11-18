@@ -621,11 +621,11 @@ bool xrr_peer_blocks_online(u16 id)
 bool xrr_should_hold_load()
 {
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !xrr_world_entry().pending_world_sync())
+    if (!mgr || !xrr_world_entry().behind_load_screen())
         return false;
     if (mgr->world_sync_ready())
     {
-        xrr_world_entry().set_pending_world_sync(false);
+        xrr_world_entry().enter(XrrEntryPhase::Live, "world ready");
         // Here rather than in shroud_reconcile a tick later: this runs inside the
         // game_loaded() call that creates the prompt, so input returns this frame.
         mgr->shroud_release("world ready");

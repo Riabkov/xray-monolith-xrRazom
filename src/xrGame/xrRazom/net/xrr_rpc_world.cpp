@@ -5,6 +5,7 @@
 #include "xrr_net_rpc.h"
 #include "xrr_net_manager.h"
 #include "xrr_rpc_world.h"
+#include "xrr_world_entry.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_emission_wire.h"
 #include "ai_space.h"
@@ -1157,6 +1158,9 @@ static void handle_session_reset(XrrDown& c)
     Msg("[xrRazom] SESSION_RESET received — reason=%u", reason);
 
     c.peer.net.reset_level_state();
+    xrr_world_entry().enter(xrr_world_entry().booting() ? XrrEntryPhase::Resetting
+                            : c.peer.net.is_game_loaded() ? XrrEntryPhase::LiveUnjoined
+                                                          : XrrEntryPhase::Idle, "SESSION_RESET");
 
     if (L)
     {

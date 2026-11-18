@@ -10,6 +10,7 @@
 #include "xrr_host_transition.h"
 #include "xrr_world_entry.h"
 #include "xrr_net_level_change.h"
+#include "xrr_phase.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../player/xrr_peer_data.h"
@@ -58,7 +59,6 @@ void XrrWorldEntry::reset()
     m_join_died     = false;
     m_join_health   = 1.f;     // else a later SOLO new game spawns at this session's health
     m_join_relocated = false;  // an unconsumed arm must not seed a later SOLO load
-    m_join_complete = false;
     // A queued rejoin never booted, so its latch would misreport the next solo
     // new game's fake_start as a lost session.
     if (m_pending_auto_rejoin) m_coop_boot_latch = false;
@@ -69,13 +69,41 @@ void XrrWorldEntry::reset()
     m_await_bundle            = false;
     m_await_group             = false;
     m_pending_show_connecting = false;
-    m_pending_world_sync      = false;
-    m_join_bulk_received      = false;
-    m_boot_in_flight          = false;
+    enter(XrrEntryPhase::Idle, "session end");
     // Kept once booted: m_coop_boot_latch (it reports a mid-boot end_session),
     // m_host_auto_attempted (no re-host after a disconnect) and m_shroud_on.
     m_deferred_load_level.clear();
     m_held_actor_state.clear();
+}
+
+void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
+{
+    if (next == m_phase) return;
+    using P = XrrEntryPhase;
+    static constexpr pcstr names[] = { "Idle", "Booting", "Superseded", "Resetting", "Hold",
+                                       "HoldJoined", "HoldBulk", "Live", "LiveUnjoined" };
+    static constexpr struct { P from, to; } legal_edges[] = {
+        { P::Idle,         P::Booting      }, { P::Idle,       P::Superseded   },
+        { P::Idle,         P::LiveUnjoined },
+        { P::Booting,      P::Hold         }, { P::Booting,    P::Superseded   },
+        { P::Booting,      P::Resetting    }, { P::Booting,    P::Idle         },
+        { P::Superseded,   P::Idle         },
+        { P::Resetting,    P::LiveUnjoined }, { P::Resetting,  P::Idle         },
+        { P::Hold,         P::HoldJoined   }, { P::Hold,       P::Booting      },
+        { P::Hold,         P::LiveUnjoined }, { P::Hold,       P::Idle         },
+        { P::HoldJoined,   P::HoldBulk     }, { P::HoldJoined, P::LiveUnjoined },
+        { P::HoldJoined,   P::Idle         },
+        { P::HoldBulk,     P::Live         }, { P::HoldBulk,   P::LiveUnjoined },
+        { P::HoldBulk,     P::Idle         },
+        { P::Live,         P::LiveUnjoined }, { P::Live,       P::Idle         },
+        { P::LiveUnjoined, P::Booting      }, { P::LiveUnjoined, P::Live       },
+        { P::LiveUnjoined, P::Resetting    }, { P::LiveUnjoined, P::Idle       },
+    };
+    bool legal = false;
+    for (const auto& e : legal_edges)
+        legal |= e.from == m_phase && e.to == next;
+    xrr_phase_log("entry", names[(u8)m_phase], names[(u8)next], why, legal);
+    m_phase = next;
 }
 
 // Spans the host's whole save load, which on GAMMA routinely runs past 30 s;
@@ -435,7 +463,7 @@ static void handle_world_create(XrrDown& c)
     XrrReader& rd = c.rd;
 
     // With no build in flight, a stash left behind would be swept into the next world.
-    if (!xrr_world_entry().boot_in_flight())
+    if (!xrr_world_entry().booting())
     {
         Msg("! [xrRazom] WORLD_CREATE | no world build in flight — discarded");
         return;
@@ -577,6 +605,9 @@ static void handle_load_level(XrrDown& c)
             "money and slots will not survive it");
 
     mgr->reset_level_state();
+    xrr_world_entry().enter(xrr_world_entry().booting() ? XrrEntryPhase::Resetting
+                            : mgr->is_game_loaded()     ? XrrEntryPhase::LiveUnjoined
+                                                        : XrrEntryPhase::Idle, "LOAD_LEVEL teardown");
 
     // Held messages describe the world this one replaces, which the snapshot
     // behind it covers; a union snapshot could not undo a held give.
@@ -618,13 +649,13 @@ static void handle_load_level(XrrDown& c)
         mgr->pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, yaw);
         mgr->set_host_directed_level_change(true);
         xrr_world_entry().set_pending_auto_rejoin(true);
-        xrr_world_entry().arm_boot_in_flight();
         xrr_world_entry().arm_coop_boot_latch();
         xrr::worldrows::peer_arm_expected();
         // The queued backlog describes the world this message discards.
         xrr_msg_queue_drop_preceding(false);
 
-        xrr_world_entry().set_pending_world_sync(true);
+        xrr_world_entry().enter(XrrEntryPhase::Booting, same_level ? "LOAD_LEVEL: same-level reload"
+                                                                   : "LOAD_LEVEL: save load");
         Msg("[xrRazom] LOAD_LEVEL | %s — disconnect + fresh rejoin, "
             "load-screen hold armed  game_loaded=%d",
             same_level ? "same-level reload" : "save load (cross-level)",
@@ -632,13 +663,15 @@ static void handle_load_level(XrrDown& c)
     }
     else if (!was_in_game && !mgr->is_game_loaded())
     {
-        xrr_world_entry().set_pending_world_sync(true);
+        // Superseded with a rejoin queued: the hold is armed, but no boot of its own.
+        xrr_world_entry().enter(xrr_world_entry().auto_rejoin_pending() ? XrrEntryPhase::Superseded
+                                                                        : XrrEntryPhase::Booting,
+                                "LOAD_LEVEL: new game");
         xrr::worldrows::peer_arm_expected();
         // A queued auto-rejoin boots in this same menu tick; a second StartGame
         // would start a second level boot and trip R_ASSERT(0 == g_pGameLevel).
         if (!xrr_world_entry().auto_rejoin_pending())
         {
-            xrr_world_entry().arm_boot_in_flight();
             xrr_world_entry().arm_coop_boot_latch();
             try_start_game(L);
         }
@@ -655,9 +688,8 @@ static void handle_load_level(XrrDown& c)
             // Only after the call returned: a refused one leaves the peer
             // playing this world.
             mgr->set_game_loaded(false);
-            xrr_world_entry().set_pending_world_sync(true);
             // No coop-boot latch: a ChangeLevel from a live world never ends at fake_start.
-            xrr_world_entry().arm_boot_in_flight();
+            xrr_world_entry().enter(XrrEntryPhase::Booting, "LOAD_LEVEL: ChangeLevel");
             // The reload keeps this world: its deltas still apply, after it.
             xrr_msg_queue_drop_preceding(true);
             Msg("[xrRazom] LOAD_LEVEL | cross-level transition — load-screen hold armed");
@@ -1113,17 +1145,23 @@ static void handle_join_pre_complete(XrrDown& c)
     Msg("[xrRazom] JOIN_PRE_COMPLETE received  game_loaded=%d  level=%s",
         (int)c.peer.net.is_game_loaded(),
         g_pGameLevel ? Level().name().c_str() : "none");
-    xrr_world_entry().mark_join_complete();
+    XrrWorldEntry& entry = xrr_world_entry();
+    if (!entry.joined())
+        entry.enter(entry.behind_load_screen() ? XrrEntryPhase::HoldJoined : XrrEntryPhase::Live,
+                    "JOIN_PRE_COMPLETE");
     xrr_lua_call_safe(c.L, "OnJoinPreComplete", 0);
 }
 
 // With a drained mirror-spawn queue, releases the load-screen hold.
 static void handle_join_bulk_complete(XrrDown& c)
 {
+    XrrWorldEntry& entry = xrr_world_entry();
     Msg("[xrRazom] JOIN_BULK_COMPLETE received  pending_world_sync=%d  has_pending_spawns=%d",
-        (int)xrr_world_entry().pending_world_sync(),
+        (int)entry.behind_load_screen(),
         (int)c.peer.net.mirrors().has_pending_spawns());
-    xrr_world_entry().mark_join_bulk_received();
+    // Outside a boot (a refused ChangeLevel, a SESSION_RESET) it is a stale one, ignored.
+    if (!entry.bulk_landed() && (entry.behind_load_screen() || entry.booting()))
+        entry.enter(XrrEntryPhase::HoldBulk, "JOIN_BULK_COMPLETE");
 }
 
 static void handle_join_torrid_zones(XrrDown& c)

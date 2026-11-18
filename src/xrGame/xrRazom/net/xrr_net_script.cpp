@@ -744,7 +744,7 @@ static void lua_net_resync_difficulty(XrrNetManager*)
 
 // The actor is already live while this holds, but its inventory still reads empty.
 static bool lua_net_join_settling(XrrNetManager* mgr)
-{ return mgr && (xrr_world_entry().pending_world_sync() || mgr->pending_restore().has_pending()); }
+{ return mgr && (xrr_world_entry().behind_load_screen() || mgr->pending_restore().has_pending()); }
 
 static bool        lua_net_consume_auto_rejoin(XrrNetManager*)   { return xrr_world_entry().consume_pending_auto_rejoin(); }
 static bool        lua_net_consume_show_connecting(XrrNetManager*) { return xrr_world_entry().consume_show_connecting(); }

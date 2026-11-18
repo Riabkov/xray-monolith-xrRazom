@@ -837,7 +837,7 @@ static bool peer_defers_boot_msg(XrrMsgType type, HSteamNetConnection sender, co
     const bool cut_msg = type == XrrMsgType::WORLD_ROWS;
     if (type != XrrMsgType::LOAD_LEVEL && type != XrrMsgType::WORLD_CREATE && !cut_msg)
         return false;
-    if (!xrr_world_entry().boot_in_flight()
+    if (!xrr_world_entry().booting()
         || (type != XrrMsgType::LOAD_LEVEL && !xrr_world_entry().has_deferred_load_level()))
         return false;
 
