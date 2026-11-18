@@ -311,7 +311,7 @@ file swap.
 **Each player sees what the others are heading for.** A player's focus is their selected mark or
 followed object, or else their active task. Everyone else sees it on the map in that player's colour (`sync/xrr_map_mark_sync.cpp`).
 
-1. **Every machine:** `xrr_map_focus_update` runs each frame, from the net manager's tick, once the
+1. **Every machine:** `xrr_map_focus_host_update` / `xrr_map_focus_peer_update` runs each frame, from the net manager's tick, once the
    join is complete. It reads `g_active_task_id`, `MapMarks().selected()` and `selected_object()`
    directly, and sends `MAP_MARK` `FOCUS` when the result (`my_focus()`) changes. A FOCUS is
    `u64 owner, u8 kind` (0 none, 1 task, 2 mark, 3 object) and the target id as text. A sender writes owner 0 for its own focus; the host's

@@ -54,7 +54,7 @@ normalises the control acceleration and applies `mass × pull_force` along it, s
 
 **xrRazom: the player push re-feeds its direction every tick, at a magnitude that lifts the cap.**
 The receiver stores the direction for `PUSH_RESIDUAL_MS` (`net/xrr_rpc_player_sync.cpp`).
-`xrr_player_sync_tick` re-applies it each tick at `PUSH_VEL_CAP` = 150, which lifts the cap to about
+`player_sync_tick` re-applies it each tick at `PUSH_VEL_CAP` = 150, which lifts the cap to about
 15 m/s (`player/xrr_player_sync.cpp`).
 
 ### Condition and clock jumps
@@ -124,7 +124,7 @@ Clear such file-local state from the mod's patch instead.
 restores it. So a one-shot death edge must ride `Die()`, never a `g_Alive()` poll. xrRazom sends the
 local player's `PLAYER_DIED` from two places:
 - `xrr_on_entity_die` (`sync/xrr_alife_send.cpp`, called from `CEntityAlive::Die`);
-- `xrr_player_sync_tick`, once `AlreadyDie()` latches (`xrr_player_sync_on_local_death`,
+- `player_sync_tick`, once `AlreadyDie()` latches (`xrr_player_sync_on_local_death`,
   `player/xrr_player_sync.cpp`).
 
 Death itself is a queued event; see [alife-objects-ids.md](alife-objects-ids.md#ownership-and-events).

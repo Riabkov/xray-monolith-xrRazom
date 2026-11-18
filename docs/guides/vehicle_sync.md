@@ -42,9 +42,10 @@ machine (or the host, for a scripted turret) and replayed elsewhere at 10 Hz
 owns car guns. Both keep their messages in the `// Vehicles` and `// Mounted guns` sections of
 `net/xrr_msg_table.h`, with readers in `net/xrr_net_rpc.cpp`.
 
-`xrr_vehicle_tick` runs once per live frame from `XrrNetManager::update`, after `dispatch_pending`
-and `drain_mirror_queues`: seats first (`host_seat_tick` / `peer_seat_tick`), then motion (`host_motion_tick` / `peer_motion_tick`). It returns at once
-with no session. `xrr_mounted_gun_replay_tick` runs right after it.
+`xrr_vehicle_host_tick` / `xrr_vehicle_peer_tick` runs once per live frame from the manager's tick list
+for that role, after `dispatch_pending` and `drain_mirror_queues`: seats first (`host_seat_tick` /
+`peer_seat_tick`), then motion (`host_motion_tick` / `peer_motion_tick`). Neither runs with no
+session. `xrr_mounted_gun_replay_tick` runs right after it.
 
 Per-car state is a `VehicleNet` entry in `s_cars`, created by `xrr_vehicle_on_car_spawned` and erased
 by `xrr_vehicle_on_car_destroyed`. A joiner may hold an entry for a car that has not spawned yet

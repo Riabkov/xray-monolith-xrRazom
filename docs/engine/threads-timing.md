@@ -253,7 +253,7 @@ Lua GC task starts.
 - Find its caller in the table first. A hook in `shedule_Update`, `shedule_Scale`, the a-life tick,
   physics, the local server's event processing or a luabind export can run on `GameThread`.
 - A hook on a worker may read session state and registries, and it may send. If main-thread code
-  iterates a container the hook writes (`run_frame_polls`, the host broadcasts), that container must be
+  iterates a container the hook writes (the frame polls, the host broadcasts), that container must be
   a queue the main thread drains, or be locked.
 - Nothing on `seqRender`, `seqFrameMT` or the bones thread may enter Lua: the Lua GC task overlaps them.
 - Add no function-static scratch to a send path. `XrrNetManager::ready_conns` already returns one
@@ -273,7 +273,7 @@ locked against `CalculateBonesThread`, so it can tear for a frame. `LL_GetTransf
 `UCalc_Mutex`.
 
 **xrRazom: the peer views are rebuilt on the main thread and read by two workers.**
-`XrrNetManager::refresh_peer_view_caches` (`net/xrr_net_manager.cpp`) refills the peer positions,
+`XrrNetManager::refresh_host_peer_views` (`net/xrr_net_manager.cpp`) refills the peer positions,
 facings and scope flags, then rebuilds the crow set. It runs from the top of `CActor::UpdateCL`, so in
 the middle of `Objects.Update`: NPCs updated before the actor use last frame's set. The crow set itself
 is read only on the main thread, from `UpdateCL`. The views are read on `GameThread` (`shedule_Scale`

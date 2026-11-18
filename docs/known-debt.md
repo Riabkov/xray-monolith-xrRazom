@@ -134,8 +134,8 @@ from the dispatcher or a manager tick, where the manager always exists. Not ever
 such as `host_session()` (`sync/xrr_creation_rows.cpp`, `sync/xrr_item_facts_host.cpp`) return null on
 purpose when no host session is running.
 
-`XrrNetManager::run_frame_polls` (`net/xrr_net_manager.cpp`) is a hand-kept list of about thirty
-module ticks, and `XrrNetManager::reset_session_modules`, called from `end_session`, the matching list
+`XrrNetManager::run_host_frame_polls` and `run_peer_frame_polls` (`net/xrr_net_manager.cpp`) are
+hand-kept lists of about twenty module ticks each, and `XrrNetManager::reset_session_modules`, called from `end_session`, the matching list
 of resets, with a few more resets in `end_session`'s tail. A new module adds its tick or reset line by
 hand, and nothing flags one that is missing.
 

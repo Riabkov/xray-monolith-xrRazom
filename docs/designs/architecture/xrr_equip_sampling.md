@@ -4,7 +4,7 @@ Status: proposed. Nothing built. **†** marks what was not run in-game.
 
 ## Summary
 
-`PLAYER_EQUIPPED` is sent by `xrr_player_sync_poll_equipped` (`player/xrr_player_sync.cpp`), which
+`PLAYER_EQUIPPED` is sent by `poll_equipped` (`player/xrr_player_sync.cpp`), which
 compares the local actor's gear against the last sent values at most every 250 ms.
 
 This design keeps the comparison and moves the timer: the gear is sampled once per frame, through a
@@ -76,7 +76,7 @@ result of several. The active slot is the second kind, and so is most of `PLAYER
 
 ### 2. The poll runs every frame
 
-`xrr_player_sync_poll_equipped` loses `equipped_next_poll_ms` and its gate. Its order becomes:
+`poll_equipped` loses `equipped_next_poll_ms` and its gate. Its order becomes:
 
 1. Return while a restore is pending (`pending_restore().has_pending()`), as today.
 2. Build the sample.
@@ -92,7 +92,7 @@ Step 6 is the old gate moved from the sample to the send. A change after a quiet
 the same frame; a field that a script flips every frame is capped at ten messages a second, where
 today's cap is four. `PLAYER_EQUIPPED` is reliable, relayed and filed into PeerDb, so it keeps a cap.
 
-The peerless-host gate in `XrrNetManager::run_frame_polls` stays.
+The peerless-host gate in `XrrNetManager::run_host_frame_polls` stays.
 
 `xrr_stats().equipped_polls` would count frames, so it is renamed `equipped_sends` and counts
 messages. That number is the one the checks below need.
@@ -144,7 +144,7 @@ was not traced. It is left out of this design.
 
 Not addressed with new code.
 
-- `run_frame_polls` runs before `flush_actor_shots` in the manager's frame, so an equip precedes the
+- The frame polls run before the actor-shot send in the manager's frame, so an equip precedes the
   same frame's shots. †
 - A weapon edge needs a weapon that is already drawn, which takes far longer than one frame after
   the active slot changes.

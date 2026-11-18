@@ -394,7 +394,7 @@ squad's online and offline switches, both exits of `register_member`, `unregiste
 squad dirty under a mutex, and only on a host in a session with peers. It runs on the a-life thread
 (switching) and on the main thread (Lua `register_member` / `remove_npc`); sending from it would send a
 squad once per member, for example during a host load's unregister pass. `xrr::squadrows::host_flush`
-(`sync/xrr_squad_rows.*`) runs in `XrrNetManager::run_frame_polls` and sends the dirty squads:
+(`sync/xrr_squad_rows.*`) runs in `XrrNetManager::run_host_frame_polls` and sends the dirty squads:
 - A squad that is online, or was sent online and is offline now, goes to every ready peer as a
   `XRR_ONLINE_SQUAD` (2) entry on `ALIFE_ENTITY_ONLINE`: one row entry (no se blob), then the host
   squad's `m_bOnline`. A squad never sent online and offline now sends nothing. A squad is recorded as sent
@@ -475,7 +475,7 @@ directly and sends none, so the host's `unregister_member` reaches the peer as a
 beacons, offline squads, and task markers on squads. A squad record alone gives map spots nothing: vanilla
 anchors the spot on the commander, and an off-bubble commander has no record on the peer.
 
-**Host.** `XrrSquadSync::update` runs every frame on the host with peers, a level and an a-life. A pass
+**Host.** `XrrSquadSync::host_update` runs every frame on the host with peers, a level and an a-life. A pass
 starts every 2 s (`SCAN_INTERVAL_MS`) and walks `alife().objects()` a chunk per frame (`collect_chunk`:
 `n/64+1`, at least 256, with a cursor that survives churn), because the registry runs to tens of thousands
 of objects.

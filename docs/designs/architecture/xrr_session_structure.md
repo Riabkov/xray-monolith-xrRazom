@@ -573,8 +573,8 @@ its guard cannot be missing and cannot be duplicated. Role-less process code (se
 sidecar at save, the menu tick) keeps `XrrNetManager::get()` and its null test; it is the only code
 that does.
 
-World liveness needs no second type. The tick lists and the handlers of messages that are not
-join-flow run only in a live world, so their interiors need no test; a join-flow handler, and a hook
+World liveness needs no second type. The live part of each tick list (§4.8) and the handlers of
+messages that are not join-flow run only in a live world, so their interiors need no test; a join-flow handler, and a hook
 that can fire without a level (a-life save and load, the level start), keeps its own `g_pGameLevel`
 test, which is then the only one on its path. The few readers of `is_game_loaded()` keep theirs:
 that flag can change inside a dispatch batch.
@@ -591,8 +591,8 @@ cannot †:
   from the menu's connect binds; no context is held there.
 
 So no hook, tick, handler or in-game bind ends a session under a caller that holds a context. The
-invariant is stated on `end_session` and checked there: the tick lists and `dispatch_one` count
-their depth, and `end_session` logs an error when the count is not zero. Two things the invariant
+invariant is to be checked on `end_session`: the tick lists and `dispatch_one` count their depth,
+and `end_session` logs an error when the count is not zero. The check is not built yet †. Two things the invariant
 does not cover, and neither is new: a peer's link can drop on the poll thread at any moment, as it
 can today one line after a guard, and the send primitives already return on a dead link; and the
 role objects live as long as the process, so a context never dangles. The dispatcher asks the
@@ -826,11 +826,22 @@ void XrrNetManager::update(lua_State* L)
 }
 ```
 
-`tick_host` and `tick_peer` are today's sequence filtered to one role, in today's order, so every
-ordering constraint (the creation rows first, the item-props tick before the container refresh,
-edges before shells, the lock timeout before the trade watchdog, and the rest) holds by
-construction. They stay hand-written lists of named calls: the order is load-bearing and a list is
-where an order is read. A tick that works on both roles is split under S3 or takes the manager.
+`tick_host` and `tick_peer` are the former sequence filtered to one role, in the former order, so
+every ordering constraint (the creation rows first, edges before shells, the lock timeout before
+the trade watchdog, weapon changes before slot activations, and the rest) holds by construction.
+They stay hand-written lists of named calls: the order is load-bearing and a list is where an order
+is read. A tick that works on both roles is split under S3 or takes the manager.
+
+Each list has a part that runs with no live level and a part that needs one:
+- **`live` is each list's own.** A list takes it by value and recomputes it once, right after its
+  replay (the deferred `CLIENT_READY` on the host, the deferred `LOAD_LEVEL` on a peer), because a
+  replayed `LOAD_LEVEL` leaves the world. Every later step in that frame reads that value.
+- **Not live as well:** on a peer the hold shroud (first in `tick_peer`: its whole window is the
+  load screen), the PDA update, the squad update, connection health and the stats; on the host the
+  peer-view rebuild or clear, the squad update, connection health, the stats and the unpause edge.
+- **The mirror drains run whole in both lists.** Four of the six queues are fed only on a peer,
+  but their tests are emptiness and the level, not the role, and the weapon-change drain must
+  precede the slot activations on either machine.
 
 What the routing must not lose:
 - **A host with no peers still ticks.** Nine host calls do work a later joiner depends on: the
@@ -844,13 +855,23 @@ What the routing must not lose:
   tick running in a later solo or host level. T0 gives them a session-end reset, so the leftover
   cannot reach the next peer session once the tick stops running in solo. The gravi waves need
   none: `on_level_objects_removed` clears them.
-- **The peer-view cache is cleared by the else-branch of `refresh_peer_view_caches`**, which runs
-  every frame in every role. Its clear moves to the session end with the cache.
+- **The peer-view cache and the crow set were cleared by a branch that ran every frame in every
+  role.** Engine files read the crow set with no role test, so `reset_owned_subsystems` clears
+  both at session end.
+- **A peer's link can drop between the role read and a later step.** The rest of `tick_peer` then
+  runs on a dead link for that one frame: sends return, and `end_session` runs at the top of the
+  next frame. A drop before the role read runs no list, and a message queued in that frame is
+  flushed by `end_session` without the "dropped: no session" line.
 
-A solo game then runs the prologue, about 12 calls a frame counted as the 69 were, and a module
-tick takes a role context and cannot be called on the wrong machine.
+A solo game then runs the prologue, 15 calls a frame counted as the 69 were, and a module tick
+that asks for a role takes its context and cannot be called on the wrong machine. A tick with no
+role test inside (a drain of a queue only one role fills) keeps its signature and sits in that
+role's list.
 
-Enforced by: the two lists are the only callers of a module tick.
+Enforced by: the two lists are the only callers of a module tick, except three with a second
+caller that keep their own test: `xrr_creation_rows_host_tick` (the host's cut for a joiner),
+`xrr_player_inventory_tick` (a Lua bind and a handler) and `XrrAiBroadcast::flush_edges` (the
+pre-flush in `queue_edge`).
 
 ### 4.9 S9: state declares its lifetime
 
@@ -1240,7 +1261,7 @@ comes from. The scripts that produced them are kept outside the repository.
 | **T1. Vocabulary** | `core/xrr_roles.h` and the two accessors; exact-shape preambles rewritten; the bridge predicates with identical bodies merged; the Lua globals and the deprecated aliases | move | — | about 700 preambles, mechanical | in progress †: the accessors and the bridge predicates are in; the preamble rewrite is done per module inside T2; the Lua half waits on §9 item 3 |
 | **T2. Entry points** | one module per commit: its hooks and binds test once, its interior functions take a context, its stacked guards go with their proofs, its two-role functions split | move | T1 | 656 guarded functions, about 107 splits, about 60 modules | modules done †, handler halves left to T3. Every file outside `net/xrr_rpc_*.cpp` and the dispatcher was converted or examined; what remains tests "manager and not hosting" or only a null manager, which no accessor expresses without changing a solo game or a peer whose host dropped. The manager parameter that 36 exported functions no longer read is gone. Converted: `sync/xrr_npc_lock.cpp`, `net/xrr_item_intent_send.cpp`, `sync/xrr_container_intent.cpp`, the `sync/xrr_pda_*` family, `sync/xrr_vehicle_sync.cpp`, `sync/xrr_relation_sync.cpp`, `sync/xrr_wounded.cpp`, `sync/xrr_alife_send.cpp`, `sync/xrr_possession.cpp`, `sync/xrr_peer_report.cpp`, `sync/xrr_disguise_sync.cpp`, `sync/xrr_squad_sync.cpp`, `sync/xrr_trade_sync.cpp`, `player/xrr_player_sync.cpp`, `sync/xrr_world_objects.cpp`, `sync/xrr_peer_pstor.cpp`, `sync/xrr_map_mark_sync.cpp`, `sync/xrr_artifact_sync.cpp`, `sync/xrr_mutant_loot_sync.cpp`, `sync/xrr_container_sync.cpp`, `sync/xrr_grenade_send.cpp`, `sync/xrr_npc_use.cpp`, `sync/xrr_chat.cpp`, `sync/xrr_achievement_sync.cpp`, `sync/xrr_npc_info_sync.cpp`, `sync/xrr_zone_state_sync.cpp`, `sync/xrr_destroyable_sync.cpp`, `sync/xrr_alife_teleport.cpp`, `sync/xrr_rename_sync.cpp`, and 26 smaller ones: in `sync/`, `xrr_heli_sync`, `xrr_world_mdata`, `xrr_tag_sync`, `xrr_telekinesis_sync`, `xrr_mcm_sync`, `xrr_world_seed`, `xrr_corpse_sync`, `xrr_physics_sync`, `xrr_item_facts_host`, `xrr_news_i18n`, `xrr_encyclopedia_sync`, `xrr_route_sync`, `xrr_mounted_gun_sync`, `xrr_teleport_sync`, `xrr_sound_send`, `xrr_item_join`, `xrr_item_se_data`; `ai/xrr_ai_broadcast`, `core/xrr_id_space`, `player/xrr_player_manager`, `player/xrr_peer_proxy`, `net/xrr_time_authority`, `net/xrr_net_level_change`, `mirror/xrr_mirror_spawn`, `mirror/xrr_mirror_apply`, `mirror/xrr_mirror_registry`, `ui/xrr_chat_render`, `ui/xrr_tag_render`. Examined and left as they are (no exact role shape): `sync/xrr_peer_mdata`, `xrr_item_facts_peer`, `xrr_world_rows`, `xrr_level_music_sync`, `core/xrr_settings`, `player/xrr_player_roster`, `player/xrr_peer_avatar`, `ui/xrr_nameplates` |
 | **T3. Typed dispatch** | the `dir` column; the switches cut by direction; `XrrUp` / `XrrDown` (track B of the network design, without its relay) | move, except that a message arriving against its direction is now dropped, where 84 handlers have no role test today; then two fixes, the peer side asking `xrr_peer()` and the unknown-connection drop | T1 | 171 dispatched types (33 up, 97 down, 43 either way), switches in 7 files; fingerprint change | in progress †: the column is in and hashed; the dispatcher builds `XrrUp` / `XrrDown` and runs one chain; every switch is cut (the six domains, the `ITEM_INTENT` ops, the residual pair), the pre-gates sit under the role, and a message with no case on its role is logged once and dropped. Both fixes are in: the peer side asks `xrr_peer()` and `XrrDown` holds the `XrrPeer`; a connection with no player record is dropped, so `XrrUp::sender` is never 0. The senders beside the handlers ask the role once. Owed: the three-instance run, and the by-eye checks of the disconnect paths |
-| **T4. Tick routing** | the prologue and the two lists (§4.8) | move | T2 for the ticks' signatures; T0 for the six queues | one file | not started |
+| **T4. Tick routing** | the prologue and the two lists (§4.8) | move, except what §4.8 lists: no list runs without a session, and a peer's link-drop frame runs its list on a dead link or not at all; one fix first, the peer-view cache and the crow set cleared at session end | T2 for the ticks' signatures; T0 for the six queues | the manager's `update`, nine two-role ticks split, nineteen one-role ticks given their context | code complete †: `update` is the prologue plus `tick_host` / `tick_peer`; the two-role ticks are a host entry and a peer entry; the one-role ticks take their context; the manager's steps test no role. The routing commit passed the scripted suite; the commits after it are built and not run. Not built: the `end_session` depth check of §4.2. Owed: the scripted suite on the final commits and the by-eye checks (a solo game, a host without a peer, the disconnect paths) |
 | **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | not started |
 | **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | not started |
 | **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests | not started |

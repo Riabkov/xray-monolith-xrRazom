@@ -158,7 +158,7 @@ wounded set in step. `m_rpc` and `m_link` stay private; the few outside needs go
 
 **Its own state** is a handful of session flags (`m_is_host`, `m_game_loaded`, `m_live_sent`,
 `m_host_directed_level_change`, `m_peer_chain_window`, the save/load cooldown), the actor-shot
-accumulator (`note_actor_shot`, `flush_actor_shots`), the scheduler's peer-view cache (`PeerView`,
+accumulator (`note_actor_shot`, `take_actor_shots`), the scheduler's peer-view cache (`PeerView`,
 `sched_peer_views`), queued join notices, the pending error, and the Lua session-flag mirror. The class has
 no `std::thread`, `std::atomic` or `std::mutex` member. Most outside calls on it ask "who am I":
 `is_host()` and `is_session_active()`.
@@ -170,24 +170,48 @@ engine re-creates the VM on every new game and load. `sync_lua_session_flags` wr
 ### `update()`
 
 Every `CActor::UpdateCL` (the host actor and each avatar) calls it; only the first call per frame runs
-(`m_last_update_frame`). The body is mostly named steps, declared "in tick order" in the header:
+(`m_last_update_frame`). It is a prologue that every machine runs, then one of two lists, picked by
+role. With no session neither list runs.
 
-1. `service_session_lifecycle` (returns false to abandon the tick), the join-flow pull,
-   `shroud_reconcile`, `maybe_host_auto_start`.
-2. Inside `if (game_live)`: `check_coop_boot_landing`, `replay_deferred_client_ready`,
-   `replay_deferred_load_level`, `fire_pending_join_notices`, the pending-restore tick and
-   `send_peer_live_if_settled`, `dispatch_pending`, `drain_mirror_queues`, the vehicle and mounted-gun
-   replay ticks, `run_frame_polls`.
-3. After the block, the steps that take `game_live` as a parameter: `refresh_peer_view_caches`,
-   `run_host_broadcasts`, `flush_host_npc_edges`, `run_peer_physics`, `tick_peer_world_entry`,
-   `run_player_streams`.
-4. Then the PDA and squad updates and `update_connection_health`.
+**Prologue:** the frame dedup, `xrr_probe_frame`, `sync_lua_session_flags`,
+`service_session_lifecycle` (accepts, disconnects, the Steam join, a requested or lost session;
+returns false to abandon the tick), the pull and the join-flow dispatch, `maybe_host_auto_start` (the
+only place hosting starts), then `live = m_game_loaded && g_pGameLevel` and, when live,
+`check_coop_boot_landing`. These either work with no session or decide whether there is one. Then
+`xrr_host()` → `tick_host`, else `xrr_peer()` → `tick_peer`.
 
-`game_live` (`m_game_loaded && g_pGameLevel`) is computed once and recomputed in one place only, after
-`replay_deferred_load_level`, because a replayed `LOAD_LEVEL` leaves the world. After that it is fixed: a
-dispatch can flip `m_game_loaded`, and every later gate in one tick must agree. Each step owns its own role and peer guard. Most
-per-frame module tickers run from a step (the container and intent tickers all from `run_frame_polls`);
-the vehicle, mounted-gun replay, PDA and squad ticks are still called inline in `update()`.
+**`tick_host(XrrHost&, L, live)`:**
+1. When live: `replay_deferred_client_ready`, then `live` recomputed.
+2. When live: `fire_pending_join_notices`, `dispatch_pending`, `drain_mirror_queues`, the vehicle
+   host tick, the mounted-gun replay tick, `run_host_frame_polls`.
+3. Always: `refresh_host_peer_views` (rebuilds with peers in a live world, clears otherwise),
+   `run_host_broadcasts`, `flush_host_npc_edges`, `run_host_player_streams`, the squad host update,
+   `update_host_connection_health`, the stats, the unpause edge.
+
+**`tick_peer(XrrPeer&, L, live)`:**
+1. Always, first: `shroud_reconcile` (the hold shroud's whole window is the load screen).
+2. When live: `replay_deferred_load_level`, then `live` recomputed, because a replayed `LOAD_LEVEL`
+   leaves the world.
+3. When live: the pending-restore tick, `send_peer_live_if_settled`, `dispatch_pending`,
+   `drain_mirror_queues`, the vehicle peer tick, the mounted-gun replay tick, `run_peer_frame_polls`.
+4. Always: `run_peer_physics`, `tick_peer_world_entry`, `run_peer_player_streams`, the PDA update,
+   the squad peer update, `update_peer_connection_health`, the stats.
+
+After its recompute a list's `live` is fixed: a dispatch can flip `m_game_loaded`, and every later
+gate in one tick must agree. The steps test liveness, peers and their own state, never the role: the
+list proves it, and a module tick that needs the role takes the list's `XrrHost&` or `XrrPeer&`. A
+tick with no role test inside (a drain of a queue only one role fills) keeps a plain signature and
+sits in that role's list. Three ticks have a second caller and keep their own test:
+`xrr_creation_rows_host_tick`, `xrr_player_inventory_tick`, `XrrAiBroadcast::flush_edges`.
+
+The order inside each list is load-bearing (the creation rows first, weapon changes before slot
+activations, the NPC lock timeout before the trade watchdog, edges before shells), so the lists stay
+hand-written: a new tick is added by hand, in the list of the role that needs it.
+
+A peer's link can drop on the poll thread between the role read and a later step. The rest of
+`tick_peer` then runs on a dead link for that frame (`XrrLink::send_to_host` returns with no client
+handle), and `service_session_lifecycle` ends the session at the top of the next one.
+
 `pump_join_flow` is the join-flow half alone, for the loading pump where `update()` never runs.
 
 ### `end_session()`
@@ -229,7 +253,7 @@ module, not on `XrrNetManager`. Before adding a member to the manager, find its 
 | One peer's entry into a world | `net/xrr_world_entry.h` `XrrWorldEntry`, a file static in `net/xrr_rpc_join.cpp` behind `xrr_world_entry()` | join health, faction and eco tier, the boot latches, the await-bundle hold, the deferred `LOAD_LEVEL`, the held actor-state group, the hold shroud, `join_complete`; `reset()` / `reset_for_level()` |
 | The `LOAD_LEVEL` target | `net/xrr_pending_join.h` `XrrPendingJoin` | level, lvid, gvid, position, yaw |
 | Rank and reputation, stats and condition blobs, peer vars | `sync/xrr_peer_report.{h,cpp}` | `xrr_peer_progress_poll`, `xrr_handle_peer_progress`, `xrr_send_peer_stats_restore`, `xrr_send_peer_condition_restore`, `xrr_peer_report_session_reset` |
-| Connection-health throttle | `net/xrr_net_health.{h,cpp}`, `xrr::nethealth` | the manager keeps only `update_connection_health` |
+| Connection-health throttle | `net/xrr_net_health.{h,cpp}`, `xrr::nethealth` | the manager keeps only `update_host_connection_health` / `update_peer_connection_health` |
 | Player-sync state | `player/xrr_player_sync.h` `XrrPlayerSyncState`, a file static behind `xrr_player_sync_state()` | reset by `xrr_player_sync_reset` |
 | Teleport | `sync/xrr_teleport_sync.{h,cpp}` | the `TELEPORT_ALL` / `PEER_TELEPORT_REQUEST` pair, `XrrTeleportWire`, the dedup state; `xrr_teleport_sync_reset()` from `end_session` |
 | Peer-proxy coordination | `player/xrr_peer_proxy.{h,cpp}` | free functions (`xrr_proxy_spawn`, `xrr_proxy_release`, `xrr_proxy_emit_join_sync_to`, …); the host actor's wire id is a file static |
@@ -335,7 +359,7 @@ spell out:
   `xrr_send_player_grenade_throw` (`sync/xrr_grenade_send.cpp`), `xrr_on_npc_sound_play`
   (`sync/xrr_sound_send.cpp`).
 
-Senders that stay on the class for a private-state reason: `flush_actor_shots` (the shot accumulator),
+Senders that stay on the class for a private-state reason: `take_actor_shots` (the shot accumulator; each tick list sends its payload),
 `stamp_peer_save_load_cooldown` (writes the cooldown), `send_peer_live_if_settled` (writes `m_live_sent`;
 the only one whose declaration comment says so). The rest stay without one ([Known gaps](#known-gaps)).
 

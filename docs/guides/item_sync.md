@@ -515,7 +515,7 @@ Every `se_save_var` write in a session reaches the other machines through one se
    [fixture channel](world_sync_objects.md#fixture-se-data-se_mutate).
 3. `xrr_enqueue_parts_resync` (`net/xrr_item_intent_send.cpp`) coalesces writes 100 ms and records
    whether the peer chain window was open (`in_window`).
-4. `xrr_tick_pending_parts_resync` sends it. The host broadcasts `ITEM_STATE(SE_DATA)` for an item it
+4. `xrr_parts_resync_host_tick` / `xrr_parts_resync_peer_tick` sends it. The host broadcasts `ITEM_STATE(SE_DATA)` for an item it
    voices (`host_voices_item`: its own, container-held, companion-held, an NPC's ruck or trader stock)
    and for a ground item (`xrr_item_rides_world_channel`). A peer sends `MUTATE(SE_DATA)` for its own
    item, or `CONTAINER_MUTATE(SE_DATA)` for a container-held item when `in_window` was set.

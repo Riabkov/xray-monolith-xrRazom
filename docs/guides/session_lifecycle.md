@@ -874,7 +874,7 @@ manifest and `PEER_CONDITION`, and a crash-rejoin restored the staler copy; they
 `PEER_CONDITION` only.
 
 **Peer → host: a sweep every 5 s.** `xrr_peer_mdata_tick` (`sync/xrr_peer_mdata.cpp`, from
-`XrrNetManager::run_frame_polls`) reads `alife_storage_manager.get_state()` once, encodes every
+`XrrNetManager::run_peer_frame_polls`) reads `alife_storage_manager.get_state()` once, encodes every
 manifest key straight off the live table into a scratch writer and byte-compares it with the cache of
 what the host holds. It sends only changes and deletes as `MDATA` per-key deltas (`len 0` = delete).
 It never fires `save_state`. Per key:

@@ -120,7 +120,7 @@ held over a loot target that is not a stash box, when the window is already show
 
 **xrRazom: trade and container hooks sit above the Lua hook.** `StartTrade` takes the trader lock
 (`xrr_trade_acquire_lock`) and requests stock before it; `StartCarBody` requests the container open.
-`xrr_trade_lock_tick` (`sync/xrr_npc_lock.cpp`) reclaims a lock whose window never opened.
+`xrr_host_trade_lock_tick` / `xrr_peer_trade_lock_tick` (`sync/xrr_npc_lock.cpp`) reclaims a lock whose window never opened.
 
 **Vanilla: a context-menu entry is one row in `self.properties`.** `UIInventory:__init` fills
 `self.properties` per instance, keyed by entry name:

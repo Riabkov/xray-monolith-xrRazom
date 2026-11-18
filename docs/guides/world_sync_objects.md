@@ -272,9 +272,9 @@ the call during a remote apply (`xrr_se_apply_in_progress`) and outside a sessio
 item channel ([item_sync.md](item_sync.md#the-runtime-voice-of-se-data)), and on the host puts a
 fixture into `s_se_dirty`. A peer's write to a fixture is not voiced.
 
-**Host flush** (`flush_se_mutations`, from `xrr::worldseed::tick`, which `XrrNetManager::update` runs
-every frame):
-- With no session, no active peer or no a-life, the dirty set is cleared: a later peer's cut carries
+**Host flush** (`host_flush_se_mutations`, from `xrr::worldseed::host_tick`, which the manager's host
+tick list runs every live frame):
+- With no active peer or no a-life, the dirty set is cleared: a later peer's cut carries
   the current blob.
 - At most once per `XRR_SE_FLUSH_MS` (500 ms), one clock for every id.
 - Per dirty id: skip a released id or a non-fixture; skip an id whose creation row is still queued
@@ -297,7 +297,7 @@ every frame):
   logs `mutate batch TRUNCATED`.
 - Nothing applies on arrival. Every entry goes to `s_pending_mutations`, newest blob per id, and the tick
   drain is the only apply site, so a newer batch cannot overtake an older one still queued. Dispatch runs
-  before `worldseed::tick` in the same update, so this costs no frame.
+  before `worldseed::peer_tick` in the same update, so this costs no frame.
 - `drain_pending_mutations` (needs a level and `xrr_se_data_ready()`) applies an entry when the id holds an
   entity of the same section, through `xrr_apply_se_blob_replace`: **replace, not merge**.
   `clear_se_object_for_id` drops the data keys but keeps the table and its `name`, because mod binders

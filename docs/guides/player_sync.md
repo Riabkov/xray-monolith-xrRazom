@@ -84,7 +84,7 @@ From Lua, `XrrPlayers():IsPlayerDummy(id)` takes the local object id: pass `obj:
 All rows are in the "Player sync" section of `net/xrr_msg_table.h`. Most receivers are in
 `net/xrr_rpc_player_sync.cpp`, which hands each message to `player/xrr_peer_avatar.cpp`. The senders
 are spread out: `player/xrr_player_sync.cpp` (state, equipment, death, push),
-`net/xrr_rpc_player_sync.cpp` (weapon edges, gestures), `XrrNetManager::flush_actor_shots` (shots),
+`net/xrr_rpc_player_sync.cpp` (weapon edges, gestures), `XrrNetManager::take_actor_shots` (shots),
 `sync/xrr_grenade_send.cpp` (throws), `net/xrr_rpc_npc_hit.cpp` (avatar hits, both ways) and
 `net/xrr_item_intent_send.cpp` (item intents).
 
@@ -373,7 +373,7 @@ visibly affected; the PDA pose comes from the device machine.
 ### The outfit change
 
 **Changing outfit plays Leer's `xrr_leer_outfit` as a torso overlay.** The sender
-(`xrr_player_sync_poll_equipped`) sends it with `xrr_player_send_anim_torso_item` (flag `0x10`, the
+(`poll_equipped` in `player/xrr_player_sync.cpp`) sends it with `xrr_player_send_anim_torso_item` (flag `0x10`, the
 clip's duration) on an outfit change that is not a resync, while alive and not seated. The own body
 plays it from `CCustomOutfit::OnMoveToSlot` / `OnMoveToRuck` → `xrr_on_outfit_worn_changed`, solo too,
 unless a join restore is pending or the actor is seated or dead: it resets the local phased gesture and
