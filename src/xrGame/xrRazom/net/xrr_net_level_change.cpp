@@ -479,7 +479,6 @@ void XrrNetManager::end_level(pcstr level_reason)
 void XrrNetManager::end_world(pcstr level_reason, pcstr world_reason)
 {
     end_level(level_reason);
-    XrrPdaSync::on_world_end();
     xrr_world_seed_end_world();
     xrr::worldrows::peer_reset(world_reason);
     xrr_lifetime_end(XrrLifetime::World);

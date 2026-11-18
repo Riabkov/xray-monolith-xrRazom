@@ -6,6 +6,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_lua_call.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "map_manager.h"
 #include "map_location.h"
@@ -36,11 +37,16 @@ namespace
         std::string            raw;
         xr_vector<XrrNewsPart> parts;
     };
-    std::unordered_map<u16, std::unordered_map<std::string, KnownHint>> s_host_known;
+    // Spots the host told peers about, keyed on the world's ids.
+    struct HostPdaSterrainWorldState
+    {
+        std::unordered_map<u16, std::unordered_map<std::string, KnownHint>> known;
+    };
+    XrrPerWorld<HostPdaSterrainWorldState> s_host_world;
 
     bool host_remember(u16 id, pcstr spot, pcstr hint, xr_vector<XrrNewsPart>& parts_out)
     {
-        auto& slot = s_host_known[id];
+        auto& slot = s_host_world->known[id];
         if (slot.count(spot)) return false;
         XrrNewsI18n::decompile(hint ? hint : "", parts_out);
         slot.emplace(spot, KnownHint{ hint ? hint : "", parts_out });
@@ -49,10 +55,11 @@ namespace
 
     bool host_forget(u16 id, pcstr spot)
     {
-        auto it = s_host_known.find(id);
-        if (it == s_host_known.end()) return false;
+        auto& known = s_host_world->known;
+        auto it = known.find(id);
+        if (it == known.end()) return false;
         bool erased = it->second.erase(spot) > 0;
-        if (it->second.empty()) s_host_known.erase(it);
+        if (it->second.empty()) known.erase(it);
         return erased;
     }
 
@@ -120,7 +127,7 @@ void recv_join_sterrain(XrrNetManager& net, pcstr spot_type, u32 srv_id, pcstr h
 void append_sterrain_to_join_bulk(JoinBulkChunker& c)
 {
     if (!xrr_host()) return;
-    for (const auto& kv : s_host_known)
+    for (const auto& kv : s_host_world->known)
     {
         const u16 id = kv.first;
         for (const auto& spot : kv.second)
@@ -137,11 +144,6 @@ void append_sterrain_to_join_bulk(JoinBulkChunker& c)
 
 namespace detail
 {
-    void sterrain_host_clear()
-    {
-        s_host_known.clear();
-    }
-
     void sterrain_host_added(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)
     {
         xr_vector<XrrNewsPart> parts;
@@ -157,8 +159,9 @@ namespace detail
 
     void sterrain_host_hint(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)
     {
-        auto it = s_host_known.find(id);
-        if (it == s_host_known.end()) return;
+        auto& known_by_id = s_host_world->known;
+        auto it = known_by_id.find(id);
+        if (it == known_by_id.end()) return;
         // The peer keeps its own primary_object spot and rebuilds circle_* hints itself.
         if (std::strcmp(spot_type, "primary_object") == 0) return;
         if (std::strncmp(spot_type, "circle_", 7) == 0) return;

@@ -5,12 +5,7 @@
 
 namespace XrrPdaSync { namespace detail
 {
-    // Host halves end with the world, peer halves with the session; each is empty on
-    // the other role.
-    void sterrain_host_clear();
-    void role_host_clear();
-    void role_peer_clear();
-    void stash_host_clear();
+    // The peer's received stash spots, at session end; empty on the host.
     void stash_peer_clear();
 
     // Host-side Lua-seam dispatch.

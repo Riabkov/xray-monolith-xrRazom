@@ -31,7 +31,7 @@ in `sync/xrr_destroyable_sync.cpp`. Every other queue rolls its own expiry, in o
 - a wall-clock deadline on `Device.dwTimeGlobal`: `pending_refresh`, `pending_props` and
   `deferred_trader_ready` in `sync/xrr_container_sync.cpp`;
 - a millisecond and a frame bound together: `deferred_box_sends` (`sync/xrr_container_sync.cpp`),
-  the creation-row `s_parked` (`sync/xrr_creation_rows.cpp`) and the role-spot `s_pending`
+  the creation-row `s_parked` (`sync/xrr_creation_rows.cpp`) and the role-spot `pending`
   (`sync/xrr_pda_role.cpp`);
 - a frame stamp or frame deadline outside `XrrDeferred`: `s_window_creates`
   (`sync/xrr_container_intent.cpp`), `s_pending_avatar_drops` and `s_pending_settles`

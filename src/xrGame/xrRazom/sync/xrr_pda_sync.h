@@ -10,12 +10,10 @@ struct XrrNewsPart;
 namespace XrrPdaSync
 {
     void on_session_start(bool as_host);
-    // The peer's received spots, after on_world_end.
+    // The peer's received stash spots.
     void on_session_end();
 
-    // Drops the host's spot bookkeeping, keyed by the ending world's ids.
-    void on_world_end();
-    // Host save load: the log line only; on_world_end has run.
+    // Host save load: the log line only, after the world end.
     void on_world_reload();
 
     void update(XrrPeer& peer);

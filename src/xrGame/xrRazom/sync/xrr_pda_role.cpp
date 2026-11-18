@@ -4,6 +4,7 @@
 #include "xrr_join_chunk.h"
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "map_manager.h"
 #include "map_location.h"
@@ -38,13 +39,23 @@ namespace
     constexpr u32 PENDING_ROLE_TTL_FRAMES = 600;
     constexpr u32 RETRY_TICK_INTERVAL_MS  = 1000;
 
-    std::unordered_map<u16, std::unordered_set<std::string>> s_host_known;
-    std::unordered_map<u32, std::unordered_set<std::string>> s_tracked;
+    // Markers the host told peers about, keyed on the world's ids.
+    struct HostPdaRoleWorldState
+    {
+        std::unordered_map<u16, std::unordered_set<std::string>> known;
+        bool scanned = false;
+    };
+    XrrPerWorld<HostPdaRoleWorldState> s_host_world;
 
     struct PendingRole { u32 srv_id; std::string spot; u32 since_ms; u32 since_frame; };
-    xr_vector<PendingRole> s_pending;
-    u32 s_last_retry_tick_ms = 0;
-    bool s_host_scanned = false;
+
+    struct PeerPdaRoleSessionState
+    {
+        std::unordered_map<u32, std::unordered_set<std::string>> tracked;
+        xr_vector<PendingRole> pending;
+        u32 last_retry_tick_ms = 0;
+    };
+    XrrPerSession<PeerPdaRoleSessionState> s_peer_session;
 
     bool mirror_here(u32 srv_id)
     {
@@ -53,28 +64,30 @@ namespace
 
     xr_vector<PendingRole>::iterator find_pending(u32 srv_id, pcstr spot)
     {
-        return std::find_if(s_pending.begin(), s_pending.end(),
-            [srv_id, spot](const PendingRole& p) { return p.srv_id == srv_id && p.spot == spot; });
+        xr_vector<PendingRole>& pending = s_peer_session->pending;
+        return std::find_if(pending.begin(), pending.end(),
+            [srv_id, spot](const PendingRole& role) { return role.srv_id == srv_id && role.spot == spot; });
     }
 
     // A repeat keeps the first stamp: the join bulk re-sends every marker.
     void park_role(u32 srv_id, pcstr spot)
     {
-        if (find_pending(srv_id, spot) == s_pending.end())
-            s_pending.push_back({ srv_id, spot, Device.dwTimeGlobal, Device.dwFrame });
+        if (find_pending(srv_id, spot) == s_peer_session->pending.end())
+            s_peer_session->pending.push_back({ srv_id, spot, Device.dwTimeGlobal, Device.dwFrame });
     }
 
     bool host_remember(u16 id, pcstr spot)
     {
-        return s_host_known[id].insert(spot).second;
+        return s_host_world->known[id].insert(spot).second;
     }
 
     bool host_forget(u16 id, pcstr spot)
     {
-        auto it = s_host_known.find(id);
-        if (it == s_host_known.end()) return false;
+        auto& known = s_host_world->known;
+        auto it = known.find(id);
+        if (it == known.end()) return false;
         bool erased = it->second.erase(spot) > 0;
-        if (it->second.empty()) s_host_known.erase(it);
+        if (it->second.empty()) known.erase(it);
         return erased;
     }
 
@@ -96,8 +109,9 @@ namespace
     {
         if (!spot_type || !*spot_type) return;
 
-        auto tracked = s_tracked.find(srv_id);
-        if (tracked != s_tracked.end() && tracked->second.count(spot_type))
+        auto& tracked_by_srv = s_peer_session->tracked;
+        auto tracked = tracked_by_srv.find(srv_id);
+        if (tracked != tracked_by_srv.end() && tracked->second.count(spot_type))
             return;
 
         // Only a mirror counts: a spot for an NPC the host hasn't put online waits
@@ -119,7 +133,7 @@ namespace
             if (ml && hint && *hint) ml->SetHint(hint);
         }
 
-        s_tracked[srv_id].insert(spot_type);
+        tracked_by_srv[srv_id].insert(spot_type);
     }
 
     void apply_remove_local(u32 srv_id, pcstr spot_type)
@@ -127,10 +141,11 @@ namespace
         if (!spot_type || !*spot_type) return;
 
         const auto pending = find_pending(srv_id, spot_type);
-        if (pending != s_pending.end()) s_pending.erase(pending);
+        if (pending != s_peer_session->pending.end()) s_peer_session->pending.erase(pending);
 
-        auto tracked = s_tracked.find(srv_id);
-        if (tracked == s_tracked.end() || !tracked->second.count(spot_type)) return;
+        auto& tracked_by_srv = s_peer_session->tracked;
+        auto tracked = tracked_by_srv.find(srv_id);
+        if (tracked == tracked_by_srv.end() || !tracked->second.count(spot_type)) return;
 
         if (mirror_here(srv_id))
         {
@@ -144,15 +159,16 @@ namespace
         }
 
         tracked->second.erase(spot_type);
-        if (tracked->second.empty()) s_tracked.erase(tracked);
+        if (tracked->second.empty()) tracked_by_srv.erase(tracked);
     }
 
     void drain_pending()
     {
-        if (s_pending.empty()) return;
+        xr_vector<PendingRole>& pending = s_peer_session->pending;
+        if (pending.empty()) return;
 
         const u32 now = Device.dwTimeGlobal;
-        for (auto it = s_pending.begin(); it != s_pending.end(); )
+        for (auto it = pending.begin(); it != pending.end(); )
         {
             if (!mirror_here(it->srv_id) ||
                 !Level().Objects.net_Find(static_cast<u16>(it->srv_id)))
@@ -161,7 +177,7 @@ namespace
                     && Device.dwFrame - it->since_frame > PENDING_ROLE_TTL_FRAMES)
                 {
                     Msg("[xrRazom][PDA] gave up on role srv=%u spot=%s", it->srv_id, it->spot.c_str());
-                    it = s_pending.erase(it);
+                    it = pending.erase(it);
                     continue;
                 }
                 ++it;
@@ -170,15 +186,15 @@ namespace
 
             const u32 srv_copy = it->srv_id;
             const std::string spot_copy = it->spot;
-            it = s_pending.erase(it);
+            it = pending.erase(it);
             apply_add_local(srv_copy, spot_copy.c_str(), true);
         }
     }
 
     void host_discovery_sweep(XrrHost&)
     {
-        if (s_host_scanned) return;
-        s_host_scanned = true;
+        if (s_host_world->scanned) return;
+        s_host_world->scanned = true;
 
         if (!ai().get_alife()) return;
         xr_vector<shared_str> spots;
@@ -219,8 +235,8 @@ bool is_role_spot(pcstr spot_type)
 
 bool role_spot_on_srv(u32 srv_id)
 {
-    // An id leaves s_tracked with its last marker. Always false on the host.
-    return s_tracked.find(srv_id) != s_tracked.end();
+    // An id leaves the tracked set with its last marker. Always false on the host.
+    return s_peer_session->tracked.count(srv_id) != 0;
 }
 
 void recv_delta_role_add(u32 srv_id, pcstr spot_type)
@@ -244,7 +260,7 @@ void append_role_to_join_bulk(JoinBulkChunker& c)
     if (!host) return;
     host_discovery_sweep(*host);
 
-    for (const auto& kv : s_host_known)
+    for (const auto& kv : s_host_world->known)
     {
         const u16 id = kv.first;
         for (const auto& spot : kv.second)
@@ -261,19 +277,6 @@ void append_role_to_join_bulk(JoinBulkChunker& c)
 
 namespace detail
 {
-    void role_host_clear()
-    {
-        s_host_known.clear();
-        s_host_scanned = false;
-    }
-
-    void role_peer_clear()
-    {
-        s_tracked.clear();
-        s_pending.clear();
-        s_last_retry_tick_ms = 0;
-    }
-
     void role_host_added(XrrHost& host, u16 id, pcstr spot_type)
     {
         if (host_remember(id, spot_type))
@@ -288,16 +291,18 @@ namespace detail
 
     void role_tick(XrrPeer&, u32 now)
     {
-        if (s_pending.empty()) return;
-        if (now - s_last_retry_tick_ms < RETRY_TICK_INTERVAL_MS) return;
-        s_last_retry_tick_ms = now;
+        PeerPdaRoleSessionState& session = *s_peer_session;
+        if (session.pending.empty()) return;
+        if (now - session.last_retry_tick_ms < RETRY_TICK_INTERVAL_MS) return;
+        session.last_retry_tick_ms = now;
         drain_pending();
     }
 
     void role_peer_entity_died(XrrPeer&, u16 id)
     {
-        auto rt = s_tracked.find(id);
-        if (rt == s_tracked.end()) return;
+        auto& tracked_by_srv = s_peer_session->tracked;
+        auto rt = tracked_by_srv.find(id);
+        if (rt == tracked_by_srv.end()) return;
 
         RemoteApplyScope scope;
         for (const auto& spot : rt->second)
@@ -306,7 +311,7 @@ namespace detail
             if (Level().MapManager().HasMapLocation(spot_ss, id))
                 Level().MapManager().RemoveMapLocation(spot_ss, id);
         }
-        s_tracked.erase(rt);
+        tracked_by_srv.erase(rt);
     }
 }
 
