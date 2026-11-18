@@ -18,5 +18,3 @@ void xrr_handle_peer_heli_hit(XrrUp& c);
 
 // Peer: the heli's id was released; its streamed state must not reach a recycled id.
 void xrr_heli_forget(u16 id);
-
-void xrr_heli_sync_reset();

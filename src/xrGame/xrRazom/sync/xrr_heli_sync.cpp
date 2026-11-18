@@ -8,6 +8,7 @@
 #include "../core/xrr_buf.h"
 #include "../core/xrr_hit_wire.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "GameObject.h"
 #include "Hit.h"
@@ -22,8 +23,18 @@ static constexpr u32 INTERP_DELAY_MS = 100;  // peer renders this far behind rea
 static constexpr u8  HELI_EVT_DEATH   = 1;
 static constexpr u8  HELI_EVT_EXPLODE = 2;
 
-// Helis with a live client object here; the host streams the ones it owns.
-static xr_set<u16> s_helis;
+struct HeliLevelState
+{
+    // Helis with a live client object here; the host streams the ones it owns.
+    xr_set<u16> helis;
+};
+static XrrPerLevel<HeliLevelState> s_level;
+
+struct HostHeliLevelState
+{
+    u32 emit_accum = 0;
+};
+static XrrPerLevel<HostHeliLevelState> s_host_level;
 
 struct HeliSnap
 {
@@ -40,16 +51,16 @@ struct HeliSnap
     bool        curr_flaming;   // host's m_flame_started (damaged-and-smoking)
     bool        curr_dead;
 };
-static xr_hash_map<u16, HeliSnap> s_snaps;
 
-// id → pending HELI_EVT_*.
-static xr_hash_map<u16, u8> s_pending;
-
-static u32 s_emit_accum = 0;
-
-// Host stamp of the newest HELI_STATE accepted; the stream is unreliable and can reorder.
-static u32  s_last_state_ms = 0;
-static bool s_have_state_ms = false;
+struct PeerHeliLevelState
+{
+    xr_hash_map<u16, HeliSnap> snaps;
+    xr_hash_map<u16, u8> pending;   // id → pending HELI_EVT_*
+    // Host stamp of the newest HELI_STATE accepted; the stream is unreliable and can reorder.
+    u32  last_state_ms = 0;
+    bool have_state_ms = false;
+};
+static XrrPerLevel<PeerHeliLevelState> s_peer_level;
 
 // Engine bridge
 
@@ -57,7 +68,7 @@ void xrr_on_heli_spawn(CHelicopter* heli)
 {
     if (!heli) return;
     const u16 id = static_cast<u16>(heli->ID());
-    s_helis.insert(id);
+    s_level->helis.insert(id);
     // A recycled id must not inherit the last heli's dead bit or edge.
     if (xrr_peer())
         xrr_heli_forget(id);
@@ -65,7 +76,7 @@ void xrr_on_heli_spawn(CHelicopter* heli)
 
 void xrr_on_heli_destroy(u16 id)
 {
-    s_helis.erase(id);
+    s_level->helis.erase(id);
     xrr_heli_forget(id);
 }
 
@@ -73,8 +84,8 @@ bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
                                bool& out_has_enemy, Fvector& out_enemy_pos,
                                bool& out_flaming)
 {
-    auto it = s_snaps.find(id);
-    if (it == s_snaps.end()) return false;
+    auto it = s_peer_level->snaps.find(id);
+    if (it == s_peer_level->snaps.end()) return false;
     HeliSnap& s = it->second;
 
     out_has_enemy = s.curr_has_enemy;
@@ -107,10 +118,11 @@ bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
 
 u8 xrr_heli_consume_lifecycle(u16 id)
 {
-    auto it = s_pending.find(id);
-    if (it == s_pending.end()) return 0;
+    xr_hash_map<u16, u8>& pending = s_peer_level->pending;
+    auto it = pending.find(id);
+    if (it == pending.end()) return 0;
     const u8 evt = it->second;
-    s_pending.erase(it);
+    pending.erase(it);
     return evt;
 }
 
@@ -148,11 +160,11 @@ void xrr_heli_host_tick(XrrHost& host, u32 dt_ms)
 {
     if (!host.net.has_active_peers()) return;
 
-    s_emit_accum += dt_ms;
-    if (s_emit_accum < EMIT_PERIOD_MS) return;
-    s_emit_accum -= EMIT_PERIOD_MS;
+    s_host_level->emit_accum += dt_ms;
+    if (s_host_level->emit_accum < EMIT_PERIOD_MS) return;
+    s_host_level->emit_accum -= EMIT_PERIOD_MS;
 
-    if (!g_pGameLevel || s_helis.empty()) return;
+    if (!g_pGameLevel || s_level->helis.empty()) return;
 
     XrrWriter w;
     w.w_u32(Device.dwTimeGlobal);
@@ -160,7 +172,7 @@ void xrr_heli_host_tick(XrrHost& host, u32 dt_ms)
     const size_t count_off = w.buf.size();
     w.w_u16(0);  // placeholder
 
-    for (u16 id : s_helis)
+    for (u16 id : s_level->helis)
     {
         CObject* obj = Level().Objects.net_Find(id);
         CHelicopter* h = smart_cast<CHelicopter*>(obj);
@@ -193,9 +205,10 @@ void xrr_handle_heli_state(XrrReader& rd)
     const u32 host_ms = rd.r_u32();
     const u16 count   = rd.r_u16();
     if (!rd.good()) return;
-    if (s_have_state_ms && xrr_ms_diff(host_ms, s_last_state_ms) <= 0) return;
-    s_last_state_ms = host_ms;
-    s_have_state_ms = true;
+    PeerHeliLevelState& level = *s_peer_level;
+    if (level.have_state_ms && xrr_ms_diff(host_ms, level.last_state_ms) <= 0) return;
+    level.last_state_ms = host_ms;
+    level.have_state_ms = true;
 
     const u32 now = Device.dwTimeGlobal;
     for (u16 i = 0; i < count && rd.good(); ++i)
@@ -212,24 +225,24 @@ void xrr_handle_heli_state(XrrReader& rd)
             epos = rd.r_vec3();
         if (!rd.good()) break;
 
-        HeliSnap& s = s_snaps[id];
-        s.prev_ms   = s.curr_ms;
-        s.prev_pos  = s.curr_pos;
-        s.prev_quat = s.curr_quat;
-        s.curr_ms   = now;
-        s.curr_pos  = pos;
-        s.curr_quat = quat;
-        s.curr_has_enemy = has_enemy;
-        s.curr_enemy_pos = epos;
-        s.curr_flaming   = flaming;
-        if (!s.has_prev && s.prev_ms != 0)
-            s.has_prev = true;
+        HeliSnap& snap = level.snaps[id];
+        snap.prev_ms   = snap.curr_ms;
+        snap.prev_pos  = snap.curr_pos;
+        snap.prev_quat = snap.curr_quat;
+        snap.curr_ms   = now;
+        snap.curr_pos  = pos;
+        snap.curr_quat = quat;
+        snap.curr_has_enemy = has_enemy;
+        snap.curr_enemy_pos = epos;
+        snap.curr_flaming   = flaming;
+        if (!snap.has_prev && snap.prev_ms != 0)
+            snap.has_prev = true;
 
         // A state, not an edge: a joiner learns of a dead hull from the stream alone.
         // A pending EXPLODE outranks it.
-        if (dead && !s.curr_dead)
-            s_pending.emplace(id, HELI_EVT_DEATH);
-        s.curr_dead = dead;
+        if (dead && !snap.curr_dead)
+            level.pending.emplace(id, HELI_EVT_DEATH);
+        snap.curr_dead = dead;
     }
 }
 
@@ -238,7 +251,7 @@ void xrr_handle_heli_lifecycle(XrrReader& rd)
     const u16 id  = rd.r_u16();
     const u8  evt = rd.r_u8();
     if (!rd.good() || evt != HELI_EVT_EXPLODE) return;
-    s_pending[id] = evt;
+    s_peer_level->pending[id] = evt;
 }
 
 void xrr_handle_peer_heli_hit(XrrUp& c)
@@ -275,16 +288,6 @@ void xrr_handle_peer_heli_hit(XrrUp& c)
 
 void xrr_heli_forget(u16 id)
 {
-    s_snaps.erase(id);
-    s_pending.erase(id);
-}
-
-void xrr_heli_sync_reset()
-{
-    s_helis.clear();
-    s_snaps.clear();
-    s_pending.clear();
-    s_emit_accum = 0;
-    s_last_state_ms = 0;
-    s_have_state_ms = false;
+    s_peer_level->snaps.erase(id);
+    s_peer_level->pending.erase(id);
 }
