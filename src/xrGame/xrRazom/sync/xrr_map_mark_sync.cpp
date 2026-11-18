@@ -5,6 +5,7 @@
 
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_roles.h"
 #include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_net_manager.h"
@@ -86,13 +87,26 @@ struct Focus
     }
 };
 
-// The other players' focus, by owner (0 = host).
+// The other players' focus, by owner (0 = host). Not declared: a peer clears it at a level
+// end and every role at a session end, each in its step.
 xr_map<u64, Focus> s_focus;
-// Owners with a marker on the map, and the arrows last published as (owner, colour).
-xr_vector<u64> s_shown;
-xr_vector<std::pair<u64, u32>> s_arrows;
-Focus s_sent;
-bool s_sent_valid = false;
+
+struct MapFocusSessionState
+{
+    // Owners with a marker on the map, and the arrows last published as (owner, colour).
+    xr_vector<u64> shown;
+    xr_vector<std::pair<u64, u32>> arrows;
+};
+XrrPerSession<MapFocusSessionState> s_session;
+
+// A world entry re-announces this player's focus: the last-sent value dies with the level.
+struct MapFocusLevelState
+{
+    Focus sent;
+    bool sent_valid = false;
+};
+XrrPerLevel<MapFocusLevelState> s_level;
+
 shared_str s_seen_task;
 u32 s_seen_mark = 0;
 u16 s_seen_object = 0;
@@ -192,7 +206,8 @@ bool is_my_target(const Focus& f, bool mark_hides_task)
 // colour. Two players on one target share one marker, the lower palette index's.
 void update_markers()
 {
-    if (s_focus.empty() && s_shown.empty())
+    MapFocusSessionState& session = *s_session;
+    if (s_focus.empty() && session.shown.empty())
         return;
 
     static xr_vector<std::pair<u8, u64>> order;
@@ -228,14 +243,14 @@ void update_markers()
             l->SetPoint(level, pos);
         l->SetSpotColor(color);
     }
-    for (u64 owner : s_shown)
+    for (u64 owner : session.shown)
         if (std::find(shown.begin(), shown.end(), owner) == shown.end())
             mm.RemovePointLocation(CPointMapLocation::eFocus, owner);
-    s_shown = shown;
+    session.shown = shown;
 
-    if (arrows == s_arrows)
+    if (arrows == session.arrows)
         return;
-    s_arrows = arrows;
+    session.arrows = arrows;
     xr_vector<SStickyPointer> entries;
     for (const auto& a : arrows)
     {
@@ -421,16 +436,17 @@ static bool take_changed_focus(Focus& mine)
 {
     const u32 mark = MapMarks().selected();
     const u16 object = MapMarks().selected_object();
-    if (!s_sent_valid || g_active_task_id != s_seen_task || mark != s_seen_mark || object != s_seen_object)
+    MapFocusLevelState& level = *s_level;
+    if (!level.sent_valid || g_active_task_id != s_seen_task || mark != s_seen_mark || object != s_seen_object)
     {
         s_seen_task = g_active_task_id;
         s_seen_mark = mark;
         s_seen_object = object;
         mine = my_focus();
-        if (!s_sent_valid || !(mine == s_sent))
+        if (!level.sent_valid || !(mine == level.sent))
         {
-            s_sent = mine;
-            s_sent_valid = true;
+            level.sent = mine;
+            level.sent_valid = true;
             return true;
         }
     }
@@ -485,23 +501,19 @@ void xrr_map_focus_on_peer_left(XrrNetManager* mgr, u64 netid)
 }
 
 // A peer missed every FOCUS sent while it loaded; the host's join set rebuilds the table.
-void xrr_map_focus_on_world_entry()
+void xrr_map_focus_end_level()
 {
-    s_sent_valid = false;
     XrrNetManager* mgr = XrrNetManager::get();
     if (mgr && !mgr->is_host())
         s_focus.clear();
 }
 
-void xrr_map_focus_reset()
+void xrr_map_focus_end_session()
 {
     s_focus.clear();
-    s_sent_valid = false;
-    s_arrows.clear();
     if (g_pGameLevel)
-        for (u64 owner : s_shown)
+        for (u64 owner : s_session->shown)
             Level().MapManager().RemovePointLocation(CPointMapLocation::eFocus, owner);
-    s_shown.clear();
     sticky_pointers::publish(sticky_pointers::eSourceParty, {}, false);
 }
 

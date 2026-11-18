@@ -170,7 +170,7 @@ void XrrNetManager::clear_level_sync_state(pcstr level_reason)
     xrr_mounted_gun_end_level();
     xrr_vehicle_end_level();
     xrr_tags_on_level_change();
-    xrr_map_focus_on_world_entry();
+    xrr_map_focus_end_level();
 }
 
 // Refused, not queued: a scripted change_level_now refused here is lost.

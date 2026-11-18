@@ -27,5 +27,5 @@ void xrr_map_focus_peer_update(XrrPeer& peer);
 void xrr_map_focus_send_join(XrrNetManager* mgr, HSteamNetConnection conn);
 void xrr_map_focus_on_peer_left(XrrNetManager* mgr, u64 netid);
 // A player re-announces its focus after every world entry.
-void xrr_map_focus_on_world_entry();
-void xrr_map_focus_reset();
+void xrr_map_focus_end_level();
+void xrr_map_focus_end_session();

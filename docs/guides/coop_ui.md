@@ -329,11 +329,12 @@ Rules:
 - No marker when the target is the viewer's own (their selected mark, or their active task while no
   mark has the arrow), when it does not resolve here, or when a player with a lower palette index
   already marks it.
-- A world entry re-announces: `xrr_map_focus_on_world_entry` clears the "last sent" value, and a peer
-  also clears its focus table, which the host's join set refills. A joiner's active task is the last
+- A world entry re-announces: the "last sent" value is level state (`MapFocusLevelState`), and a peer
+  also clears its focus table in `xrr_map_focus_end_level`, which the host's join set refills. A joiner's active task is the last
   one in the task bulk, not the host's, so both sides see each other's markers from the start.
 - A leaving peer's focus is cleared and broadcast as none (`xrr_map_focus_on_peer_left`).
-  `xrr_map_focus_reset` runs at session end.
+  `xrr_map_focus_end_session` runs at session end: it clears the table, removes the markers and
+  publishes no arrows; the shown-marker and arrow lists are session state.
 - Giving a task makes it the active task on every machine (vanilla `GiveGameTaskToActor` →
   `SetActiveTask`), so after a give the markers converge until someone picks another target.
 
