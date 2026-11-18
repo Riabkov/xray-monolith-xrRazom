@@ -1792,21 +1792,18 @@ void xrr_note_avatar_item_reject(u16 item_id, u16 parent_id)
     s_pending_settles.push_back({ item_id, netid, Device.dwFrame });
 }
 
-void xrr_tick_possession()
+void xrr_tick_possession(XrrHost& host)
 {
-    XrrNetManager* mgr = XrrNetManager::get();
-
     drain_avatar_drops();
 
-    if (!s_pending_materialize.empty() && mgr && g_pGameLevel)
+    if (!s_pending_materialize.empty() && g_pGameLevel)
     {
-        XrrHost* host = xrr_host();
         auto done = std::remove_if(s_pending_materialize.begin(), s_pending_materialize.end(),
-            [mgr, host](const PendingMaterialize& p)
+            [&host](const PendingMaterialize& p)
             {
                 // No deadline: a released avatar ends the wait here, and the next
                 // CLIENT_READY re-queues with the new one.
-                if (mgr->dummies().avatar_id(p.netid) != p.avatar_id)
+                if (host.net.dummies().avatar_id(p.netid) != p.avatar_id)
                 {
                     Msg("[xrRazom][possess] materialize: avatar %u of peer %llu released "
                         "before it came online — gear waits for the next CLIENT_READY",
@@ -1815,15 +1812,14 @@ void xrr_tick_possession()
                 }
                 CObject* av = Level().Objects.net_Find(p.avatar_id);
                 if (!av || av->getDestroy()) return false;
-                xr_string nick = mgr->get_player_manager()->peer_nickname(p.netid);
-                PeerPlayerData* pd = nick.empty() ? nullptr : mgr->peer_db().find(nick.c_str());
+                xr_string nick = host.net.get_player_manager()->peer_nickname(p.netid);
+                PeerPlayerData* pd = nick.empty() ? nullptr : host.net.peer_db().find(nick.c_str());
                 if (!pd)
                 {
                     Msg("![xrRazom][possess] materialize: no PeerDb entry for peer %llu — skipped", p.netid);
                     return true;
                 }
-                if (host)
-                    host_materialize_avatar_inventory(*host, p.netid, p.avatar_id, *pd);
+                host_materialize_avatar_inventory(host, p.netid, p.avatar_id, *pd);
                 return true;
             });
         s_pending_materialize.erase(done, s_pending_materialize.end());
@@ -1837,16 +1833,16 @@ void xrr_tick_possession()
         [&](const PendingSettle& p)
         {
             if (p.frame >= Device.dwFrame) return false;   // decide next frame
-            if (!mgr || !server) return true;
+            if (!server) return true;
 
             // A destroy (rejoin release, level teardown) drops the server entity while
             // ALife may keep the CSE; only a looted item is still served. Not looted: kept.
             if (!server->ID_to_entity(p.item_id))
                 return true;
 
-            xr_string nick = mgr->get_player_manager()->peer_nickname(p.netid);
+            xr_string nick = host.net.get_player_manager()->peer_nickname(p.netid);
             if (nick.empty()) return true;
-            PeerPlayerData* pd = mgr->peer_db().find(nick.c_str());
+            PeerPlayerData* pd = host.net.peer_db().find(nick.c_str());
             if (!pd) return true;
 
             auto it = pd->inventory.find(static_cast<u32>(p.item_id));

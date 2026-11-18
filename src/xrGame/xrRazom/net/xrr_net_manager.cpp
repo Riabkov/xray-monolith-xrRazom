@@ -567,7 +567,7 @@ void XrrNetManager::tick_host(XrrHost& h, lua_State* L, bool live)
 
     refresh_host_peer_views(live);
     run_host_broadcasts(h, live);
-    flush_host_npc_edges(live);
+    flush_host_npc_edges(h, live);
     run_host_player_streams(h, live);
 
     xrr_probe_zone_begin(XPZ_SQUAD);
@@ -611,7 +611,7 @@ void XrrNetManager::tick_peer(XrrPeer& p, lua_State* L, bool live)
         run_peer_frame_polls(p, L);
     }
 
-    run_peer_physics(live);
+    run_peer_physics(p, live);
     tick_peer_world_entry(p, L, live);
     run_peer_player_streams(p, live);
 
@@ -735,7 +735,7 @@ void XrrNetManager::check_coop_boot_landing(lua_State* L)
 void XrrNetManager::replay_deferred_client_ready(lua_State* L)
 {
     if (!xrr_host_transition().has_deferred_client_ready()) return;
-    if (host_broadcast_settling() || !xrr_item_mdata_ready()) return;
+    if (xrr_host_transition().settling(Device.dwTimeGlobal) || !xrr_item_mdata_ready()) return;
 
     xr_vector<XrrRawMessage> ready_backlog;
     xrr_host_transition().take_deferred_client_ready(ready_backlog);
@@ -822,13 +822,13 @@ void XrrNetManager::run_host_frame_polls(XrrHost& h, lua_State* L)
     xrr_tick_container_suppression();
     xrr_tick_container_refresh();
     xrr_tick_deferred_box_send();
-    xrr_tick_deferred_trader_ready();
+    xrr_tick_deferred_trader_ready(h);
     xrr_tick_pending_news(h);
     xrr_disguise_host_tick(h);
     xrr_relation_sync_flush_tick(h);
     xrr_peer_progress_delta_tick(h);
     xrr_tick_pending_item_props();
-    xrr_tick_possession();
+    xrr_tick_possession(h);
     xrr_item_facts_host_tick(h);
     xrr::worldseed::host_tick(h);
     xrr_npc_lock_tick();
@@ -894,19 +894,19 @@ void XrrNetManager::run_host_broadcasts(XrrHost& h, bool game_live)
 
     PROF_EVENT("xrr::broadcast");
     xrr_probe_zone_begin(XPZ_BROADCAST);
-    m_ai_broadcast.on_host_tick(Device.dwTimeDelta, this);
+    m_ai_broadcast.on_host_tick(h, Device.dwTimeDelta);
     m_phys_broadcast.on_host_tick(h, Device.dwTimeDelta);
-    m_corpse_broadcast.on_host_tick(Device.dwTimeDelta, this);
+    m_corpse_broadcast.on_host_tick(h, Device.dwTimeDelta);
     xrr_artifact_pos_host_tick(h, Device.dwTimeDelta);
     xrr_heli_host_tick(h, Device.dwTimeDelta);
     xrr_mounted_gun_host_tick(h, Device.dwTimeDelta);
-    xrr_level_music_host_tick(this);
+    xrr_level_music_host_tick(h);
     xrr_probe_zone_end(XPZ_BROADCAST);
 }
 
 // Outside the broadcast settle gate: a reliable discrete-event channel must not
 // stall through a transition and dump a backlog when the gate reopens.
-void XrrNetManager::flush_host_npc_edges(bool game_live)
+void XrrNetManager::flush_host_npc_edges(XrrHost& h, bool game_live)
 {
     if (!game_live || m_players.peers().empty()) return;
 
@@ -914,20 +914,20 @@ void XrrNetManager::flush_host_npc_edges(bool game_live)
     xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
     // Edges before shells: a same-tick draw-and-fire must arrive in that order,
     // or the peer fires the first shots from the old weapon.
-    m_ai_broadcast.flush_edges(this);
-    m_ai_broadcast.flush_npc_shots(this);
+    m_ai_broadcast.flush_edges(&h.net);
+    m_ai_broadcast.flush_npc_shots(h);
     xrr_probe_zone_end(XPZ_PLAYER_SYNC);
 }
 
-void XrrNetManager::run_peer_physics(bool game_live)
+void XrrNetManager::run_peer_physics(XrrPeer& p, bool game_live)
 {
     if (!game_live) return;
 
     PROF_EVENT("xrr::peer_physics");
     xrr_probe_zone_begin(XPZ_PLAYER_SYNC);
     m_phys_broadcast.on_peer_tick(Device.dwTimeDelta);
-    m_corpse_broadcast.on_peer_tick(this);
-    xrr_mounted_gun_peer_tick(Device.dwTimeDelta, this);
+    m_corpse_broadcast.on_peer_tick(p);
+    xrr_mounted_gun_peer_tick(p, Device.dwTimeDelta);
     xrr_probe_zone_end(XPZ_PLAYER_SYNC);
 }
 

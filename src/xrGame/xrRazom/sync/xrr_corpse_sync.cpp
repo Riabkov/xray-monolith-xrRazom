@@ -163,7 +163,7 @@ void XrrCorpseBroadcast::scan_for_corpses(XrrNetManager* mgr)
     }
 }
 
-void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
+void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 {
     if (!g_pGameLevel) return;
 
@@ -175,12 +175,12 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     m_emit_accum -= EMIT_PERIOD_MS;
 
     // Catches corpses that predate a peer's join or that the death hook missed.
-    scan_for_corpses(mgr);
+    scan_for_corpses(&host.net);
 
     if (m_corpses.empty()) return;
 
     xr_vector<Fvector>& players = s_tick_players;   // cleared by gather_players
-    if (!gather_players(mgr, players)) return;
+    if (!gather_players(&host.net, players)) return;
 
     const u32 now = Device.dwTimeGlobal;
 
@@ -203,7 +203,7 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
 
         CPhysicsShell* shell = nullptr;
         CPhysicsShellHolder* psh = nullptr;
-        CEntityAlive* ea = corpse_at(mgr, host_id, &shell, &psh);
+        CEntityAlive* ea = corpse_at(&host.net, host_id, &shell, &psh);
         if (!ea) { to_erase.push_back(host_id); continue; }
 
         if (nearest_player_sq(ea->Position(), players) > CULL_RANGE_SQ)
@@ -272,7 +272,7 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         if (count > 0 && w.buf.size() + entry_bytes > XRR_BULK_CHUNK_BYTES)
         {
             memcpy(w.buf.data() + count_off, &count, 2);
-            mgr->send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, w.buf);
+            host.net.send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, w.buf);
             w.buf.clear();
             w.w_u32(now);
             count_off = w.buf.size();
@@ -298,7 +298,7 @@ void XrrCorpseBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     if (count > 0)
     {
         memcpy(w.buf.data() + count_off, &count, 2);
-        mgr->send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, w.buf);
+        host.net.send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, w.buf);
     }
 }
 
@@ -378,7 +378,7 @@ void XrrCorpseBroadcast::push_pose(u16 id, u32 host_ms, bool settled, u16 ne,
     s.last_arrival_ms = Device.dwTimeGlobal;
 }
 
-void XrrCorpseBroadcast::on_peer_tick(XrrNetManager* mgr)
+void XrrCorpseBroadcast::on_peer_tick(XrrPeer& peer)
 {
     if (m_streams.empty() || !xrr_host_clock().valid() || !g_pGameLevel) return;
 
@@ -401,7 +401,7 @@ void XrrCorpseBroadcast::on_peer_tick(XrrNetManager* mgr)
         CPhysicsShell* shell = nullptr;
         CPhysicsShellHolder* psh = nullptr;
         bool gone = false;
-        if (!mirror_corpse_at(mgr, it->first, static_cast<u16>(newest.elems.size()),
+        if (!mirror_corpse_at(&peer.net, it->first, static_cast<u16>(newest.elems.size()),
                               &shell, &psh, &gone))
         {
             if (gone) it = m_streams.erase(it);

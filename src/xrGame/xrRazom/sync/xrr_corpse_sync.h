@@ -6,6 +6,8 @@
 struct XrrUp;
 struct XrrDown;
 class  XrrNetManager;
+struct XrrHost;
+struct XrrPeer;
 
 // Corpse pose sync: host streams a dead NPC's per-element ragdoll pose while
 // it is awake (ODE body enabled) and stops once it settles, so an undisturbed
@@ -55,11 +57,11 @@ public:
     void register_corpse(u16 host_id);
     void on_object_removed(u16 host_id);
 
-    void on_host_tick(u32 dt_ms, XrrNetManager* mgr);
+    void on_host_tick(XrrHost& host, u32 dt_ms);
 
     void push_pose(u16 id, u32 host_ms, bool settled, u16 ne,
                    const Fvector* pos, const Fquaternion* quat);
-    void on_peer_tick(XrrNetManager* mgr);
+    void on_peer_tick(XrrPeer& peer);
 
     // Peer: the corpse being drag-relayed (0 = none), so the next use-press
     // relays a release; the peer has no local PHCapture to toggle.

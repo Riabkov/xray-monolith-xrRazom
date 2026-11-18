@@ -10,6 +10,7 @@ struct XrrDown;
 struct XrrItemSnapshot;
 struct PeerInventoryItem;
 struct lua_State;
+struct XrrHost;
 
 // One slot per id: the latest schedule wins.
 void xrr_schedule_container_refresh(u16 box_id, u32 delay_ms = 400);
@@ -57,7 +58,7 @@ void xrr_tick_deferred_box_send();
 
 // Deferred trader reply (host-side): sent once the trader's inventory converges.
 void xrr_schedule_trader_ready(u16 npc_id, HSteamNetConnection requester);
-void xrr_tick_deferred_trader_ready();
+void xrr_tick_deferred_trader_ready(XrrHost& host);
 
 // No creation still queued for the NPC, and its client inventory lists exactly
 // its server-side item children. offender: the first item that disagrees,

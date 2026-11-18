@@ -388,12 +388,10 @@ static void log_unconverged_at_deadline(u16 npc_id, u16 offender)
                             : "client item that is no server child");
 }
 
-void xrr_tick_deferred_trader_ready()
+void xrr_tick_deferred_trader_ready(XrrHost& host)
 {
     if (s_deferred_trader_ready.empty()) return;
     if (!g_pGameLevel) return;
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return;
     const u32 now = Device.dwTimeGlobal;
 
     for (auto it = s_deferred_trader_ready.begin(); it != s_deferred_trader_ready.end(); )
@@ -403,7 +401,7 @@ void xrr_tick_deferred_trader_ready()
 
         // The requester's trade UI waits on this reply, so only a vanished NPC or a
         // gone peer drops it; an empty or dead NPC still answers.
-        if (!owner || !mgr->get_player_manager()->netid_by_conn(it->requester))
+        if (!owner || !host.net.get_player_manager()->netid_by_conn(it->requester))
         {
             it = s_deferred_trader_ready.erase(it);
             continue;

@@ -341,8 +341,8 @@ private:
     void run_peer_frame_polls(XrrPeer& p, lua_State* L);
     void refresh_host_peer_views(bool game_live);
     void run_host_broadcasts(XrrHost& h, bool game_live);
-    void flush_host_npc_edges(bool game_live);
-    void run_peer_physics(bool game_live);
+    void flush_host_npc_edges(XrrHost& h, bool game_live);
+    void run_peer_physics(XrrPeer& p, bool game_live);
     void tick_peer_world_entry(XrrPeer& p, lua_State* L, bool game_live);
     void run_host_player_streams(XrrHost& h, bool game_live);
     void run_peer_player_streams(XrrPeer& p, bool game_live);

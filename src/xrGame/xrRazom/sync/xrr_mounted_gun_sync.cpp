@@ -122,7 +122,7 @@ void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms)
     host.net.send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, w.buf);
 }
 
-void xrr_mounted_gun_peer_tick(u32 dt_ms, XrrNetManager* mgr)
+void xrr_mounted_gun_peer_tick(XrrPeer& peer, u32 dt_ms)
 {
     s_emit_accum += dt_ms;
     if (s_emit_accum < EMIT_PERIOD_MS) return;
@@ -138,7 +138,7 @@ void xrr_mounted_gun_peer_tick(u32 dt_ms, XrrNetManager* mgr)
     s_writer.buf.clear();
     s_writer.w_u8(1);
     write_gun(s_writer, car->ID(), firing, heading, pitch);
-    mgr->send_to_host_unreliable(XrrMsgType::MOUNTED_GUN_STATE, s_writer.buf);
+    peer.net.send_to_host_unreliable(XrrMsgType::MOUNTED_GUN_STATE, s_writer.buf);
 }
 
 // False drops the snapshot.

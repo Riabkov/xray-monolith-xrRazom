@@ -367,7 +367,7 @@ void XrrAiBroadcast::note_npc_shot(u32 host_id)
     ++m_pending_shots[host_id];
 }
 
-void XrrAiBroadcast::flush_npc_shots(XrrNetManager* mgr)
+void XrrAiBroadcast::flush_npc_shots(XrrHost& host)
 {
     if (m_pending_shots.empty()) return;
 
@@ -378,7 +378,7 @@ void XrrAiBroadcast::flush_npc_shots(XrrNetManager* mgr)
         w.w_u16(static_cast<u16>(kv.first));
         w.w_u8(kv.second > 255u ? u8(255) : static_cast<u8>(kv.second));
     }
-    mgr->send_rpc_all(XrrMsgType::NPC_SHOTS, w.buf);
+    host.net.send_rpc_all(XrrMsgType::NPC_SHOTS, w.buf);
     m_pending_shots.clear();
 }
 
@@ -700,18 +700,18 @@ void XrrAiBroadcast::extract_and_dispatch_global(XrrNetManager* mgr, u32 host_id
 // capped at one period, or a backlog would tick every frame once FPS recovers.
 static constexpr u32 XRR_TICK_PERIOD_MS = 16;
 
-void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
+void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 {
     if (!g_pGameLevel) return;
-    if (!mgr->has_active_peers()) return;
+    if (!host.net.has_active_peers()) return;
 
-    auto* pm = mgr->get_player_manager();
+    auto* pm = host.net.get_player_manager();
     const u32 peer_count = static_cast<u32>(pm->peers().size());
     if (peer_count == 0) return;
 
     if (!m_alive_npcs_seeded)
     {
-        backfill_alive_npcs(mgr);
+        backfill_alive_npcs(&host.net);
         m_alive_npcs_seeded = true;
     }
 
@@ -732,7 +732,7 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
     for (const auto& p : pm->peers())
     {
         if (!pm->is_ready(p.netid)) continue;
-        const u16 hid = mgr->dummies().avatar_id(p.netid);
+        const u16 hid = host.net.dummies().avatar_id(p.netid);
         if (hid == u16(-1)) continue;                          // proxy not registered yet
         CObject* dummy = Level().Objects.net_Find(hid);
         if (!dummy) continue;
@@ -780,7 +780,7 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         CObject* obj = Level().Objects.net_Find(static_cast<u16>(host_id));
         if (!obj) { to_prune.push_back(host_id); continue; }
         if (!obj->Local()) continue;
-        if (mgr->dummies().is_dummy(static_cast<u16>(host_id))) continue;
+        if (host.net.dummies().is_dummy(static_cast<u16>(host_id))) continue;
 
         if (!nc.classified || nc.obj != obj)
             classify_npc(obj, nc);
@@ -870,7 +870,7 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         if (!room) continue;
 
         AiEntityState cur;
-        extract_and_dispatch_global(mgr, e.host_id, e.mon, e.is_stalker, cur);
+        extract_and_dispatch_global(&host.net, e.host_id, e.mon, e.is_stalker, cur);
         ++emitted;
         // id 0 is every machine's own actor.
         if (cur.aim_target_host_id == 0)
@@ -935,8 +935,8 @@ void XrrAiBroadcast::on_host_tick(u32 dt_ms, XrrNetManager* mgr)
         if (t.count == 0) continue;
         pstor_patch_u16(t.w.buf, 8, t.count);   // count sits after u32 tick + u32 host_ms
         bytes_max = _max(bytes_max, static_cast<u32>(t.w.buf.size()));
-        mgr->send_rpc_to_conn_unreliable(t.conn, XrrMsgType::ALIFE_NPC_STATE_BULK, t.w.buf,
-                                         /*no_nagle=*/true);
+        host.net.send_rpc_to_conn_unreliable(t.conn, XrrMsgType::ALIFE_NPC_STATE_BULK, t.w.buf,
+                                             /*no_nagle=*/true);
     }
 
     XrrPerfStats& st = xrr_stats();

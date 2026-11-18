@@ -25,13 +25,13 @@ static XrrWriter track_payload(pcstr file, u32 elapsed_ms)
     return w;
 }
 
-void xrr_level_music_host_tick(XrrNetManager* mgr)
+void xrr_level_music_host_tick(XrrHost& host)
 {
     string_path file;
     u32 elapsed_ms, serial;
     if (!playing_track(file, elapsed_ms, serial) || serial == s_sent_serial) return;
     s_sent_serial = serial;
-    mgr->send_rpc_all(XrrMsgType::LEVEL_MUSIC, track_payload(file, elapsed_ms).buf);
+    host.net.send_rpc_all(XrrMsgType::LEVEL_MUSIC, track_payload(file, elapsed_ms).buf);
     Msg("[xrRazom][music] host: '%s' +%ums -> all", file, elapsed_ms);
 }
 
