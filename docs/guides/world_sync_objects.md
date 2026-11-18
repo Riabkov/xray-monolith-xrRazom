@@ -270,7 +270,7 @@ link). The join half is the cut's sidecar; live changes go as `SE_MUTATE`.
 `XrrWorld():MarkSeObjectDirty(id)` → `xrr_mark_se_object_dirty` (`sync/xrr_world_seed.cpp`). It drops
 the call during a remote apply (`xrr_se_apply_in_progress`) and outside a session, sends an item to the
 item channel ([item_sync.md](item_sync.md#the-runtime-voice-of-se-data)), and on the host puts a
-fixture into `s_se_dirty`. A peer's write to a fixture is not voiced.
+fixture into the dirty set (`se_dirty`). A peer's write to a fixture is not voiced.
 
 **Host flush** (`host_flush_se_mutations`, from `xrr::worldseed::host_tick`, which the manager's host
 tick list runs every live frame):
@@ -286,11 +286,12 @@ tick list runs every live frame):
   string or bool change ships at the next flush.
 - Batches of `{u16 id, str section, se blob field}`, each `u16 0xFFFD (XRR_SEED_SE_MUTATE), u16 n,
   entries`, sent `send_rpc_world` (World reach). The crcs commit only after a successful send; on failure
-  the ids go back into `s_se_dirty`, because the channel is edge-triggered and a write-once mod never
+  the ids go back into `se_dirty`, because the channel is edge-triggered and a write-once mod never
   writes again.
 - `xrr_world_seed_forget(id)` drops the dirty and last-sent state on every destroy path
   (`xrr_on_alife_entity_release`, `xrr_on_world_object_destroy`), so a recycled id's first mutation is not
-  suppressed by a stale crc. `xrr_world_seed_clear()` (session end, host save load) clears all of it.
+  suppressed by a stale crc. Both are world state (`HostWorldSeedWorldState`), reset at the end of a
+  world: session end and the host's save load.
 
 **Peer** (`xrr::worldseed::peer_handle_fixture`, `sync/xrr_world_seed.cpp`):
 - Every field is read before any entry is rejected, or the rest of the batch would desync; a short batch

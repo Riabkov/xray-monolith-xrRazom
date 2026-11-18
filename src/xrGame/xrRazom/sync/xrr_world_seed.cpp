@@ -11,6 +11,7 @@
 #include "../net/xrr_net_manager.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "Level.h"
 #include "xrServer.h"
@@ -76,9 +77,14 @@ struct SeSentState
     u32 shape_crc;   // blob minus number magnitudes
     u32 ms;
 };
-static xr_set<u16>              s_se_dirty;
-static xr_map<u16, SeSentState> s_se_last_sent;
-static u32                      s_se_last_flush_ms = 0;
+// Keyed on the world's ids, so a level change keeps it and a save load does not.
+struct HostWorldSeedWorldState
+{
+    xr_set<u16>              se_dirty;
+    xr_map<u16, SeSentState> se_last_sent;
+};
+static XrrPerWorld<HostWorldSeedWorldState> s_host_world;
+static u32                                 s_se_last_flush_ms = 0;   // a throttle no seam resets
 
 // Caps one id at 2 messages/s however hard its mod writes.
 static constexpr u32 XRR_SE_FLUSH_MS = 500;
@@ -90,15 +96,13 @@ static constexpr u32 XRR_SE_ANALOG_MS = 10000;
 void xrr_world_seed_forget(u16 id)
 {
     // A stale crc would suppress the first mutation of the id's next tenant.
-    s_se_dirty.erase(id);
-    s_se_last_sent.erase(id);
+    s_host_world->se_dirty.erase(id);
+    s_host_world->se_last_sent.erase(id);
 }
 
-void xrr_world_seed_clear()
+void xrr_world_seed_end_world()
 {
     xrr::squadrows::host_clear();
-    s_se_dirty.clear();
-    s_se_last_sent.clear();
 }
 
 void xrr_mark_se_object_dirty(u16 id)
@@ -120,7 +124,7 @@ void xrr_mark_se_object_dirty(u16 id)
         return;
     }
     if (host && xrr_is_world_fixture_se(se))
-        s_se_dirty.insert(id);
+        s_host_world->se_dirty.insert(id);
 }
 
 // Peer side
@@ -222,22 +226,23 @@ namespace
     // Coalesced broadcast of the se_save_var dirty set.
     void host_flush_se_mutations(XrrHost& host)
     {
-        if (s_se_dirty.empty()) return;
+        HostWorldSeedWorldState& world = *s_host_world;
+        if (world.se_dirty.empty()) return;
 
         // Nobody listening: each later peer's cut carries current state.
-        if (!host.net.has_active_peers()) { s_se_dirty.clear(); return; }
+        if (!host.net.has_active_peers()) { world.se_dirty.clear(); return; }
 
         const u32 now = Device.dwTimeGlobal;
         if (now - s_se_last_flush_ms < XRR_SE_FLUSH_MS) return;
         s_se_last_flush_ms = now;
 
         const CALifeSimulator* alife = ai().get_alife();
-        if (!alife) { s_se_dirty.clear(); return; }
+        if (!alife) { world.se_dirty.clear(); return; }
 
         // Cleared up front so a failed send's re-armed ids wait for the next flush.
         xr_vector<u16> dirty;
-        dirty.assign(s_se_dirty.begin(), s_se_dirty.end());
-        s_se_dirty.clear();
+        dirty.assign(world.se_dirty.begin(), world.se_dirty.end());
+        world.se_dirty.clear();
 
         XrrWriter              body;
         xr_vector<u16>         staged_ids;
@@ -259,14 +264,14 @@ namespace
             if (sent)
             {
                 for (size_t i = 0; i < staged_ids.size(); ++i)
-                    s_se_last_sent[staged_ids[i]] = staged_state[i];
+                    world.se_last_sent[staged_ids[i]] = staged_state[i];
                 Msg("[xrRazom][sestore] mutate -> peers: %u ids (%u bytes)",
                     u32(staged_ids.size()), u32(w.buf.size()));
             }
             else
             {
                 for (u16 id : staged_ids)
-                    s_se_dirty.insert(id);
+                    world.se_dirty.insert(id);
                 Msg("![xrRazom][sestore] mutate send failed: %u ids re-armed for the next flush",
                     u32(staged_ids.size()));
             }
@@ -287,15 +292,15 @@ namespace
 
             xr_vector<u8> blob = xrr_capture_item_se_blob(id);
             const u32 crc = blob.empty() ? 0 : crc32(blob.data(), u32(blob.size()));
-            auto it = s_se_last_sent.find(id);
-            if (it != s_se_last_sent.end() && it->second.crc == crc) continue;
+            auto it = world.se_last_sent.find(id);
+            if (it != world.se_last_sent.end() && it->second.crc == crc) continue;
 
             const u32 shape_crc = xrr_se_blob_shape_crc(blob);
-            if (it != s_se_last_sent.end() && it->second.shape_crc == shape_crc
+            if (it != world.se_last_sent.end() && it->second.shape_crc == shape_crc
                 && now - it->second.ms < XRR_SE_ANALOG_MS)
             {
                 // Re-arm, not drop: the set clears per flush.
-                s_se_dirty.insert(id);
+                world.se_dirty.insert(id);
                 continue;
             }
 
