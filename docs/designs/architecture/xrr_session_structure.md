@@ -1401,9 +1401,9 @@ conventions.
    depends on nothing.
 3. **The Lua renames.** `XrrIsHost()` → `XrrOwnsWorld` and its siblings change a shipped mod API
    and cost a deprecation cycle. The alternative keeps the names and corrects only the docs.
-4. **The lifetime mechanism** (§4.9): a declared lifetime, which makes a missing reset impossible
-   and is a new idiom for this tree, or one state table in the house style, which review has to
-   keep complete.
+4. **The lifetime mechanism** (§4.9): decided: the declared lifetime, which makes a missing reset
+   impossible for plain state. The state table in the house style was the alternative; review
+   would have had to keep it complete.
 5. **An illegal phase edge:** decided: logged, and an `R_ASSERT` under a console variable that
    is on by default; with the variable off the edge is logged and taken (§4.4).
 6. **The helicopter gates** (§4.1): unify with the creatures' object lifetime, or leave.
