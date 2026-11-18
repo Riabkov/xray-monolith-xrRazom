@@ -1527,17 +1527,17 @@ void xrr_vehicle_end_level()
     // A solo game may go on with these cars: none stays pinned or keeps a replayed engine.
     for (auto it = s_cars.begin(); it != s_cars.end();)
     {
-        VehicleNet& n = it->second;
-        if (!n.spawned)
+        VehicleNet& row = it->second;
+        if (!row.spawned)
         {
             it = s_cars.erase(it);
             continue;
         }
         CCar* car = g_pGameLevel ? smart_cast<CCar*>(Level().Objects.net_Find(it->first)) : nullptr;
-        if (car && n.kinematic)
-            release(car, n, Fvector().set(0.f, 0.f, 0.f), xrr_host() != nullptr);
-        n = VehicleNet{};
-        n.spawned = true;
+        if (car && row.kinematic)
+            release(car, row, Fvector().set(0.f, 0.f, 0.f), xrr_host() != nullptr);
+        row = VehicleNet{};
+        row.spawned = true;
         ++it;
     }
 }
