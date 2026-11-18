@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_lifetime.h"
 #include "xrr_net_rpc.h"
 #include "xrr_net_manager.h"
 #include "xrr_rpc_world.h"
@@ -42,13 +43,6 @@
 static bool hosting_peers();
 static bool news_is_shared();
 
-static xr_string s_pending_news_sound;
-void xrr_set_news_sound(LPCSTR sound)
-{
-    if (!hosting_peers() || !news_is_shared()) return;
-    s_pending_news_sound = sound ? sound : "";
-}
-
 struct PendingNewsBroadcast {
     // Decompiled at queue time, while the translation journal is fresh.
     xr_vector<XrrNewsPart> caption_parts, text_parts;
@@ -56,7 +50,19 @@ struct PendingNewsBroadcast {
     u32 delay, show_time;
     u8  type;
 };
-static xr_vector<PendingNewsBroadcast> s_pending_news;
+
+struct HostNewsSessionState
+{
+    xr_vector<PendingNewsBroadcast> pending;
+    xr_string pending_sound;
+};
+static XrrPerSession<HostNewsSessionState> s_host_session;
+
+void xrr_set_news_sound(LPCSTR sound)
+{
+    if (!hosting_peers() || !news_is_shared()) return;
+    s_host_session->pending_sound = sound ? sound : "";
+}
 
 static void send_game_news(XrrHost& host,
                            const xr_vector<XrrNewsPart>& caption_parts,
@@ -78,21 +84,16 @@ static void send_game_news(XrrHost& host,
 
 void xrr_tick_pending_news(XrrHost& host)
 {
-    if (s_pending_news.empty()) { s_pending_news_sound.clear(); return; }
+    HostNewsSessionState& session = *s_host_session;
+    if (session.pending.empty()) { session.pending_sound.clear(); return; }
 
-    for (auto& n : s_pending_news)
+    for (auto& news : session.pending)
     {
-        send_game_news(host, n.caption_parts, n.text_parts, n.texture.c_str(),
-                       n.delay, n.show_time, n.type, s_pending_news_sound.c_str());
-        s_pending_news_sound.clear();
+        send_game_news(host, news.caption_parts, news.text_parts, news.texture.c_str(),
+                       news.delay, news.show_time, news.type, session.pending_sound.c_str());
+        session.pending_sound.clear();
     }
-    s_pending_news.clear();
-}
-
-void xrr_pending_news_clear()
-{
-    s_pending_news.clear();
-    s_pending_news_sound.clear();
+    session.pending.clear();
 }
 
 // A peer can receive one toggle twice (dispatch relay and this seam);
@@ -206,7 +207,7 @@ void xrr_queue_game_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name,
     nb.delay     = static_cast<u32>(delay);
     nb.show_time = static_cast<u32>(show_time);
     nb.type      = static_cast<u8>(type);
-    s_pending_news.push_back(std::move(nb));
+    s_host_session->pending.push_back(std::move(nb));
 }
 
 void xrr_receive_game_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name,

@@ -1558,7 +1558,6 @@ void XrrNetManager::end_session()
     xrr_teleport_sync_reset();
     xrr_player_sync_reset();
     xrr_container_intent_session_reset();
-    xrr_pending_news_clear();
     xrr_relation_sync_reset();
     xrr_disguise_session_reset();
     xrr_lifetime_end(XrrLifetime::Session);
