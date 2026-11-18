@@ -11,6 +11,7 @@
 #include "xrr_item_facts_host.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_id_space.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_settings.h"
 #include "../mirror/xrr_mirror_registry.h"
 #include "../net/xrr_net_manager.h"
@@ -273,20 +274,25 @@ bool xrr_verb_applying()
 }
 
 static constexpr u32 XRR_INTENT_INFLIGHT_TTL_MS = 5000;
-static xr_map<u16, u32> s_intent_inflight;   // item id → send tick
+struct PeerPossessionLevelState
+{
+    xr_map<u16, u32> intent_inflight;   // item id → send tick
+};
+static XrrPerLevel<PeerPossessionLevelState> s_peer_level;
 
 void xrr_intent_mark_inflight(u16 item_id)
 {
-    s_intent_inflight[item_id] = Device.dwTimeGlobal;
+    s_peer_level->intent_inflight[item_id] = Device.dwTimeGlobal;
 }
 
 bool xrr_intent_inflight(u16 item_id)
 {
-    auto it = s_intent_inflight.find(item_id);
-    if (it == s_intent_inflight.end()) return false;
+    xr_map<u16, u32>& inflight = s_peer_level->intent_inflight;
+    auto it = inflight.find(item_id);
+    if (it == inflight.end()) return false;
     if (Device.dwTimeGlobal - it->second >= XRR_INTENT_INFLIGHT_TTL_MS)
     {
-        s_intent_inflight.erase(it);
+        inflight.erase(it);
         return false;
     }
     return true;
@@ -294,12 +300,7 @@ bool xrr_intent_inflight(u16 item_id)
 
 void xrr_intent_clear_inflight(u16 item_id)
 {
-    s_intent_inflight.erase(item_id);
-}
-
-void xrr_intent_clear_all_inflight()
-{
-    s_intent_inflight.clear();
+    s_peer_level->intent_inflight.erase(item_id);
 }
 
 namespace

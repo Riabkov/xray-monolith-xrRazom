@@ -6,6 +6,7 @@
 #include "xrr_container_sync.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_net_rpc.h"
@@ -44,33 +45,57 @@ struct WorldItemSuppress
     bool spawn_only;
 };
 
-static xr_vector<WorldItemSuppress> s_suppress;
+// Deferred-fact queues
+
+// Both creation seams bake the entity's fields only after the mint returns.
+struct PendingCreation : XrrDeferred { u16 parent_id; };
+// spawn_supplies creates a holder's gear from inside its own spawn, frames before
+// the holder's CObject exists.
+static constexpr u32 XRR_CREATION_PARENT_WAIT_FRAMES = 120;
+
+// NPC death ejects every item and re-parents the non-weapons onto the corpse
+// within the frame, so a reject is re-tested for free-standing a frame later.
+struct PendingReject : XrrDeferred {};
+
+struct HostItemFactsLevelState
+{
+    xr_vector<WorldItemSuppress> suppress;
+    // A window, not a per-id mark: quest families remove by id from inside vanilla
+    // Lua, so only WHEN the consume happens is known.
+    u32 consume_window_until = 0;
+    xr_vector<PendingCreation> pending_creations;
+    xr_vector<PendingReject> pending_rejects;
+    u32 taken_parented_lines = 0;
+};
+static XrrPerLevel<HostItemFactsLevelState> s_host_level;
+
 static constexpr u32 SUPPRESS_TTL_MS = 2000;
 
 void xrr_suppress_world_item(u16 item_id, u32 sender_conn_or_zero, bool spawn_only)
 {
-    s_suppress.push_back({ item_id, sender_conn_or_zero,
-                           Device.dwTimeGlobal + SUPPRESS_TTL_MS, spawn_only });
+    s_host_level->suppress.push_back({ item_id, sender_conn_or_zero,
+                                       Device.dwTimeGlobal + SUPPRESS_TTL_MS, spawn_only });
 }
 
 template <class Pred>
 static xr_vector<WorldItemSuppress>::iterator find_suppress(u16 item_id, Pred pred)
 {
+    xr_vector<WorldItemSuppress>& suppress = s_host_level->suppress;
     const u32 now = Device.dwTimeGlobal;
-    for (auto it = s_suppress.begin(); it != s_suppress.end(); )
+    for (auto it = suppress.begin(); it != suppress.end(); )
     {
-        if (now > it->expire_tick) { it = s_suppress.erase(it); continue; }
+        if (now > it->expire_tick) { it = suppress.erase(it); continue; }
         if (it->item_id == item_id && pred(*it)) return it;
         ++it;
     }
-    return s_suppress.end();
+    return suppress.end();
 }
 
 static bool spawn_announced_elsewhere(u16 item_id)
 {
     // Sequenced: find_suppress erases expired entries, which moves end().
-    const auto it = find_suppress(item_id, [](const WorldItemSuppress& s) { return s.spawn_only; });
-    return it != s_suppress.end();
+    const auto it = find_suppress(item_id, [](const WorldItemSuppress& entry) { return entry.spawn_only; });
+    return it != s_host_level->suppress.end();
 }
 
 static u32 pop_world_item_exclude(u16 item_id);
@@ -84,29 +109,26 @@ bool xrr_world_item_route(u16 item_id, u32& exclude_conn)
 
 static u32 pop_world_item_exclude(u16 item_id)
 {
-    auto it = find_suppress(item_id, [](const WorldItemSuppress& s) { return s.sender_conn != 0; });
-    if (it == s_suppress.end()) return 0;
+    auto it = find_suppress(item_id, [](const WorldItemSuppress& entry) { return entry.sender_conn != 0; });
+    if (it == s_host_level->suppress.end()) return 0;
     const u32 result = it->sender_conn;
-    s_suppress.erase(it);
+    s_host_level->suppress.erase(it);
     return result;
 }
 
-// A window, not a per-id mark: quest families remove by id from inside vanilla
-// Lua, so only WHEN the consume happens is known.
-static u32 s_consume_window_until = 0;
 static constexpr u32 CONSUME_WINDOW_MS = 2000;
 
 void xrr_arm_quest_consume_window()
 {
     if (!level_host()) return;
-    s_consume_window_until = Device.dwTimeGlobal + CONSUME_WINDOW_MS;
+    s_host_level->consume_window_until = Device.dwTimeGlobal + CONSUME_WINDOW_MS;
 }
 
 // Only hooks that still know the parent may call this: by broadcast time the
 // engine has rejected the item from its holder and the SE reads free-standing.
 static u8 removal_cause_for(u16 parent_id)
 {
-    return (Device.dwTimeGlobal <= s_consume_window_until && xrr_is_player_dummy(parent_id))
+    return (Device.dwTimeGlobal <= s_host_level->consume_window_until && xrr_is_player_dummy(parent_id))
          ? XRR_ITEM_REMOVE_CONSUME
          : XRR_ITEM_REMOVE_DESTROY;
 }
@@ -186,20 +208,6 @@ u8 xrr_creation_row_flags(u16 id)
     const CAttachmentOwner* owner = smart_cast<const CAttachmentOwner*>(parent);
     return (owner && smart_cast<CAI_Stalker*>(parent) && owner->attached(itm)) ? XRR_ROW_ATTACHED : 0;
 }
-
-// Deferred-fact queues
-
-// Both creation seams bake the entity's fields only after the mint returns.
-struct PendingCreation : XrrDeferred { u16 parent_id; };
-static xr_vector<PendingCreation> s_pending_creations;
-// spawn_supplies creates a holder's gear from inside its own spawn, frames before
-// the holder's CObject exists.
-static constexpr u32 XRR_CREATION_PARENT_WAIT_FRAMES = 120;
-
-// NPC death ejects every item and re-parents the non-weapons onto the corpse
-// within the frame, so a reject is re-tested for free-standing a frame later.
-struct PendingReject : XrrDeferred {};
-static xr_vector<PendingReject> s_pending_rejects;
 
 // Wire writers
 
@@ -401,8 +409,8 @@ static CSE_Abstract* item_state_target(u16 item_id, u16& field_mask)
 
     // The queued spawn or row carries these fields; peers do not have the entity yet.
     if (xrr_creation_rows_pending(item_id)) return nullptr;
-    for (const auto& c : s_pending_creations)
-        if (c.id == item_id) return nullptr;
+    for (const auto& creation : s_host_level->pending_creations)
+        if (creation.id == item_id) return nullptr;
 
     CSE_Abstract* se = xrr_server_entity(item_id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se)) return nullptr;
@@ -481,8 +489,9 @@ static void state_held_item_removal(XrrHost& host, u16 item_id, u16 parent_id)
     if (parent_dying(parent_id)) return;
 
     // Peers never heard of a still-queued creation: drop it and send no remove.
-    for (auto it = s_pending_creations.begin(); it != s_pending_creations.end(); ++it)
-        if (it->id == item_id) { s_pending_creations.erase(it); return; }
+    xr_vector<PendingCreation>& creations = s_host_level->pending_creations;
+    for (auto it = creations.begin(); it != creations.end(); ++it)
+        if (it->id == item_id) { creations.erase(it); return; }
 
     // Dropped here, not on the peer's echo: a DROP already in flight from that peer
     // re-creates an id its record still lists.
@@ -512,7 +521,7 @@ void xrr_on_world_item_reject(u16 item_id, u16 parent_id)
         && xrr_classify_holder(parent_id).cls == XrrHolderClass::Player)
         return;
 
-    s_pending_rejects.push_back({ { item_id, Device.dwFrame, Device.dwFrame + 1 } });
+    s_host_level->pending_rejects.push_back({ { item_id, Device.dwFrame, Device.dwFrame + 1 } });
 }
 
 // Only for what the rows don't carry (an unsaved ground item): peers hold the rest.
@@ -531,8 +540,6 @@ void xrr_on_world_item_online(u16 item_id)
     broadcast_item_spawn(*host, se, XrrReach::World);
 }
 
-static u32 s_taken_parented_lines = 0;
-
 void xrr_on_world_item_taken(u16 item_id, u16 new_parent)
 {
     XrrHost* host = level_host();
@@ -547,7 +554,7 @@ void xrr_on_world_item_taken(u16 item_id, u16 new_parent)
 
     if (se->ID_Parent != u16(-1))
     {
-        if (xrr_log_budget(s_taken_parented_lines))
+        if (xrr_log_budget(s_host_level->taken_parented_lines))
             Msg("![xrRazom] ItemTaken %u -> %u: reads parented to %u here, no reject ran "
                 "first — fact dropped, this is a divergence",
                 item_id, new_parent, u32(se->ID_Parent));
@@ -615,24 +622,24 @@ void xrr_on_item_created_in_parent(u16 item_id, u16 parent_id)
     if (rec && rec->can_save() && xrr_classify_holder(parent_id).cls != XrrHolderClass::Player)
         return;
 
-    s_pending_creations.push_back({ { item_id, Device.dwFrame,
-                                      Device.dwFrame + XRR_CREATION_PARENT_WAIT_FRAMES },
-                                    parent_id });
+    s_host_level->pending_creations.push_back({ { item_id, Device.dwFrame,
+                                                  Device.dwFrame + XRR_CREATION_PARENT_WAIT_FRAMES },
+                                                parent_id });
 }
 
 u32 xrr_creations_pending_for_parent(u16 parent_id)
 {
-    u32 n = xrr_creation_rows_pending_in(parent_id);
-    for (const auto& c : s_pending_creations)
-        if (c.parent_id == parent_id && c.queued == Device.dwFrame) ++n;
-    return n;
+    u32 count = xrr_creation_rows_pending_in(parent_id);
+    for (const auto& creation : s_host_level->pending_creations)
+        if (creation.parent_id == parent_id && creation.queued == Device.dwFrame) ++count;
+    return count;
 }
 
 bool xrr_has_pending_creations(u16 parent_id)
 {
     if (xrr_creation_rows_pending_in(parent_id)) return true;
-    for (const auto& c : s_pending_creations)
-        if (c.parent_id == parent_id) return true;
+    for (const auto& creation : s_host_level->pending_creations)
+        if (creation.parent_id == parent_id) return true;
     return false;
 }
 
@@ -657,8 +664,8 @@ void xrr_on_container_item_arrived(u16 container_id, u16 item_id)
 
     // A row still queued is written under the new parent.
     if (xrr_creation_rows_pending(item_id)) return;
-    for (const auto& c : s_pending_creations)
-        if (c.id == item_id) return;
+    for (const auto& creation : s_host_level->pending_creations)
+        if (creation.id == item_id) return;
 
     CSE_Abstract* se = xrr_server_entity(item_id);
     if (!se || !smart_cast<CSE_ALifeItem*>(se)) return;
@@ -779,10 +786,10 @@ void xrr_item_facts_host_tick(XrrHost& h)
     // Without a level the queues still drain and pop the ledger; only the sends go.
     XrrHost* host = g_pGameLevel ? &h : nullptr;
 
-    xrr_drain_deferred(s_pending_creations, "ItemSpawn(creation)",
+    xrr_drain_deferred(s_host_level->pending_creations, "ItemSpawn(creation)",
         [host](PendingCreation& c, bool last) { return apply_pending_creation(host, c, last); });
 
-    xrr_drain_deferred(s_pending_rejects, "ItemSpawn(reject)",
+    xrr_drain_deferred(s_host_level->pending_rejects, "ItemSpawn(reject)",
         [host](PendingReject& r, bool /*last*/)
     {
         // Not the registry: the enqueue admitted unsaved items too.
@@ -798,12 +805,7 @@ void xrr_item_facts_host_tick(XrrHost& h)
     });
 }
 
-void xrr_item_facts_host_clear(const char* reason)
+void xrr_item_facts_host_end_level(const char* reason)
 {
-    s_suppress.clear();
-    s_consume_window_until = 0;
-    s_pending_creations.clear();
-    s_pending_rejects.clear();
-    s_taken_parented_lines = 0;
     reset_creation_diag(reason);
 }

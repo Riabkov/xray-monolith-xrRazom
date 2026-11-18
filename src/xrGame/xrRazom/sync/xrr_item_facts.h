@@ -102,7 +102,5 @@ void xrr_drain_deferred(xr_vector<T>& q, const char* what, Apply apply)
 // Routine verdicts are capped, never silent.
 inline bool xrr_log_budget(u32& lines, u32 cap = 20) { return lines++ < cap; }
 
-// The one clear site (session end, level transition). Releases nothing:
-// net_Stop/Unload destroys the entities, and releasing first could hit ids
-// the player still holds.
-void xrr_item_facts_clear(const char* reason);
+// Logs the level's fact censuses under the reason, then zeroes them.
+void xrr_item_facts_end_level(const char* reason);

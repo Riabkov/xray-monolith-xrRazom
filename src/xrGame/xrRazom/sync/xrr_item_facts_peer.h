@@ -39,4 +39,4 @@ u16 xrr_place_ground_item(const XrrItemSnapshot& snap, const XrrItemPlacement& p
 void xrr_release_ground_item_copy(u16 id);
 
 void xrr_item_facts_peer_tick();
-void xrr_item_facts_peer_clear(const char* reason);
+void xrr_item_facts_peer_end_level(const char* reason);

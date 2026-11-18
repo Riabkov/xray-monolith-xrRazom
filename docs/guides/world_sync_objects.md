@@ -495,7 +495,7 @@ the host actor's avatar, where a miss means "not ready" and the spawn parks.
 - A bolt into an offline holder parks instead: the host's bolt lives one online of its holder.
 
 **Parking and supersede** (`sync/xrr_item_facts_peer.cpp`). An unresolved parented spawn parks in
-`s_pending_parented` for `PARENTED_WAIT_FRAMES` (3600), then logs `never landed — fact dropped`. A newer
+`pending_parented` (`PeerItemFactsLevelState`) for `PARENTED_WAIT_FRAMES` (3600), then logs `never landed — fact dropped`. A newer
 fact supersedes it: a ground `ITEM_SPAWN` or an `ITEM_REMOVE` drops it (`drop_parked_spawn`), an
 `ITEM_MOVE` retargets it (`retarget_parked_spawn`), an `ITEM_STATE` merges into it (`merge_into_parked`).
 `xrr_handle_item_remove` drops a parked spawn, a parked move, a parked creation row and a parked stash

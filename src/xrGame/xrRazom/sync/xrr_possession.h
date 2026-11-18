@@ -53,7 +53,6 @@ bool xrr_verb_applying();
 void xrr_intent_mark_inflight(u16 item_id);
 bool xrr_intent_inflight(u16 item_id);
 void xrr_intent_clear_inflight(u16 item_id);
-void xrr_intent_clear_all_inflight();
 
 // nullptr for a taken id, never a fresh mint; the caller runs xrr_defer_item_props.
 CSE_Abstract* xrr_promote_leased_id(u16 id, const XrrItemSnapshot& snap,

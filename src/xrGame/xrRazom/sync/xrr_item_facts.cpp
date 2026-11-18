@@ -5,7 +5,6 @@
 #include "xrr_item_facts_peer.h"
 #include "xrr_item_se_data.h"
 #include "xrr_entity_release.h"     // xrr_server_entity
-#include "xrr_possession.h"         // xrr_intent_clear_all_inflight
 #include "../core/xrr_engine_bridge.h"  // xrr_is_player_dummy
 #include "../core/xrr_buf.h"
 #include "../net/xrr_net_rpc.h"         // XrrIntentContKind
@@ -154,9 +153,8 @@ XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data)
     return s;
 }
 
-void xrr_item_facts_clear(const char* reason)
+void xrr_item_facts_end_level(const char* reason)
 {
-    xrr_item_facts_host_clear(reason);
-    xrr_item_facts_peer_clear(reason);
-    xrr_intent_clear_all_inflight();   // pending answers died with the world
+    xrr_item_facts_host_end_level(reason);
+    xrr_item_facts_peer_end_level(reason);
 }

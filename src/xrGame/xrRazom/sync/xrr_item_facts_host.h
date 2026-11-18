@@ -88,4 +88,4 @@ bool xrr_item_is_fixed(u16 id);
 
 // Lifecycle
 void xrr_item_facts_host_tick(XrrHost& h);
-void xrr_item_facts_host_clear(const char* reason);
+void xrr_item_facts_host_end_level(const char* reason);
