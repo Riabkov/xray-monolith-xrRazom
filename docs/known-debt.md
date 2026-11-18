@@ -53,18 +53,18 @@ and where each one goes under the target model is in
 §4.3; the wall-clock deadlines that still drop one-shot state are
 [designs/ids/xrr_deferred_queue_deadlines.md](designs/ids/xrr_deferred_queue_deadlines.md).
 
-## Join and boot state as boolean latches
+## Join and boot state beside the entry phase
 
-A peer's join and boot are fourteen `bool` members of `XrrWorldEntry`
-(`net/xrr_world_entry.h`): `m_await_bundle`, `m_await_group`, `m_boot_in_flight`, `m_coop_boot_latch`,
-`m_pending_world_sync`, `m_join_bulk_received`, `m_join_complete`, `m_pending_auto_rejoin`,
-`m_shroud_on` and more, each with its own `arm_*` / `clear_*` or setter. `handle_load_level`
-(`net/xrr_rpc_join.cpp`) arms and clears them by hand on each of its paths, and no single state says
-which combinations are valid. They are not independent: most of them encode one progression, which
-[designs/architecture/xrr_session_structure.md](designs/architecture/xrr_session_structure.md) maps to
-one phase.
+A peer's progress into a world is one phase (`XrrEntryPhase`, `net/xrr_world_entry.h`) with one
+writer and a table of legal edges
+([designs/architecture/xrr_session_structure.md](designs/architecture/xrr_session_structure.md) §4.4)
+†. What is left as `bool` latches beside it is what the phase cannot hold: `m_await_bundle`,
+`m_await_group`, `m_coop_boot_latch`, `m_pending_auto_rejoin`, `m_shroud_on` and the manager's
+`m_game_loaded`, `m_live_sent` and `m_host_directed_level_change`, each written by hand on the paths
+of `handle_load_level` (`net/xrr_rpc_join.cpp`). `m_game_loaded` has three writers with three
+meanings, and the boot latch outlives the session it reports on.
 
-On top of the latches, the inbound path has its own layers of hold and defer:
+On top of the phase and the latches, the inbound path has its own layers of hold and defer:
 - the pre-gates at the top of `dispatch_typed` (`net/xrr_net_rpc.cpp`);
 - the sequence watermark, `is_dropped_by_watermark` (`net/xrr_net_rpc.cpp`);
 - the boot cut and its requeue, `XrrRpcDispatcher::take_boot_cut` and

@@ -234,7 +234,8 @@ state that `set_draw_player_marks` acts on as an edge, and the per-frame dedup k
 Two phases ([threads-timing.md](../engine/threads-timing.md) has the level loader). Among other things:
 
 - `reset_level_state()` (phase 1) calls `m_mirrors.begin_level_teardown()`, `clear_level_sync_state()` (the
-  per-level module caches) and the two role objects' `reset_for_level()`.
+  per-level module caches) and `XrrHostTransition::reset_for_level()`. The peer's entry phase is not
+  reset here: `handle_load_level` and `handle_session_reset` enter the phase their teardown leaves.
 - `on_level_objects_removed()` (phase 2) runs at the end of `CLevel::remove_objects`, after every `CObject`
   is destroyed. It clears the mirrors and the dummies and ends the peer world (`xrr_peer_world_end`).
 
@@ -251,7 +252,7 @@ module, not on `XrrNetManager`. Before adding a member to the manager, find its 
 |---|---|---|
 | Sockets, poll thread, GNS / Steam callbacks, handoff queues | `net/xrr_link.{h,cpp}` `XrrLink` | A concrete class. Its header says everything the poll thread and the callbacks reach is a member there, so the thread boundary is enforced by the type, not by a comment. The main thread drains it: `drain_accepts`, `take_disconnects`, `take_session_lost`, `take_client_connected`, `take_steam_join`, `drain_lost_connection` |
 | One host level transition | `net/xrr_host_transition.h` `XrrHostTransition`, a file static in `net/xrr_net_level_change.cpp` behind `xrr_host_transition()` | One phase, `Steady` or `Transitioning`, written only by `enter()`, which logs each edge (`xrr_phase_log`). `begin()` once `LOAD_LEVEL` is out, `on_level_live` ends the transition and arms the settle deadline (`XRR_TRANSITION_SETTLE_MS`, a field beside the phase), `abort()` for a change that never began (barrier refusal in `xrr_level_change_refused`, or no peer left; inside a transition it changes nothing), the deferred `CLIENT_READY`, redirect counts, the save-load notify queue; `reset()` / `reset_for_level()`. The manager keeps one wrapper with content, `host_broadcast_settling()` |
-| One peer's entry into a world | `net/xrr_world_entry.h` `XrrWorldEntry`, a file static in `net/xrr_rpc_join.cpp` behind `xrr_world_entry()` | join health, faction and eco tier, the boot latches, the await-bundle hold, the deferred `LOAD_LEVEL`, the held actor-state group, the hold shroud, `join_complete`; `reset()` / `reset_for_level()` |
+| One peer's entry into a world | `net/xrr_world_entry.h` `XrrWorldEntry`, a file static in `net/xrr_rpc_join.cpp` behind `xrr_world_entry()` | join health, faction and eco tier, the boot latches, the await-bundle hold, the deferred `LOAD_LEVEL`, the held actor-state group, the hold shroud, and one `XrrEntryPhase` written only by `enter()`, which logs each edge (`xrr_phase_log`) and which readers ask through `booting()`, `behind_load_screen()`, `joined()`, `bulk_landed()`; `reset()` |
 | The `LOAD_LEVEL` target | `net/xrr_pending_join.h` `XrrPendingJoin` | level, lvid, gvid, position, yaw |
 | Rank and reputation, stats and condition blobs, peer vars | `sync/xrr_peer_report.{h,cpp}` | `xrr_peer_progress_poll`, `xrr_handle_peer_progress`, `xrr_send_peer_stats_restore`, `xrr_send_peer_condition_restore`, `xrr_peer_report_session_reset` |
 | Connection-health throttle | `net/xrr_net_health.{h,cpp}`, `xrr::nethealth` | the manager keeps only `update_host_connection_health` / `update_peer_connection_health` |
@@ -688,14 +689,14 @@ with a second world entry, because a slip in reset code stays silent until re-en
 **Lifecycle untidiness.** Nothing here is a live defect; each is a review hazard.
 - **Reset seams have no stated rule.** The seams: the `end_session` steps and tail,
   `clear_level_sync_state`, `reset_level_state`, `on_level_objects_removed`, `set_game_loaded(false)`, and
-  the role objects' `reset` / `reset_for_level`. Many modules are reset from both
+  the role objects' `reset` and `XrrHostTransition::reset_for_level`. Many modules are reset from both
   `clear_level_sync_state` and `reset_session_modules`. One object is reset under two names: direct
   `phys_broadcast().reset()` vs `xrr_physics_sync_reset`, which also resets telekinesis.
 - **Several predicates mean "the peer is in the world":** `is_join_complete` (true solo and on the host),
   `world_sync_ready`,
-  `XrrWorldEntry`'s `pending_world_sync` / `join_bulk_received` / `boot_in_flight`, `m_game_loaded`,
+  `XrrWorldEntry`'s phase sets (`behind_load_screen` / `bulk_landed` / `booting`), `m_game_loaded`,
   `XrrPlayerManager::is_ready`, `has_character`. A `game_live` step runs behind the load screen unless it
-  also tests `xrr_world_entry().pending_world_sync()`. `dispatch_pending`, the mirror drains, the restore
+  also tests `xrr_world_entry().behind_load_screen()`. `dispatch_pending`, the mirror drains, the restore
   tick and `PEER_LIVE` run there on purpose; a step that shows or plays something tests it.
 - **"Not handleable yet" has three owners with three replay rules:** the dispatcher (queue, join-flow
   resplice, boot cut), `XrrWorldEntry` (deferred `LOAD_LEVEL`, newest wins; the actor-state hold) and

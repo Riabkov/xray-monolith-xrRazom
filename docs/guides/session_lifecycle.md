@@ -323,7 +323,7 @@ session adds to that hold:
 - **Deltas reach a joining peer.** `send_info_portion` / `send_info_portion_disabled`
   (`net/xrr_rpc_join.cpp`) route with `include_joining=true`, so a give or disable on the host during
   the peer's load is held and replays in order after the snapshot; none is lost.
-- **Lifetime.** `reset_for_level()` does not clear the hold (it runs inside the boot the hold
+- **Lifetime.** A level teardown does not clear the hold (it runs inside the boot the hold
   outlives); `XrrWorldEntry::reset()` does, at session end. Every dispatched `LOAD_LEVEL` drops it,
   since the snapshot behind it covers the held state (see
   [the three branches](#load_level-and-its-three-branches)), and so does a superseded boot †.
@@ -339,9 +339,12 @@ bulk and `JOIN_BULK_COMPLETE` are in [a join, end to end](world_sync_overview.md
 while `xrr_should_hold_load()` holds, so the load image stays until `JOIN_BULK_COMPLETE` has landed and
 the mirror spawn queue has drained; the engine runs behind it
 ([threads-timing.md](../engine/threads-timing.md#the-level-loader)). Only a peer arms it:
-`handle_load_level` sets `pending_world_sync` on the fresh-rejoin and pre-game branches, and on the
+`handle_load_level` enters the `Booting` phase on the fresh-rejoin and pre-game branches, and on the
 ChangeLevel branch only once `lua_change_level` returned true, so a refused ChangeLevel never arms.
-`XrrWorldEntry::reset_for_level` and `reset` clear it besides the release.
+The hold is the set of phases `XrrWorldEntry::behind_load_screen()` names (`Booting`, `Superseded`,
+`Hold`, `HoldJoined`, `HoldBulk`); the release enters `Live`, and a `LOAD_LEVEL` or `SESSION_RESET`
+teardown and `reset` leave the set too. Every change of phase is one `[xrRazom][phase] entry` line
+in the peer's log.
 
 While it is up, the *shroud* seals the peer (`XrrNetManager::shroud_reconcile`, mechanism in
 [threads-timing.md](../engine/threads-timing.md#the-level-loader)), and a level-changer touch is dropped, not deferred
@@ -855,7 +858,7 @@ the actor snapshot, always ending with a count-0 terminator, even for an empty b
 stays disarmed until that terminator lands, and only keys that applied enter its baseline. Over a
 peer's own task key the restore adds only the fields the host's value lacks (`apply_own_overlay`). On a
 cross-level ChangeLevel the peer keeps its live pstor and the restore only seeds the baseline
-(`own_pstor_kept()`).
+(`keeps_own_world()`).
 
 ### The peer's m_data
 
@@ -911,7 +914,7 @@ An empty map is `len 0`; a cross-level transition passes no record, so it is alw
    overlays the manifest keys onto the live m_data and fires `load_state`, with no `save_state` first
    (no actor exists yet). It seeds the sweep's cache from the delivered blob, not from a re-encode, so
    the first sweep deletes a key a mod nil'd while the channel was down. On a cross-level move
-   (`own_pstor_kept()`) the empty blob leaves the cache as the level change's flush left it, the
+   (`keeps_own_world()`) the empty blob leaves the cache as the level change's flush left it, the
    host's live record. An empty blob still counts as
    applied; a failed apply never arms, so the host keeps its copy.
 2. At world ready (`XrrNetManager::tick_peer_world_entry`: game live, no world sync pending)
@@ -1070,7 +1073,7 @@ in the ruck: `Take` auto-slots an item, and the restore's un-slot step undoes th
   from `CActor::UpdateCL`, mirror spawns need live frames), and a running world hands the player a
   caught-up world at the prompt. The player is simply not an agent until then. Game time advancing
 during the hold is no leak: the peer's clock is the host's. The shroud is derived
-  from `pending_world_sync` every tick, not a latch of its own, and mutes by master volume, since
+  from `behind_load_screen()` every tick, not a latch of its own, and mutes by master volume, since
   `pause_emitters` would let emitters started during the hold play.
 - **A host move waits for a loading peer by refusal, with no queue, timeout or override.** A replay
   seconds later would run a world change the host may no longer want; repeating the action is the

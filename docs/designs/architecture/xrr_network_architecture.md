@@ -495,7 +495,7 @@ rebuild is the rare repair, not a periodic resend:
   domain drifted without the wire carrying domain ids.
 - **Host, on `RESYNC`.** It runs `xrr_snapshot_emit(peer)` again. That list is explicit and is
   only the digest domains: not `sync_join_all` (which marks the peer ready once, guarded by
-  `m_ready_peers`, and ends with `JOIN_PRE_COMPLETE`), not the cut, not the creature online bulk,
+  its stage, and ends with `JOIN_PRE_COMPLETE`), not the cut, not the creature online bulk,
   not the clock, emission or torrid-zone emitters. The peer applies each snapshot with C2's
   reconcile, under news suppression. Both ends log one line.
 - **Scope.** The digest covers A1's host-owned class and nothing else: `xrr_local_tasks`, `ui_`
@@ -766,7 +766,7 @@ passes over the same domains (one commit per domain does both).
 - **An unreliable digest.** Four bytes saved per N s, for false mismatches whenever the digest
   overtakes a delta.
 - **Re-running the whole join step as the rebuild.** `sync_join_all` is not repeatable (the
-  `m_ready_peers` guard, `JOIN_PRE_COMPLETE`, the clock and emission emitters); the rebuild is an
+  ready-stage guard, `JOIN_PRE_COMPLETE`, the clock and emission emitters); the rebuild is an
   explicit list.
 - **An ambient "host apply" flag read by every gate.** This doc's first A6. A handler's apply fires
   the peer's own callbacks (death loot, info cascades, task callbacks), and an ambient flag would

@@ -401,9 +401,10 @@ and `_lua_Create` take `creationGuard`, as the generic renderer variant does.
 `xrr_should_hold_load()` (`mirror/xrr_mirror_registry.cpp`) is the first statement of
 `CGamePersistent::game_loaded`. While it returns true, `m_intro_event` stays bound, so
 `load_screen_renderer.stop()` is skipped and the "press any key" prompt never appears, while
-`FrameMove` and `GameThread` run normally. It is true while `pending_world_sync` is set and
-`world_sync_ready()` is false, that is, until `JOIN_BULK_COMPLETE` has landed and the mirror spawn
-queue has drained. `XrrWorldEntry::reset_for_level` and the session-end reset clear it too. The hold
+`FrameMove` and `GameThread` run normally. It is true while the peer's entry phase is behind the load screen
+(`XrrWorldEntry::behind_load_screen()`) and `world_sync_ready()` is false, that is, until
+`JOIN_BULK_COMPLETE` has landed and the mirror spawn queue has drained. A `LOAD_LEVEL` or
+`SESSION_RESET` teardown and the session-end reset end it too. The hold
 has no timeout. Unlike the `g_loading_events`
 steps, it does not freeze `dwTimeGlobal`.
 
