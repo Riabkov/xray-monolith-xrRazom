@@ -1641,7 +1641,6 @@ void XrrNetManager::reset_session_modules()
     xrr_nameplates_reset();
     xrr_tags_clear();
     xrr_map_focus_end_session();
-    xrr_world_mdata_reset();
     xrr_host_transition_reset();
     xrr_wounded_session_reset();
     xrr_wounded_render_destroy();

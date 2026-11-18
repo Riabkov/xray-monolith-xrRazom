@@ -20,5 +20,3 @@ void xrr_world_mdata_send_join(HSteamNetConnection conn, lua_State* L);
 
 // Peer: assigns one key into the live m_data.
 void xrr_world_mdata_handle(XrrReader& rd, lua_State* L);
-
-void xrr_world_mdata_reset();
