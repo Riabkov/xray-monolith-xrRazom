@@ -297,11 +297,14 @@ public:
         m_actor_shot_pos = fire_pos;
         m_actor_shot_dir = fire_dir;
     }
-    void flush_actor_shots();
 private:
+    // Consumes the shot count into an ACTOR_SHOTS payload; empty when nothing fired.
+    xr_vector<u8> take_actor_shots();
     void refresh_sched_peer_views();
 
-    void update_connection_health();
+    bool connection_health_due();
+    void update_host_connection_health();
+    void update_peer_connection_health();
 
     xr_vector<PeerView>      m_sched_peer_views;
     XrrPlayerDummyRegistry   m_dummies;
@@ -336,7 +339,7 @@ private:
     void drain_mirror_queues();
     void run_host_frame_polls(XrrHost& h, lua_State* L);
     void run_peer_frame_polls(XrrPeer& p, lua_State* L);
-    void refresh_peer_view_caches(bool game_live);
+    void refresh_host_peer_views(bool game_live);
     void run_host_broadcasts(XrrHost& h, bool game_live);
     void flush_host_npc_edges(bool game_live);
     void run_peer_physics(bool game_live);
