@@ -595,8 +595,8 @@ Vanilla monster abilities target `Actor()`. On the host each one also considers 
   the stomp's target. The peer runs the player's stomp block locally (`stomp_player` on the mirror).
   The FX goes first on the same reliable channel, so a player in the air still hears the stomp.
 
-The peer's timed particles and effectors are dropped at level teardown
-(`xrr_cleanup_monster_ability_effects`).
+The peer's timed particles and effectors are dropped at level teardown: the effectors by
+`xrr_monster_ability_end_objects`, the waves and particles as `PeerMonsterAbilityObjectsState`.
 
 ## Telekinesis
 

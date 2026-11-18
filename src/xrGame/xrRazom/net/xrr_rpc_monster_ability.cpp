@@ -6,6 +6,7 @@
 #include "xrr_net_rpc.h"
 #include "xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "Level.h"
 #include "Actor.h"
 #include "Actor_Flags.h"
@@ -146,6 +147,7 @@ void xrr_send_polter_detection(u16 source_host_id, u16 proxy_host_id, float fact
                                     ME_POLTER_DETECT, factor, 0.f, 0.f, 0.f);
 }
 
+// Not declared: the objects step reads them to undo the HUD, camera and input blocks.
 static bool s_psy_hit_active  = false;
 static bool s_vampire_active  = false;
 
@@ -162,7 +164,20 @@ struct GraviWaveState
     u32      last_time;
 };
 
-static xr_vector<GraviWaveState> s_active_waves;
+struct TimedParticle
+{
+    CParticlesObject* ps;
+    u32               destroy_time;
+};
+
+struct PeerMonsterAbilityObjectsState
+{
+    xr_vector<GraviWaveState> active_waves;
+    // Raw pointers, dropped at the reset, never destroyed: remove_objects() has
+    // already destroyed every particle created here (remove_on_game_load).
+    xr_vector<TimedParticle> timed_particles;
+};
+static XrrPerObjects<PeerMonsterAbilityObjectsState> s_peer_objects;
 
 // `to` is vanilla's target_pos, already lifted 0.5 m. The wave itself is
 // host-simulated; this draws only its particle trail.
@@ -188,17 +203,10 @@ static void launch_gravi_wave(CBurer& burer, const Fvector& to)
     ws.next_particle_dist = 0.f;
     ws.particle           = burer.particle_gravi_wave;
     ws.last_time          = Device.dwTimeGlobal;
-    s_active_waves.push_back(ws);
+    s_peer_objects->active_waves.push_back(ws);
 }
 
-struct TimedParticle
-{
-    CParticlesObject* ps;
-    u32               destroy_time;
-};
-
-static xr_vector<TimedParticle> s_timed_particles;
-
+// Freed by xrr_monster_ability_release_sounds, not declared: a default value leaks the sound.
 static ref_sound s_tube_start;
 static ref_sound s_tube_pull;
 static ref_sound s_tube_hit_left;
@@ -532,7 +540,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
             TimedParticle tp;
             tp.ps = ps;
             tp.destroy_time = Device.dwTimeGlobal + fire_duration;
-            s_timed_particles.push_back(tp);
+            s_peer_objects->timed_particles.push_back(tp);
         }
         break;
     }
@@ -583,10 +591,12 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 void xrr_tick_gravi_waves()
 {
     u32 now = Device.dwTimeGlobal;
+    xr_vector<GraviWaveState>& active_waves = s_peer_objects->active_waves;
+    xr_vector<TimedParticle>& timed_particles = s_peer_objects->timed_particles;
 
-    for (int i = static_cast<int>(s_active_waves.size()) - 1; i >= 0; --i)
+    for (int i = static_cast<int>(active_waves.size()) - 1; i >= 0; --i)
     {
-        GraviWaveState& ws = s_active_waves[i];
+        GraviWaveState& ws = active_waves[i];
         u32 dt = now - ws.last_time;
         if (dt == 0) continue;
         ws.last_time = now;
@@ -611,28 +621,24 @@ void xrr_tick_gravi_waves()
 
         if (ws.cur_dist >= ws.total_dist)
         {
-            s_active_waves.erase(s_active_waves.begin() + i);
+            active_waves.erase(active_waves.begin() + i);
         }
     }
 
-    for (int j = static_cast<int>(s_timed_particles.size()) - 1; j >= 0; --j)
+    for (int j = static_cast<int>(timed_particles.size()) - 1; j >= 0; --j)
     {
-        if (now >= s_timed_particles[j].destroy_time)
+        if (now >= timed_particles[j].destroy_time)
         {
-            Particles::Details::Destroy(s_timed_particles[j].ps);
-            s_timed_particles.erase(s_timed_particles.begin() + j);
+            Particles::Details::Destroy(timed_particles[j].ps);
+            timed_particles.erase(timed_particles.begin() + j);
         }
     }
 }
 
-void xrr_cleanup_monster_ability_effects()
+void xrr_monster_ability_end_objects()
 {
     cleanup_psy_hit();
     cleanup_vampire();
-    s_active_waves.clear();
-    // Drop, never Destroy: at level teardown remove_objects() has already
-    // destroyed every particle we created (remove_on_game_load).
-    s_timed_particles.clear();
     xrr_tele_cleanup_peer_effects();
 }
 

@@ -4,5 +4,7 @@
 
 void xrr_tick_gravi_waves();
 
-void xrr_cleanup_monster_ability_effects();
+// Undoes the psy-hit and vampire blocks on the local actor and stops the
+// telekinesis particles on mirrors.
+void xrr_monster_ability_end_objects();
 void xrr_monster_ability_release_sounds();

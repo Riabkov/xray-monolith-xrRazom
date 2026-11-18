@@ -495,8 +495,7 @@ void XrrNetManager::end_objects()
     // compare would leave the rebuilt VM on xrr_core's seed.
     sync_lua_session_flags(true);
     xrr_possession_drop_level_pending();
-    // Raw particle pointers into the dead world; a transition keeps the session alive.
-    xrr_cleanup_monster_ability_effects();
+    xrr_monster_ability_end_objects();
     if (dummies)
         Msg("[xrRazom] level objects removed — dropped %u dummy registrations", (u32)dummies);
     xrr_lifetime_end(XrrLifetime::Objects);
