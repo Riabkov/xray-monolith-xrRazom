@@ -201,8 +201,9 @@ After its recompute a list's `live` is fixed: a dispatch can flip `m_game_loaded
 gate in one tick must agree. The steps test liveness, peers and their own state, never the role: the
 list proves it, and a module tick that needs the role takes the list's `XrrHost&` or `XrrPeer&`. A
 tick with no role test inside (a drain of a queue only one role fills) keeps a plain signature and
-sits in that role's list. Three ticks have a second caller and keep their own test:
-`xrr_creation_rows_host_tick`, `xrr_player_inventory_tick`, `XrrAiBroadcast::flush_edges`.
+sits in that role's list. `drain_mirror_queues` is a template over the role so the grenade drain
+below it gets the host or the peer form. Two ticks have a second caller and keep their own test:
+`xrr_creation_rows_host_tick` and `xrr_player_inventory_tick`.
 
 The order inside each list is load-bearing (the creation rows first, weapon changes before slot
 activations, the NPC lock timeout before the trade watchdog, edges before shells), so the lists stay
