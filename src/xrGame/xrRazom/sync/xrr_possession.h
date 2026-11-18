@@ -180,6 +180,6 @@ bool xrr_apply_item_state(u16 item_id, u16 field_mask, const PeerInventoryItem& 
 void xrr_note_avatar_item_reject(u16 item_id, u16 parent_id);
 void xrr_tick_possession(XrrHost& host);
 
-// World teardown: settles, materializes and gear marks hold avatar and item ids
+// World teardown: avatar drops, settles, materializes and gear marks hold avatar and item ids
 // that may name other objects in the next world.
 void xrr_possession_end_objects();

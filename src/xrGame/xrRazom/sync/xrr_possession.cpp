@@ -824,7 +824,7 @@ namespace
     // The deadline only names a divergence (an avatar that refused the take never
     // parents the object); it is not a timeout to lean on.
     struct PendingAvatarDrop { u16 avatar_id; u16 item_id; u8 reason; u32 deadline_frame; };
-    // Not declared: the session step clears it with the three queues it shares a step with.
+    // Not declared: the objects and session steps clear it with the three queues they share.
     xr_vector<PendingAvatarDrop> s_pending_avatar_drops;
     constexpr u32 AVATAR_DROP_WAIT_FRAMES = 4;
 
@@ -1861,6 +1861,7 @@ void xrr_tick_possession(XrrHost& host)
 
 void xrr_possession_end_objects()
 {
+    s_pending_avatar_drops.clear();
     s_pending_settles.clear();
     s_pending_materialize.clear();
     s_gear_inflight.clear();
