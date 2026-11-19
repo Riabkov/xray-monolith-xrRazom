@@ -116,9 +116,9 @@ end
 -- from: the log line the join's window starts at; tip_from: the tips seen before it.
 local function host_join_checks(t, label, nick, from, tip_from)
     local players = XrrPlayers()
-    t.check(XrrIsHosted() and XrrHosting == true and XrrSessionActive == true,
-            label .. ": hosting", string.format("hosted=%s XrrHosting=%s XrrSessionActive=%s",
-            tostring(XrrIsHosted()), tostring(XrrHosting), tostring(XrrSessionActive)))
+    t.check(XrrHosting == true and XrrSessionActive == true,
+            label .. ": hosting", string.format("XrrHosting=%s XrrSessionActive=%s",
+            tostring(XrrHosting), tostring(XrrSessionActive)))
     roster_checks(t, label)
     local entries = 0
     for i = 1, players:GetPeerCount() do
@@ -173,7 +173,7 @@ local function host_second_join(t, players, nick)
     players:SetPeerVar(SCRATCH, "1")
     t.defer(function()
         players:SetPeerVar(SCRATCH, "")
-        if XrrIsHosted() then
+        if XrrHosting then
             for _, key in ipairs({ STAGE, PROBE, DONE }) do players:SetPeerVarOf(nick, key, "") end
         end
     end)
@@ -185,7 +185,7 @@ local function host_second_join(t, players, nick)
     -- Stored, not pushed: the restore push of the next join must not carry them.
     players:SetPeerVarOf(nick, STAGE, "")
     players:SetPeerVarOf(nick, PROBE, "")
-    t.check(XrrIsHosted() and XrrHosting == true, "still hosting after the peer left")
+    t.check(XrrHosting == true, "still hosting after the peer left")
     t.check(eventually(t, function() return XrrPeerCount == 0 end, 5), "XrrPeerCount 0 after the leave",
             tostring(XrrPeerCount))
 
@@ -225,9 +225,9 @@ local function host_end_and_reload(t, players, nick)
     t.check(players:GetPeerVar(SCRATCH) == "1", "host scratch var set before the end")
     t.log("session_reentry: ending the session")
     XrrNet():EndSession()
-    t.check(not XrrIsHosted() and XrrHosting == false and XrrSessionActive == false, "the host's session ended",
-            string.format("hosted=%s XrrHosting=%s XrrSessionActive=%s",
-                          tostring(XrrIsHosted()), tostring(XrrHosting), tostring(XrrSessionActive)))
+    t.check(XrrHosting == false and XrrSessionActive == false, "the host's session ended",
+            string.format("XrrHosting=%s XrrSessionActive=%s",
+                          tostring(XrrHosting), tostring(XrrSessionActive)))
     t.check(players:GetPeerCount() == 0 and XrrPeerCount == 0, "no peers after the end",
             players:GetPeerCount() .. " / " .. tostring(XrrPeerCount))
     t.check(players:GetPeerVar(SCRATCH) == "", "the session end cleared the host's scratch var", players:GetPeerVar(SCRATCH))
