@@ -19,10 +19,6 @@ local looted  = false
 -- mutant use that opens no UI sends no terminal edge.
 local active = false
 
-local function in_session()
-    return XrrIsHosted() or XrrIsConnected()
-end
-
 local function send_enter()
     -- The host's use → start → GUI_on_show chain runs in one frame.
     local now = time_global()
@@ -37,7 +33,7 @@ end
 local function send_terminal(edge)
     if not active then return end
     active = false
-    if in_session() then
+    if XrrSessionActive then
         XrrPlayers():SendPeerGesture(BASE, edge)
     end
 end
@@ -48,7 +44,7 @@ local function send_mutant_terminal()
 end
 
 local function on_gui_show(name)
-    if not in_session() then return end
+    if not XrrSessionActive then return end
     if name == "UIInventory" then
         -- A companion's inventory is loot mode too.
         local gui = ui_inventory.GUI
@@ -83,7 +79,7 @@ end
 
 -- Raised only past bind_monster's knife gate.
 local function monster_on_actor_use(obj, who)
-    if not in_session() then return end
+    if not XrrSessionActive then return end
     if who and who:id() == AC_ID then
         send_enter()
     end
@@ -101,9 +97,7 @@ end
 -- fires; the UI's state is read from IsShown after the call. That Loot can run inside
 -- ui_mutant_loot's use callback, ahead of this module's, so it raises its own ENTER.
 local function wrap_mutant_loot()
-    local orig = ui_mutant_loot.UIMutantLoot.Loot
-    ui_mutant_loot.UIMutantLoot.Loot = function(self, ...)
-        if not in_session() then return orig(self, ...) end
+    xrr_wrap_session(ui_mutant_loot.UIMutantLoot, "Loot", function(orig, self, ...)
         if not self:IsShown() then send_enter() end
         in_loot = true
         local before = loot_count(self.loot)
@@ -115,7 +109,7 @@ local function wrap_mutant_loot()
         if not self:IsShown() then
             send_mutant_terminal()
         end
-    end
+    end)
 end
 
 function on_game_start()

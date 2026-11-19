@@ -8,7 +8,7 @@
 local _box = nil
 
 local function in_session()
-    return db.actor and (XrrIsHosted() or XrrIsConnected())
+    return db.actor and XrrSessionActive
 end
 
 function get_box()

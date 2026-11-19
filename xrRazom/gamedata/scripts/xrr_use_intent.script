@@ -192,7 +192,7 @@ end
 -- { { spec, box_id }, ... } for every registered box this owner holds.
 function linked_boxes_of(owner_id)
     local out = {}
-    local host = not XrrIsClient()
+    local host = XrrOwnsWorld
     for _, spec in ipairs(linked_boxes) do
         local box_id = (host and spec.host or spec.peer)(owner_id)
         if is_box_id(box_id) then out[#out + 1] = { spec = spec, box_id = box_id } end

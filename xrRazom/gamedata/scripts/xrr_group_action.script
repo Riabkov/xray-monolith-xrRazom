@@ -19,7 +19,7 @@ end
 -- True = blocked (tip shown). Runs on both roles, against every avatar proxy present;
 -- sleep passes its own tighter radius and tip.
 function veto_if_ungathered(radius, msg_key)
-    if not (XrrIsHosted() or XrrIsConnected()) then return false end
+    if not XrrSessionActive then return false end
     local r = radius or gather_radius()
     if not XrrPlayers():AnyPeerBeyond(r) then return false end
     if db.actor then

@@ -209,7 +209,7 @@ function UIPeerList:PlaceCompanionList(in_session)
 end
 
 function UIPeerList:Repaint()
-    local in_session = XrrIsHosted() or XrrIsConnected()
+    local in_session = XrrSessionActive
     local show = main_hud_shown() and get_console_cmd(1, "xrr_show_players_hp") and in_session
 
     self:PlaceCompanionList(in_session)

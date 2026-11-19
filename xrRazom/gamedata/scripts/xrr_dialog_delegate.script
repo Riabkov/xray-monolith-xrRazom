@@ -14,17 +14,18 @@ function run_on_host(module_name, fn_name)
         return
     end
     local pseudo_id = "__dlg:" .. module_name .. "." .. fn_name
-    local orig = module[fn_name]
 
-    module[fn_name] = function(first_speaker, second_speaker)
-        if XrrIsHost() then return orig(first_speaker, second_speaker) end
-        local host_id = xrr_pending_npc_lock_host_id()
-        if not (host_id and host_id > 0 and host_id < 65535) then
-            printf("![xrRazom][dlg] %s PEER: no talk lock, dropped", pseudo_id)
-            return
+    -- Callers run at on_game_start, where a peer VM is a peer VM until it unloads.
+    if XrrPeering then
+        module[fn_name] = function(first_speaker, second_speaker)
+            local host_id = xrr_pending_npc_lock_host_id()
+            if not (host_id and host_id > 0 and host_id < 65535) then
+                printf("![xrRazom][dlg] %s PEER: no talk lock, dropped", pseudo_id)
+                return
+            end
+            printf("[xrRazom][dlg] %s PEER -> host npc=%s", pseudo_id, tostring(host_id))
+            XrrAlife():SendQuestAccept(pseudo_id, host_id)
         end
-        printf("[xrRazom][dlg] %s PEER -> host npc=%s", pseudo_id, tostring(host_id))
-        XrrAlife():SendQuestAccept(pseudo_id, host_id)
     end
 
     -- Looked up at call time, so wrappers installed after this one run too.

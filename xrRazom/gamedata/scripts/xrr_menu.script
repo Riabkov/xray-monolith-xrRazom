@@ -160,18 +160,18 @@ local function install_methods()
 
     -- A peer has no saves of its own: the save and load dialogs stay shut.
     cls.OnButton_load_clicked = function(self, ...)
-        if XrrIsClient and XrrIsClient() then return end
+        if XrrPeering then return end
         return orig_load_clicked(self, ...)
     end
 
     cls.OnButton_save_clicked = function(self, ...)
-        if XrrIsClient and XrrIsClient() then return end
+        if XrrPeering then return end
         return orig_save_clicked(self, ...)
     end
 
     -- "Last save" stays clickable on a peer: it delegates load_last_save to the host.
     cls.OnButton_last_save = function(self, ...)
-        if XrrIsClient and XrrIsClient() then
+        if XrrPeering then
             XrrPlayers():SendPeerLoadLastSaveRequest()
             return
         end
@@ -250,7 +250,7 @@ function on_main_menu_init(menu)
         menu:AddCallback(cb[1], cb[2], mm_class[cb[3]], menu)
     end
 
-    if XrrIsClient and XrrIsClient() and level.present() then
+    if XrrPeering and level.present() then
         menu.shniaga:SetButtonDisabled("btn_save", true)
         menu.shniaga:SetButtonDisabled("btn_load", true)
         -- The host still refuses on its own value; this only stops a silent no-op.

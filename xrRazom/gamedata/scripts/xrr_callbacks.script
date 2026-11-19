@@ -47,7 +47,7 @@ local function actor_on_first_update()
 end
 
 local function actor_on_sleep(hour)
-    if not (XrrIsHosted() or XrrIsConnected()) then return end
+    if not XrrSessionActive then return end
     XrrPlayers():SendPeerAnim("sleep_idle_0", 1.6, "")
 end
 
@@ -57,11 +57,10 @@ local function wrap_item_use_gate()
     local orig = _G.CInventory__eat
     if not orig then return end
     _G.CInventory__eat = function(item)
-        local in_session = XrrIsHosted() or XrrIsConnected()
         -- ui_inventory.Action_Use passes nil for an item an FDDA clip already ate.
-        if not item and in_session then return false end
+        if not item and XrrSessionActive then return false end
         local ok = orig(item)
-        if ok == false and item and in_session then
+        if ok == false and item and XrrSessionActive then
             XrrPlayers():NoteVetoedUse(item:section())
         end
         return ok
@@ -71,7 +70,7 @@ end
 -- 2 = trade, 0 = closed. Close keys on the menu closing, not on leaving trade:
 -- a mechanic's window can go trade → repair without passing through 0.
 local function on_actor_menu_mode(mode)
-    if not (XrrIsHosted() or XrrIsConnected()) then return end
+    if not XrrSessionActive then return end
     if mode == 2 then
         XrrAlife():OnTradeUiOpened()
     elseif mode == 0 then
@@ -154,7 +153,7 @@ local function fu_wrapper(fn)
     local w = _fu_wrap[fn]
     if not w then
         w = function(...)
-            if not (XrrIsHosted() or XrrIsConnected()) then return fn(...) end
+            if not XrrSessionActive then return fn(...) end
             local ok, err = pcall(fn, ...)
             if not ok then
                 printe("![xrRazom] actor_on_first_update callback isolated: %s", tostring(err))
@@ -341,7 +340,7 @@ function on_game_start()
     -- engine's save command, after every save gate has run.
     RegisterScriptCallbackPost("on_before_load_input", function(dik, bind, flags)
         if flags.ret then return end
-        if XrrIsClient() then
+        if XrrPeering then
             flags.ret = true
             if db.actor then
                 XrrPlayers():SendPeerLoadLastSaveRequest()

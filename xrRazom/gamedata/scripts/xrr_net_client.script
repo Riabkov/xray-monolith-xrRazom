@@ -111,7 +111,7 @@ end
 function OnNameChanged(player_netid, old_name, new_name, is_self)
     log("[xrRazom] OnNameChanged: '" .. tostring(old_name) .. "' -> '"
         .. tostring(new_name) .. "' self=" .. tostring(is_self))
-    if XrrIsHost() then xrr_patch_companions.rename_leader(old_name, new_name) end
+    if XrrOwnsWorld then xrr_patch_companions.rename_leader(old_name, new_name) end
     if db.actor then
         local text = string.format(game.translate_string("st_xrr_renamed"),
             tostring(old_name), tostring(new_name))
@@ -220,13 +220,13 @@ function OnForcedTaskState(player_netid, task_id, task_state)
         or (task_state == 1 or task_state == 3) and "fail" or task_state
     printf("[xrRazom] OnForcedTaskState player=%s task=%s state=%s cancelled=%s host=%s",
         player_netid, task_id, tostring(status_str), tostring(task_state == 3),
-        tostring(XrrIsHost()))
+        tostring(XrrOwnsWorld))
     local tm  = task_manager.get_task_manager()
     local tsk = tm and tm.task_info[task_id]
     if not tsk then return end
     tsk.forced_status = status_str
     tsk.cancelled_by_actor = (task_state == 3) or nil
-    if XrrIsHost() then
+    if XrrOwnsWorld then
         -- The host's task_callback re-broadcasts once forced_status is consumed, so receivers
         -- get this twice: keep every side effect here idempotent.
         XrrAlife():SendForcedTaskState(task_id, task_state)

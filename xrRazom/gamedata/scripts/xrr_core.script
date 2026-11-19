@@ -175,7 +175,7 @@ _G.alife_release = function(se_obj, msg)
         alife_record(se_obj, false)
         -- Raw alife():release() frees the CSE while the client CObject is only queued for
         -- async destroy — the orphan's net_Destroy CTDs in CModelPool::DeleteInternal.
-        if XrrIsHosted() or XrrIsConnected() then
+        if XrrSessionActive then
             xrr_release_entity(se_obj.id)
         else
             alife():release(se_obj, true)
@@ -186,7 +186,7 @@ _G.alife_release = function(se_obj, msg)
 end
 
 _G.alife_release_client = function(se_obj, msg)
-    if XrrIsHost() then return alife_release(se_obj, msg) end
+    if XrrOwnsWorld then return alife_release(se_obj, msg) end
     if not se_obj then
         callstack()
         printe("!ERROR: alife_release_client | no server object!")
