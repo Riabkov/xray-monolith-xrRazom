@@ -366,8 +366,7 @@ local function apply_host()
     end
 
     function ui_sleep_dialog.UISleep:OnButtonSleep()
-        -- XrrIsHost() is also true in single-player.
-        if not XrrIsHosted() then return _orig_sleep_btn(self) end
+        if not XrrHosting then return _orig_sleep_btn(self) end
         local forced = self.forced or (ui_sleep_dialog.GUI and ui_sleep_dialog.GUI.forced)
         if forced then
             printf("[xrRazom][Sleep] HOST forced nap hours=%s (local recovery, no broadcast)", tostring(forced))
@@ -670,9 +669,9 @@ function apply()
             _deferred_weather = false
         end)
     end
-    if XrrIsHost() then
+    if XrrOwnsWorld then
         apply_host()
-    elseif XrrIsClient() then
+    else
         apply_peer()
     end
     -- Both roles: apply_anabiotic gates on the session itself.
