@@ -100,6 +100,7 @@ Correct with no co-op at all; each is portable to upstream as-is.
 | X27 | A dead actor's sight turned a poltergeist into a crow | `CPoltergeist::UpdateCL` (`poltergeist.cpp`); `53c875c4c` (medium confidence) |
 | X28 | An NPC-held flare or flashlight could attach to the player HUD | `CFlare::OnStateSwitch` (`flare.cpp`), `CFlashlight::OnStateSwitch`; `5e2d602e5` (low confidence) |
 | X29 | A dead poltergeist, or one whose actor died, left its last value in the actor's visibility map | `CPoltergeist::update_detection` (`poltergeist.cpp`), `SetActorVisibility(ID(), 0)` on a failed `check_work_condition`; `3029e05a5` (medium confidence) |
+| X30 | A luabind object built inside a coroutine (a Lua class on a wrapped C++ class, a Lua instance table) kept the coroutine's `lua_State*`; once the coroutine was collected, releasing the object, at the latest in the next world entry's `lua_close`, ran Lua API calls on freed memory | `luabind::open`, `detail::get_main_thread` (`luabind/src/open.cpp`), `weak_ref::impl::impl` (`luabind/src/weak_ref.cpp`), `lua_reference::set` (`luabind/detail/ref.hpp`): both keep the main thread; (medium confidence) |
 
 ## Owed
 
