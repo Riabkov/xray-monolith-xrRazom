@@ -114,7 +114,6 @@ end
 
 function on_channel_state(ch, kind, name)
     if not _ready then return end
-    if XrrIsHost() then return end
     if not db.actor then return end           -- join re-push can beat the actor
     local slots = _slots[ch]
     if not slots then return end
