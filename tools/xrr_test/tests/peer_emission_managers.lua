@@ -4,7 +4,7 @@
 -- change_period, which indexes surge_manager.SurgeManager: nil there is a FATAL.
 local snapshot
 
-if level.present() and db.actor and not XrrIsHost() then
+if level.present() and db.actor and XrrPeering then
     local surge = surge_manager.SurgeManager
     local psi   = psi_storm_manager and psi_storm_manager.PsiStormManager
     snapshot = {
