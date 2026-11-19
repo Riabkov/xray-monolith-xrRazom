@@ -56,12 +56,10 @@ local function make_area_anchor()
 end
 
 local function install_party_range_helpers()
-    local orig_air = nta_utils.actor_in_range
-    if type(orig_air) == "function" then
-        nta_utils.actor_in_range = function(vec, dist)
-            if not XrrIsHosted() then return orig_air(vec, dist) end
+    if type(nta_utils.actor_in_range) == "function" then
+        xrr_wrap_host(nta_utils, "actor_in_range", function(_, vec, dist)
             return xrr_patch_common.nearest_player_dist_sqr(vec) < dist * dist
-        end
+        end)
     else
         log("[xrRazom] NTA: nta_utils.actor_in_range missing — wrap skipped")
     end
@@ -154,8 +152,7 @@ local function install_defense(s)
         return o and o:position()
     end
 
-    task_status_functor[s.fname] = function(tsk, task_id)
-        if not XrrIsHosted() then return orig(tsk, task_id) end
+    xrr_wrap_host(task_status_functor, s.fname, function(_, tsk, task_id)
         if not (db.actor and tsk) then return end
         local stage = tsk.stage
         local near = xrr_patch_common.nearest_player_dist_sqr
@@ -186,7 +183,7 @@ local function install_defense(s)
                 tsk.stage = 2
             end
         end
-    end
+    end)
 end
 
 local function install_defense_twins()
@@ -272,8 +269,7 @@ local function install_baba_yaga()
     local anchor = make_area_anchor()
     local HUT_R = 35
 
-    task_status_functor[fname] = function(tsk, task_id)
-        if not XrrIsHosted() then return orig(tsk, task_id) end
+    xrr_wrap_host(task_status_functor, fname, function(_, tsk, task_id)
         if not (db.actor and tsk) then return end
         local stage = tsk.stage
         local near = xrr_patch_common.nearest_player_dist_sqr
@@ -313,7 +309,7 @@ local function install_baba_yaga()
             anchor.tick(cfg.teleport_to_location.vector, cfg.teleport_to_location.vector, HUT_R)
             if not st.hag_id then tsk.stage = 3 end
         end
-    end
+    end)
 end
 
 -- Same db.actor teleports as Baba Yaga. The mod's own explosion loop stays inert
@@ -367,8 +363,7 @@ local function install_mirage()
         end)
     end
 
-    task_status_functor[fname] = function(tsk, task_id)
-        if not XrrIsHosted() then return orig(tsk, task_id) end
+    xrr_wrap_host(task_status_functor, fname, function(_, tsk, task_id)
         if not (db.actor and tsk) then return end
         local stage = tsk.stage
         local near = xrr_patch_common.nearest_player_dist_sqr
@@ -428,7 +423,7 @@ local function install_mirage()
                 anchor.tick(cfg.teleport_activator_center_point, dest, cfg.teleport_activation_distance)
             end
         end
-    end
+    end)
 end
 
 -- The stash functor advances only when db.actor holds the quest item; any
@@ -534,9 +529,7 @@ local function install_skyfall()
     local function huntable(combat, p)
         return not common.player_downed(p:id()) and combat:is_enemy(p)
     end
-    local orig_set_player_enemy = mod.set_player_enemy
-    mod.set_player_enemy = function()
-        if not XrrIsHosted() then return orig_set_player_enemy() end
+    xrr_wrap_host(mod, "set_player_enemy", function()
         local heli = mod.get_dynamic_heli()
         local bound = heli and heli:binded_object()
         local combat = bound and bound.st.combat
@@ -558,7 +551,7 @@ local function install_skyfall()
             end
         end
         if target then combat:set_enemy(target) end
-    end
+    end)
 
     local function blow_own_cover()
         if not mod.is_enemies_with_military() then own_goodwill_call(mod.blow_cover) end
@@ -569,8 +562,7 @@ local function install_skyfall()
     end)
 
     local hitters, hit_count = {}, 0
-    local function wrapped(obj, damage, direction, who, bone_id)
-        if not XrrIsHosted() then return orig(obj, damage, direction, who, bone_id) end
+    xrr_wrap_host(mod, "physic_object_on_hit_callback", function(_, obj, damage, direction, who, bone_id)
         -- Before live_state, which builds a table: this runs on every physic object hit.
         if obj:section() ~= SKYFALL_HELI_SECTION then return end
         local st = live_state(mod, "skyfall_task_data")
@@ -595,10 +587,9 @@ local function install_skyfall()
         end
         local sec = who:section()
         if sec == "rpg_new_blow" or sec == "ied_new_blow" then mod.blow_static_heli() end
-    end
-    mod.physic_object_on_hit_callback = wrapped
+    end)
     UnregisterScriptCallback("physic_object_on_hit_callback", orig)
-    RegisterScriptCallback("physic_object_on_hit_callback", wrapped)
+    RegisterScriptCallback("physic_object_on_hit_callback", mod.physic_object_on_hit_callback)
 end
 
 -- The mod's spawn choke point: spawn_helper and mass_spawn_helper call it bare,
