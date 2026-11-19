@@ -210,7 +210,7 @@ function on_game_start()
     for _, key in ipairs(KEYS) do
         xrr_peer_mdata.register(key)
     end
-    if XrrIsConnected() then
+    if XrrPeering then
         RegisterScriptCallback("actor_on_update", refresh_peer_mdata)
     end
     RegisterScriptCallback("actor_on_update", update_worn_light)

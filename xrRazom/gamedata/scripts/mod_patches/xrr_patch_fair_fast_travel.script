@@ -29,7 +29,7 @@ local FFT_FUNCTIONS = {
 
 -- Wherever xrr_patch_paw has switched PAW off.
 local function in_session()
-    return XrrWillHost() or XrrIsHosted() or XrrIsConnected()
+    return XrrWillHost() or XrrIsConnected()
 end
 
 local function type_enabled(ft, tt)

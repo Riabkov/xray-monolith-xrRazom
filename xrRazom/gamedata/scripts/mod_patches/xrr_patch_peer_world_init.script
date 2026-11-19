@@ -45,7 +45,7 @@ local function seed_flags()
 end
 
 function on_game_start()
-    if not XrrIsClient() then return end
+    if not XrrPeering then return end
     RegisterScriptCallback("on_game_load", seed_flags)
     for _, e in ipairs(NOPS) do
         local m = _G[e[1]]

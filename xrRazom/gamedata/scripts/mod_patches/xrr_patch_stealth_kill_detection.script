@@ -20,7 +20,7 @@ function on_game_start()
 
     -- Catspaw creates this entry only in the trigger, which never runs on a peer,
     -- and increment_statistic silently skips a missing key.
-    if XrrSessionActive and not XrrHosting then
+    if XrrPeering then
         local stats = game_statistics.actor_statistics
         stats[STAT_ID] = stats[STAT_ID] or { count = 0, rank = 5, rept = 0 }
     end
