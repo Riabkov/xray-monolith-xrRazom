@@ -20,7 +20,7 @@ local function is_session_peer()
 end
 
 local function is_session_host()
-    return XrrIsHosted()
+    return XrrHosting
 end
 
 function set_game_factor_from_host(key, val)
