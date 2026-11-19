@@ -99,7 +99,7 @@ end
 function broadcast(tsk)
     -- Cleared before the solo early-out so a solo completion leaves no stale entry.
     local pend = take_pending(tsk.id)
-    if not XrrIsHosted() then
+    if not XrrHosting then
         accum_reset()
         return
     end
@@ -126,7 +126,7 @@ end
 function broadcast_fail(task_id)
     local money, blobs = accum.money, accum.items
     accum_reset()
-    if not XrrIsHosted() then return end
+    if not XrrHosting then return end
     local item_parts = {}
     for _, blob in ipairs(blobs) do append_spawnable(item_parts, blob, task_id) end
     if money == 0 and #item_parts == 0 then return end
