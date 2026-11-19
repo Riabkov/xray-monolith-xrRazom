@@ -111,23 +111,32 @@ open an issue — often an existing channel can be extended.
 
 ## 2. Which machine am I on?
 
-Five helper functions answer this. They exist as globals once xrRazom is
-installed (defined in `xrr_core.script`):
+Five plain globals answer this. They cost nothing to read — no engine call, no
+garbage — so they are also the test for code that runs every frame or on every
+NPC think. xrRazom keeps them current (seeded in `xrr_core.script`); read
+them, never assign them:
 
-| Helper | True when… | Typical use |
+| Global | True when… | Typical use |
 | --- | --- | --- |
-| `XrrIsHost()` | this machine runs the world — **hosting OR playing solo** | "authoritative" logic |
-| `XrrIsHosted()` | this machine is hosting a session (not solo) — even before anyone has joined | co-op-only host behaviour |
-| `XrrIsConnected()` | this machine is a **peer** in a live session | peer requests |
-| `XrrIsClient()` | same as `not XrrIsHost()` | quick peer check |
+| `XrrOwnsWorld` | this machine runs the world — **hosting OR playing solo** | "authoritative" logic |
+| `XrrPeering` | this world is a **peer's**: its stalkers and monsters are the host's, from the join until the level unloads | skip world-changing work, ask the host |
+| `XrrHosting` | this machine is hosting a session (not solo) — even before anyone has joined | co-op-only host behaviour |
+| `XrrSessionActive` | any co-op session is up, on this machine as host or peer | "solo stays vanilla" |
+| `XrrPeerCount` | number of other players' avatars on this machine — on the host, the peers that have joined; `0` solo | "is there anyone to tell?" |
+
+`XrrOwnsWorld` is always `not XrrPeering`. Two functions complete the set:
+
+| Function | True when… | Typical use |
+| --- | --- | --- |
+| `XrrIsConnected()` | a live link to a host exists | before sending a request or a save to the host |
 | `XrrWillHost()` | this machine is hosting, or is about to (see below) | host-only setup in `on_game_start` |
 
 The pattern almost every patch follows:
 
 ```lua
-if XrrIsConnected() then
+if XrrPeering then
     -- peer: ask the host, or skip world-changing work
-elseif XrrIsHosted() then
+elseif XrrHosting then
     -- host: do it and make sure peers hear about it
     -- (the session may still have no peers; check XrrPeerCount > 0 if that matters)
 else
@@ -135,29 +144,56 @@ else
 end
 ```
 
-For code that runs every frame or on every NPC think, there are three plain
-globals that cost nothing to read — no engine call, no garbage:
-
-| Global | Meaning |
-| --- | --- |
-| `XrrSessionActive` | any co-op session is up, on this machine as host or peer |
-| `XrrHosting` | this machine is hosting |
-| `XrrPeerCount` | number of other players' avatars on this machine — on the host, the peers that have joined; `0` solo |
-
-xrRazom keeps them current; read them, never assign them. "On a peer" is
-`XrrSessionActive and not XrrHosting`.
-
-If your mod should also load on installs **without** xrRazom (plain Anomaly),
-guard against the globals not existing at all:
+**`XrrPeering` is the role; `XrrIsConnected()` is the link.** When the host
+quits, crashes or ends the session, the peer's link is gone at once and
+`XrrIsConnected()` turns false. The peer's world stays loaded for a moment
+before it unloads, and its creatures are still the host's, so `XrrPeering`
+stays true until then. Decide what this machine may do with `XrrPeering`:
 
 ```lua
-local function coop_peer()
-    return XrrIsConnected ~= nil and XrrIsConnected()
+-- the mod's sweep would delete the host's creatures locally: never on a peer
+if XrrPeering then return end
+```
+
+Decide whether a message can reach the host with `XrrIsConnected()`:
+
+```lua
+-- a peer var is stored on the host; with no link there is nobody to store it
+if XrrIsConnected() then
+    XrrPlayers():SetPeerVar("mymod_charge", tostring(charge))
 end
 ```
 
+**Deprecated names.** 1.4's function predicates still work in 1.5 and are
+removed in 1.6. Each returns its replacement's value and logs one line per
+script VM at its first call:
+
+| Old | New | The warning |
+| --- | --- | --- |
+| `XrrIsHosted()` | `XrrHosting` | `[xrRazom] deprecated: XrrIsHosted() - use XrrHosting (caller <file>:<line>)` |
+| `XrrIsHost()` | `XrrOwnsWorld` | `[xrRazom] deprecated: XrrIsHost() - use XrrOwnsWorld (caller <file>:<line>)` |
+| `XrrIsClient()` | `XrrPeering` | `[xrRazom] deprecated: XrrIsClient() - use XrrPeering (caller <file>:<line>)` |
+
+The new names are globals: drop the parentheses. The caller's file and line
+are filled in only when the game runs with `-dbg`; otherwise they print as
+`?:?`.
+
+If your mod should also load on installs **without** xrRazom (plain Anomaly),
+test for xrRazom itself first. `XrrNet` is an engine global of every xrRazom
+exe, present in every script VM, the main menu included:
+
+```lua
+local function coop_peer()
+    return XrrNet ~= nil and XrrPeering == true
+end
+```
+
+The older `XrrIsConnected ~= nil` test keeps working inside a game. Neither it
+nor the plain globals are a presence test at the main menu before the first
+game or join: they are `nil` there even with xrRazom installed.
+
 One timing trap: the host's session opens on the actor's first update, so
-`XrrIsHosted()` is still `false` inside `on_game_start`. Host-only setup that
+`XrrHosting` is still `false` inside `on_game_start`. Host-only setup that
 has to run there (a one-time bake of world loot, say) checks
 **`XrrWillHost()`** instead — true when the session is already up *or* the
 player has hosting switched on and this machine hasn't joined anyone. See
@@ -187,7 +223,7 @@ Short version of everything that bites people:
    no `alife():release(...)` on a peer — the ids would clash with the host's
    world or delete someone else's entity locally. Ask the host instead
    (sections 4.4 and 6).
-3. **Never run NPC logic on the host's creatures.** On a peer (`XrrIsConnected()`
+3. **Never run NPC logic on the host's creatures.** On a peer (`XrrPeering`
    is true), every stalker and monster is the host's, alive or dead: it runs no AI
    and takes no scheme, brain, timer or loot logic from your mod. Run that logic on
    the host only. A player avatar is identified with
@@ -435,14 +471,14 @@ function on_game_start()
     if not some_mod then return end
     local orig = some_mod.clean_old_stuff
     some_mod.clean_old_stuff = function(...)
-        if XrrIsConnected() then return end   -- host will do it; we'll hear about it
+        if XrrPeering then return end   -- host will do it; we'll hear about it
         return orig(...)
     end
 end
 ```
 
 `xrr_patch_drx_da.script` gates nine such lifecycle functions of the Dynamic
-Anomalies mod this way (search for `PEER_NOP`).
+Anomalies mod (search for `PEER_NOP`).
 
 If a peer legitimately needs something *removed* (the player packed up their
 own tent, say), ask the host instead of releasing locally:
@@ -812,7 +848,7 @@ local function wrapped(npc, shit, bone_id, flags)
         shit.power = shit.power * XrrPlayers():RelayedHitScale("haru_skills")
         return
     end
-    if not (XrrSessionActive and not XrrHosting) then
+    if not XrrPeering then
         return orig(npc, shit, bone_id, flags)   -- host's own hits, and solo
     end
     -- peer: run the mod on the copy, report the factor it applied
@@ -1302,7 +1338,7 @@ range-check, log-and-drop on garbage.
 For actions where the peer doesn't need to wait for anything:
 
 ```lua
-if XrrIsClient() then
+if XrrPeering then
     xrr_use_intent.request{
         verb = "mymod:lamp_toggle",
         obj_id = lamp_id,
@@ -1332,8 +1368,8 @@ traffic at all (which also makes the same code correct on the host and solo).
 If no, the request goes out and `resolve` is polled until the host's changes
 arrive. (On the host and solo there is nobody to ask, so a miss there just
 times out. Solo is the trap: `host_bridge` below writes only while hosting, so
-a bridge-key `resolve` never answers solo. Do what every shipped patch does —
-call `request` only `if XrrIsClient()`, and run the mod's own function
+a bridge-key `resolve` never answers solo. Do what the shipped patches do —
+call `request` only on a peer (`if XrrPeering`), and run the mod's own function
 otherwise.)
 
 ```lua

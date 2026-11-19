@@ -109,7 +109,7 @@ What 1.5 changes for a patch written against 1.4.
 
 | 1.4 | What to do instead |
 | --- | --- |
-| `XrrMirrors():IsMirror(id)` | On a peer (`XrrIsConnected()`) every stalker and monster is a mirror — test the class (`IsStalker` / `IsMonster`). Its other half, "is this a player avatar", is `XrrPlayers():IsPlayerDummy(id)`. See [`XrrMirrors()`](#xrrmirrors--mirror-npcs). |
+| `XrrMirrors():IsMirror(id)` | On a peer (`XrrPeering`) every stalker and monster is a mirror — test the class (`IsStalker` / `IsMonster`). Its other half, "is this a player avatar", is `XrrPlayers():IsPlayerDummy(id)`. See [`XrrMirrors()`](#xrrmirrors--mirror-npcs). |
 | `XrrMirrors():IsMirrorOrCorpse(id)` | The same rule: on a peer a dead stalker or monster is the host's too. |
 | `XrrAlife():PinShadow(se_id)` | `XrrAlife():CreateShadow(section, pos, lvid, gvid)` |
 | `XrrWorld():BroadcastContainerContents(id, kind)` | nothing — a box's contents exist on peers at the host's ids and sync as items |
@@ -117,6 +117,20 @@ What 1.5 changes for a patch written against 1.4.
 | global `OnTeleportApply(...)` (`xrr_patch_teleport.script`) | nothing — C++ moves the local actor when a teleport applies; no Lua runs (see [Teleport](#teleport)) |
 | `XrrPda():SendPdaInfo(blob, len)` | nothing — a PDA's `info` reaches peers through item sync's `se_object` `info` key † |
 | `XrrAlife():SendFactionSet(conn, community)` | `XrrAlife():SendFactionSetTo(netid_str, community)`; `XrrPlayers():PeerNetidByConn(conn)` maps a connection to its netid † |
+
+**Deprecated** — still works in 1.5, removed in 1.6. Each name returns the
+value of its replacement and logs one line per script VM at its first call:
+
+| 1.4 | 1.5 | The warning |
+| --- | --- | --- |
+| `XrrIsHosted()` | `XrrHosting` | `[xrRazom] deprecated: XrrIsHosted() - use XrrHosting (caller <file>:<line>)` |
+| `XrrIsHost()` | `XrrOwnsWorld` | `[xrRazom] deprecated: XrrIsHost() - use XrrOwnsWorld (caller <file>:<line>)` |
+| `XrrIsClient()` | `XrrPeering` | `[xrRazom] deprecated: XrrIsClient() - use XrrPeering (caller <file>:<line>)` |
+
+The caller's file and line are filled in only when the game runs with `-dbg`;
+otherwise they print as `?:?`. The new names are plain globals, not functions:
+`XrrIsHost()` becomes `XrrOwnsWorld`, without the parentheses. See the
+session predicates in [Conventions used throughout](#conventions-used-throughout).
 
 **Changed:**
 
@@ -212,25 +226,32 @@ changes. `xrr_peer_mdata.dump_keys` is gone; set the flag
   Host is also a player; it is not a dedicated server.
 - **†** marks behaviour that has not been run in-game yet.
 
-Convenience predicates defined in `xrr_core.script` (not in this file, but
-what most patch scripts actually call):
-
-```lua
-XrrIsConnected()  -- peer-only: this machine is a connected client
-XrrIsHosted()     -- this machine is hosting a session, with or without peers yet
-XrrIsHost()       -- host, or solo (a peer whose host dropped stays a client while its level is loaded)
-XrrIsClient()     -- not XrrIsHost()
-XrrWillHost()     -- hosting, or about to: the check for on_game_start
-```
-
-Plain globals C++ keeps current — free to read on any hot path, never assign
-them:
+Session predicates (seeded in `xrr_core.script`, not in this file, and what
+most patch scripts actually read). Five are plain globals xrRazom keeps
+current — free to read on any hot path, never assign them:
 
 ```lua
 XrrSessionActive  -- any session is up, hosting or joined
-XrrHosting        -- this machine is hosting
+XrrHosting        -- this machine is hosting, with or without peers yet
 XrrPeerCount      -- other players' avatars on this machine (on the host: joined peers)
+XrrPeering        -- this world is a peer's: its creatures are the host's, until the level unloads
+XrrOwnsWorld      -- not XrrPeering: hosting, or solo
 ```
+
+Two are functions:
+
+```lua
+XrrIsConnected()  -- a live link to a host exists: the test before sending a request
+XrrWillHost()     -- hosting, or about to: the check for on_game_start
+```
+
+`XrrPeering` and `XrrIsConnected()` differ once a peer's link to its host is
+gone (the host quit, crashed or ended the session): `XrrIsConnected()` is
+false at once, while the loaded
+world still holds the host's creatures until it unloads, so `XrrPeering` stays
+true. Decide the role with `XrrPeering`; decide whether a send can reach the
+host with `XrrIsConnected()`. The old function names are deprecated aliases
+([Changes since 1.4](#changes-since-14)).
 
 The player-identity helpers — `XrrAnyPlayerWithin`, `XrrIsPlayerId`,
 `XrrAvatarAwareCall`, `XrrPlayerIdentityCall` — live in
@@ -245,7 +266,8 @@ The player-identity helpers — `XrrAnyPlayerWithin`, `XrrIsPlayerId`,
 
 | Method | Args | Returns | Notes |
 | --- | --- | --- | --- |
-| `IsHost()` | — | `bool` | True only while this machine hosts a live session. **False solo**, at the menu and on a peer — for "host or solo" use `XrrIsHost()`. |
+| `IsHost()` | — | `bool` | True only while this machine hosts a live session. **False solo**, at the menu and on a peer — for "host or solo" use `XrrOwnsWorld`. |
+| `IsPeering()` | — | `bool` | The live value behind the `XrrPeering` global. Read the global instead. |
 | `IsListening()` | — | `bool` | Host socket is open — i.e. a session is actually up. |
 | `IsConnected()` | — | `bool` | Peer-side: client connection is established. |
 | `WillHost()` | — | `bool` | Install-time hosting predicate: `IsListening()`, or the `xrr_host_session` option is on and this machine is neither hosting nor joined yet. The socket opens off the actor's first update, so `IsListening()` is still `false` through `on_game_start` — this is the check for host-only setup that runs there. Undefined at the main menu. |
@@ -266,7 +288,7 @@ the socket once the level is ready, off the `xrr_host_session` / `xrr_host_steam
 | `Connect(input)` | `string` | — | Join by direct IP. `input` is `"IP:PORT"` or `"IP/port=PORT"`; the port defaults to 27015, and an input without a `.` is ignored — a Steam join arrives through the Steam overlay, not this call. May throw — the menu wraps it in `pcall`. Check `IsConnected()` afterwards; a connect in flight raises the `ConsumeShowConnecting` edge. |
 | `EndSession()` | — | — | Tear the session down. |
 | `Update()` | — | — | Drives one manager tick. **Only for menu contexts** where the normal in-game update loop isn't running (`ui_main_menu`, the peer-faction dialog). Do not call from gameplay code. |
-| `SetGameLoaded(loaded)` | `bool` | — | Tell the manager the level is live (`true`, from `actor_on_first_update` in `xrr_callbacks`) or gone (`false`). Opens the peer's held join messages and the per-tick join steps, and re-asserts `XrrSessionActive` / `XrrHosting` / `XrrPeerCount`. Auto-host does not wait on it. |
+| `SetGameLoaded(loaded)` | `bool` | — | Tell the manager the level is live (`true`, from `actor_on_first_update` in `xrr_callbacks`) or gone (`false`). Opens the peer's held join messages and the per-tick join steps, and re-asserts the five session globals (`XrrSessionActive`, `XrrHosting`, `XrrPeerCount`, `XrrPeering`, `XrrOwnsWorld`). Auto-host does not wait on it. |
 | `ConsumePendingAutoRejoin()` | — | `bool` | Read-and-clear edge: a rejoin was requested. |
 | `ConsumeShowConnecting()` | — | `bool` | Read-and-clear edge: raise the "Connecting…" dialog. |
 | `SetPendingError(msg)` | `string` | — | Post an error for the menu watchdog to display. |
@@ -601,7 +623,7 @@ and read the resulting meter for the vanilla bar.
 ## `XrrMirrors()` — mirror NPCs
 
 A **mirror** is a peer-side clone of an NPC that lives online on the host. It
-wears the host's id. On a peer (`XrrIsConnected()` is true) every stalker and
+wears the host's id. On a peer (`XrrPeering` is true) every stalker and
 monster object is a mirror, alive or dead, so there is no per-object test. A
 player avatar is identified with `XrrPlayers():IsPlayerDummy(obj:id())`.
 
