@@ -215,7 +215,7 @@ local _orig_dyn_update = nil
 local DYN_SAFE_DIST_SQR = 15 * 15   -- dyn_ano_safe_dist (file-local in bind_anomaly_field)
 
 local function dyn_update_peer_aware()
-    if not XrrIsHosted() then
+    if not XrrHosting then
         if _orig_dyn_update then return _orig_dyn_update() end
         return true
     end
@@ -268,7 +268,7 @@ end
 -- An arrival re-rolls layers (force_spawn_artefacts after an emission), and a first
 -- visit rolls them fresh on each machine. Peers still reloading get it as a world fact.
 local function on_arrival_sync()
-    if not XrrIsHosted() then return end
+    if not XrrHosting then return end
     CreateTimeEvent(0, "xrr_anomaly_sync_arrival", 2, function()
         XrrWorld():SendAnomalyZonesSync()
         return true
