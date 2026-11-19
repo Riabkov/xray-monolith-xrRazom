@@ -204,7 +204,7 @@ function on_game_start()
     end
 
     RegisterScriptCallback("actor_on_first_update", function()
-        if XrrIsClient() then
+        if XrrPeering then
             CreateTimeEvent("xrr", "xrr_ranking_prefetch", 3, function()
                 if db.actor and XrrIsConnected() then
                     pda.calculate_rankings()
