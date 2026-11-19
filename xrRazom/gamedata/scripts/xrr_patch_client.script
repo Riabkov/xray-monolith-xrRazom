@@ -6,6 +6,7 @@
 ]]
 
 local NOP         = function() end
+local RETURN_NIL   = function() return nil end
 local RETURN_TRUE  = function() return true end
 local RETURN_FALSE = function() return false end
 
@@ -57,6 +58,108 @@ local function clear_mirror_bookmark_on_spawn(cls, name)
         end
         return orig(self, se_obj)
     end
+end
+
+-- { owner, key, value }: host-owned behaviour the peer stubs out. A slot another
+-- line of apply() reads, or a later patch captures, stays a statement there.
+local function constant_slots()
+    return {
+        -- create_release_item stays live for mod wrappers; these leaves gut its body.
+        { death_manager,       "create_item",               NOP },
+        { death_manager,       "try_spawn_ammo",            NOP },
+        -- GAMMA Economy's ammo-part and Sin-artefact leaves.
+        { death_manager,       "try_spawn_powders",         NOP },
+        { death_manager,       "try_spawn_bullets",         NOP },
+        { death_manager,       "try_spawn_casings",         NOP },
+        { death_manager,       "try_spawn_sin_artefacts",   NOP },
+        { death_manager,       "spawn_cosmetics",           NOP },
+        { death_manager,       "set_weapon_drop_condition", NOP },
+        { death_manager,       "keep_item",                 RETURN_FALSE },
+        -- Money is minted host-side; converting here would mint a divergent amount.
+        { item_money,          "actor_on_loot_money",       NOP },
+        { treasure_manager,    "try_spawn_treasure",        NOP },
+        -- Stash loot rolls an independent math.random per machine.
+        { treasure_manager,    "create_random_stash",       NOP },
+        { xrs_rnd_npc_loadout, "create_item_on_npc",        NOP },
+        -- The peer's DESTROYABLE_DESTROY handler fires eDeath too; box loot is the host's.
+        { xr_box.ph_item_box,  "spawn_items",               NOP },
+        -- Vanilla bug: factions_table_all's column order mismatches game_relations.ltx;
+        -- the C++ table is already correct.
+        { game_relations,      "reset_all_relations",       NOP },
+        { xr_logic,            "spawn_items",               NOP },
+
+        { game_setup,          "try_spawn_world_item",      NOP },
+        { ph_door,             "try_to_open_door",          NOP },
+        { ph_door,             "try_to_close_door",         NOP },
+        { tasks_clear_map,     "mutants_in_map",            NOP },
+        { state_mgr_direction, "turn",                      NOP },
+        { state_mgr_direction, "look_at_object",            NOP },
+        { xr_effects,          "set_weather",               NOP },
+        { xr_effects,          "setup_companion_task",      NOP },
+        { xr_effects,          "spawn_corpse",              NOP },
+        { utils_obj,           "create_squad",              NOP },
+        { bind_anomaly_field,  "dyn_anomalies_refresh",     NOP },
+        { bind_anomaly_field,  "dyn_anomalies_suffle",      NOP },
+        { bind_anomaly_field,  "dyn_anomalies_spawn",       NOP },
+        { bind_anomaly_zone,   "force_spawn_artefacts",     NOP },
+
+        { sim_squad_bounty,    "try_spawn",                 NOP },
+        { sim_squad_bounty,    "spawn_timer",               RETURN_TRUE },
+        { sim_squad_bounty,    "state_timer",               RETURN_TRUE },
+        { sim_squad_bounty,    "on_game_start",             NOP },
+        { tasks_chimera_scan,  "spawn_on_squad_member",     NOP },
+
+        { sim_board.simulation_board, "create_squad",                   RETURN_NIL },
+        { sim_board.simulation_board, "create_squad_at_named_location", RETURN_NIL },
+        { sim_board.simulation_board, "assign_squad_to_smart",          RETURN_NIL },
+        -- The whole method goes, SendScriptCallback included: mod hooks there spawn
+        -- through the gated creators and deref the nil back.
+        { sim_board.simulation_board, "fill_start_position",            RETURN_NIL },
+
+        { smart_terrain.se_smart_terrain, "try_respawn",  NOP },
+        -- Every creature here is the host's: a job would set m_smart_terrain_id and
+        -- walk the frozen record to its smart.
+        { smart_terrain.se_smart_terrain, "register_npc", NOP },
+
+        { mob_walker.mob_walker, "update",            NOP },
+        { mob_walker.mob_walker, "waypoint_callback", NOP },
+
+        { sim_squad_scripted.sim_squad_scripted, "check_online_status", NOP },
+        { sim_squad_scripted.sim_squad_scripted, "remove_squad",        NOP },
+        { sim_squad_scripted.sim_squad_scripted, "sim_available",       NOP },
+        -- Vanilla indexes the nil the client alife gate returns before any caller can
+        -- test it; returning nil is the contract every caller already handles.
+        { sim_squad_scripted.sim_squad_scripted, "add_squad_member",    NOP },
+
+        { xr_conditions,       "validate_spy_task",         RETURN_FALSE },
+        { task_status_functor, "spy_task_status_functor",   NOP },
+        { utils_obj,           "switch_online",             NOP },
+
+        { bind_anomaly_zone.anomaly_zone_binder, "spawn_artefact_randomly", NOP },
+
+        -- Dynamic news reaches the peer as the host's GAME_NEWS.
+        { dynamic_news_manager.DynamicNewsManager, "TickNews",                   RETURN_TRUE },
+        { dynamic_news_manager.DynamicNewsManager, "TickQuick",                  RETURN_TRUE },
+        { dynamic_news_manager.DynamicNewsManager, "TickSpecial",                RETURN_TRUE },
+        { dynamic_news_manager.DynamicNewsManager, "TickTask",                   RETURN_TRUE },
+        { dynamic_news_manager.DynamicNewsManager, "TickRandom",                 RETURN_TRUE },
+        { dynamic_news_manager.DynamicNewsManager, "TickCompanion",              RETURN_TRUE },
+        { dynamic_news_manager.DynamicNewsManager, "npc_on_death_callback",      NOP },
+        { dynamic_news_manager.DynamicNewsManager, "monster_on_death_callback",  NOP },
+        { dynamic_news_manager.DynamicNewsManager, "npc_on_get_all_from_corpse", NOP },
+        { dynamic_news_manager.DynamicNewsManager, "WelcomeToNetwork",           NOP },
+        { dynamic_news_manager.DynamicNewsManager, "GossipTaskDRX",              NOP },
+        { dynamic_news_manager.DynamicNewsManager, "RadioInHeli",                RETURN_FALSE },
+
+        { release_body_manager.Crelease_body, "clear", NOP },
+
+        -- A mirror's binder still dies: its death animation reset stays off the
+        -- host-driven body.
+        { state_mgr_animation.animation, "set_state", NOP },
+
+        -- A mirror's own verdict stays false, since its binder never clears the combat table.
+        { xr_combat_ignore.action_process_enemy, "enemy_callback", RETURN_FALSE },
+    }
 end
 
 function apply()
@@ -286,19 +389,10 @@ function apply()
         if key == DIK_keys["DIK_LMENU"] then xrr_dis_key_flag = false end
     end)
 
-    -- create_release_item stays live for mod wrappers; these leaves gut its body.
-    death_manager.create_item            = NOP
-    death_manager.try_spawn_ammo         = NOP
-    -- GAMMA Economy's ammo-part and Sin-artefact leaves.
-    death_manager.try_spawn_powders      = NOP
-    death_manager.try_spawn_bullets      = NOP
-    death_manager.try_spawn_casings      = NOP
-    death_manager.try_spawn_sin_artefacts = NOP
-    death_manager.spawn_cosmetics        = NOP
-    death_manager.set_weapon_drop_condition = NOP
-    death_manager.keep_item              = RETURN_FALSE
-    -- Money is minted host-side; converting here would mint a divergent amount.
-    item_money.actor_on_loot_money       = NOP
+    for _, slot in ipairs(constant_slots()) do
+        slot[1][slot[2]] = slot[3]
+    end
+
     -- The story-id branch evaluates a condlist, and %+info% side effects
     -- replicate. init_drop_settings refills the table at every actor spawn.
     death_manager.item_by_story_id       = {}
@@ -307,10 +401,6 @@ function apply()
         _xrr_orig_init_drop_settings(...)
         death_manager.item_by_story_id = {}
     end
-    treasure_manager.try_spawn_treasure  = NOP
-    -- Stash loot rolls an independent math.random per machine.
-    treasure_manager.create_random_stash = NOP
-    xrs_rnd_npc_loadout.create_item_on_npc = NOP
     itms_manager.new_game_equippment = function()
         if not has_alife_info("start_equippment_handled") then
             give_info("start_equippment_handled")
@@ -319,14 +409,8 @@ function apply()
         -- true, or delay_new_game_autosave's time event re-fires every tick
         return true
     end
-    -- The peer's DESTROYABLE_DESTROY handler fires eDeath too; box loot is the host's.
-    function xr_box.ph_item_box:spawn_items() end
-    -- Vanilla bug: factions_table_all's column order mismatches game_relations.ltx;
-    -- the C++ table is already correct.
-    game_relations.reset_all_relations   = function() end
     -- Its guaranteed drop would mint a peer-local item into a mirror corpse.
     unregister_cb("npc_on_use", guaranteed_loot, "npc_on_use")
-    xr_logic.spawn_items                 = NOP
 
     -- A mirror sets up its [logic] at net_spawn but never ticks it alive, so the
     -- section is stale: a corpse's dead tick would replay the host's switches.
@@ -393,21 +477,8 @@ function apply()
     UnregisterScriptCallback("actor_on_first_update", tasks_guide.actor_on_first_update)
     tasks_guide.actor_on_first_update = NOP
 
-    game_setup.try_spawn_world_item = NOP
-    ph_door.try_to_open_door        = NOP
-    ph_door.try_to_close_door       = NOP
-
-
+    -- xrr_patch_task_guards wraps every task_functor field later.
     task_functor.smart_control_task_target_functor = NOP
-    tasks_clear_map.mutants_in_map                 = NOP
-
-    state_mgr_direction.turn          = NOP
-    state_mgr_direction.look_at_object = NOP
-
-    xr_effects.set_weather     = NOP
-    xr_effects.setup_companion_task = NOP
-    xr_effects.spawn_corpse    = NOP
-    utils_obj.create_squad     = NOP
 
     -- Gear-gated scripted kills re-evaluate every tick, and a rejoin lands before
     -- the host's gear does. Deferred, not bypassed.
@@ -420,27 +491,11 @@ function apply()
         _kill_actor(actor, npc, p)
     end
 
-    bind_anomaly_field.dyn_anomalies_refresh = NOP
-    bind_anomaly_field.dyn_anomalies_suffle  = NOP
+    -- xrr_patch_anomalies captures this NOP under its own wrapper.
     bind_anomaly_field.dyn_anomalies_update  = NOP
-    bind_anomaly_field.dyn_anomalies_spawn   = NOP
-    bind_anomaly_zone.force_spawn_artefacts  = NOP
 
+    -- xrr_patch_quest_drx replaces it later.
     dialogs.drx_sl_give_sl_task = NOP
-
-    sim_squad_bounty.try_spawn    = NOP
-    sim_squad_bounty.spawn_timer  = RETURN_TRUE
-    sim_squad_bounty.state_timer  = RETURN_TRUE
-    sim_squad_bounty.on_game_start = NOP
-    tasks_chimera_scan.spawn_on_squad_member = NOP
-
-    function sim_board.simulation_board:create_squad()             return nil end
-    function sim_board.simulation_board:create_squad_at_named_location() return nil end
-    function sim_board.simulation_board:assign_squad_to_smart()   return nil end
-
-    -- The whole method goes, SendScriptCallback included: mod hooks there spawn
-    -- through the gated creators and deref the nil back.
-    function sim_board.simulation_board:fill_start_position()      return nil end
 
     -- warfare's save_state / load_state stay: peer-local persistence.
     unregister_cb("smart_terrain_on_update",     smart_terrain_warfare, "smart_terrain_on_update")
@@ -451,10 +506,6 @@ function apply()
 
     -- Only the actor-local half stays: dist_to_actor / nearest_to_actor_smart, which
     -- condlists and mods read, and the visit callback fast travel's spots key on.
-    function smart_terrain.se_smart_terrain:try_respawn() end
-    -- Every creature here is the host's: a job would set m_smart_terrain_id and
-    -- walk the frozen record to its smart.
-    function smart_terrain.se_smart_terrain:register_npc() end
     function smart_terrain.se_smart_terrain:update()
         local se_actor = alife():actor()
         self.dist_to_actor = self.online and self.position:distance_to(se_actor.position) or math.huge
@@ -482,9 +533,6 @@ function apply()
 
     clear_mirror_bookmark_on_spawn(xr_motivator.motivator_binder, "xr_motivator.motivator_binder")
     clear_mirror_bookmark_on_spawn(bind_monster.generic_object_binder, "bind_monster.generic_object_binder")
-
-    function mob_walker.mob_walker:update() end
-    function mob_walker.mob_walker:waypoint_callback() end
 
     local squad_cls = sim_squad_scripted.sim_squad_scripted
 
@@ -519,39 +567,10 @@ function apply()
         return orig_on_unregister(self)
     end
 
-    function sim_squad_scripted.sim_squad_scripted:check_online_status() end
-    function sim_squad_scripted.sim_squad_scripted:remove_squad() end
-    function sim_squad_scripted.sim_squad_scripted:sim_available() end
-
-    -- Vanilla indexes the nil the client alife gate returns before any caller can
-    -- test it; returning nil is the contract every caller already handles.
-    function sim_squad_scripted.sim_squad_scripted:add_squad_member() end
-
-    xr_conditions.validate_spy_task       = RETURN_FALSE
-    task_status_functor.spy_task_status_functor = NOP
-    utils_obj.switch_online               = NOP
     task_functor.spy_task_target_functor  = function(task_id, field, p, tsk)
         if not (field == "target" and tsk and db.actor) then return end
         return tsk.current_target or tsk.task_giver_id
     end
-
-    function bind_anomaly_zone.anomaly_zone_binder:spawn_artefact_randomly() end
-
-    -- Dynamic news reaches the peer as the host's GAME_NEWS.
-    function dynamic_news_manager.DynamicNewsManager:TickNews() return true end
-    function dynamic_news_manager.DynamicNewsManager:TickQuick() return true end
-    function dynamic_news_manager.DynamicNewsManager:TickSpecial() return true end
-    function dynamic_news_manager.DynamicNewsManager:TickTask() return true end
-    function dynamic_news_manager.DynamicNewsManager:TickRandom() return true end
-    function dynamic_news_manager.DynamicNewsManager:TickCompanion() return true end
-    function dynamic_news_manager.DynamicNewsManager:npc_on_death_callback() end
-    function dynamic_news_manager.DynamicNewsManager:monster_on_death_callback() end
-    function dynamic_news_manager.DynamicNewsManager:npc_on_get_all_from_corpse() end
-    function dynamic_news_manager.DynamicNewsManager:WelcomeToNetwork() end
-    function dynamic_news_manager.DynamicNewsManager:GossipTaskDRX() end
-    function dynamic_news_manager.DynamicNewsManager:RadioInHeli() return false end
-
-    function release_body_manager.Crelease_body:clear() end
 
     -- No wounded scheme on a mirror; host wound state rides the pstor snapshot.
     local function pstor_wounded_state(npc_id)
@@ -566,17 +585,14 @@ function apply()
         return pstor_wounded_state(npc_id) ~= "nil"
     end
 
-    -- A mirror's binder still spawns and dies: keep its spawn-time patrol setup and
-    -- its death animation reset off the host-driven body.
-    function state_mgr_animation.animation:set_state() end
+    -- A mirror's binder still spawns: its spawn-time patrol setup stays off the
+    -- host-driven body.
     function move_mgr.move_mgr:initialize() self.__disable = true end
 
     -- Relation only: the vanilla body fires override condlists and on_enemy_eval hooks.
-    -- A mirror's own verdict stays false, since its binder never clears the combat table.
     xr_combat_ignore.is_enemy = function(obj, enemy)
         return obj:alive() and enemy:alive() and obj:relation(enemy) >= game_object.enemy
     end
-    function xr_combat_ignore.action_process_enemy:enemy_callback() return false end
 
     -- Vanilla's alife_create("inv_backpack") returns nil under the block above.
     if item_backpack.UICreateStash then
