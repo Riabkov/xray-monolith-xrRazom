@@ -37,7 +37,7 @@ end
 
 -- Write half of a se_object bridge key; an unchanged value is not re-sent.
 function host_bridge(owner_id, key, value)
-    if not XrrIsHosted() then return end
+    if not XrrHosting then return end
     if value == se_load_var(owner_id, nil, key) then return end
     se_save_var(owner_id, nil, key, value)
 end
