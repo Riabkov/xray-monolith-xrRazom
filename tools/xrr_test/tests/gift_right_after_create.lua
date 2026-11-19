@@ -5,6 +5,9 @@
 -- the creating frame or the next: before the first drain that may apply the fact.
 local GIFT    = "xrr_t_gift_now"      -- host -> peer: the gift's id
 local GIFT_OK = "xrr_t_gift_now_ok"   -- peer -> host: "ok" or "fail"
+-- peer -> host: its test body runs. A peer still behind its join holds the gift's facts
+-- and drops seconds later, which hides the lost spawn.
+local STARTED = "xrr_t_gift_now_started"
 
 local function peer_slot()
     local players = XrrPlayers()
@@ -37,6 +40,7 @@ return {
             nick, netid, avatar = peer_slot()
             return nick and nick ~= "" and avatar and avatar ~= 0
         end, 90, "the peer's avatar")
+        t.wait_until(function() return players:GetPeerVarOf(nick, STARTED) == "1" end, 90, "the peer's test start")
 
         local gift_id, give_frame
         local function give_on_take(item)
@@ -48,7 +52,7 @@ return {
         t.defer(function()
             UnregisterScriptCallback("actor_on_item_take", give_on_take)
             t.cmd("spawn_antifreeze " .. antifreeze)
-            for _, key in ipairs({ GIFT, GIFT_OK }) do players:SetPeerVarOf(nick, key, "") end
+            for _, key in ipairs({ GIFT, GIFT_OK, STARTED }) do players:SetPeerVarOf(nick, key, "") end
         end)
         t.cmd("spawn_antifreeze 0")
         RegisterScriptCallback("actor_on_item_take", give_on_take)
@@ -58,7 +62,7 @@ return {
         gift_id = se.id
         local create_frame = device().frame
         t.wait_until(function() return give_frame ~= nil end, 10, "the give from the take callback")
-        t.check(give_frame <= create_frame + 1, "the give ran before the creation fact could drain",
+        t.check(give_frame <= create_frame + 1, "the give ran before the creation fact could drain (create " .. create_frame .. ", give " .. give_frame .. ")",
                 "created in frame " .. create_frame .. ", given in frame " .. give_frame)
         t.wait_until(function() return parent_of(gift_id) == avatar end, 10, "the gift in the avatar")
         players:SetPeerVarOf(nick, GIFT, tostring(gift_id))
@@ -74,6 +78,7 @@ return {
 
     peer = function(t)
         local players = XrrPlayers()
+        players:SetPeerVar(STARTED, "1")
         t.wait_until(function() return players:GetPeerVar(GIFT) ~= "" end, 90, "the host's gift")
         local gift_id = tonumber(players:GetPeerVar(GIFT))
         t.wait_until(function() return held_by_actor(gift_id) end, 20, "the gift in our inventory")

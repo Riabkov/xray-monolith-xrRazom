@@ -8,6 +8,7 @@ deferred_deadlines
 peer_release_and_patch_guards
 despawn_request
 item_possession
+gift_right_after_create
 upstream_2026_10_11
 code_hygiene
 avatar_state_identity
