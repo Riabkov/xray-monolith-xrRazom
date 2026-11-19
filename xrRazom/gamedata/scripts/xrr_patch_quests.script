@@ -773,7 +773,7 @@ function apply()
     log("[xrRazom] Patching quest scripts and task sync (full quest patch)")
 
     -- Peer rebuilds the task-ini cache on every load; the installs below do not.
-    if not XrrIsHost() and axr_task_manager.generate_cache then
+    if XrrPeering and axr_task_manager.generate_cache then
         axr_task_manager.generate_cache()
     end
 
@@ -839,7 +839,7 @@ function apply()
             return
         end
         _orig_give_task(self, task_id, task_giver_id)
-        if XrrIsHosted() then
+        if XrrHosting then
             printf("[xrRazom][quest] give_task HOST id=%s giver=%s -> broadcast",
                 task_id, tostring(task_giver_id))
             broadcast_task(task_id)
@@ -1031,7 +1031,7 @@ function apply()
         -- The reward broadcast waits for the replay below: the wrapped xr_effects
         -- accumulate into xrr_quest_reward while on_complete/on_fail run.
         local reward_task, penalty_task
-        if XrrIsHosted() then
+        if XrrHosting then
             local tm_ = task_manager.get_task_manager()
             local id  = tsk:get_id()
             if state == task.completed then
@@ -1075,7 +1075,7 @@ function apply()
 
             -- on_complete strips only the host's share, min(before, need); snapshot
             -- BEFORE the replay since the removal lands a frame later.
-            local completing = (state == task.completed) and XrrIsHosted()
+            local completing = (state == task.completed) and XrrHosting
             local need_by_sec = completing and completion_need_by_sec(id)
             local before
             if need_by_sec then
@@ -1705,7 +1705,7 @@ function apply()
     if dialogs_agr_u.take_agr_u_docs then
         local _orig_agr_take = dialogs_agr_u.take_agr_u_docs
         dialogs_agr_u.take_agr_u_docs = function(a, b)
-            if XrrIsHosted() and db.actor
+            if XrrHosting and db.actor
                and not db.actor:object("main_story_1_quest_case")
                and party_item_count("main_story_1_quest_case") > 0 then
                 printf("[xrRazom][quest] agr_u docs handed over from a peer's inventory")
