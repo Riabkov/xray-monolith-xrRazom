@@ -260,17 +260,6 @@ void MirrorRegistry::apply_actor_goodwill(u16 id)
         apply_mirror_goodwill_toward_actor(id, it->second);
 }
 
-bool xrr_is_player_dummy(u16 id)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->dummies().is_dummy(id);
-}
-
-bool xrr_is_remote_actor(const CActor* a)
-{
-    return a != g_actor;
-}
-
 static bool s_peer_world = false;
 static std::unordered_set<u16> s_task_shadows;
 // Armed by xrr_create_task_shadow for the one creature its spawn_item registers.
@@ -407,19 +396,6 @@ bool xrr_is_remote_authored_or_corpse_at(u16 id)
     if (CObject* o = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr)
         return xrr_is_remote_authored_or_corpse(o);
     return xrr_is_remote_authored_or_corpse_se(xrr_server_entity(id));
-}
-
-u32 xrr_player_dummy_ids(u16* out, u32 cap)
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr) return 0;
-    u32 n = 0;
-    for (u32 host_id : mgr->dummies().ids())
-    {
-        if (n >= cap) break;
-        out[n++] = u16(host_id);
-    }
-    return n;
 }
 
 void xrr_mirror_forget(u16 id)

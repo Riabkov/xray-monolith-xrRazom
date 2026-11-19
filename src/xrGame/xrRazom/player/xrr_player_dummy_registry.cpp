@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_player_dummy_registry.h"
+#include "../core/xrr_engine_bridge.h"
+#include "../net/xrr_net_manager.h"
+#include "Actor.h"
 
 void XrrPlayerDummyRegistry::add(u64 peer_netid, u16 id)
 {
@@ -111,4 +114,28 @@ bool XrrPlayerDummyRegistry::consume_proxy_weapon(u16 proxy_id, u8& out_slot, xr
     out_section = it->second.section;
     m_proxy_weapons.erase(it);
     return true;
+}
+
+bool xrr_is_player_dummy(u16 id)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    return mgr && mgr->dummies().is_dummy(id);
+}
+
+bool xrr_is_remote_actor(const CActor* a)
+{
+    return a != g_actor;
+}
+
+u32 xrr_player_dummy_ids(u16* out, u32 cap)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr) return 0;
+    u32 n = 0;
+    for (u32 host_id : mgr->dummies().ids())
+    {
+        if (n >= cap) break;
+        out[n++] = u16(host_id);
+    }
+    return n;
 }
