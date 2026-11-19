@@ -120,13 +120,11 @@ function apply()
     -- would land after BroadcastSleepBegin went out.
     if orig_begin then
         _G.OnSleepBegin = function(hours)
-            if not in_session() then return orig_begin(hours) end
             with_sleepiness(10000, orig_begin, hours)
         end
     end
     if orig_req then
         _G.OnPeerSleepRequest = function(hours)
-            if not in_session() then return orig_req(hours) end
             with_sleepiness(10000, orig_req, hours)
         end
     end
