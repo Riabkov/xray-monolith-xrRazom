@@ -278,7 +278,7 @@ function on_game_start()
     xrr_patch_logic_section.apply()
 
     -- Runs after the world patches so its NOPs (door/campfire AI) take precedence.
-    if XrrIsClient() then
+    if XrrPeering then
         xrr_patch_client.apply()
     end
 
