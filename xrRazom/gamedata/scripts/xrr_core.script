@@ -61,9 +61,10 @@ local warned = {}
 local function warn_deprecated(old_name, new_name)
     if warned[old_name] then return end
     warned[old_name] = true
-    -- Level 3: the alias's caller, past this helper and the alias.
-    local caller = debug.getinfo(3, "Sl")
-    printf("[xrRazom] deprecated: %s — use %s (caller %s:%s)", old_name, new_name,
+    -- Level 3: the alias's caller, past this helper and the alias. The engine
+    -- opens the debug library only under -dbg.
+    local caller = debug and debug.getinfo(3, "Sl")
+    printf("[xrRazom] deprecated: %s - use %s (caller %s:%s)", old_name, new_name,
            caller and caller.short_src or "?", caller and caller.currentline or "?")
 end
 
