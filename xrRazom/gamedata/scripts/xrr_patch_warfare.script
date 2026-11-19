@@ -151,7 +151,7 @@ local function mute_commander_menus()
 end
 
 function on_game_start()
-    if XrrIsClient() then
+    if XrrPeering then
         RegisterScriptCallback("actor_on_first_update", mute_commander_menus)
     end
 
