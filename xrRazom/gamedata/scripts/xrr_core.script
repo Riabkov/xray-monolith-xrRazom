@@ -89,6 +89,25 @@ _G.XrrIsClient = function()
     return not owned_world_old()
 end
 
+-- owner[key] runs fn(orig, ...) in the role, the original outside it; the role is
+-- read per call, as hosting starts and stops inside one VM. Returns the original.
+_G.xrr_wrap_host = function(owner, key, fn)
+    local orig = owner[key]
+    owner[key] = function(...)
+        if not XrrHosting then return orig(...) end
+        return fn(orig, ...)
+    end
+    return orig
+end
+_G.xrr_wrap_session = function(owner, key, fn)
+    local orig = owner[key]
+    owner[key] = function(...)
+        if not XrrSessionActive then return orig(...) end
+        return fn(orig, ...)
+    end
+    return orig
+end
+
 -- Seeded so no reader ever meets nil. Readers test truthiness; writers assign
 -- false / {}, never nil.
 _G.xrr_synced_task_targets     = _G.xrr_synced_task_targets or {}  -- peer: [task_id] = { host_id, shadow_* }
