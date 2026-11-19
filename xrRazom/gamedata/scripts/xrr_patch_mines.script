@@ -108,6 +108,5 @@ end
 
 -- No Lua caller: the engine calls this on the host when a peer's plant arrives.
 function _G.OnPeerMinePlant(section, mode, delay, x, y, z, lvid, gvid)
-    if not XrrIsHost() then return end
     host_create_planted_mine(section, mode, delay, vector():set(x, y, z), lvid, gvid)
 end
