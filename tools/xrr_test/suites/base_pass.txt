@@ -23,6 +23,8 @@ pstor_caps
 quest_reward_fixes
 task_callback_throw
 arena_capture_throw
+peer_client_patch_slots
+lua_scope_helper
 world_actions_fixes
 session_rules
 net_dispatch_fixes
@@ -58,3 +60,7 @@ session_reentry
 ---
 save test_place
 host_solo_transition
+---
+# Alone in its world: the peer ends its own session in it.
+save 29
+lua_role_vocabulary
