@@ -76,7 +76,7 @@ return {
         local av = obj(avatar)
         local av_pos = av and vector():set(av:position())
         XrrNet():EndSession()
-        t.check(not XrrIsHosted(), "host no longer hosting")
+        t.check(not XrrHosting, "host no longer hosting")
         t.check(p:GetPeerCount() == 0, "no peers registered")
 
         t.wait(10)
