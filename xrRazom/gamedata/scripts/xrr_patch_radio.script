@@ -158,8 +158,6 @@ end
 
 -- No Lua caller: xrr_net_client.OnRfBind delivers it.
 function on_rf_bind(blob)
-    if XrrHosting then return end  -- host owns the tables
-
     blob_r_init(blob)
     local is_bulk = blob_r_u8()
     if is_bulk == 1 then
