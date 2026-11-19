@@ -57,7 +57,7 @@ end
 
 local function install_party_range_helpers()
     if type(nta_utils.actor_in_range) == "function" then
-        xrr_wrap_host(nta_utils, "actor_in_range", function(_, vec, dist)
+        xrr_wrap_host(nta_utils, "actor_in_range", function(orig, vec, dist)
             return xrr_patch_common.nearest_player_dist_sqr(vec) < dist * dist
         end)
     else
@@ -152,7 +152,7 @@ local function install_defense(s)
         return o and o:position()
     end
 
-    xrr_wrap_host(task_status_functor, s.fname, function(_, tsk, task_id)
+    xrr_wrap_host(task_status_functor, s.fname, function(orig, tsk, task_id)
         if not (db.actor and tsk) then return end
         local stage = tsk.stage
         local near = xrr_patch_common.nearest_player_dist_sqr
@@ -269,7 +269,7 @@ local function install_baba_yaga()
     local anchor = make_area_anchor()
     local HUT_R = 35
 
-    xrr_wrap_host(task_status_functor, fname, function(_, tsk, task_id)
+    xrr_wrap_host(task_status_functor, fname, function(orig, tsk, task_id)
         if not (db.actor and tsk) then return end
         local stage = tsk.stage
         local near = xrr_patch_common.nearest_player_dist_sqr
@@ -363,7 +363,7 @@ local function install_mirage()
         end)
     end
 
-    xrr_wrap_host(task_status_functor, fname, function(_, tsk, task_id)
+    xrr_wrap_host(task_status_functor, fname, function(orig, tsk, task_id)
         if not (db.actor and tsk) then return end
         local stage = tsk.stage
         local near = xrr_patch_common.nearest_player_dist_sqr
@@ -562,7 +562,7 @@ local function install_skyfall()
     end)
 
     local hitters, hit_count = {}, 0
-    xrr_wrap_host(mod, "physic_object_on_hit_callback", function(_, obj, damage, direction, who, bone_id)
+    xrr_wrap_host(mod, "physic_object_on_hit_callback", function(orig, obj, damage, direction, who, bone_id)
         -- Before live_state, which builds a table: this runs on every physic object hit.
         if obj:section() ~= SKYFALL_HELI_SECTION then return end
         local st = live_state(mod, "skyfall_task_data")
