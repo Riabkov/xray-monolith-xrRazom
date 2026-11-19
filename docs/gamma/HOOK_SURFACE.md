@@ -88,18 +88,21 @@ on which question it answers.
 
 | Predicate | True at `on_game_start`? | Use for |
 | --- | --- | --- |
-| `XrrIsConnected()` / `XrrIsClient()` | yes on a peer, which connected at the main menu | install-time *and* call-time peer gates |
-| `XrrIsHosted()` | **no on the world entry the host loads into** | call time only |
+| `XrrPeering` (`XrrOwnsWorld` is its negation) | yes on a peer, which connected at the main menu | install-time peer gates: a peer VM stays a peer VM until it unloads |
+| `XrrIsConnected()` | yes on a peer | call-time "can a request reach the host" |
+| `XrrHosting` | **no on the world entry the host loads into** | call time only |
 | `XrrWillHost()` | yes (`XrrNet():WillHost()`: listening, or a host session intended) | install-time host gates |
 
-`XrrIsHosted()` reads the listen socket, which `XrrNetManager::maybe_host_auto_start` opens off the
+`XrrHosting` reads the listen socket, which `XrrNetManager::maybe_host_auto_start` opens off the
 engine tick once the level is ready, never before `on_game_start`. The script VM is rebuilt on every
 world entry while the socket outlives a level change, so an install-time
-`if not XrrIsHosted() then return end` skips the first entry and installs on later ones. After a host
-drop, `XrrIsClient()` stays true until the orphaned world unloads (`XrrPeerWorldOrphaned`).
+`if not XrrHosting then return end` skips the first entry and installs on later ones. After a host
+drop, `XrrPeering` stays true until the world unloads, while `XrrIsConnected()` is false at once.
 
-**Gate at call time** where possible, inside the wrapper: it leaves the mod's callback registration
-and dispatch order alone. Use `XrrWillHost()` for installs that cannot be gated per call. The full
+**Gate host behaviour at call time** where possible, inside the wrapper: it leaves the mod's callback
+registration and dispatch order alone. `xrr_wrap_host` and `xrr_wrap_session` (`xrr_core.script`)
+are that wrapper. **Install peer behaviour** under `if XrrPeering then` at `on_game_start`, with no
+call-time test. Use `XrrWillHost()` for host installs that cannot be gated per call. The full
 table of predicates is in the [modding guide](../guides/modding_guide.md#2-which-machine-am-i-on).
 
 ## Session level

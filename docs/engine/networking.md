@@ -265,10 +265,11 @@ result across a nested send. It is also unsynchronised. The a-life worker's offl
 thread's sends share it safely only through the frame's
 [temporal separation](threads-timing.md#threads-and-what-runs-where).
 
-**xrRazom: with no session, `XrrIsHost()` is true.** Solo play behaves as the host, so a host branch
+**xrRazom: with no session, `XrrOwnsWorld` is true.** Solo play behaves as the host, so a host branch
 in a patch is also the solo branch. The one exception is a peer whose host dropped while the peer's
-world is still loaded (`XrrPeerWorldOrphaned` and `level.present()`, `xrr_core.script`). That world
-keeps the Lua peer-side guards until it unloads. C++ session gates read those frames as solo:
+world is still loaded: `XrrPeering` is `XrrNetManager::is_peering`, which folds in
+`xrr_peer_world()`, so that world keeps the Lua peer-side guards until it unloads. C++ session gates
+read those frames as solo:
 `xrr_is_peer_session()` (`mirror/xrr_mirror_registry.cpp`) needs a live link, and `xrr_is_host_session()`
 is `m_is_host`, false as in solo. Creature-class gates use `xrr_peer_world()`, which holds until
 `CLevel::remove_objects` reaches `XrrNetManager::end_objects`.

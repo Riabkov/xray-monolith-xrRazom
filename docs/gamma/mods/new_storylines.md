@@ -26,7 +26,7 @@ Two co-op problems follow:
   private environment with a `db` view. In it, `db.actor:object(sec)` also answers true when any
   player holds the section (`XrrAlife():PartyItemCount(sec)`). Only the function's own `db` lookups
   see the view. Code it calls still gets the real `db.actor`, because engine calls expect a real
-  game object. The view applies only while `XrrIsHosted()`.
+  game object. The view applies only while `XrrHosting`.
 
 Dialog preconditions such as `have_cs_pda` stay per-talker: the player in the dialog must hold
 the item.

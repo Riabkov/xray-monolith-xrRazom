@@ -788,7 +788,7 @@ condition. On a peer these writes would stay local. So:
    cooking and item repair (and the artefact melter, if installed). After the original, it re-adds the
    button callback so that on a peer it runs the dialog's method inside the **peer chain window**
    (`run_peer_chain`, which closes the window in a `pcall`, so an error cannot leave it open). On the
-   host and in solo the click runs the plain method (`XrrIsHost()` is true with no session). The
+   host and in solo the click runs the plain method (`XrrOwnsWorld` is true with no session). The
    re-added callback wins because `CUIDialogWndEx::AddCallback` (`ui/UIScriptWnd.cpp`) replaces an
    existing callback for the same control and event. It never overrides the class methods, so mods that
    hook those methods after us still run inside the window.

@@ -86,7 +86,7 @@ the host detonates with the avatar as initiator (`xrr_mirror_spawn.cpp`; a launc
 initiator was not traced †). Hits by the timed explosives `rpg_new_blow` / `ied_new_blow` blow the
 heli whoever placed them.
 
-`install_skyfall` replaces the callback while `XrrIsHosted()`. It is the mod's logic with two
+`install_skyfall` replaces the callback while `XrrHosting` (`xrr_wrap_host`). It is the mod's logic with two
 changes:
 
 - **Every player's hit counts** (`XrrIsPlayerId`), so a peer's charge blows the heli. The heli is

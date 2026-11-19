@@ -197,7 +197,7 @@ measured against the host's clock.
 - The `update()` wrapper (`sched_peer_tick`) does nothing until the manager is seeded, then saves `_delta`
   and the anchor, runs the original and puts both back. `new_surge_time` / `new_psi_storm_time` do nothing
   while connected. `start` runs only when forced by the host's `EMISSION`, and `kill_objects_at_pos` is held
-  (`hold_npc_sweep`, on `XrrIsClient()` so the orphaned frames after a host drop hold too): NPC deaths are
+  (`hold_npc_sweep`, on `XrrPeering`, so the frames after a host drop hold too, until the world unloads): NPC deaths are
   the host's.
 - A `WEATHER_SYNC` that arrives while the peer's own surge or psi storm runs is stored (the latest one
   wins) and applied at that emission's end, from the wraps of `end_surge` and the psi `finish`

@@ -55,14 +55,16 @@ the menu. A peer cannot continue alone, because it has no save of its own (see [
 - `is_session_active()` is true on a host, and on a peer while it is connected.
 - `has_active_peers()` is true when there is someone to sync with.
 
-In Lua, `XrrIsHosted()` is the host's predicate (true even with no peers yet) and `XrrIsConnected()` is
-the peer's; neither is true in solo play. `XrrIsHosted()` is false through `on_game_start` on the
+In Lua, `XrrHosting` is the host's predicate (true even with no peers yet) and `XrrPeering` is the
+peer's; neither is true in solo play. `XrrPeering` is `XrrNetManager::is_peering`, which also holds
+from the peer's a-life load until `end_objects`, so it outlives a lost link; `XrrIsConnected()` is the
+link alone and is false the moment it drops. `XrrHosting` is false through `on_game_start` on the
 host's first world entry ([lua-script-env.md](../engine/lua-script-env.md#engine-lifecycle-points-seen-from-lua)).
 
 **A host session starts only with an open listen socket.** `start_host` / `start_host_lan`
 (`net/xrr_net_manager.cpp`) return before `enter_session` when `XrrLink::open_listen_steam` /
 `open_listen_lan` fails (a LAN port already bound, say), and the link keeps no poll group or LAN
-identity. The process stays solo: `is_session_active()`, `XrrSessionActive` and `XrrIsHosted()` all read
+identity. The process stays solo: `is_session_active()`, `XrrSessionActive` and `XrrHosting` all read
 false. `start_host_auto` returns 0 without firing `OnConnected`, so `OnHostAutoStarted`
 (`xrr_net_client.script`) shows its "failed to start server" tip. The auto-start latch re-arms on the
 next world entry, which tries again. The Steam P2P failure branch is †.

@@ -166,7 +166,8 @@ no `std::thread`, `std::atomic` or `std::mutex` member. Most outside calls on it
 
 **`lua_state()` is never cached.** It returns `ai().script_engine().lua()` on every call, because the
 engine re-creates the VM on every new game and load. `sync_lua_session_flags` writes the Lua globals
-`XrrSessionActive` / `XrrHosting` / `XrrPeerCount` only on change, and is forced after a VM rebuild.
+`XrrSessionActive` / `XrrHosting` / `XrrPeerCount` / `XrrPeering` / `XrrOwnsWorld` only on change, and
+is forced after a VM rebuild.
 
 ### `update()`
 
@@ -657,8 +658,15 @@ Shape rules that keep this split from collapsing back into one file:
 
 xrRazom's scripts are in `xrRazom/gamedata/scripts/`; `ls` it for the set. The anchors:
 
-- `xrr_core.script`: init, module registration, the session helpers (`XrrIsHost`, `XrrIsConnected`, …)
-  and `bind_avatar`, the avatar's binder (wired through `[xrr_avatar] script_binding`).
+- `xrr_core.script`: init, module registration, the seeds of the five session globals
+  (`XrrSessionActive`, `XrrHosting`, `XrrPeerCount`, `XrrPeering`, `XrrOwnsWorld`, which C++ rewrites
+  on change), the functions `XrrIsConnected()` and `XrrWillHost()`, the role wrappers, the scope
+  helper `xrr_with`, and `bind_avatar`, the avatar's binder (wired through `[xrr_avatar] script_binding`).
+- The role wrappers `xrr_wrap_host(owner, key, fn)` and `xrr_wrap_session` replace `owner[key]` with a
+  function that runs `fn(orig, ...)` while the role holds and the original otherwise; the role is
+  read per call, since hosting starts and stops inside one VM. Peer-only behaviour is installed, not
+  tested: a peer VM stays a peer VM until it unloads, so it goes in under `if XrrPeering then` at
+  `on_game_start` and there is no `xrr_wrap_peer`.
 - `xrr_callbacks.script`: lifecycle callbacks such as `actor_on_first_update`.
 - `xrr_net_client.script` / `xrr_net_server.script`: peer-side and host-side RPC handlers.
 - `modxml_xrr_options.script`: the Settings → xrRazom Co-op pages and the keybind group. The settings are

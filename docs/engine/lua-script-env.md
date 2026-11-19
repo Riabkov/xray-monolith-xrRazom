@@ -190,9 +190,11 @@ Two exceptions keep a real guard:
 - A `modxml_*` script runs at the main menu even on an exe without the xrRazom dll, where the
   accessors do not exist. It gates once on `get_console_cmd(0, "xrr_player_name")`
   (`modxml_xrr_main_menu.script`, `modxml_xrr_options.script`, `modxml_xrr_mcm_authority.script`).
-- A name a script publishes as `_G.X` is no module and does not auto-load: `XrrIsHost`,
-  `XrrIsConnected`, `XrrIsHosted`, `XrrIsClient`, `XrrWillHost` exist only once
-  `xrr_core.script` has run, so code that can run before it keeps `XrrIsClient and XrrIsClient()`.
+- A name a script publishes as `_G.X` is no module and does not auto-load: `XrrIsConnected`,
+  `XrrWillHost`, `xrr_wrap_host` and the other `xrr_core.script` functions exist only once it has
+  run, so code that can run before it keeps `XrrIsConnected and XrrIsConnected()`. The five session
+  globals are nil there too until a join writes them; a nil read is falsy, at the cost of one
+  `auto_load` file probe per name. The presence test for xrRazom itself is `XrrNet ~= nil`.
 
 **Vanilla: a script's live namespace is its lowercased file name.** `axr_main.on_game_start` lists
 scripts with `file:NameShort()`, which the file system returns lowercased, and indexes
@@ -368,12 +370,14 @@ accessors live for the whole process, so the cache is sound. Consequences:
   would abort the trace.
 - Each method call on the userdata still crosses luabind.
 
-**xrRazom: gate per-frame Lua on the plain session flags, not on the `XrrIs*` predicates.**
-`XrrIsHosted`, `XrrIsHost` and `XrrIsClient` (`xrr_core.script`) each make one to three luabind method
-calls. `XrrSessionActive`, `XrrHosting` and `XrrPeerCount` are plain globals, so reading one costs no
-binding call. `xrr_core.script` seeds them at VM load, and `XrrNetManager::sync_lua_session_flags`
-(`net/xrr_net_manager.cpp`) rewrites them when they change. Test those first on any per-frame or
-per-NPC path.
+**xrRazom: the session role is five plain globals.** `XrrSessionActive`, `XrrHosting`,
+`XrrPeerCount`, `XrrPeering` and `XrrOwnsWorld` cost no binding call to read. `xrr_core.script`
+seeds them at VM load (`XrrPeering` from `XrrNet():IsPeering()`), and
+`XrrNetManager::sync_lua_session_flags` (`net/xrr_net_manager.cpp`) rewrites them when they change.
+`XrrPeering` is `XrrNetManager::is_peering`: in a session and not the host, or `xrr_peer_world()`,
+so it stays true from the peer's a-life load until `end_objects`, past a lost link.
+`XrrIsConnected()` and `XrrWillHost()` remain functions and make a luabind call each; the
+deprecated `XrrIsHosted`, `XrrIsHost` and `XrrIsClient` are for third-party mods only.
 
 **Vanilla: every engine userdata shares one metatable.** The `class_rep` constructor
 (`luabind/src/class_rep.cpp`) gives every C++ class the registry's single `cpp_instance` metatable;
@@ -591,26 +595,29 @@ binder; the cause is not pinned. Wrap the plain module function the binder calls
 
 ## Engine lifecycle points seen from Lua
 
-**xrRazom: `XrrIsHosted()` is false through `on_game_start` on the host's first world entry.**
-`XrrIsHosted()` is `XrrNet():IsListening()` (`xrr_core.script`), so it is true on a host with no peers
-connected, and false in solo play and on a peer. The host's listen socket opens late:
+**xrRazom: `XrrHosting` is false through `on_game_start` on the host's first world entry.**
+`XrrHosting` is `XrrNetManager::is_listening`, so it is true on a host with no peers connected, and
+false in solo play and on a peer. The host's listen socket opens late:
 1. `on_game_start` runs at VM build, during the level load.
 2. The socket opens in `XrrNetManager::maybe_host_auto_start` (`net/xrr_net_manager.cpp`), which
    `XrrNetManager::update` calls from the actor's `UpdateCL`. It waits for `g_pGameLevel->bReady` and a
    live `Actor()`, and never runs on `fake_start` (the placeholder level a boot can pass through).
 3. The socket then stays open across level changes: only `XrrNetManager::end_session` closes it. So
-   on later world entries `XrrIsHosted()` is already true at `on_game_start`.
+   on later world entries `XrrHosting` is already true at `on_game_start`.
 
-So an install-time `if not XrrIsHosted() then return end` skips the first world entry and installs on
+So an install-time `if not XrrHosting then return end` skips the first world entry and installs on
 the later ones. The host's behaviour then depends on whether the player has changed level since
 loading. Instead:
-- Gate host behaviour at call time, inside the wrapper (the convention across
-  `xrr_patch_common.script` and `xrr_patch_zcp.script`).
+- Gate host behaviour at call time, inside the wrapper: `xrr_wrap_host(owner, key, fn)` and
+  `xrr_wrap_session` (`xrr_core.script`) run `fn(orig, ...)` while the role holds and the original
+  otherwise, reading the role on every call.
 - For a decision that must be made at install time, use `XrrWillHost()` (`XrrNetManager::will_host`:
   listening already, or the host-session setting says this process will host).
 
-The peer has no such gap. It connects at the main menu, so `XrrIsClient()` is already true at
-`on_game_start`, and `xrr_callbacks.on_game_start` gates `xrr_patch_client.apply()` on it.
+The peer has no such gap. It connects at the main menu, so `XrrPeering` is already true at
+`on_game_start`, and `xrr_callbacks.on_game_start` gates `xrr_patch_client.apply()` on it. A peer VM
+stays a peer VM until it unloads, so peer-only behaviour is installed under `if XrrPeering then` at
+`on_game_start` and needs no call-time test.
 
 **Vanilla: `level.present()` is true during a boot, before any world exists.** `level.present()` tests
 `g_pGameLevel` (`level_script.cpp`), which the `IGame_Level` constructor sets. That is before the

@@ -448,7 +448,7 @@ Both are in `xrRazom/gamedata/scripts/`.
 - It wraps `haru_skills.creature_on_before_hit` and re-registers it on `npc_on_before_hit` and
   `monster_on_before_hit`.
 - Drafted by a player dummy (only on the host): it scales the power and returns without running the body.
-- Peer (`XrrSessionActive and not XrrHosting`): it runs the body and declares the ratio.
+- Peer (`XrrPeering`): it runs the body and declares the ratio.
 - Otherwise it runs vanilla.
 - Verb `skills:scavenge`: the peer runs `scavanger_effect` with scavenging skill 0 (XP only) and,
   when its skill is above 0, forwards it. The host, for a dead NPC, runs the roll with the skill clamped to 0..100.
@@ -760,7 +760,7 @@ is `sync/xrr_npc_info_sync.cpp`.
 **Install.**
 - `xrr_callbacks.script` `on_game_start` calls `xrr_patch_companions.apply()`, then
   `xrr_patch_useful_idiots.apply()`, which registers its ops on the former.
-- Each installs its host half only when `XrrIsHost() and XrrWillHost()`, so solo changes no
+- Each installs its host half only when `XrrOwnsWorld and XrrWillHost()`, so solo changes no
   behaviour (the quest-accept handlers are registered but never called).
 - At `on_game_start` the core installs the host half, the quest-accept handlers, the peer's recruit,
   dismiss, special-dialog and paid forwarders, and the `tasks_guide` stubs.

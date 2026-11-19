@@ -97,7 +97,7 @@ world-like, so no persistence key fixes it ([SUPPORT_STATUS.md](SUPPORT_STATUS.m
 | 338- Soulslike Gamemode | `soulslike` | open | [above](#open): inert outside its new-game mode; world-like, not a persistence fix |
 | 383- Headgear Animations | `lastHelmetId` | not live | disabled |
 | 396- Glowsticks Reanimated | `glowsticks` (lamp id) | host-owned | shadowed by G.A.M.M.A. Starting Loadouts. The host mints every lamp and owns its burn-down (`xrr_patch_glowstick`); never route it through a Peer Var, which re-arms the peer binder's release |
-| 403- New Tasks - iTheon | 16 × `<name>_task_data` | host-owned | task state; status functors run on the host, and `xrr_patch_nta` gates every trigger on `XrrIsHosted()` ([mods/new_tasks_itheon.md](mods/new_tasks_itheon.md)). The stash and intercept copies are 463's |
+| 403- New Tasks - iTheon | 16 × `<name>_task_data` | host-owned | task state; status functors run on the host, and `xrr_patch_nta` gates every trigger on `XrrHosting` ([mods/new_tasks_itheon.md](mods/new_tasks_itheon.md)). The stash and intercept copies are 463's |
 | 409- Mark Switch | `mark_switch_current_marks` | persists | shadowed by 410; item rider (`declare_builtins`) |
 | 410- 3DSS for GAMMA | item `mark_switch_current_marks`, `magnifier_switch_bone_states`, `scripted_canted_irons`; `snk_saved_hud_fov`, `snk_saved_gl_fov`; three `z_3dss_*` keys | open | item riders and manifest for the first five; the `z_3dss_*` keys [above](#open) |
 | 413- Milspec PDA | `milpda` | open | [above](#open) |

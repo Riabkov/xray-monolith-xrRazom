@@ -73,7 +73,7 @@ was told.
 draftsman's section at call time, and dispatches only with a draftsman.
 
 - No session: the original.
-- In a session, `flash_time_travel` rolls 3–8 h and 1–59 min once. A peer (`XrrIsClient()`) sends
+- In a session, `flash_time_travel` rolls 3–8 h and 1–59 min once. A peer (`XrrPeering`) sends
   `xrr_use_intent.request{verb="drx_da:flash_time", obj_id=<zone id>, args="h:m"}`
   (`WORLD_USE_INTENT`, fire-and-forget); the host calls `host_apply_flash_time` directly. The local
   actor effects (health restore minus 0.01–0.04, sleep and thirst from the same roll, the fatigue

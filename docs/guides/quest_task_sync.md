@@ -58,9 +58,10 @@ renders what the host sends, and sends its own actions (accept, skip, hand-in, a
 for the host to run.
 
 **Solo play is vanilla; a host with zero peers is not.** Every wrap checks a session predicate first.
-`XrrIsHosted()` is `XrrNet():IsListening()`, and an auto-hosting player is listening
+`XrrHosting` is the listen socket, and an auto-hosting player is listening
 ([lua-script-env.md](../engine/lua-script-env.md#engine-lifecycle-points-seen-from-lua)). So every
-`XrrIsHosted()` wrap also runs on a host with no peers, and must be correct there.
+`XrrHosting` wrap (`xrr_wrap_host`, `xrr_core.script`) also runs on a host with no peers, and must be
+correct there.
 
 ## Messages
 
@@ -270,8 +271,8 @@ title becomes a null `shared_str` that crashes later
 The wrap forwards extra arguments (`...`): `multifetch_task_descr_functor` takes a fifth one, and a
 four-argument wrap broke the multifetch preview on both machines.
 
-The wrap's peer branch is skipped on the host and for a [local task](#local-tasks). `XrrIsHost()` is
-true in solo, so solo play never enters it. `wrap_task_functors` wraps the `task_functor` table once
+The wrap's peer branch is skipped on the host and for a [local task](#local-tasks). It tests
+`XrrPeering`, false in solo, so solo play never enters it. `wrap_task_functors` wraps the `task_functor` table once
 per VM, from `xrr_patch_task_guards.apply()`; an entry assigned after that is not wrapped. No patch
 assigns one today: `yan_ecolog_semenov_task_target_1` runs vanilla's functor on the host, and a peer
 takes the synced target †.
@@ -380,7 +381,7 @@ local task's keys too (`XrrPstorEssentials::is_local_task_key`). The check has t
 senders: a peer's accept is sent not only from a locked dialog but from any giver with a live npc id.
 
 On its own machine a local task keeps its condlists, and its functors answer locally. A local task
-given on a peer still loses `on_init` and `give_reward` there: those cuts key on `XrrIsClient()`
+given on a peer still loses `on_init` and `give_reward` there: those cuts key on `XrrPeering`
 alone. The weather tasks have neither, so this does not matter today.
 
 Pseudo-ids (`__drx_*`, `__barrier_*`, `__dlg:*`, `__companion_*`, `__yan_*`, `__arena_*` and

@@ -290,8 +290,9 @@ sidecar section after the rows. See [the stream](guides/world_sync_objects.md#th
 [Lua item data](guides/item_sync.md#lua-item-data-se-data-and-m_data-riders).
 
 **Session** — A host plus its connected peers. `is_session_active()` is true on a host, and on a peer
-while it is connected; in Lua `XrrIsHosted()` is the host's predicate and `XrrIsConnected()` the
-peer's, and neither is true in solo play. See [roles](guides/session_lifecycle.md#roles).
+while it is connected; in Lua `XrrSessionActive` says the same, `XrrHosting` is the host's predicate
+and `XrrPeering` the peer's (true until the peer's world unloads, past a lost link), and none is
+true in solo play. See [roles](guides/session_lifecycle.md#roles).
 
 **Sim bubble, scope tier** — The host extends each of its distance throttles (a-life switching, AI think
 rate, per-frame updates, bone computation) from its own actor or camera to the nearest player, so NPCs
