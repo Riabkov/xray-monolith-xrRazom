@@ -265,6 +265,13 @@ local function begin_test(i, resumed)
     -- Every test starts invulnerable; one that needs incoming damage turns it off itself.
     -- g_god exists only with -dbg.
     if pcall(function() return get_console():get_bool("g_god") end) then
+        -- God mode skips the condition tick, so a player the last test left downed
+        -- would stay downed under it: stand it up first.
+        if db.actor and XrrPlayers():IsLocalWounded() then
+            if db.actor:alive() then db.actor:set_health_ex(1) end
+            exec_console_cmd("xrr_wounded_debug exit")
+            out("the last test left this player downed - stood up")
+        end
         exec_console_cmd("g_god on")
     end
     local timeout = spec.timeout or 300
