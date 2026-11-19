@@ -78,7 +78,6 @@ return {
         t.wait_until(function() return p:GetPeerVar(PHASE) ~= "" end, 90, "a phase from the host")
         if p:GetPeerVar(PHASE) == "leave" then
             t.log("leaving so the host can kill where we stood")
-            _G.XrrPeerWorldOrphaned = true
             XrrNet():EndSession()
             t.cmd("disconnect")
             t.wait(1e6)   -- this VM dies; the runner reconnects from the menu

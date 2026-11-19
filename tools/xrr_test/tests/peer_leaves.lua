@@ -74,7 +74,6 @@ return {
                 return blob
             end
         end
-        _G.XrrPeerWorldOrphaned = true
         XrrNet():EndSession()
         for _, name in ipairs({ "xrr_collect_condition_blob", "xrr_collect_stats_blob" }) do
             t.check(type(ran[name]) == "string" and ran[name] ~= "", "session end collected " .. name, tostring(ran[name]))

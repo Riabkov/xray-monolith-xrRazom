@@ -788,7 +788,6 @@ local function OnSessionLost(reason)
         return
     end
 
-    _G.XrrPeerWorldOrphaned = true
     CreateTimeEvent(0, "xrr_session_lost_kick", 0, function()
         exec_console_cmd("disconnect")
         return true

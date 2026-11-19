@@ -205,7 +205,6 @@ end
 
 local function leave(t)
     t.log("host_solo_transition: leaving")
-    _G.XrrPeerWorldOrphaned = true
     XrrNet():EndSession()
     t.cmd("disconnect")
     t.wait(1e6)   -- this VM dies; the runner reconnects from the menu

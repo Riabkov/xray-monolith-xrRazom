@@ -41,9 +41,6 @@ for _, name in ipairs({ "XrrNet", "XrrPlayers", "XrrMirrors", "XrrAlife",
     _G[name] = function() return facade end
 end
 _G.XrrIsConnected = function() return XrrNet():IsConnected() end
--- A peer whose host dropped stays a client until the host's world unloads: until
--- the disconnect lands, that world keeps ticking under the peer-side guards.
-_G.XrrPeerWorldOrphaned = false
 
 -- Plain globals so per-frame code learns "no session" without a luabind crossing.
 -- C++ rewrites them on change; this only seeds them when the VM loads.
@@ -56,7 +53,7 @@ do
     _G.XrrOwnsWorld     = not XrrPeering
 end
 
--- Deprecated aliases, kept for mods for one release with their old values.
+-- Deprecated aliases, kept for mods for one release.
 local warned = {}
 local function warn_deprecated(old_name, new_name)
     if warned[old_name] then return end
@@ -68,25 +65,17 @@ local function warn_deprecated(old_name, new_name)
            caller and caller.short_src or "?", caller and caller.currentline or "?")
 end
 
--- Called by the aliases directly, so one alias does not spend another's warning.
-local function owned_world_old()
-    if not (XrrNet():IsListening() or XrrIsConnected()) then
-        return not (XrrPeerWorldOrphaned and level.present())
-    end
-    return XrrNet():IsHost()
-end
-
 _G.XrrIsHosted = function()
     warn_deprecated("XrrIsHosted()", "XrrHosting")
-    return XrrNet():IsListening()
+    return XrrHosting
 end
 _G.XrrIsHost = function()
     warn_deprecated("XrrIsHost()", "XrrOwnsWorld")
-    return owned_world_old()
+    return XrrOwnsWorld
 end
 _G.XrrIsClient = function()
     warn_deprecated("XrrIsClient()", "XrrPeering")
-    return not owned_world_old()
+    return XrrPeering
 end
 
 -- owner[key] runs fn(orig, ...) in the role, the original outside it; the role is

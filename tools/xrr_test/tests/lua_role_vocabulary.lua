@@ -2,8 +2,7 @@
 -- predicates Lua sees, against their expected value in each situation a scripted run
 -- reaches. H0 hosting with no peer (solo, then again after the peer left), H+ hosting
 -- with the peer, P the peer, R the peer after its session ended with its world still
--- loaded, O2 the same with the orphan latch its link loss would set.
--- The old names' half passes on an exe without XrrPeering; the new names' half does not.
+-- loaded. Each deprecated alias equals the name it points to.
 local GO = "xrr_t_vocab_go"   -- host -> peer: "1" once the host has checked H+
 local VM_LOADED = "[xrRazom] xrr_core loaded"
 
@@ -29,26 +28,17 @@ local function expected_old(situation)
         H0 = { false, true,  true,  false, true,    true,  true,  false },
         Hp = { false, true,  true,  false, true,    true,  true,  true  },
         P  = { true,  false, false, true,  false,   true,  false, true  },
-        R  = { false, false, true,  false, setting, false, false, false },
-        O2 = { false, false, false, true,  setting, false, false, false },
+        R  = { false, false, false, true,  setting, false, false, false },
     }
     return rows[situation]
 end
 
-local EXPECTED_PEERING = { H0 = false, Hp = false, P = true, R = true, O2 = true }
-
--- The aliases' bodies before they were aliases, read from the binds.
-local function owned_world_old()
-    if not (XrrNet():IsListening() or XrrNet():IsConnected()) then
-        return not (XrrPeerWorldOrphaned and level.present())
-    end
-    return XrrNet():IsHost()
-end
+local EXPECTED_PEERING = { H0 = false, Hp = false, P = true, R = true }
 
 local ALIASES = {
-    { "XrrIsHosted()", function() return XrrIsHosted() end, function() return XrrNet():IsListening() end },
-    { "XrrIsHost()",   function() return XrrIsHost() end,   owned_world_old },
-    { "XrrIsClient()", function() return XrrIsClient() end, function() return not owned_world_old() end },
+    { "XrrIsHosted()", function() return XrrIsHosted() end, function() return XrrHosting end },
+    { "XrrIsHost()",   function() return XrrIsHost() end,   function() return XrrOwnsWorld end },
+    { "XrrIsClient()", function() return XrrIsClient() end, function() return XrrPeering end },
 }
 
 local function check_situation(t, situation, label)
@@ -67,8 +57,8 @@ local function check_situation(t, situation, label)
             bound and tostring(peering) or ("error " .. tostring(peering)))
     for _, alias in ipairs(ALIASES) do
         local ok, actual = pcall(alias[2])
-        local old = alias[3]()
-        t.check(ok and actual == old, label .. ": alias " .. alias[1] .. " keeps its old value " .. tostring(old),
+        local target = alias[3]()
+        t.check(ok and actual == target, label .. ": alias " .. alias[1] .. " equals its new name, " .. tostring(target),
                 ok and tostring(actual) or ("error " .. tostring(actual)))
     end
 end
@@ -147,10 +137,8 @@ return {
         check_situation(t, "P", "peer in session")
         check_warns_once(t, "peer")
         t.wait_until(function() return players:GetPeerVar(GO) == "1" end, 60, "the host's go")
-        -- No wait from here on: R and O2 are read in the frame of the session end.
+        -- No wait from here on: R is read in the frame of the session end.
         XrrNet():EndSession()
         check_situation(t, "R", "peer after its session ended")
-        _G.XrrPeerWorldOrphaned = true
-        check_situation(t, "O2", "peer orphaned")
     end,
 }
