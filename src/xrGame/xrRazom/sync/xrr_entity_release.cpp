@@ -4,6 +4,8 @@
 #include "xrr_world_seed.h"
 #include "xrr_world_rows.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../net/xrr_net_manager.h"
+#include "../mirror/xrr_mirror_registry.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
@@ -102,6 +104,20 @@ bool xrr_peer_online_waits(u16 id)
     return false;
 }
 
+bool xrr_peer_blocks_online(u16 id)
+{
+    XrrPeer* peer = xrr_peer();
+    if (!peer)
+        return false;
+    // Corpses too: the host never re-onlines what it still has online, so a
+    // corpse the peer offlined by distance has no other way back.
+    if (xrr_host_creature_at(id))
+        return false;
+    if (peer->net.dummies().is_dummy(id))
+        return false;
+    return true;
+}
+
 // The server half first: a hash probe, where a-life is a tree lookup. An offline
 // switch leaves xrServer but keeps the a-life record, so that is no loss.
 bool xrr_server_entity_lost(const CObject* o)
@@ -179,6 +195,19 @@ bool xrr_script_ammo_write_refused(u16 id)
     return true;
 }
 
+bool xrr_script_health_write_refused(u16 id)
+{
+    if (!xrr_is_remote_authored_or_corpse(g_pGameLevel ? Level().Objects.net_Find(id) : nullptr))
+        return false;
+    static u32 s_last_ms = 0;
+    if (Device.dwTimeGlobal - s_last_ms >= 1000)
+    {
+        s_last_ms = Device.dwTimeGlobal;
+        Msg("[xrRazom] script health write on %u refused: its health is streamed from the owner", id);
+    }
+    return true;
+}
+
 bool xrr_peer_release_blocked_se(CSE_Abstract* se, const char* what)
 {
     if (!xrr_is_peer_session()) return false;
@@ -197,6 +226,41 @@ bool xrr_peer_release_blocked(u16 id, const char* what)
     // A missing server entity is nothing the host can own — the orphan-destroy
     // fallback below must stay reachable.
     return xrr_peer_release_blocked_se(xrr_server_entity(id), what);
+}
+
+// Client-side alife-spawn gate. A VM restart doesn't reset this static, so the
+// gate also checks for a live peer session.
+static bool s_client_create_gate = false;
+
+void xrr_set_client_alife_create_gate(bool armed)
+{
+    s_client_create_gate = armed;
+}
+
+// A mod's new-game initializer creates by the hundred in one frame: name the
+// first few, count the rest.
+static constexpr u32 CREATE_BLK_NAMED = 3;
+static u32 s_create_blk_frame = 0;
+static u32 s_create_blk_count = 0;
+
+bool xrr_client_alife_create_blocked(const char* what)
+{
+    if (!s_client_create_gate) return false;
+    XrrPeer* peer = xrr_peer();
+    if (!peer) return false;
+    if (peer->net.peer_chain_window()) return false;
+
+    if (s_create_blk_frame != Device.dwFrame)
+    {
+        if (s_create_blk_count > CREATE_BLK_NAMED)
+            Msg("!XRR: ... %u further alife() creates blocked that frame",
+                s_create_blk_count - CREATE_BLK_NAMED);
+        s_create_blk_frame = Device.dwFrame;
+        s_create_blk_count = 0;
+    }
+    if (++s_create_blk_count <= CREATE_BLK_NAMED)
+        Msg("!XRR: alife():%s blocked on client", what ? what : "create");
+    return true;
 }
 
 static void send_destroy_event(u16 id)

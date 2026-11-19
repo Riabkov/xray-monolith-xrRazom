@@ -409,54 +409,6 @@ bool xrr_is_remote_authored_or_corpse_at(u16 id)
     return xrr_is_remote_authored_or_corpse_se(xrr_server_entity(id));
 }
 
-bool xrr_script_health_write_refused(u16 id)
-{
-    if (!xrr_is_remote_authored_or_corpse(g_pGameLevel ? Level().Objects.net_Find(id) : nullptr))
-        return false;
-    static u32 s_last_ms = 0;
-    if (Device.dwTimeGlobal - s_last_ms >= 1000)
-    {
-        s_last_ms = Device.dwTimeGlobal;
-        Msg("[xrRazom] script health write on %u refused: its health is streamed from the owner", id);
-    }
-    return true;
-}
-
-// Client-side alife-spawn gate. A VM restart doesn't reset this static, so the
-// gate also checks for a live peer session.
-static bool s_client_create_gate = false;
-
-void xrr_set_client_alife_create_gate(bool armed)
-{
-    s_client_create_gate = armed;
-}
-
-// A mod's new-game initializer creates by the hundred in one frame: name the
-// first few, count the rest.
-static constexpr u32 CREATE_BLK_NAMED = 3;
-static u32 s_create_blk_frame = 0;
-static u32 s_create_blk_count = 0;
-
-bool xrr_client_alife_create_blocked(const char* what)
-{
-    if (!s_client_create_gate) return false;
-    XrrPeer* peer = xrr_peer();
-    if (!peer) return false;
-    if (peer->net.peer_chain_window()) return false;
-
-    if (s_create_blk_frame != Device.dwFrame)
-    {
-        if (s_create_blk_count > CREATE_BLK_NAMED)
-            Msg("!XRR: ... %u further alife() creates blocked that frame",
-                s_create_blk_count - CREATE_BLK_NAMED);
-        s_create_blk_frame = Device.dwFrame;
-        s_create_blk_count = 0;
-    }
-    if (++s_create_blk_count <= CREATE_BLK_NAMED)
-        Msg("!XRR: alife():%s blocked on client", what ? what : "create");
-    return true;
-}
-
 u32 xrr_player_dummy_ids(u16* out, u32 cap)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -482,20 +434,6 @@ void xrr_send_entity_released(u16 host_id)
 {
     if (XrrHost* host = xrr_host())
         xrr_alife_send_entity_released(&host->net, host_id);
-}
-
-bool xrr_peer_blocks_online(u16 id)
-{
-    XrrPeer* peer = xrr_peer();
-    if (!peer)
-        return false;
-    // Corpses too: the host never re-onlines what it still has online, so a
-    // corpse the peer offlined by distance has no other way back.
-    if (xrr_host_creature_at(id))
-        return false;
-    if (peer->net.dummies().is_dummy(id))
-        return false;
-    return true;
 }
 
 #include "entity_alive.h"
