@@ -43,10 +43,8 @@ end
 local picked
 
 function on_game_start()
-    local orig = task_objects.CGeneralTask.give_reward
     -- Records vanilla's own picks, so peers get the host's pick and %effects% run once.
-    function task_objects.CGeneralTask:give_reward()
-        if not XrrIsHosted() then return orig(self) end
+    xrr_wrap_host(task_objects.CGeneralTask, "give_reward", function(orig, self)
         local pick = xr_logic.pick_section_from_condlist
         local rec = { id = self.id }
         xr_logic.pick_section_from_condlist = function(obj, npc, cond)
@@ -60,7 +58,7 @@ function on_game_start()
         xr_logic.pick_section_from_condlist = pick
         picked = rec
         if not ok then error(err, 0) end
-    end
+    end)
 end
 
 function extract(tsk)
