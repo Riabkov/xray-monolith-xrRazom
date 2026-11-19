@@ -3,21 +3,12 @@
 #include "xrr_mirror_registry.h"
 #include "xrr_mirror_apply.h"
 #include "../net/xrr_net_manager.h"
-#include "../sync/xrr_alife_send.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_perf_stats.h"
-#include "../core/xrr_id_space.h"
-#include "../sync/xrr_possession.h"
 #include "../sync/xrr_npc_lock.h"
-#include "../ai/xrr_ai_broadcast.h"
-#include "../player/xrr_peer_proxy.h"
-#include "../net/xrr_net_level_change.h"
-#include "../net/xrr_world_entry.h"
 #include "../sync/xrr_entity_release.h"
-#include "../sync/xrr_vehicle_sync.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
-#include "../../xrEngine/vis_common.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
@@ -31,9 +22,9 @@
 #include "../sync/xrr_online_bulk.h"
 #include "../sync/xrr_squad_rows.h"
 
-// Per-id state of peer-side mirror NPCs, plus the engine-bridge entry points.
-// Mirrors are gated by the peer-world flag and their class, never by
-// Local()/Remote(), which gate dormant vanilla MP paths.
+// Per-id state of peer-side mirror NPCs, the peer-world flag, task shadows and the
+// mirror predicates built on them. Mirrors are gated by the peer-world flag and
+// their class, never by Local()/Remote(), which gate dormant vanilla MP paths.
 
 void PendingMirrorSpawn::write(XrrWriter& w) const
 {
@@ -405,7 +396,3 @@ void xrr_mirror_forget(u16 id)
     if (xrr_host_creature_at(id))
         mgr->mirrors().remove(id);
 }
-
-#include "entity_alive.h"
-#include "actor_memory.h"
-#include "visual_memory_manager.h"

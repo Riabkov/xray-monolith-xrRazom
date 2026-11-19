@@ -4,6 +4,7 @@
 #include "xrr_net_manager.h"
 #include "xrr_net_rpc.h"
 #include "xrr_rpc_world.h"
+#include "xrr_time_authority.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lifetime.h"
 #include "ai_space.h"

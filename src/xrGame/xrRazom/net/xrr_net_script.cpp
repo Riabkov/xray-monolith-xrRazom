@@ -27,6 +27,7 @@
 #include "xrr_world_entry.h"
 #include "xrr_rpc_pda.h"
 #include "xrr_rpc_world.h"
+#include "xrr_time_authority.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_send_to_peer.h"
 #include "../player/xrr_player_roster.h"
@@ -1109,8 +1110,6 @@ static void lua_players_send_teleport_request(XrrPlayersFacade*,
     Fvector origin; origin.set(ox, oy, oz);
     xrr_teleport_send_request(mgr, dest, has_dir ? heading : 0.f, has_dir, origin, (u16)gvid);
 }
-
-void xrr_set_client_alife_create_gate(bool armed);
 
 static void lua_net_set_client_create_gate(XrrNetManager*, bool armed)
 { xrr_set_client_alife_create_gate(armed); }

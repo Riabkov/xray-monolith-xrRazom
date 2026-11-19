@@ -11,6 +11,7 @@
 #include "../sync/xrr_pstor_serialize.h"
 #include "../core/xrr_perf_stats.h"
 #include "../mirror/xrr_mirror_helpers.h"
+#include "../mirror/xrr_mirror_apply.h"
 
 #include "CustomMonster.h"
 #include "ai/stalker/ai_stalker.h"

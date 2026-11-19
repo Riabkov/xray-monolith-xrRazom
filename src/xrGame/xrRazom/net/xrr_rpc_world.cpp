@@ -6,6 +6,7 @@
 #include "xrr_net_rpc.h"
 #include "xrr_net_manager.h"
 #include "xrr_rpc_world.h"
+#include "xrr_time_authority.h"
 #include "xrr_world_entry.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_emission_wire.h"

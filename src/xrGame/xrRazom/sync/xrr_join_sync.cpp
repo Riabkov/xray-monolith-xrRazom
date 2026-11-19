@@ -13,6 +13,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_rpc_world.h"
 #include "../net/xrr_info_filter.h"
+#include "../net/xrr_time_authority.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_emission_wire.h"
 #include "../core/xrr_lua_call.h"

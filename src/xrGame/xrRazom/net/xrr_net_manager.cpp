@@ -11,6 +11,8 @@
 #include "xrr_transport.h"
 #include "xrr_item_intent_send.h"
 #include "xrr_rpc_world.h"
+#include "xrr_sched_views.h"
+#include "xrr_time_authority.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_perf_stats.h"

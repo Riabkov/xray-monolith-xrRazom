@@ -7,6 +7,7 @@
 #include "xrr_rpc_join.h"
 #include "xrr_rpc_world.h"
 #include "xrr_rpc_monster_ability.h"
+#include "xrr_time_authority.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_id_space.h"

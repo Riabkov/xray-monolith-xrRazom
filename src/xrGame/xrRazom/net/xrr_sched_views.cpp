@@ -5,6 +5,7 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_perf_stats.h"
 #include "xrr_net_manager.h"
+#include "xrr_sched_views.h"
 #include "../ai/xrr_ai_broadcast.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"

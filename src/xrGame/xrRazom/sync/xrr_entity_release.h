@@ -17,6 +17,9 @@ CSE_Abstract* xrr_server_entity(u16 id);
 // outside a peer session, so it doubles as the session gate.
 bool xrr_is_host_owned_entity(u16 id);
 
+// Arms the peer's alife() create gate, xrr_client_alife_create_blocked.
+void xrr_set_client_alife_create_gate(bool armed);
+
 // True when xrRazom initiated a destroy for `id` this frame or the previous one.
 // Only for what xrr_server_entity_lost cannot see: a parent still inside its own
 // destroy cascade, or a new occupant registered at an id just released.

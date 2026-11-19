@@ -4,6 +4,7 @@
 #include "xrRazom/core/xrr_engine_bridge.h"
 #include "xrRazom/core/xrr_lifetime.h"
 #include "xrRazom/net/xrr_net_manager.h"
+#include "xrRazom/ui/xrr_nameplates.h"
 
 #include "Level.h"
 #include "entity_alive.h"

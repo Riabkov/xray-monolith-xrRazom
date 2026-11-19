@@ -64,6 +64,9 @@
     <ClCompile Include="core\xrr_script_rewrite.cpp">
       <Filter>core</Filter>
     </ClCompile>
+    <ClInclude Include="core\xrr_script_rewrite.h">
+      <Filter>core</Filter>
+    </ClInclude>
     <ClCompile Include="core\xrr_settings.cpp">
       <Filter>core</Filter>
     </ClCompile>
@@ -210,6 +213,15 @@
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_rpc_world.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_rpc_npc_hit.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_sched_views.h">
+      <Filter>net</Filter>
+    </ClInclude>
+    <ClInclude Include="net\xrr_time_authority.h">
       <Filter>net</Filter>
     </ClInclude>
     <ClInclude Include="net\xrr_perf_probe.h">
@@ -685,6 +697,9 @@
     <ClCompile Include="ui\xrr_nameplates.cpp">
       <Filter>ui</Filter>
     </ClCompile>
+    <ClInclude Include="ui\xrr_nameplates.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClCompile Include="ui\xrr_tag_render.cpp">
       <Filter>ui</Filter>
     </ClCompile>

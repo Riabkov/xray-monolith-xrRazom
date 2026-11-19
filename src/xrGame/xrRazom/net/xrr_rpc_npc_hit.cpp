@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_net_manager.h"
+#include "xrr_rpc_npc_hit.h"
 #include "xrr_net_rpc.h"
 #include "xrr_dispatch_ctx.h"
 #include "../core/xrr_buf.h"
@@ -209,7 +210,8 @@ void xrr_handle_peer_npc_hit(XrrUp& c)
     xrr_request_relation_sync(attacker_host_id);
 }
 
-bool xrr_friendly_fire()
+// Read on the host only: the host's value alone decides whether PvP damage lands.
+static bool xrr_friendly_fire()
 {
     XrrNetManager* mgr = XrrNetManager::get();
     return mgr && mgr->friendly_fire();

@@ -20,3 +20,7 @@ void xrr_clear_monster_ability_state();
 
 // Must run on every mirror teardown: a recycled id must not inherit a stale ability edge.
 void xrr_erase_monster_ability_state(u16 id);
+
+// Host only. `action` is a MonsterControlEdge code; `arg` is 0 unless the edge
+// carries jump entry-state / rotation-jump flags.
+void xrr_send_monster_control_edge(u16 host_id, u8 action, u8 arg = 0);

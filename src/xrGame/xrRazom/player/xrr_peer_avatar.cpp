@@ -4,6 +4,7 @@
 #include "../core/xrr_engine_bridge.h"
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_net_manager.h"
+#include "../net/xrr_rpc_npc_hit.h"
 #include "../ai/xrr_ai_flags.h"
 #include "Weapon.h"
 #include "WeaponMagazined.h"

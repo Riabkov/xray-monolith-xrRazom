@@ -34,6 +34,9 @@ void xrr_task_shadow_forget(u16 id);
 bool xrr_host_creature_at(u16 id);
 bool xrr_live_host_creature_at(u16 id);
 
+// The record of a host squad on a peer, by class: any squad but a task shadow.
+bool xrr_is_host_squad_se(const CSE_Abstract* se);
+
 // True while a host-driven Die() runs for id: that death is not echoed back, and
 // every live check reads it as dead already.
 bool xrr_host_death_in_flight(u16 id);

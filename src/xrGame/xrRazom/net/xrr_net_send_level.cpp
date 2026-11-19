@@ -3,6 +3,7 @@
 #include "xrr_net_manager.h"
 #include "xrr_net_level_change.h"
 #include "xrr_world_entry.h"
+#include "xrr_time_authority.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_id_space.h"

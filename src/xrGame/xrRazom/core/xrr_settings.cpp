@@ -5,6 +5,7 @@
 #include "../net/xrr_net_health.h"
 #include "../sync/xrr_chat.h"
 #include "../sync/xrr_rename_sync.h"
+#include "../ui/xrr_nameplates.h"
 #include "../../../xrEngine/xr_ioconsole.h"
 
 Flags32  g_xrr_flags = { XRR_SET_HOST_STEAM | XRR_SET_ALLOW_PEER_SAVE_LOAD

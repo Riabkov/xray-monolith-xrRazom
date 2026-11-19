@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_engine_bridge.h"
+#include "xrr_script_rewrite.h"
 
 #include <algorithm>
 #include <cctype>

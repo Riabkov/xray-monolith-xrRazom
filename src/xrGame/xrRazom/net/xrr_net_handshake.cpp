@@ -6,6 +6,7 @@
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
+#include "../core/xrr_script_rewrite.h"
 #include "../sync/xrr_mcm_sync.h"
 #include "../sync/xrr_pstor_essentials.h"
 #include "../sync/xrr_rename_sync.h"

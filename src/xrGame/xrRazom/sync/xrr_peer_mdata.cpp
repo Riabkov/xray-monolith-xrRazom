@@ -7,6 +7,7 @@
 #include "../net/xrr_net_rpc.h"
 #include "../net/xrr_world_entry.h"
 #include "../net/xrr_dispatch_ctx.h"
+#include "../net/xrr_time_authority.h"
 #include "../core/xrr_lua_call.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../core/xrr_lifetime.h"
