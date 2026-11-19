@@ -195,6 +195,16 @@ return {
             t.cmd("g_god " .. (god and "on" or "off"))
         end)
         local p = XrrPlayers()
+        -- The test before may have left this actor far off: the host only waits for it.
+        local host
+        t.wait_until(function()
+            for i = 1, p:GetPeerCount() do
+                if p:IsPeerHostAt(i) then host = level.object_by_id(p:GetPeerLocalIdAt(i)) end
+            end
+            return host ~= nil
+        end, 30, "the host's avatar")
+        local at = host:position()
+        db.actor:set_actor_position(vector():set(at.x + 1, at.y, at.z))
         t.wait_until(function() return p:GetPeerVar(PHASE) == "down" end, 180, "the host's down phase")
         while p:GetPeerVar(PHASE) ~= "end" do
             if db.actor:alive() and db.actor.health > HELD_HP then db.actor:set_health_ex(HELD_HP) end
