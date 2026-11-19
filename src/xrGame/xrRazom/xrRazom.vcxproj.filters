@@ -95,6 +95,9 @@
     <ClCompile Include="net\xrr_net_manager.cpp">
       <Filter>net</Filter>
     </ClCompile>
+    <ClCompile Include="net\xrr_sched_views.cpp">
+      <Filter>net</Filter>
+    </ClCompile>
     <ClCompile Include="net\xrr_item_intent_send.cpp">
       <Filter>net</Filter>
     </ClCompile>
