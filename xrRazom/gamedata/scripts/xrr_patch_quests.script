@@ -766,12 +766,7 @@ end
 
 -- Solo and peer keep the original functor; fn(orig, tsk, task_id) runs only on the host.
 local function wrap_hosted_status(name, fn)
-    local orig = task_status_functor[name]
-    if not orig then return end
-    task_status_functor[name] = function(tsk, task_id)
-        if not XrrHosting then return orig(tsk, task_id) end
-        return fn(orig, tsk, task_id)
-    end
+    if task_status_functor[name] then xrr_wrap_host(task_status_functor, name, fn) end
 end
 
 function apply()
@@ -1503,20 +1498,18 @@ function apply()
     -- section-keyed too, so it may take an identical copy (GAMMA's RF Receiver hands
     -- out the same quest_package_N): copies of a section are interchangeable.
     if xr_effects.remove_delivery_item then
-        local _orig_rdi = xr_effects.remove_delivery_item
-        xr_effects.remove_delivery_item = function(actor, npc, p)
-            if not XrrHosting then return _orig_rdi(actor, npc, p) end
-            local task_id = p and p[1]
+        xrr_wrap_host(xr_effects, "remove_delivery_item", function(orig, actor, npc, params)
+            local task_id = params and params[1]
             local var = task_id and db.actor and load_var(db.actor, task_id)
             local sec = var and var.item_1_sec
             -- Host holds it: vanilla also does the hand-to-NPC relocate for a trader.
             if not sec or (db.actor and db.actor:object(sec)) then
-                return _orig_rdi(actor, npc, p)
+                return orig(actor, npc, params)
             end
             printf("[xrRazom][quest] remove_delivery_item task=%s sec=%s -> party consume",
                 tostring(task_id), sec)
             XrrAlife():ConsumePartyItems(sec, 1)
-        end
+        end)
     end
 
     -- Tracked by alife id, so a peer-held package reads as gone. Known gap: the
