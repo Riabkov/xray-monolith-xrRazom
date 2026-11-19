@@ -583,7 +583,7 @@ function OnWeatherChanged(forced, weather_name, blend_from, blend_to, blend_weig
     if not level.present() then return end
     local w = { forced = forced, name = weather_name, blend_from = blend_from,
                 blend_to = blend_to, blend_weight = blend_weight }
-    if not XrrIsHost() and emission_active() then
+    if emission_active() then
         _deferred_weather = w
         return
     end
@@ -592,7 +592,6 @@ function OnWeatherChanged(forced, weather_name, blend_from, blend_to, blend_weig
 end
 
 function OnEmissionPsy(is_psy, active, Y, M, D, h, mi, s, delta, aY, aM, aD, ah, ami, as)
-    if XrrIsHost() then return end
     local mgr
     if is_psy then
         mgr = psi_storm_manager.get_psi_storm_manager()
