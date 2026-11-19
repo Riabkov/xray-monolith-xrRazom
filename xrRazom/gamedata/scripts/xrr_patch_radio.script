@@ -94,7 +94,7 @@ end
 
 -- Host: full table, REPLACE semantics, sent at each join.
 function broadcast_bulk()
-    if not XrrIsHosted() then return end
+    if not XrrHosting then return end
     broadcast(pack_rf(true, item_radio.RF_stashes, item_radio.RF_targets))
 end
 
@@ -105,7 +105,7 @@ local _prev_targets = {}
 -- also kill the fate task's target while it sits in a corpse.
 local function host_clear_pocketed_target(item_id)
     if not item_radio.RF_targets[item_id] then return end
-    if not XrrIsHosted() then return end
+    if not XrrHosting then return end
     item_radio.clear_target(item_id)
 end
 
