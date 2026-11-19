@@ -24,7 +24,7 @@ local TP_NO_DIR = 1.0e10
 -- origin_obj (0 = whole level), so a far-away teammate is not dragged along.
 local function party_teleport(dest, origin_obj)
     if not origin_obj then return end
-    if XrrIsHosted() and get_console_cmd(1, "xrr_sync_teleport") then
+    if XrrHosting and get_console_cmd(1, "xrr_sync_teleport") then
         local o = origin_obj:position()
         XrrPlayers():SendTeleportAll(dest.x, dest.y, dest.z, TP_NO_DIR,
                                      o.x, o.y, o.z, origin_obj:game_vertex_id())
@@ -68,7 +68,7 @@ local function install_party_range_helpers()
     if type(orig_eir) == "function" then
         nta_utils.entity_in_range = function(id, dist, vec)
             -- An explicit vec is not an actor check — original semantics.
-            if vec or not XrrIsHosted() then return orig_eir(id, dist, vec) end
+            if vec or not XrrHosting then return orig_eir(id, dist, vec) end
             local se_obj = alife_object(id)
             if not se_obj then return false end
             local npc = se_obj.commander_id and alife_object(se_obj:commander_id()) or se_obj
@@ -94,7 +94,7 @@ local function install_house_of_horrors()
     task_status_functor[fname] = function(tsk, task_id)
         local pre = tsk and tsk.stage
         orig(tsk, task_id)
-        if not (XrrIsHosted() and tsk and db.actor) then return end
+        if not (XrrHosting and tsk and db.actor) then return end
         if tsk.stage ~= pre then return end
 
         local st = live_state(hoh, "house_of_horrors_task_data")
@@ -227,7 +227,7 @@ local function install_big_game()
     task_status_functor[fname] = function(tsk, task_id)
         local pre = tsk and tsk.stage
         local ret = orig(tsk, task_id)
-        if not (XrrIsHosted() and tsk and db.actor) then return ret end
+        if not (XrrHosting and tsk and db.actor) then return ret end
         if pre == 0 and tsk.stage == 0 then
             local smart = SIMBOARD and SIMBOARD.smarts_by_names[smart_name]
             if smart and nta_utils.actor_on_level(nta_utils.levels.jupiter)
@@ -259,7 +259,7 @@ local function install_baba_yaga()
     -- `teleport` resolves through the module table at call time — redirect that.
     local orig_teleport = mod.teleport
     mod.teleport = function()
-        if XrrIsHosted() and db.actor then
+        if XrrHosting and db.actor then
             party_teleport(cfg.teleport_to_location.vector, db.actor)
         else
             orig_teleport()
@@ -439,7 +439,7 @@ local function install_stash_tasks()
 
     task_status_functor[fname] = function(tsk, task_id)
         local ret = orig(tsk, task_id)
-        if not (XrrIsHosted() and tsk and tsk.stage == 0) then return ret end
+        if not (XrrHosting and tsk and tsk.stage == 0) then return ret end
         local st = live_state(mod, "nta_stash_task_data")
         local entry = st and st[task_id]
         if entry and xrr_patch_common.player_holding(entry.target_id) then
@@ -467,7 +467,7 @@ local function install_intercept_artifact()
     task_status_functor[fname] = function(tsk, task_id)
         local pre = tsk and tsk.stage
         local ret = orig(tsk, task_id)
-        if not (XrrIsHosted() and tsk) then return ret end
+        if not (XrrHosting and tsk) then return ret end
         local st = live_state(mod, "nta_intercept_artifact_task_data")
         local entry = st and st[task_id]
         if not (entry and entry.stalker_id) then return ret end
@@ -687,7 +687,7 @@ local function install_living_fire_quake()
     end
     mod.earthquake_effect = function(...)
         orig(...)
-        if not XrrIsHosted() then return end
+        if not XrrHosting then return end
         local fx = xrr_patch_effects
         fx.relay_sound([[new_tasks_addon\blowout_boom_02_old]])
         fx.relay_sound([[new_tasks_addon\earthquake_old]])
