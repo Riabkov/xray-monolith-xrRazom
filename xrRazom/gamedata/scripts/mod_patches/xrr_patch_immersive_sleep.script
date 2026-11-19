@@ -18,10 +18,6 @@ local _last_reported = nil   -- peer: last KEY_SELF value sent
 local _last_pushed   = nil   -- host: last KEY_PARTY value pushed
 local _last_pushed_n = 0     -- host: peer count at last push
 
-local function in_session()
-    return XrrIsHosted() or XrrIsConnected()
-end
-
 local function own_sleepiness()
     local v = actor_status_sleep.get_last_sleep()
     return type(v) == "number" and v or 0
@@ -47,7 +43,7 @@ end
 -- The peer folds in its own value so a fresh local rise counts before the
 -- host's push comes back around.
 local function party_view()
-    if XrrIsHost() then return host_party_max() end
+    if XrrOwnsWorld then return host_party_max() end
     local v = tonumber(XrrPlayers():GetPeerVar(KEY_PARTY))
     return math.max(own_sleepiness(), v or 0)
 end
@@ -64,12 +60,12 @@ local function with_sleepiness(value, fn, ...)
 end
 
 local function on_update()
-    if not in_session() then return end
+    if not XrrSessionActive then return end
     local tg = time_global()
     if tg < _next_tick then return end
     _next_tick = tg + TICK_MS
     local players = XrrPlayers()
-    if XrrIsHost() then
+    if XrrOwnsWorld then
         local n = players:GetPeerCount()
         local q = quantize(host_party_max())
         if q ~= _last_pushed or n ~= _last_pushed_n then
@@ -101,20 +97,16 @@ function apply()
     end
     _installed = true
 
-    local orig_test  = ui_sleep_dialog.UISleep.TestAndShow
-    local orig_btn   = ui_sleep_dialog.UISleep.OnButtonSleep
     local orig_begin = _G.OnSleepBegin
     local orig_req   = _G.OnPeerSleepRequest
 
-    function ui_sleep_dialog.UISleep:TestAndShow(force)
-        if not in_session() then return orig_test(self, force) end
-        with_sleepiness(party_view(), orig_test, self, force)
-    end
+    xrr_wrap_session(ui_sleep_dialog.UISleep, "TestAndShow", function(orig_test, dialog, force)
+        with_sleepiness(party_view(), orig_test, dialog, force)
+    end)
 
-    function ui_sleep_dialog.UISleep:OnButtonSleep()
-        if not in_session() then return orig_btn(self) end
-        with_sleepiness(party_view(), orig_btn, self)
-    end
+    xrr_wrap_session(ui_sleep_dialog.UISleep, "OnButtonSleep", function(orig_btn, dialog)
+        with_sleepiness(party_view(), orig_btn, dialog)
+    end)
 
     -- Follows force-pass: the requester already gated, and a host-side re-veto
     -- would land after BroadcastSleepBegin went out.

@@ -260,7 +260,7 @@ local function install()
         -- A weapon on the ground routes too: a peer's parts write on a
         -- free-standing item never reaches the host.
         local wpn = level.object_by_id(id)
-        local ground = XrrSessionActive and not XrrHosting and wpn and not wpn:parent()
+        local ground = XrrPeering and wpn and not wpn:parent()
         if not (ground or xrr_is_host_owned(id)) then
             return orig_fieldstrip(id, part_name)
         end

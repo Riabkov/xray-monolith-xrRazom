@@ -57,16 +57,15 @@ function on_game_start()
     _applied = true
 
     xrr_use_intent.register(VERB, host_advance)
+    if not XrrPeering then return end
 
-    dialogs_jupiter.dm_ashot_and_yar_generate_dialog = function(a, b)
-        if not XrrIsClient() then return orig(a, b) end
-
+    dialogs_jupiter.dm_ashot_and_yar_generate_dialog = function(first_speaker, second_speaker)
         local tsk    = task_entry()
         local before = tsk and tonumber(tsk.stage)
-        local npc    = dialogs.who_is_npc(a, b)
+        local npc    = dialogs.who_is_npc(first_speaker, second_speaker)
         local npc_id = npc and npc:id()
 
-        local reply = orig(a, b)
+        local reply = orig(first_speaker, second_speaker)
 
         -- The reply ignores the stage, so undoing the bump loses nothing. Undo only
         -- the one bump this call made: anything else means the mod changed shape.

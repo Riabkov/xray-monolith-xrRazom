@@ -93,24 +93,24 @@ function on_game_start()
         peer = peer_resolve, host = host_stove_box, release = release_stove_box,
     }
 
-    function ui_stove_furniture.access_inventory(obj)
-        if not XrrIsClient() then return _orig_access_inventory(obj) end
-        peer_access_inventory(obj:id())
+    if XrrPeering then
+        function ui_stove_furniture.access_inventory(obj)
+            peer_access_inventory(obj:id())
+        end
     end
 
     if ui_stove_furniture.start_dialog then
         _orig_start_dialog = ui_stove_furniture.start_dialog
         function ui_stove_furniture.start_dialog(obj_id)
-            if XrrIsClient() then peer_warm_stash(obj_id) end
+            if XrrPeering then peer_warm_stash(obj_id) end
             return _orig_start_dialog(obj_id)
         end
     end
 
     if ui_stove_furniture.UICookStove and ui_stove_furniture.UICookStove.UseCook then
         _orig_use_cook = ui_stove_furniture.UICookStove.UseCook
-        function ui_stove_furniture.UICookStove:UseCook()
-            if not XrrIsClient() then return _orig_use_cook(self) end
-            return peer_use_cook(self)
+        if XrrPeering then
+            ui_stove_furniture.UICookStove.UseCook = peer_use_cook
         end
     end
 end

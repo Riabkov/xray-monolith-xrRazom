@@ -11,7 +11,6 @@ local PICKUP_VERB  = "gs:pickup"
 local LAMP_SECTION = "lights_glowstick"
 
 local _applied = false
-local _orig_spawn, _orig_binder_update
 
 -- load_state reassigns the table, so never cache it.
 local function mod_glowsticks()
@@ -46,7 +45,6 @@ end
 
 -- Fire-and-forget: the answer arrives as the lamp's release plus the gift.
 local function peer_on_key_press(key)
-    if not XrrIsClient() then return end
     if not db.actor then return end
     if dik_to_bind(key) ~= key_bindings.kUSE then return end
     if not is_empty(_GUIs) then return end
@@ -212,7 +210,7 @@ end
 
 -- Wiring
 
--- Not order-dependent: each wrap picks its role at call time.
+-- The peer's half is chosen at install: a peer VM stays one until its world unloads.
 function on_game_start()
     if _applied then return end
     if not (zz_glowstick_mcm and zz_glowstick_mcm.spawn_glowstick) then return end
@@ -226,21 +224,11 @@ function on_game_start()
     xrr_use_intent.register(THROW_VERB,  host_throw)
     xrr_use_intent.register(PICKUP_VERB, host_pickup)
 
-    _orig_spawn = zz_glowstick_mcm.spawn_glowstick
-    function zz_glowstick_mcm.spawn_glowstick(id, throw)
-        if not XrrIsClient() then return _orig_spawn(id, throw) end
-        return peer_spawn_glowstick(id, throw)
+    if XrrPeering then
+        zz_glowstick_mcm.spawn_glowstick = peer_spawn_glowstick
+        local binder = zz_glowstick_mcm.glowstick_binder
+        if binder then binder.update = peer_binder_update end
+        RegisterScriptCallback("on_key_press", peer_on_key_press)
     end
-
-    local binder = zz_glowstick_mcm.glowstick_binder
-    if binder then
-        _orig_binder_update = binder.update
-        function binder:update(delta)
-            if not XrrIsClient() then return _orig_binder_update(self, delta) end
-            peer_binder_update(self)
-        end
-    end
-
-    RegisterScriptCallback("on_key_press", peer_on_key_press)
     log("[xrRazom][gs] glowstick throw/drop/pickup routed to the host")
 end

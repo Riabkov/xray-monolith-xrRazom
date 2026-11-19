@@ -175,8 +175,8 @@ local function install()
     if not NPC or NPC._xrr_patched then return end
     NPC._xrr_patched = true
 
-    if XrrIsHost() then install_host(NPC) else install_peer(NPC) end
-    printf("[xrRazom][companion] Useful Idiots %s patch installed", XrrIsHost() and "host" or "peer")
+    if XrrOwnsWorld then install_host(NPC) else install_peer(NPC) end
+    printf("[xrRazom][companion] Useful Idiots %s patch installed", XrrOwnsWorld and "host" or "peer")
 end
 
 -- Solo installs nothing: XrrOwnsWorld is true there too.

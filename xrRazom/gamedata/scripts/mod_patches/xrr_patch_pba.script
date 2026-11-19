@@ -17,10 +17,6 @@ local RECORD_TTL_MS = 30000
 local MAX_SECTIONS  = 25
 local MAX_BLEED_S   = 10
 
-local function on_peer()
-    return XrrSessionActive and not XrrHosting
-end
-
 local function is_peer_hit(shit)
     local drafts = shit and shit.draftsman
     return drafts ~= nil and XrrPlayers():IsPlayerDummy(drafts:id())
@@ -141,7 +137,7 @@ end
 -- echoed, so the last one is the lethal hit. The death callback's own synthetic
 -- hit carries a string for a bone.
 local function note_kill_bone(npc, amount, local_direction, who, bone_index)
-    if not (on_peer() and who and who:id() == AC_ID and type(bone_index) == "number") then return end
+    if not (XrrPeering and who and who:id() == AC_ID and type(bone_index) == "number") then return end
     local rec = live_record(npc:id())
     if rec then rec.kill_bone = bone_index end
 end
@@ -238,7 +234,7 @@ end
 
 -- GBO raises the stalker death perks from its own health write, which a mirror refuses.
 local function raise_stalker_death(npc, who)
-    if not (on_peer() and who and who:id() == AC_ID) then return end
+    if not (XrrPeering and who and who:id() == AC_ID) then return end
     local pba = perk_based_artefacts
     pba.process_artefacts(pba.artefact_on_npc_death_functions, npc, who)
 end
@@ -258,9 +254,9 @@ end
 -- The perk still runs for its local feedback; its multiplier stays out of the
 -- declared factor because the host cannot reproduce the rest of its damage.
 local function keep_out_of_factor(perk)
+    if not XrrPeering then return end
     local orig = perk.on_before_hit
     perk.on_before_hit = function(self, actor, count, ids, names, npc, s_hit, ...)
-        if not on_peer() then return orig(self, actor, count, ids, names, npc, s_hit, ...) end
         local power = s_hit.power
         orig(self, actor, count, ids, names, npc, s_hit, ...)
         s_hit.power = power
@@ -285,9 +281,9 @@ local function forward_thistle_bleed(repei)
         return orig_event(...)
     end
 
+    if not XrrPeering then return end
     local orig = repei.on_before_hit
     repei.on_before_hit = function(self, actor, count, ids, names, npc, s_hit, ...)
-        if not on_peer() then return orig(self, actor, count, ids, names, npc, s_hit, ...) end
         running, fired = true, false
         orig(self, actor, count, ids, names, npc, s_hit, ...)
         running = false
@@ -431,7 +427,7 @@ local function route_perk_dispatch()
             return
         end
 
-        if peer_half and on_peer() then
+        if peer_half and XrrPeering then
             if before_hit then
                 return peer_before_hit(orig, artefacts_table, ...)
             end

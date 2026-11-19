@@ -31,14 +31,15 @@ local function install_scavenge()
     if type(orig) ~= "function" or type(cri) ~= "function" then return end
 
     -- Skill 0 takes neither branch of the roll; only the XP grant runs.
-    haru_skills.scavanger_effect = function(npc)
-        if not (XrrSessionActive and not XrrHosting) then return orig(npc) end
-        local stats = haru_skills.skills_stats.scavenging
-        local skill = stats and stats.scavenging_skill or 0
-        scavenge_with(orig, npc, 0)
-        if skill > 0 then
-            xrr_use_intent.request{ verb = SCAVENGE_VERB, obj_id = npc:id(), state = 0,
-                                    args = tostring(skill) }
+    if XrrPeering then
+        haru_skills.scavanger_effect = function(npc)
+            local stats = haru_skills.skills_stats.scavenging
+            local skill = stats and stats.scavenging_skill or 0
+            scavenge_with(orig, npc, 0)
+            if skill > 0 then
+                xrr_use_intent.request{ verb = SCAVENGE_VERB, obj_id = npc:id(), state = 0,
+                                        args = tostring(skill) }
+            end
         end
     end
 
@@ -68,7 +69,7 @@ function on_game_start()
             shit.power = shit.power * XrrPlayers():RelayedHitScale(SCALE_KEY)
             return
         end
-        if not (XrrSessionActive and not XrrHosting) then
+        if not XrrPeering then
             return orig(npc, shit, bone_id, flags)
         end
         local before = shit.power

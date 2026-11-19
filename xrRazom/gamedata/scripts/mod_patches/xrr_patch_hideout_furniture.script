@@ -11,10 +11,7 @@ local PLACE_SEARCH_R = 3
 local _applied = false
 
 -- Pinned to the current mod release: re-check these wraps on a mod update.
-local _orig_toggle_light, _orig_light_pickup, _orig_refuel
-local _orig_pickup, _orig_pickup_obj, _orig_piano_pickup, _orig_radio_pickup
-local _orig_create_object, _orig_func_place_item
-local _orig_get_stash, _orig_use_workshop, _orig_access_stash, _orig_ws_pickup
+local _orig_pickup, _orig_pickup_obj, _orig_create_object, _orig_get_stash
 
 -- Peer
 
@@ -403,24 +400,12 @@ function on_game_start()
         xrr_use_intent.register("hf:workshop_stash", host_workshop_stash)
     end
 
-    if ui_furniture_light and ui_furniture_light.toggle_light then
-        _orig_toggle_light = ui_furniture_light.toggle_light
-        function ui_furniture_light.toggle_light(obj_id)
-            if not XrrIsClient() then return _orig_toggle_light(obj_id) end
-            peer_toggle_light(obj_id)
-        end
-
-        _orig_light_pickup = ui_furniture_light.UIFurnitureLight.Pickup
+    if ui_furniture_light and ui_furniture_light.toggle_light and XrrPeering then
+        ui_furniture_light.toggle_light = peer_toggle_light
         function ui_furniture_light.UIFurnitureLight:Pickup()
-            if not XrrIsClient() then return _orig_light_pickup(self) end
             peer_dialog_pickup(self, self.light_id)
         end
-
-        _orig_refuel = ui_furniture_light.UIFurnitureLight.Refuel
-        function ui_furniture_light.UIFurnitureLight:Refuel()
-            if not XrrIsClient() then return _orig_refuel(self) end
-            peer_refuel(self)
-        end
+        ui_furniture_light.UIFurnitureLight.Refuel = peer_refuel
     end
 
     -- `class "sub" (base)` copies base methods at definition time, so subclasses miss
@@ -433,7 +418,7 @@ function on_game_start()
 
     function bind_hf_base.hf_binder_wrapper:pickup()
         -- A subclass override's super-call arrives with self.pickup ~= this wrap.
-        if not XrrIsClient() or self.pickup ~= bind_hf_base.hf_binder_wrapper.pickup then
+        if not XrrPeering or self.pickup ~= bind_hf_base.hf_binder_wrapper.pickup then
             return _orig_pickup(self)
         end
         peer_pickup(self.object:id())
@@ -443,70 +428,47 @@ function on_game_start()
 
     if placeable_furniture and placeable_furniture.pickup_obj then
         _orig_pickup_obj = placeable_furniture.pickup_obj
-        function placeable_furniture.pickup_obj(obj)
-            if not XrrIsClient() then return _orig_pickup_obj(obj) end
-            return peer_pickup_obj(obj)
-        end
+        if XrrPeering then placeable_furniture.pickup_obj = peer_pickup_obj end
     end
 
     -- Piano and radio hand-roll their pickup instead of calling the wrapper.
-    if ui_furniture_piano and ui_furniture_piano.UIFurniturePiano then
-        _orig_piano_pickup = ui_furniture_piano.UIFurniturePiano.Pickup
+    if ui_furniture_piano and ui_furniture_piano.UIFurniturePiano and XrrPeering then
         function ui_furniture_piano.UIFurniturePiano:Pickup()
-            if not XrrIsClient() then return _orig_piano_pickup(self) end
             peer_dialog_pickup(self, self.obj_id)
         end
     end
 
-    if placeable_radio and placeable_radio.UIFurnitureRadio then
-        _orig_radio_pickup = placeable_radio.UIFurnitureRadio.Pickup
+    if placeable_radio and placeable_radio.UIFurnitureRadio and XrrPeering then
         function placeable_radio.UIFurnitureRadio:Pickup()
-            if not XrrIsClient() then return _orig_radio_pickup(self) end
             peer_dialog_pickup(self, self.obj_id)
         end
     end
 
     if _orig_create_object then
-        _orig_func_place_item = placeable_furniture.func_place_item
-
         function placeable_furniture.create_object(section, location, rotation, lvid, gvid)
-            if not XrrIsClient() then
+            if not XrrPeering then
                 return _orig_create_object(section, location, rotation, lvid, gvid)
             end
             return peer_create_object(section, location, rotation, lvid, gvid)
         end
 
-        function placeable_furniture.func_place_item(obj)
-            if not XrrIsClient() then return _orig_func_place_item(obj) end
-            peer_func_place_item(obj)
-        end
+        if XrrPeering then placeable_furniture.func_place_item = peer_func_place_item end
     end
 
     if _orig_get_stash then
-        _orig_use_workshop = ui_furniture_workshop.UseWorkshop
-        _orig_access_stash = ui_furniture_workshop.UIFurnitureWorkshop.AccessStash
-        _orig_ws_pickup    = ui_furniture_workshop.UIFurnitureWorkshop.Pickup
-
         function ui_furniture_workshop.GetStash(workbench_id)
-            if XrrIsClient() then
+            if XrrPeering then
                 return peer_resolve(workbench_id)   -- never creates on a peer
             end
             return host_get_stash(workbench_id)
         end
 
-        function ui_furniture_workshop.UseWorkshop(workbench_id)
-            if not XrrIsClient() then return _orig_use_workshop(workbench_id) end
-            peer_use_workshop(workbench_id)
-        end
-
-        function ui_furniture_workshop.UIFurnitureWorkshop:Pickup()
-            if not XrrIsClient() then return _orig_ws_pickup(self) end
-            peer_dialog_pickup(self, self.obj_id)
-        end
-
-        function ui_furniture_workshop.UIFurnitureWorkshop:AccessStash()
-            if not XrrIsClient() then return _orig_access_stash(self) end
-            peer_access_stash(self)
+        if XrrPeering then
+            ui_furniture_workshop.UseWorkshop = peer_use_workshop
+            function ui_furniture_workshop.UIFurnitureWorkshop:Pickup()
+                peer_dialog_pickup(self, self.obj_id)
+            end
+            ui_furniture_workshop.UIFurnitureWorkshop.AccessStash = peer_access_stash
         end
     end
 end

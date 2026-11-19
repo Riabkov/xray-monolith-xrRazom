@@ -28,7 +28,7 @@ function on_game_start()
                 leave_car(level.object_by_id(XrrPlayers():GetPeerLocalIdAt(i)))
             end
         end
-        if XrrIsHosted() or XrrIsClient() then
+        if XrrHosting or XrrPeering then
             leave_car(db.actor)
         end
         return orig(packet)

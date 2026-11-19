@@ -163,21 +163,21 @@ local function host_ground_eject(obj_id, state, args, sender)
 end
 
 local function peer_eject(weapon)
-    if not (XrrIsClient() and container_of(weapon)) then return _orig_eject(weapon) end
+    if not (XrrPeering and container_of(weapon)) then return _orig_eject(weapon) end
     xrr_use_intent.request{ verb = VERB_EJECT, obj_id = weapon:id(), state = 1 }
 end
 
 -- Corpses too, not just boxes: there the per-round path succeeds locally and pays
 -- the peer for a magazine the HOST owns.
 local function peer_unload_ammo(obj)
-    if not (XrrIsClient() and container_of(obj)) then return _orig_unload_ammo(obj) end
+    if not (XrrPeering and container_of(obj)) then return _orig_unload_ammo(obj) end
     xrr_use_intent.request{ verb = VERB_UNLOAD, obj_id = obj:id(), state = 1 }
 end
 
 -- Both slots in the loot panel is the mod's container branch, the only one that
 -- touches host-owned entities; actor-side drags stay local.
 local function peer_drag_drop(item, weapon, from_slot, to_slot)
-    if XrrIsClient() and item and weapon
+    if XrrPeering and item and weapon
         and from_slot == EDDListType.iDeadBodyBag
         and to_slot   == EDDListType.iDeadBodyBag then
         xrr_use_intent.request{
@@ -195,7 +195,7 @@ end
 local function ground_eject(id)
     local wpn = id and level.object_by_id(id)
     local on_ground = wpn and not wpn:parent()
-    if on_ground and XrrIsClient() then
+    if on_ground and XrrPeering then
         xrr_use_intent.request{ verb = VERB_EJECT_GROUND, obj_id = id, state = 1 }
         return
     end
@@ -312,7 +312,7 @@ end
 -- Avatar items are never saved, so a host save keeps flags with no entity behind
 -- them and no unregister coming.
 local function prune_vested()
-    if XrrSessionActive and not XrrHosting then return end   -- a peer's flags arrive with its join
+    if XrrPeering then return end   -- a peer's flags arrive with its join
     local t = vested_table()
     if not t then return end
     for id in pairs(t) do

@@ -596,14 +596,12 @@ end
 -- so it resolves through the module table. Peer mirrors run [death] effects and
 -- before-hit too, and alife_create returns nil there.
 local function install_peer_spawn_guard()
-    local orig = nta_utils.spawn_at_position
-    if type(orig) ~= "function" then
+    if type(nta_utils.spawn_at_position) ~= "function" then
         log("[xrRazom] NTA: nta_utils.spawn_at_position missing — peer guard skipped")
         return
     end
-    nta_utils.spawn_at_position = function(...)
-        if XrrIsClient() then return nil end
-        return orig(...)
+    if XrrPeering then
+        nta_utils.spawn_at_position = function() return nil end
     end
 end
 
@@ -627,7 +625,7 @@ local function install_living_fire()
     -- the release, explosions and info.
     local function skip(shit)
         local finale = has_alife_info("the_living_fire_endgame_finale")
-        if XrrIsClient() then return finale end
+        if XrrPeering then return finale end
         local who = shit.draftsman
         if not (who and XrrPlayers():IsPlayerDummy(who:id())) then return false end
         if not finale then return true end
@@ -655,8 +653,7 @@ local function install_living_fire()
 
     -- The mod's sequence with a real death: set_health_ex(0) only downs a player
     -- in a session. Not every death rebuilds the VM, so the latch is cleared here.
-    mod.prometheus_kill_actor = function()
-        if not (XrrIsHosted() or XrrIsConnected()) then return orig_kill() end
+    xrr_wrap_session(mod, "prometheus_kill_actor", function(orig)
         nta_utils.spawn_attached_sound([[characters_voice\human\greh_1\fight\attack\attack_4]])
         CreateTimeEvent(0, "the_living_fire_prometheus_revenge", 2, function()
             local cfg = nta_utils.obj_position_to_spawn_config_partial(db.actor)
@@ -671,7 +668,7 @@ local function install_living_fire()
             end)
             return true
         end)
-    end
+    end)
 end
 
 local QUAKE_CAM_ID = 3   -- nta_utils' earthquake_cam_eff

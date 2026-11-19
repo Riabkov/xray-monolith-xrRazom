@@ -69,7 +69,7 @@ function on_game_start()
 
     _orig_place = M.place_campfire
     function M.place_campfire()
-        if XrrSessionActive and not XrrHosting then return peer_place() end
+        if XrrPeering then return peer_place() end
         return _orig_place()
     end
 end

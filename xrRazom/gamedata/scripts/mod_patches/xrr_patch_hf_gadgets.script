@@ -347,23 +347,22 @@ function on_game_start()
         RegisterScriptCallback("xrr_on_peer_item_before_pickup", host_showcase_veto)
     end
 
-    if has_harvester then
+    if has_harvester and XrrPeering then
         function bind_artifact_harvester.open_harvester_stash(obj_id)
-            if not XrrIsClient() then return _orig_open_stash(obj_id) end
             peer_open_harvester_stash(obj_id)
         end
     end
 
     if has_showcase then
         function weapon_showcase.spawn_displayed_item(case_id, item_id, gun_number, item_sec)
-            if not XrrIsClient() then
+            if not XrrPeering then
                 return host_spawn_display(case_id, item_id, gun_number, item_sec)
             end
             return peer_spawn_display(case_id, item_id, item_sec)
         end
 
         function weapon_showcase.remove_displayed_item(item_id, world_item_id, case_id)
-            if not XrrIsClient() then
+            if not XrrPeering then
                 return host_remove_display(item_id, world_item_id, case_id)
             end
             return peer_remove_display(item_id, case_id)
@@ -371,7 +370,7 @@ function on_game_start()
 
         -- Nothing tells Lua when a bridge key changes, so the map is re-read when a
         -- display spawns nearby; the freeze waits on it.
-        if XrrIsClient() then
+        if XrrPeering then
             xrr_register_cleanup(function() _seen_display_blob = {} end)
 
             -- Weapons only: keeps a level load's spawn burst off the spatial query.
@@ -395,7 +394,7 @@ function on_game_start()
         if weapon_showcase.respawn_weapon_displays then
             _orig_respawn = weapon_showcase.respawn_weapon_displays
             function weapon_showcase.respawn_weapon_displays()
-                if XrrIsClient() then return true end
+                if XrrPeering then return true end
                 return _orig_respawn()
             end
         end

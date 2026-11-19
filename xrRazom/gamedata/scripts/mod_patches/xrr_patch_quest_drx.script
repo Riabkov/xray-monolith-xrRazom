@@ -66,7 +66,7 @@ end
 -- A host-broadcast DRX task needs matching peer pstor, so dialog actions read
 -- the right drx_sl_current_honcho / task_number.
 function xrr_drx_task_received(task_id)
-    if XrrIsHost() then return end
+    if XrrOwnsWorld then return end
     if not task_id or string.sub(task_id, 1, 7) ~= "drx_sl_" then return end
 
     local honcho = task_id:match("^drx_sl_(.+)_meet_task_%d+$")
@@ -89,7 +89,7 @@ end
 -- Peer side of a DRX task completing: disabling the gate info portions is what
 -- makes the now-stale dialog options disappear.
 function xrr_drx_on_task_complete(task_id)
-    if XrrIsHost() then return end
+    if XrrOwnsWorld then return end
     if not task_id or string.sub(task_id, 1, 7) ~= "drx_sl_" then return end
 
     local honcho = task_id:match("^drx_sl_(.+)_meet_task_%d+$")
@@ -129,7 +129,7 @@ function apply()
     --     to the host, and skipped for a host-driven effect the host already ran.
     if type(xr_effects.drx_sl_meet_random_honcho) == "function" then
         xr_effects.drx_sl_meet_random_honcho = function(actor, npc, p)
-            if XrrIsHost() then return run_host_meet_gen() end
+            if XrrOwnsWorld then return run_host_meet_gen() end
             if _G.xrr_host_driven_task_effect then
                 printf("[xrRazom][quest] drx_sl_meet_random_honcho PEER: host-driven task effect, skip (host owns meet-gen)")
                 return
@@ -163,7 +163,7 @@ function apply()
 
     if type(xr_effects.drx_sl_decrease_sl_tasks_count) == "function" then
         xr_effects.drx_sl_decrease_sl_tasks_count = function(actor, npc, p)
-            if XrrIsHost() then return _orig_decrease_sl_count(actor, npc, p) end
+            if XrrOwnsWorld then return _orig_decrease_sl_count(actor, npc, p) end
             if _G.xrr_host_driven_task_effect then
                 printf("[xrRazom][quest] drx_sl_decrease_sl_tasks_count PEER: host-driven task effect, skip (host owns counter)")
                 return
@@ -181,7 +181,7 @@ function apply()
     --      task given by the squad is the counter, read live.
     local _orig_dont_has_npc_task = dialogs.drx_sl_dont_has_npc_task
     dialogs.drx_sl_dont_has_npc_task = function(a, b)
-        if XrrIsHost() then return _orig_dont_has_npc_task(a, b) end
+        if XrrOwnsWorld then return _orig_dont_has_npc_task(a, b) end
         local npc = dialogs.who_is_npc(a, b)
         local se_obj = npc and alife_object(npc:id())
         local squad_id = se_obj and se_obj.group_id
@@ -221,12 +221,12 @@ function apply()
     end
 
     dialogs.drx_sl_give_sl_task = function(a, b)
-        if XrrIsHost() then return _orig_drx_sl_give(a, b) end
+        if XrrOwnsWorld then return _orig_drx_sl_give(a, b) end
         send_drx_pseudo("__drx_sl")
     end
 
     dialogs.drx_sl_give_cf_task = function(a, b)
-        if XrrIsHost() then
+        if XrrOwnsWorld then
             -- cf task ids are fixed per honcho: a failed peer's record would claim the host's.
             take_cf_owner(dialogs.last_task_id)
             return _orig_drx_cf_give(a, b)
@@ -235,7 +235,7 @@ function apply()
     end
 
     dialogs.drx_sl_give_mechanic_task = function(a, b)
-        if XrrIsHost() then return _orig_drx_mc_give(a, b) end
+        if XrrOwnsWorld then return _orig_drx_mc_give(a, b) end
         send_drx_pseudo("__drx_mc")
     end
 

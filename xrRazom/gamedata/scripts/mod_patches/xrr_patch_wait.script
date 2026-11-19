@@ -39,9 +39,9 @@ local function orig_wait_fade_suppressed(obj)
 end
 
 local function wrapped_wait(obj)
-    if XrrIsHosted() or XrrIsConnected() then
+    if XrrSessionActive then
         if xrr_group_action.veto_if_ungathered() then return end
-        if XrrIsClient() then
+        if XrrPeering then
             XrrWorld():ArmTimeForward(REASON_WAIT_ITEM)
             local r = orig_wait_fade_suppressed(obj)
             XrrWorld():DisarmTimeForward()

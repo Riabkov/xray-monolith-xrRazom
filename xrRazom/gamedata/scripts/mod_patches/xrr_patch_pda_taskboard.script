@@ -7,9 +7,7 @@
 
 local _applied = false
 
-local _orig_refresh_clicked = nil
-local _orig_prepare_task    = nil
-local _orig_get_details     = nil
+local _orig_get_details = nil
 
 -- Mirrors pda_taskboard's own actually_is_sim, a module local the host cannot
 -- read and must match to generate these NPCs' tasks as sim.
@@ -25,8 +23,6 @@ local ACTUALLY_IS_SIM = {
 -- Refresh: availability comes off the wire, not local generation
 
 local function on_refresh_clicked(self)
-    if not XrrIsClient() then return _orig_refresh_clicked(self) end
-
     self.task_list:RemoveAll()
 
     local ids = {}
@@ -45,7 +41,6 @@ end
 -- Row text: the host's capture, not a local re-run
 
 local function prepare_task(task_data)
-    if not XrrIsClient() then return _orig_prepare_task(task_data) end
     -- on_job_descr is skipped: world side effects per task of every scanned NPC. Never
     -- fake get_currently_processed_npc_id to finish the render: it is read game-wide.
     xrr_peer_render_fetch_preview(task_data.task_id)
@@ -60,7 +55,7 @@ local function prepare_task(task_data)
 end
 
 local function get_details(task_info)
-    if XrrIsClient() then
+    if XrrPeering then
         -- A details_id is not proof the details arrived: the mod replays the
         -- stolen queue a frame later, and only while the PDA is still shown.
         local d = task_info.details_id and _orig_get_details(task_info)
@@ -87,12 +82,11 @@ function on_game_start()
     end
     _applied = true
 
-    -- By table entry, not callback: the board's window is built lazily, after on_game_start.
-    _orig_refresh_clicked = ui_pda_taskboard_tab.pda_taskboard_tab.OnBtnRefreshClicked
-    ui_pda_taskboard_tab.pda_taskboard_tab.OnBtnRefreshClicked = on_refresh_clicked
-
-    _orig_prepare_task = pda_taskboard.prepare_task
-    pda_taskboard.prepare_task = prepare_task
+    if XrrPeering then
+        -- By table entry, not callback: the board's window is built lazily, after on_game_start.
+        ui_pda_taskboard_tab.pda_taskboard_tab.OnBtnRefreshClicked = on_refresh_clicked
+        pda_taskboard.prepare_task = prepare_task
+    end
 
     _orig_get_details = pda_taskboard.get_details
     pda_taskboard.get_details = get_details

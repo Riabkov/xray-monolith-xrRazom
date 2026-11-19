@@ -126,7 +126,7 @@ function on_game_start()
 
     _orig_spawn = M.spawn_object
     function M.spawn_object(item_sec, alted)
-        if XrrSessionActive and not XrrHosting then return peer_spawn(item_sec, alted) end
+        if XrrPeering then return peer_spawn(item_sec, alted) end
         return _orig_spawn(item_sec, alted)
     end
 

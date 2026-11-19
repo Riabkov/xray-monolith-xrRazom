@@ -6,10 +6,6 @@
   and cancel them for the party. On the host, a peer's kills count as the party's.
 ]]
 
-local function is_peer()
-    return (XrrSessionActive and not XrrHosting) or XrrPeerWorldOrphaned
-end
-
 -- A stealth kill names the weapon, so its holder is checked too, as the mod's
 -- resolve_to_owner does.
 local function party_credit(obj)
@@ -32,7 +28,7 @@ function on_game_start()
     -- The mod's own master switch: off on a peer, so its loop never cancels or completes.
     local orig_get_config = mcm.get_config
     mcm.get_config = function(category, key)
-        if key == "enable" and is_peer() then return false end
+        if key == "enable" and XrrPeering then return false end
         return orig_get_config(category, key)
     end
 

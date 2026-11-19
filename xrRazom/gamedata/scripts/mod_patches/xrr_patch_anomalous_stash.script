@@ -10,11 +10,7 @@ local VERB_PLACE  = "anomstash:place"
 local VERB_PICKUP = "anomstash:pickup"
 
 local _applied = false
-local _orig_start, _orig_accept, _orig_try_remove, _orig_anom_pickup
-
-local function is_peer()
-    return XrrSessionActive and not XrrHosting
-end
+local _orig_start, _orig_accept, _orig_try_remove
 
 -- The mod writes m_data only in save_state, so the mirror would wait for a save.
 local function host_publish()
@@ -82,7 +78,7 @@ end
 
 -- The host's pickup releases the box under the peer's still-playing smoke.
 local function peer_on_net_destroy(obj)
-    if not is_peer() then return end
+    if not XrrPeering then return end
     local p = anomalous_stash.stash_particles[obj:id()]
     if p then
         p:stop()
@@ -168,13 +164,13 @@ function on_game_start()
 
     _orig_start = ui_inventory.start
     function ui_inventory.start(mode, obj)
-        if obj and is_peer() and obj:section() == "anom_inv_stash" then return peer_open(obj) end
+        if obj and XrrPeering and obj:section() == "anom_inv_stash" then return peer_open(obj) end
         return _orig_start(mode, obj)
     end
 
     _orig_accept = M.UICreateStash.OnAccept
     function M.UICreateStash:OnAccept()
-        if is_peer() then return peer_accept(self) end
+        if XrrPeering then return peer_accept(self) end
         _orig_accept(self)
         host_publish()
     end
@@ -185,10 +181,10 @@ function on_game_start()
         host_publish()
     end
 
-    _orig_anom_pickup = ui_inventory.UIInventory.Anom_Pickup
-    function ui_inventory.UIInventory:Anom_Pickup()
-        if not is_peer() then return _orig_anom_pickup(self) end
-        hide_hud_inventory()
-        peer_pickup()
+    if XrrPeering then
+        function ui_inventory.UIInventory:Anom_Pickup()
+            hide_hud_inventory()
+            peer_pickup()
+        end
     end
 end

@@ -19,7 +19,7 @@ function on_game_start()
         return
     end
     local function wrapped(...)
-        if not (XrrIsClient() or XrrIsHosted()) then return orig(...) end
+        if not (XrrPeering or XrrHosting) then return orig(...) end
         XrrWorld():BeginOwnGoodwill()
         local ok, err = pcall(orig, ...)
         XrrWorld():EndOwnGoodwill()
