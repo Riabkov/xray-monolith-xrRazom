@@ -356,7 +356,6 @@ end
 -- Callbacks from C++
 
 function on_ranking_request(conn, actor_rank)
-    if not XrrIsHost() then return end
     _orig_calculate_rankings()
     local list = host_ranking_list()
     local max_top = pda.get_rankings_array_size() or 100
@@ -424,13 +423,12 @@ end
 
 -- A request already sent carried the pre-restore rank; one still pending will carry this one.
 function on_rank_restored()
-    if XrrIsHost() or _ranking_last_request == 0 then return end
+    if _ranking_last_request == 0 then return end
     _ranking_last_request = 0
     pda.calculate_rankings()
 end
 
 function on_ranking_response(blob)
-    if XrrIsHost() then return end
     local place, entries = unpack_ranking_response(blob)
     _ranking_place = place
     _ranking_count = #entries
@@ -445,7 +443,6 @@ end
 
 -- Host half of a peer's stash reveal: assigns the authoritative content.
 function on_pda_stash_reveal(box_id, spot_type, hint)
-    if not XrrIsHost() then return end
     if not treasure_manager.caches then return end
     -- false = known treasure box, not yet generated. Anything else is a dupe
     -- reveal, an already-looted box, or a garbage wire id.
