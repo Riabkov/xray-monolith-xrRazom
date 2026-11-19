@@ -33,6 +33,9 @@ public:
 
     bool                is_host()            const { return m_is_host; }
     bool                is_session_active()  const { return m_is_host || m_link.is_peer_connected(); }
+    // Lua's XrrPeering: the host's creatures are in this world, from the join until
+    // its objects go, past a lost link.
+    bool                is_peering()         const;
     bool                has_active_peers()   const { return m_link.is_peer_connected() || !m_players.peers().empty(); }
     // Peer: true once JOIN_PRE_COMPLETE landed. Always true solo and on the host.
     bool                is_join_complete()   const noexcept;
@@ -259,7 +262,7 @@ private:
 
     bool                m_game_loaded{ false };
     u32                 m_last_update_frame{ 0 };
-    struct { bool active{ false }; bool hosting{ false }; u32 peers{ 0 }; } m_lua_flags;
+    struct { bool active{ false }; bool hosting{ false }; bool peering{ false }; u32 peers{ 0 }; } m_lua_flags;
 
     struct PendingJoinNotice
     {

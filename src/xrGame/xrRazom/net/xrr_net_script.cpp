@@ -1220,6 +1220,7 @@ void xrr_script_register(lua_State* L)
     [
         class_<XrrNetManager>("XrrNetType")
             .def("IsHost",                   &XrrNetManager::is_host)
+            .def("IsPeering",                &XrrNetManager::is_peering)
             .def("IsListening",              &lua_IsListening)
             .def("IsConnected",              &lua_IsConnected)
             .def("WillHost",                 &lua_WillHost)

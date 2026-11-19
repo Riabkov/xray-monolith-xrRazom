@@ -1048,23 +1048,34 @@ lua_State* XrrNetManager::lua_state() const
     return ai().script_engine().lua();
 }
 
+bool XrrNetManager::is_peering() const
+{
+    return (is_session_active() && !is_host()) || xrr_peer_world();
+}
+
 void XrrNetManager::sync_lua_session_flags(bool force)
 {
     const bool active  = is_session_active();
     const bool hosting = is_listening();
+    const bool peering = is_peering();
     const u32  peers   = static_cast<u32>(m_dummies.ids().size());
     if (!force && active == m_lua_flags.active && hosting == m_lua_flags.hosting
-        && peers == m_lua_flags.peers)
+        && peering == m_lua_flags.peering && peers == m_lua_flags.peers)
         return;
     lua_State* L = lua_state();
     if (!L) return;
     m_lua_flags.active  = active;
     m_lua_flags.hosting = hosting;
+    m_lua_flags.peering = peering;
     m_lua_flags.peers   = peers;
     lua_pushboolean(L, active);
     lua_setglobal(L, "XrrSessionActive");
     lua_pushboolean(L, hosting);
     lua_setglobal(L, "XrrHosting");
+    lua_pushboolean(L, peering);
+    lua_setglobal(L, "XrrPeering");
+    lua_pushboolean(L, !peering);
+    lua_setglobal(L, "XrrOwnsWorld");
     lua_pushinteger(L, static_cast<lua_Integer>(peers));
     lua_setglobal(L, "XrrPeerCount");
 }

@@ -41,25 +41,51 @@ for _, name in ipairs({ "XrrNet", "XrrPlayers", "XrrMirrors", "XrrAlife",
     _G[name] = function() return facade end
 end
 _G.XrrIsConnected = function() return XrrNet():IsConnected() end
-_G.XrrIsHosted    = function() return XrrNet():IsListening() end
 -- A peer whose host dropped stays a client until the host's world unloads: until
 -- the disconnect lands, that world keeps ticking under the peer-side guards.
 _G.XrrPeerWorldOrphaned = false
-_G.XrrIsHost      = function()
-    if not (XrrIsHosted() or XrrIsConnected()) then
-        return not (XrrPeerWorldOrphaned and level.present())
-    end
-    return XrrNet():IsHost()
-end
-_G.XrrIsClient    = function() return not XrrIsHost() end
 
 -- Plain globals so per-frame code learns "no session" without a luabind crossing.
 -- C++ rewrites them on change; this only seeds them when the VM loads.
 do
-    local n = XrrNet()
-    _G.XrrHosting       = n:IsListening()
-    _G.XrrSessionActive = n:IsListening() or n:IsConnected()
+    local net = XrrNet()
+    _G.XrrHosting       = net:IsListening()
+    _G.XrrSessionActive = net:IsListening() or net:IsConnected()
     _G.XrrPeerCount     = XrrPlayers():GetPeerCount()
+    _G.XrrPeering       = net:IsPeering()
+    _G.XrrOwnsWorld     = not XrrPeering
+end
+
+-- Deprecated aliases, kept for mods for one release with their old values.
+local warned = {}
+local function warn_deprecated(old_name, new_name)
+    if warned[old_name] then return end
+    warned[old_name] = true
+    -- Level 3: the alias's caller, past this helper and the alias.
+    local caller = debug.getinfo(3, "Sl")
+    printf("[xrRazom] deprecated: %s — use %s (caller %s:%s)", old_name, new_name,
+           caller and caller.short_src or "?", caller and caller.currentline or "?")
+end
+
+-- Called by the aliases directly, so one alias does not spend another's warning.
+local function owned_world_old()
+    if not (XrrNet():IsListening() or XrrIsConnected()) then
+        return not (XrrPeerWorldOrphaned and level.present())
+    end
+    return XrrNet():IsHost()
+end
+
+_G.XrrIsHosted = function()
+    warn_deprecated("XrrIsHosted()", "XrrHosting")
+    return XrrNet():IsListening()
+end
+_G.XrrIsHost = function()
+    warn_deprecated("XrrIsHost()", "XrrOwnsWorld")
+    return owned_world_old()
+end
+_G.XrrIsClient = function()
+    warn_deprecated("XrrIsClient()", "XrrPeering")
+    return not owned_world_old()
 end
 
 -- Seeded so no reader ever meets nil. Readers test truthiness; writers assign
