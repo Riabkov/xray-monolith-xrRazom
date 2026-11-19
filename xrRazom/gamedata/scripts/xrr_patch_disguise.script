@@ -257,7 +257,7 @@ local function disguise_update_impl()
         install_hud_override()
         apply_pending_restore()
         if reporter_armed then peer_report() end
-    elseif XrrIsHosted() then         -- host with peers
+    elseif XrrHosting then            -- host with peers
         local tg = time_global()
         if tg < next_host_tg then return end
         next_host_tg = tg + 1000      -- disguise changes are rare; 1 Hz matches the peer poll
@@ -284,7 +284,7 @@ local function on_item_drop(_)   peer_spike = 15 end
 local function on_weapon_zoom(_) peer_spike = 30 end
 
 local function on_option_change()
-    if XrrIsHosted() then refresh_host_config() end
+    if XrrHosting then refresh_host_config() end
 end
 
 _G.xrr_disguise_report_update     = disguise_update
