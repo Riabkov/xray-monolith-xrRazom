@@ -107,7 +107,6 @@ end
 -- HOST_FACTION_SET (host → peer): applies via vanilla update_default, NOT
 -- set_actor_true_community, which would also recycle host-owned DRX questlines locally.
 function OnHostFactionSet(community)
-    if XrrIsHost() then return end
     if not (community and community ~= "" and db.actor) then return end
     local gd = gameplay_disguise
     if gd.update_default then
@@ -120,7 +119,6 @@ end
 
 -- Always sent at proxy (re)spawn; empty = not disguised.
 function OnDisguiseRestore(community)
-    if XrrIsHost() then return end
     pending_restore = community or ""
 end
 
