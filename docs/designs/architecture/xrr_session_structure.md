@@ -777,24 +777,25 @@ solo), and the peer count changes freely. So:
 - **Peer-only behaviour is installed, not tested.** A patch that applies only on a peer is
   installed under one `if XrrPeering then` at `on_game_start`, as `xrr_patch_client.apply()` and
   `xrr_patch_peer_world_init.script` are, and its body carries no role test; there is no
-  `xrr_wrap_peer`. The no-op and constant replacements in `xrr_patch_client.apply()` are rows of a
-  data table, and the function keeps only the wrappers that need code. One world escapes the rule:
+  `xrr_wrap_peer`. Of the 71 no-op and constant replacements in `xrr_patch_client.apply()`, 66 are
+  rows of a data table; five stay statements at their place, because an unregister reads the live
+  function first or a later script captures or wraps the slot. One world escapes the rule:
   a solo world that accepts a Steam overlay join has the peer role and none of the peer installs
   until the peer's boot builds a new VM.
 - **Host and session behaviour go through two wrappers.** `xrr_wrap_host(owner, key, fn)` and
   `xrr_wrap_session` (`xrr_core.script`) replace `owner[key]` with a function that runs
   `fn(orig, ...)` while `XrrHosting` (or `XrrSessionActive`) holds and the original otherwise,
-  read per call, and return the original. They replace `xrr_patch_quests.script`'s own wrapper
-  body and NTA's six hand copies. A post-overlay (the original first, then a host-only overlay)
-  stays hand-written.
+  read per call, and return the original. `xrr_patch_quests.script`'s status-functor wrapper and
+  six NTA host overrides install through `xrr_wrap_host`. A post-overlay (the original first, then
+  a host-only overlay) stays hand-written.
 - **Scopes are one helper.** `xrr_with(name, value, fn, ...)` holds `_G[name] = value` while `fn`
   runs under `pcall`, restores the previous value on both paths, and returns `pcall`'s results, so
   each site keeps its own swallow-or-rethrow. It saves and restores a value rather than counting
   depth, because some flags carry a value their readers use (`xrr_completing_task_id`) and nested
   scopes restore what they found. Readers keep reading the plain global; the two flags C++ reads stay plain globals.
 - **Handlers lose their role tests** where S5 places their C++ case: the handler of an UP or DOWN
-  message is reached only under its role, so its Lua test is gone; the handler of an ANY-direction
-  message keeps its test.
+  message is reached only under its role, so its Lua body tests no role; the handler of an
+  ANY-direction message keeps its test.
 
 Enforced by: review, as Lua offers nothing stronger. What is reached: one vocabulary of plain
 globals, no call of a deprecated alias in our own scripts, and the role decided at
