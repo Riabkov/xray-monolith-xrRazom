@@ -24,7 +24,6 @@ quest_reward_fixes
 task_callback_throw
 arena_capture_throw
 peer_client_patch_slots
-lua_scope_helper
 world_actions_fixes
 session_rules
 net_dispatch_fixes

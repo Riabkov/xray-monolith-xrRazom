@@ -668,7 +668,9 @@ function xrr_ensure_corpse_loot(npc_id)
     local npc = level.object_by_id(npc_id)
     if not npc then return end
     if death_manager.create_release_item then
-        local ok, err = xrr_with("xrr_looting_for_peer", true, death_manager.create_release_item, npc)
+        _G.xrr_looting_for_peer = true
+        local ok, err = pcall(death_manager.create_release_item, npc)
+        _G.xrr_looting_for_peer = false
         if not ok then printe("![xrRazom] create_release_item(%s) failed: %s", npc_id, tostring(err)) end
     end
     if item_money.actor_on_loot_money then

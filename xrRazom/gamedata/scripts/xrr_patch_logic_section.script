@@ -46,8 +46,10 @@ local function try_apply_logic_section(obj_id, section)
     if not npc then return false end
 
     -- The peer's switch gate (xrr_patch_restrictor_logic) refuses restrictor switches
-    -- unless this is raised.
-    local ok, err = xrr_with("xrr_applying_logic_section", true, xr_logic.switch_to_section, npc, to.ini, section)
+    -- unless this is raised; pcall keeps it cleared even if switch_to_section throws.
+    _G.xrr_applying_logic_section = true
+    local ok, err = pcall(xr_logic.switch_to_section, npc, to.ini, section)
+    _G.xrr_applying_logic_section = false
     if not ok then
         printf("![xrRazom] logic_section switch_to_section threw: id=%s section=%s err=%s",
             obj_id, section, tostring(err))

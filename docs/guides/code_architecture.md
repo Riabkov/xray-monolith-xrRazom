@@ -660,8 +660,8 @@ xrRazom's scripts are in `xrRazom/gamedata/scripts/`; `ls` it for the set. The a
 
 - `xrr_core.script`: init, module registration, the seeds of the five session globals
   (`XrrSessionActive`, `XrrHosting`, `XrrPeerCount`, `XrrPeering`, `XrrOwnsWorld`, which C++ rewrites
-  on change), the functions `XrrIsConnected()` and `XrrWillHost()`, the role wrappers, the scope
-  helper `xrr_with`, and `bind_avatar`, the avatar's binder (wired through `[xrr_avatar] script_binding`).
+  on change), the functions `XrrIsConnected()` and `XrrWillHost()`, the role wrappers, and
+  `bind_avatar`, the avatar's binder (wired through `[xrr_avatar] script_binding`).
 - The role wrappers `xrr_wrap_host(owner, key, fn)` and `xrr_wrap_session` replace `owner[key]` with a
   function that runs `fn(orig, ...)` while the role holds and the original otherwise; the role is
   read per call, since hosting starts and stops inside one VM. Peer-only behaviour is installed, not

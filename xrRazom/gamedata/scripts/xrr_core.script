@@ -97,18 +97,6 @@ _G.xrr_wrap_session = function(owner, key, fn)
     return orig
 end
 
-local function restore(name, previous, ...)
-    _G[name] = previous
-    return ...
-end
--- Holds _G[name] = value while fn runs and puts back what was there on both paths.
--- Returns pcall's results, so the caller keeps its own swallow-or-rethrow.
-_G.xrr_with = function(name, value, fn, ...)
-    local previous = _G[name]
-    _G[name] = value
-    return restore(name, previous, pcall(fn, ...))
-end
-
 -- Seeded so no reader ever meets nil. Readers test truthiness; writers assign
 -- false / {}, never nil.
 _G.xrr_synced_task_targets     = _G.xrr_synced_task_targets or {}  -- peer: [task_id] = { host_id, shadow_* }
