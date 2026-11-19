@@ -179,9 +179,9 @@ local function install()
     printf("[xrRazom][companion] Useful Idiots %s patch installed", XrrIsHost() and "host" or "peer")
 end
 
--- Solo installs nothing: XrrIsHost() is true there too.
+-- Solo installs nothing: XrrOwnsWorld is true there too.
 function apply()
-    if XrrIsHost() then
+    if XrrOwnsWorld then
         if not XrrWillHost() then return end
         register_host_ops()
     end
