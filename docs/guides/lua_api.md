@@ -249,7 +249,7 @@ XrrWillHost()     -- hosting, or about to: the check for on_game_start
 gone (the host quit, crashed or ended the session): `XrrIsConnected()` is
 false at once, while the loaded
 world still holds the host's creatures until it unloads, so `XrrPeering` stays
-true. Decide the role with `XrrPeering`; decide whether a send can reach the
+true †. Decide the role with `XrrPeering`; decide whether a send can reach the
 host with `XrrIsConnected()`. The old function names are deprecated aliases
 ([Changes since 1.4](#changes-since-14)).
 

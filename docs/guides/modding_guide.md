@@ -148,7 +148,7 @@ end
 quits, crashes or ends the session, the peer's link is gone at once and
 `XrrIsConnected()` turns false. The peer's world stays loaded for a moment
 before it unloads, and its creatures are still the host's, so `XrrPeering`
-stays true until then. Decide what this machine may do with `XrrPeering`:
+stays true until then †. Decide what this machine may do with `XrrPeering`:
 
 ```lua
 -- the mod's sweep would delete the host's creatures locally: never on a peer
@@ -471,7 +471,7 @@ function on_game_start()
     if not some_mod then return end
     local orig = some_mod.clean_old_stuff
     some_mod.clean_old_stuff = function(...)
-        if XrrPeering then return end   -- host will do it; we'll hear about it
+        if XrrPeering then return end   -- the host does it; its result replicates
         return orig(...)
     end
 end
