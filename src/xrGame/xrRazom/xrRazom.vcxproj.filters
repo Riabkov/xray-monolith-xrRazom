@@ -246,6 +246,9 @@
     <ClCompile Include="player\xrr_phased_gesture.cpp">
       <Filter>player</Filter>
     </ClCompile>
+    <ClCompile Include="player\xrr_player_targeting.cpp">
+      <Filter>player</Filter>
+    </ClCompile>
     <ClInclude Include="player\xrr_phased_gesture.h">
       <Filter>player</Filter>
     </ClInclude>

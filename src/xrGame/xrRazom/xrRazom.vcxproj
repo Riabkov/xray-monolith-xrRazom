@@ -358,6 +358,7 @@
     <ClCompile Include="player\xrr_avatar_prop.cpp" />
     <ClCompile Include="player\xrr_peer_avatar.cpp" />
     <ClCompile Include="player\xrr_phased_gesture.cpp" />
+    <ClCompile Include="player\xrr_player_targeting.cpp" />
     <ClInclude Include="player\xrr_player_manager.h" />
     <ClInclude Include="player\xrr_player_roster.h" />
     <ClInclude Include="player\xrr_peer_avatar.h" />
