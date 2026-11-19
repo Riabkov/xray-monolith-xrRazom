@@ -127,7 +127,7 @@ local function send_away(t, players, nick)
     players:SetPeerVarOf(nick, STAGE, "leave")
     t.wait_until(function() return players:GetPeerCount() == 0 end, 90, "the peer to leave")
     players:SetPeerVarOf(nick, STAGE, "")
-    t.check(XrrIsHosted(), "still hosting with no peer")
+    t.check(XrrHosting, "still hosting with no peer")
 end
 
 local function host_join_checks(t, players, nick, from, round)
