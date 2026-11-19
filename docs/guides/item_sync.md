@@ -733,7 +733,9 @@ giver keeps it. A gift to the host goes into the host's actor. On a peer recipie
   apply) and queues the snapshot as a refresh (`xrr_defer_item_props`). The `ITEM_MOVE` ahead of
   `GIVE` may still be parked: when the host creates an item and gives it at once, the copy's spawn is
   still queued on this machine. A claim here would release that copy without cancelling its spawn,
-  and the gift's own spawn would then fail on the duplicate id †;
+  and the gift's own spawn would then fail on the duplicate id †. The host's creation fact is never
+  behind the move: a take of an item whose creation is still queued sends the creation first, under
+  the parent it was made in (`xrr_on_world_item_taken`, `sync/xrr_item_facts_host.cpp`) †;
 - otherwise claims the host id ([the claim](world_sync_objects.md#the-claim)) and spawns the item
   baked. A claim that must wait parks the spawn.
 

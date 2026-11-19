@@ -99,6 +99,7 @@ static bool spawn_announced_elsewhere(u16 item_id)
 }
 
 static u32 pop_world_item_exclude(u16 item_id);
+static void emit_queued_creation_before_take(XrrHost& host, CSE_Abstract* se);
 
 bool xrr_world_item_route(u16 item_id, u32& exclude_conn)
 {
@@ -561,6 +562,7 @@ void xrr_on_world_item_taken(u16 item_id, u16 new_parent)
         return;
     }
 
+    emit_queued_creation_before_take(*host, se);
     broadcast_item_move(*host, item_id, new_parent);
 }
 
@@ -700,6 +702,19 @@ static void reset_creation_diag(const char* reason)
     s_create_gone = s_create_drop_lines = 0;
 }
 
+static void emit_creation(XrrHost* host, CSE_Abstract* se, u16 parent_id)
+{
+    ++s_create_emitted;
+    // Pop even when the owner is excluded instead: an unpopped entry would swallow
+    // a later MOVE or REMOVE for the id.
+    const u32 popped = pop_world_item_exclude(static_cast<u16>(se->ID));
+    if (!host) return;
+    const u32 owner  = avatar_owner_conn(*host, parent_id);
+    broadcast_item_spawn_to(*host, se, parent_id, owner ? owner : popped, XrrReach::World);
+    if (owner && owner != popped)
+        send_item_spawn_to_owner(*host, se, parent_id);
+}
+
 static bool apply_pending_creation(XrrHost* host, PendingCreation& c, bool last)
 {
     // Not the registry: an item created client-side into a container (unload
@@ -736,16 +751,25 @@ static bool apply_pending_creation(XrrHost* host, PendingCreation& c, bool last)
         return true;
     }
 
-    ++s_create_emitted;
-    // Pop even when the owner is excluded instead: an unpopped entry would swallow
-    // a later MOVE or REMOVE for the id.
-    const u32 popped = pop_world_item_exclude(c.id);
-    if (!host) return true;
-    const u32 owner  = avatar_owner_conn(*host, c.parent_id);
-    broadcast_item_spawn_to(*host, se, c.parent_id, owner ? owner : popped, XrrReach::World);
-    if (owner && owner != popped)
-        send_item_spawn_to_owner(*host, se, c.parent_id);
+    emit_creation(host, se, c.parent_id);
     return true;
+}
+
+// Peers must hold the id before the take's MOVE, so a creation still queued goes out
+// first, under the parent it was made in.
+static void emit_queued_creation_before_take(XrrHost& host, CSE_Abstract* se)
+{
+    xr_vector<PendingCreation>& creations = s_host_level->pending_creations;
+    for (auto it = creations.begin(); it != creations.end(); ++it)
+    {
+        if (it->id != se->ID) continue;
+        const XrrHolder holder = xrr_classify_holder(it->parent_id);
+        if (!holder.live || !holder_takes_item_facts(holder)) return;
+        const u16 parent_id = it->parent_id;
+        creations.erase(it);
+        emit_creation(&host, se, parent_id);
+        return;
+    }
 }
 
 // Rounds spilled into a box may MERGE into an existing ammo box, which fires no

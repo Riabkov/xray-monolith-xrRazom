@@ -409,7 +409,9 @@ or are local by design:
 
 **`ITEM_SPAWN`** keeps what the register seam or the rows never see:
 - items in the host actor's or an avatar's inventory, with the actor-relative parent encoding, plus the
-  join's player items;
+  join's player items. The creation fact is queued and sent from the next frame on, under the parent the
+  item was created in; a take before then sends it at once, ahead of the take's `ITEM_MOVE`
+  (`xrr_on_world_item_taken`) †;
 - registered but unsaved items (a scripted `alife():create` of a bolt), and unsaved or redundant ground
   items at their online edge (`xrr_on_world_item_online`);
 - items the a-life registry never holds: the NPC bolt (`InventoryOwner.cpp` relies on it), and an item
