@@ -154,7 +154,6 @@ function OnPeerQuicksaveRequest(requester_netid)
 end
 
 function OnPeerStashDeploy(section, x, y, z, lvid, gvid, hint, spot_type, item_section)
-    if not XrrIsHosted() then return end  -- host-side peer-request handler (XrrIsHost is true in solo)
     if not (section and section ~= "") then
         log("[xrRazom] OnPeerStashDeploy: empty section, ignoring")
         return
