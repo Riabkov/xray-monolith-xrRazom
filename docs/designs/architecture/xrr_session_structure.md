@@ -302,7 +302,7 @@ reproduction before it is fixed. They are listed because most are produced by th
 | 7 | `s_pending_parts_resync` entries queued just before a session ends fire on the next session's first tick with ids from the old world | `xrr_tick_pending_parts_resync` | R4 |
 | 8 | `m_ai_broadcast` keeps its state across a session end when the Lua `OnSessionEnd` chain does not run | `end_session`, `xrr_session_cleanup` | R4 |
 | 9 | `g_peer_disguise_suspicion` keeps its last value into a solo game and the next session | `sync/xrr_disguise_sync.cpp` | R4 |
-| 10 | `_G.xrr_completing_task_id` stays set when the vanilla task callback throws on the unprotected path; `_capturing` in the peer's arena-teleport patch stays a table after a throw and collects every later `alife_create` | `task_callback`, `xrr_patch_quests.script`; `xrr_patch_client.script` | Lua scope flags written by hand |
+| 10 | `_G.xrr_completing_task_id` stays set when the vanilla task callback throws on the unprotected path; `_capturing` in the peer's arena-teleport patch stays a table after a throw and collects every later `alife_create`. Both halves are fixed: the no-reward branch of `task_callback` runs under `pcall` and clears the flag, and `_capturing` is cleared on both paths; `task_callback_throw` and `arena_capture_throw` (`base_pass`) force the throw | `task_callback`, `xrr_patch_quests.script`; `xrr_patch_client.script` | Lua scope flags written by hand |
 | 11 | `PEER_CHARACTER_SELECT` acts on a netid from the payload; 25 more message types read one, 4 of them checked with `xrr_sent_by`. `CLIENT_READY` was one and now is checked † | `handle_peer_character_select` | R5 |
 | 12 | Three monster functions replaced vanilla's `Actor()` targeting with `xrr_pick_player_target` and are not in the divergence table's row R6; solo equivalence was not proven | `CPolterFlame::update_schedule`, `CPolterTele::update_schedule`, the bloodsucker vampire `check_start_conditions` | engine boundary |
 
@@ -503,16 +503,19 @@ longer life.
 |---|---|---|---|---|
 | Solo | no session | both accessors null | `!xrr_session_active()` | `not XrrSessionActive` |
 | Hosting | this process hosts a session, with or without peers | `xrr_host()` | `xrr_is_host_session()` | `XrrHosting` |
-| Peering | this process is a peer in a session | `xrr_peer()` | `xrr_is_peer_session()` | `XrrPeering` |
-| Peer world | the level's creatures are the host's; true from the a-life load of a peer boot until the level's objects are gone, so it outlives the session | — | `xrr_peer_world()`, `xrr_peer_world_live(e)` | — |
+| Peering | this process is a peer in a session | `xrr_peer()` | `xrr_is_peer_session()` | `XrrPeering` (folds in the next row) |
+| Peer world | the level's creatures are the host's; true from the a-life load of a peer boot until the level's objects are gone, so it outlives the session | — | `xrr_peer_world()`, `xrr_peer_world_live(e)` | `XrrPeering` |
 
 The bridge keeps the names engine files already use, so the engine diff is the 21 sites of the
 three predicates that go.
 
 One exception to "exactly one": a peer whose host dropped is no longer in a session, and its world
 keeps ticking until its own disconnect lands. In those frames the C++ side is solo with the
-peer-world flag still set, and Lua reads `XrrPeering` and `not XrrSessionActive` together, as
-`XrrPeerWorldOrphaned` makes `XrrIsClient()` and `XrrSessionActive` do today.
+peer-world flag still set, and Lua reads `XrrPeering` and `not XrrSessionActive` together:
+`XrrPeering` is `XrrNetManager::is_peering`, `(is_session_active() && !is_host()) ||
+xrr_peer_world()`, which `sync_lua_session_flags` writes with `XrrOwnsWorld` as its negation.
+`XrrIsConnected()` and `XrrWillHost()` stay functions: the first is the link (false the moment it
+drops), the second an install-time intent with no global counterpart.
 
 What goes, and what kind of change each removal is:
 
@@ -525,8 +528,9 @@ What goes, and what kind of change each removal is:
 | Later, and optional: the 13 helicopter sites, which un-gate at session end while a creature un-gates when its object dies | `xrr_peer_world()` | **not neutral**: the object-lifetime flag stays true through the orphan window. Its own commit, with the helicopter gates run in-game |
 | Lua `XrrIsHosted()` | `XrrHosting` | identical |
 | Lua `XrrIsHost()` (true in solo: "this machine runs the world") | `XrrOwnsWorld` | rename; the old name misleads |
-| Lua `XrrIsClient()`, the file-local `is_peer()` / `on_peer()` copies | `XrrPeering` (session and not hosting, or orphaned) | one of the two spellings changes in the orphan window; unified on the wider one |
+| Lua `XrrIsClient()`, the file-local `is_peer()` / `on_peer()` copies | `XrrPeering` (in a session and not the host, or the peer world) | one of the two spellings changes in the orphan window; unified on the wider one |
 | Lua `XrrIsHosted() or XrrIsConnected()` (25 sites), `in_session()` copies | `XrrSessionActive` | identical outside the orphan window |
+| Lua `XrrIsConnected()`, `XrrWillHost()` | stay functions | `XrrIsConnected()` is the link, not the role; `XrrWillHost()` is an install-time intent |
 
 The Lua predicates are part of the shipped mod API ([lua_api.md](../../guides/lua_api.md)), so each
 removed name stays for one release as a deprecated alias.
@@ -765,29 +769,39 @@ argument orders.
 
 ### 4.6 S6: Lua decides the role once
 
-Inside one Lua VM a peer's role never changes (apart from the frames between a lost host and the
-disconnect), the host role can switch on once (the socket opens after `on_game_start` on the first
-world entry), and the peer count changes freely. So:
+Inside one Lua VM a peer's role never changes: `XrrPeering` holds from the peer's a-life load until
+the level's objects are gone, past a lost host. The host role switches on and off (the socket opens
+after `on_game_start` on the first world entry, and `EndSession` closes it while the world plays on
+solo), and the peer count changes freely. So:
 
 - **Peer-only behaviour is installed, not tested.** A patch that applies only on a peer is
-  installed under one `XrrPeering` gate at `on_game_start`, as `xrr_patch_client.apply()` and
-  `xrr_patch_peer_world_init.script` already are, and its body carries no role test. Of the
-  replacements in `xrr_patch_client.apply()`, 71 are a no-op or a constant; they become rows of a
-  data table in the shape `xrr_patch_peer_world_init.script` uses, and the 779-line function keeps
-  only the wrappers that need code.
-- **Host-only behaviour goes through one wrapper.** `xrr_patch_quests.script` has
-  `wrap_hosted_status(name, fn)`, which installs "run this when hosting, the original otherwise";
-  `mod_patches/xrr_patch_nta.script` writes the same shape by hand six times. The wrapper moves to
-  `xrr_core.script` as `xrr_wrap_host` (and `xrr_wrap_peer`, `xrr_wrap_session`), tests the plain
-  global, and is the only place a wrapped function's role is tested.
-- **Scopes are one helper.** `xrr_scope(name, fn, ...)` raises a depth count, calls `fn` under
-  `pcall`, lowers the count on both paths and re-raises the error; `xrr_in_scope(name)` reads it.
-  It replaces the 15 hand-written `_G.xrr_*` set-and-clear pairs and removes defect 10. The two
-  flags C++ reads stay plain globals that the helper maintains.
-- **Handlers lose their role tests** once S5 places their C++ case.
+  installed under one `if XrrPeering then` at `on_game_start`, as `xrr_patch_client.apply()` and
+  `xrr_patch_peer_world_init.script` are, and its body carries no role test; there is no
+  `xrr_wrap_peer`. The no-op and constant replacements in `xrr_patch_client.apply()` are rows of a
+  data table, and the function keeps only the wrappers that need code. One world escapes the rule:
+  a solo world that accepts a Steam overlay join has the peer role and none of the peer installs
+  until the peer's boot builds a new VM.
+- **Host and session behaviour go through two wrappers.** `xrr_wrap_host(owner, key, fn)` and
+  `xrr_wrap_session` (`xrr_core.script`) replace `owner[key]` with a function that runs
+  `fn(orig, ...)` while `XrrHosting` (or `XrrSessionActive`) holds and the original otherwise,
+  read per call, and return the original. They replace `xrr_patch_quests.script`'s own wrapper
+  body and NTA's six hand copies. A post-overlay (the original first, then a host-only overlay)
+  stays hand-written.
+- **Scopes are one helper.** `xrr_with(name, value, fn, ...)` holds `_G[name] = value` while `fn`
+  runs under `pcall`, restores the previous value on both paths, and returns `pcall`'s results, so
+  each site keeps its own swallow-or-rethrow. It saves and restores a value rather than counting
+  depth, because some flags carry a value their readers use (`xrr_completing_task_id`) and nested
+  scopes restore what they found. Readers keep reading the plain global; the two flags C++ reads stay plain globals.
+- **Handlers lose their role tests** where S5 places their C++ case: the handler of an UP or DOWN
+  message is reached only under its role, so its Lua test is gone; the handler of an ANY-direction
+  message keeps its test.
 
-Enforced by: review, as Lua offers nothing stronger; the measure is that the role predicates appear
-in `xrr_core.script` and at install sites, and nowhere else.
+Enforced by: review, as Lua offers nothing stronger. What is reached: one vocabulary of plain
+globals, no call of a deprecated alias in our own scripts, and the role decided at
+install wherever the VM fixes it (the peer-only installs, the host or peer half picked at
+`on_game_start`). Most role tests remain call-time tests, renamed: hosting switches on and off
+inside one VM, the peer count changes freely, and many tests are UI or callback branches with two
+live arms. No move can turn those into install sites.
 
 ### 4.7 S7: the engine boundary keeps one vocabulary
 
@@ -1312,13 +1326,13 @@ comes from. The scripts that produced them are kept outside the repository.
 | Track | Content | Kind | Needs | Size | Status |
 |---|---|---|---|---|---|
 | **T0. Defects** | Stage 0 of the semantics design (defects 1 and 2); a scripted reproduction, then a fix, for each of defects 3 to 10; a session-end reset for the six queues of §4.8; the doc corrections of §2.3 | fixes | — | about a dozen small commits | in progress † |
-| **T1. Vocabulary** | `core/xrr_roles.h` and the two accessors; exact-shape preambles rewritten; the bridge predicates with identical bodies merged; the Lua globals and the deprecated aliases | move | — | about 700 preambles, mechanical | in progress †: the accessors and the bridge predicates are in; the preamble rewrite is done per module inside T2; the Lua half waits on §9 item 3 |
+| **T1. Vocabulary** | `core/xrr_roles.h` and the two accessors; exact-shape preambles rewritten; the bridge predicates with identical bodies merged; the Lua globals and the deprecated aliases | move | — | about 700 preambles, mechanical | in progress †: the accessors and the bridge predicates are in; the preamble rewrite is done per module inside T2; the Lua half is done (T7) |
 | **T2. Entry points** | one module per commit: its hooks and binds test once, its interior functions take a context, its stacked guards go with their proofs, its two-role functions split | move | T1 | 656 guarded functions, about 107 splits, about 60 modules | modules done †, handler halves left to T3. Every file outside `net/xrr_rpc_*.cpp` and the dispatcher was converted or examined; what remains tests "manager and not hosting" or only a null manager, which no accessor expresses without changing a solo game or a peer whose host dropped. The manager parameter that 36 exported functions no longer read is gone. Converted: `sync/xrr_npc_lock.cpp`, `net/xrr_item_intent_send.cpp`, `sync/xrr_container_intent.cpp`, the `sync/xrr_pda_*` family, `sync/xrr_vehicle_sync.cpp`, `sync/xrr_relation_sync.cpp`, `sync/xrr_wounded.cpp`, `sync/xrr_alife_send.cpp`, `sync/xrr_possession.cpp`, `sync/xrr_peer_report.cpp`, `sync/xrr_disguise_sync.cpp`, `sync/xrr_squad_sync.cpp`, `sync/xrr_trade_sync.cpp`, `player/xrr_player_sync.cpp`, `sync/xrr_world_objects.cpp`, `sync/xrr_peer_pstor.cpp`, `sync/xrr_map_mark_sync.cpp`, `sync/xrr_artifact_sync.cpp`, `sync/xrr_mutant_loot_sync.cpp`, `sync/xrr_container_sync.cpp`, `sync/xrr_grenade_send.cpp`, `sync/xrr_npc_use.cpp`, `sync/xrr_chat.cpp`, `sync/xrr_achievement_sync.cpp`, `sync/xrr_npc_info_sync.cpp`, `sync/xrr_zone_state_sync.cpp`, `sync/xrr_destroyable_sync.cpp`, `sync/xrr_alife_teleport.cpp`, `sync/xrr_rename_sync.cpp`, and 26 smaller ones: in `sync/`, `xrr_heli_sync`, `xrr_world_mdata`, `xrr_tag_sync`, `xrr_telekinesis_sync`, `xrr_mcm_sync`, `xrr_world_seed`, `xrr_corpse_sync`, `xrr_physics_sync`, `xrr_item_facts_host`, `xrr_news_i18n`, `xrr_encyclopedia_sync`, `xrr_route_sync`, `xrr_mounted_gun_sync`, `xrr_teleport_sync`, `xrr_sound_send`, `xrr_item_join`, `xrr_item_se_data`; `ai/xrr_ai_broadcast`, `core/xrr_id_space`, `player/xrr_player_manager`, `player/xrr_peer_proxy`, `net/xrr_time_authority`, `net/xrr_net_level_change`, `mirror/xrr_mirror_spawn`, `mirror/xrr_mirror_apply`, `mirror/xrr_mirror_registry`, `ui/xrr_chat_render`, `ui/xrr_tag_render`. Examined and left as they are (no exact role shape): `sync/xrr_peer_mdata`, `xrr_item_facts_peer`, `xrr_world_rows`, `xrr_level_music_sync`, `core/xrr_settings`, `player/xrr_player_roster`, `player/xrr_peer_avatar`, `ui/xrr_nameplates` |
 | **T3. Typed dispatch** | the `dir` column; the switches cut by direction; `XrrUp` / `XrrDown` (track B of the network design, without its relay) | move, except that a message arriving against its direction is now dropped, where 84 handlers have no role test today; then two fixes, the peer side asking `xrr_peer()` and the unknown-connection drop | T1 | 171 dispatched types (33 up, 97 down, 43 either way), switches in 7 files; fingerprint change | in progress †: the column is in and hashed; the dispatcher builds `XrrUp` / `XrrDown` and runs one chain; every switch is cut (the six domains, the `ITEM_INTENT` ops, the residual pair), the pre-gates sit under the role, and a message with no case on its role is logged once and dropped. Both fixes are in: the peer side asks `xrr_peer()` and `XrrDown` holds the `XrrPeer`; a connection with no player record is dropped, so `XrrUp::sender` is never 0. The senders beside the handlers ask the role once. Owed: the three-instance run, and the by-eye checks of the disconnect paths |
 | **T4. Tick routing** | the prologue and the two lists (§4.8) | move, except what §4.8 lists: no list runs without a session, and a peer's link-drop frame runs its list on a dead link or not at all; one fix first, the peer-view cache and the crow set cleared at session end | T2 for the ticks' signatures; T0 for the six queues | the manager's `update`, nine two-role ticks split, nineteen one-role ticks given their context | code complete †: `update` is the prologue plus `tick_host` / `tick_peer`; the two-role ticks are a host entry and a peer entry; the one-role ticks take their context; the manager's steps test no role, and nothing reached from a list asks an accessor or fetches the manager. The scripted suite passed on the routing commit, after the guard removal and on the final commits; it throws no grenade and runs no helicopter, mounted gun or quickslot change, so those paths are unrun. Not built: the `end_session` depth check of §4.2. Owed: the by-eye checks (a solo game, a host without a peer, the disconnect paths) |
 | **T5. Phases** | the peer's entry phase; the host's per-peer stage; the host transition phase | move, then the fixes it exposes | T0's reproductions | `XrrWorldEntry`, `XrrPlayerManager`, `XrrHostTransition`, `handle_load_level` | code complete †: the shared edge logger and `xrr_phase_assert`; the host transition phase; the host's per-peer stage on the player record (after `CLIENT_READY` was made to refuse another player's netid); the peer's entry phase and boot shape, with the four progression flags, `reset_for_level` and the host's dead test of the peer flag gone. The scripted suite passed on the host-side phases and again on the whole move, with the assert off and with it on: every world entry it runs walked a legal chain and no illegal edge was logged. It never reaches `Superseded`, `Resetting`, a queued rejoin consumed after a late first update, a boot abort, a peer live before ready or a redirect, so those edges and the assert's own path are unrun. Defect 3 is left unfixed (its trigger, a Lua error inside `ChangeLevel`, is not known to occur), as defect 4 is; defect 5 was dropped as unreachable. Owed: the by-eye checks |
 | **T6. Lifetimes** | §4.9 | move, except the 23 mismatches, each decided | T2, so state is already split by role | 160 statics | code complete †: `core/xrr_lifetime.{h,cpp}` and the four seam functions, `end_session` running `end_world` running `end_level`; 59 wrappers in 42 files replace the pure clears, one module per commit, and the steps left are named for the lifetime they end. The scripted suite passed on two gates, the first after the nesting and the second on all batches (58 wrappers then), with every `lifetime end:` count equal on both roles; two new tests walk a second session in one process (`session_reentry`) and a host transition with no peer (`host_solo_transition`). The second gate's one new failure was an item race: an item given away before its creation fact drained never reached the peer. An engine thread race decides the order, no co-op code runs in its window, and the access rewrites were read as pure renames; that the conversion shifted the race's odds is not excluded. The defect is fixed in its own commit, with a test that forces the order ([code_issues_to_revalidate.md](../../plans/code_issues_to_revalidate.md)). No run walked the `Superseded` boot's teardown or the unfinished-cut rows line. The mismatches are decided (§4.9): the host's level change and save load with no peer, the head-bone caches and the avatar-drop queue are fixed in their own commits, and a third gate ran on them: the test of a host transition with no peer checks the first in the log; the other two have no test †. Owed: the by-eye checks |
-| **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests | not started |
+| **T7. Lua** | the vocabulary and aliases; the role wrappers; the `xrr_patch_client` table; the scope helper; handler role tests removed | move | T1; T3 for the handlers | 88 scripts with role tests | code complete †: C++ writes `XrrPeering` and `XrrOwnsWorld` in `sync_lua_session_flags` beside the other three globals, and `xrr_core.script` seeds both from the `XrrNet():IsPeering()` bind, the same function; `XrrIsHosted()`, `XrrIsHost()` and `XrrIsClient()` are aliases that return the new name's value and warn once per VM; `xrr_wrap_host` / `xrr_wrap_session` carry the host and session wraps; 21 handler role tests are deleted, each with its direction proof; the core, world-patch, quest-patch and mod-patch families are renamed, with the rows that change in the frames after a lost link or a reset in one fix commit per family; the peer-only replacements are installed under `XrrPeering` at `on_game_start` in place of their call-time tests; the `xrr_patch_client` table; `xrr_with`; the Lua latch `XrrPeerWorldOrphaned` is gone. One scripted gate ran, on the vocabulary and the aliases: the new truth-table test (`lua_role_vocabulary`) and `base_pass`, with no regression. Everything after it is parse-checked only: not yet run †. No test reaches the frames after a lost link or a session reset, the menus, or a solo world that accepted a Steam overlay join. Owed: the by-eye checks |
 | **T8. Engine boundary** | the bridge header trimmed to what the engine calls; `mirror/xrr_mirror_registry.cpp` split; large in-function hunks behind bridge functions | move | T1 | 34 declarations, 45 definitions, 9 large hunks | not started |
 
 ```mermaid
@@ -1376,7 +1390,7 @@ baseline run.
 | Handlers that test the role or resolve the sender | 70 and 26 | none |
 | Peer world-entry booleans | 10 progression flags, 18 predicates | one phase, four named comparisons, five fields beside it |
 | Co-op calls per solo frame | about 69 | about 12 |
-| Lua role tests | 396 lines in 88 scripts | at install sites and in `xrr_core.script` |
+| Lua role tests | 396 lines in 88 scripts | one vocabulary of plain globals; peer-only behaviour installed at `on_game_start`, host and session wraps through `xrr_core.script`, UP and DOWN handlers untested; most tests stay call-time tests, renamed, because hosting switches on and off inside one VM |
 
 ## 7. Standing decisions
 
