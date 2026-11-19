@@ -97,7 +97,7 @@ on which question it answers.
 engine tick once the level is ready, never before `on_game_start`. The script VM is rebuilt on every
 world entry while the socket outlives a level change, so an install-time
 `if not XrrHosting then return end` skips the first entry and installs on later ones. After a host
-drop, `XrrPeering` stays true until the world unloads, while `XrrIsConnected()` is false at once.
+drop, `XrrPeering` stays true until the world unloads, while `XrrIsConnected()` is false at once †.
 
 **Gate host behaviour at call time** where possible, inside the wrapper: it leaves the mod's callback
 registration and dispatch order alone. `xrr_wrap_host` and `xrr_wrap_session` (`xrr_core.script`)

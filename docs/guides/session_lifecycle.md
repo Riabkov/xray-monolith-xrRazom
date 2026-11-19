@@ -57,7 +57,7 @@ the menu. A peer cannot continue alone, because it has no save of its own (see [
 
 In Lua, `XrrHosting` is the host's predicate (true even with no peers yet) and `XrrPeering` is the
 peer's; neither is true in solo play. `XrrPeering` is `XrrNetManager::is_peering`, which also holds
-from the peer's a-life load until `end_objects`, so it outlives a lost link; `XrrIsConnected()` is the
+from the peer's a-life load until `end_objects`, so it outlives a lost link †; `XrrIsConnected()` is the
 link alone and is false the moment it drops. `XrrHosting` is false through `on_game_start` on the
 host's first world entry ([lua-script-env.md](../engine/lua-script-env.md#engine-lifecycle-points-seen-from-lua)).
 
