@@ -36,10 +36,6 @@ namespace luabind { namespace detail
 	int LUABIND_API ref(lua_State *L);
 	void LUABIND_API unref(lua_State *L, int ref);
 
-	// The thread to keep for later use: a coroutine may be collected while a
-	// reference made on it lives on. L itself before luabind::open.
-	LUABIND_API lua_State* get_main_thread(lua_State* L);
-
 	inline void getref(lua_State* L, int r)
 	{
 		lua_rawgeti(L, LUA_REGISTRYINDEX, r);
@@ -78,8 +74,8 @@ namespace luabind { namespace detail
 		void set(lua_State* L_)
 		{
 			reset();
-			m_ref = ref(L_);
-			L = get_main_thread(L_);
+			L = L_;
+			m_ref = ref(L);
 		}
 
 		void replace(lua_State* L_)

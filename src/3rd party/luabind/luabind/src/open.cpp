@@ -27,26 +27,8 @@
 
 namespace luabind {
 
-    namespace
-    {
-        int main_thread_tag;
-    }
-
-    lua_State* detail::get_main_thread(lua_State* L)
-    {
-        lua_pushlightuserdata(L, &main_thread_tag);
-        lua_rawget(L, LUA_REGISTRYINDEX);
-        lua_State* result = static_cast<lua_State*>(lua_touserdata(L, -1));
-        lua_pop(L, 1);
-        return result ? result : L;
-    }
-
     void open(lua_State* L)
     {
-        lua_pushlightuserdata(L, &main_thread_tag);
-        lua_pushlightuserdata(L, L);
-        lua_rawset(L, LUA_REGISTRYINDEX);
-
         // get the global class registry, or create one if it doesn't exist
         // (it's global within a lua state)
         detail::class_registry* r = nullptr;

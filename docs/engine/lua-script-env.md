@@ -538,15 +538,6 @@ the coroutine has finished the call runs safely †. xrRazom: the scripted-test 
 (`tools/xrr_test/modxml_xrr_test.script`, `run_test`) gives each test body a thread of its own for this
 reason.
 
-**Vanilla: a luabind object built inside a coroutine kept that coroutine's thread.** An instance of a
-Lua class on a wrapped C++ class (`class "X" (CUIScriptWnd)`) holds a `weak_ref` to itself, and every
-Lua class instance a `lua_reference` to its table; both stored the calling `lua_State*`. The coroutine
-can be collected while such an object lives on in a global, so releasing it later, at the latest in the
-next world entry's `lua_close`, ran Lua calls on freed memory. xrRazom fix X30
-([upstream-divergence.md](upstream-divergence.md#fixes)): both keep the main thread, which
-`luabind::open` records in the registry (`detail::get_main_thread`, `luabind/src/open.cpp`) †. A
-`functor` or `luabind::object` still keeps its own `lua_State*`, as above.
-
 **Vanilla: `time_global()` stands still at the main menu.** `CMainMenu::Activate` (`MainMenu.cpp`)
 pauses the device with its timers (`Device.Pause(TRUE, TRUE, FALSE, "mm_activate2")`) in single
 play, so a menu-time wait measured with `time_global()` never ends. `time_continual()` keeps running.
