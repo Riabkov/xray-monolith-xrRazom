@@ -430,12 +430,6 @@ void xrr_mirror_forget(u16 id)
         mgr->mirrors().remove(id);
 }
 
-void xrr_send_entity_released(u16 host_id)
-{
-    if (XrrHost* host = xrr_host())
-        xrr_alife_send_entity_released(&host->net, host_id);
-}
-
 #include "entity_alive.h"
 #include "actor_memory.h"
 #include "visual_memory_manager.h"

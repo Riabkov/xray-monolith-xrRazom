@@ -68,6 +68,12 @@ void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id)
     mgr->send_rpc_all(XrrMsgType::ENTITY_RELEASED, w.buf);
 }
 
+void xrr_send_entity_released(u16 host_id)
+{
+    if (XrrHost* host = xrr_host())
+        xrr_alife_send_entity_released(&host->net, host_id);
+}
+
 // NPC flags are kept, unlike on release: the host keeps the entity, and a
 // re-online with default flags would strip e.g. a trader mirror's TRADER.
 static void send_entity_offline(XrrHost& host, u32 host_id)
