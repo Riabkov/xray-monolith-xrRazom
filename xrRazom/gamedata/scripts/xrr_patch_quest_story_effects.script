@@ -125,7 +125,7 @@ local function crate_should_fire()
         end
     end
     if any_local then return true end
-    if XrrIsHosted() and not any_remote then return true end
+    if XrrHosting and not any_remote then return true end
     return false
 end
 
@@ -235,11 +235,11 @@ function apply()
                 end
                 -- A condlist-fired reward is a real one, never frar's pay.
                 local fetch_tid = name == "reward_random_money" and not _G.xrr_in_condlist_effects
-                    and XrrIsHosted() and take_fetch_pay_relay()
+                    and XrrHosting and take_fetch_pay_relay()
                 -- Reward effects call other wrapped effects; only the outermost may
                 -- capture, or the reward counts twice.
                 local nested = _G.xrr_in_reward_effect
-                local captures = capture and not nested and XrrIsHosted() and _G.xrr_in_condlist_effects
+                local captures = capture and not nested and XrrHosting and _G.xrr_in_condlist_effects
                 local money_before = captures and db.actor:money()
                 _G.xrr_in_reward_effect = true
                 local ok, err = pcall(orig, actor, npc, p)
@@ -275,7 +275,7 @@ function apply()
         if _orig_frar then
             _frar_wrapped = true
             xr_effects.fetch_reward_and_remove = function(actor, npc, p)
-                local task_id = XrrIsHosted() and _G.xrr_completing_task_id
+                local task_id = XrrHosting and _G.xrr_completing_task_id
                 if not task_id then return _orig_frar(actor, npc, p) end
                 call_binding_pay(_orig_frar, task_id, actor, npc, p)
             end
