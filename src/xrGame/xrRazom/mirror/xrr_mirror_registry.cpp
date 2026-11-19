@@ -422,28 +422,6 @@ bool xrr_script_health_write_refused(u16 id)
     return true;
 }
 
-void xrr_on_level_objects_removed()
-{
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->end_objects();
-}
-
-bool xrr_friendly_fire()
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->friendly_fire();
-}
-
-bool xrr_is_peer_session()
-{
-    return xrr_peer() != nullptr;
-}
-
-bool xrr_is_host_session()
-{
-    return xrr_host() != nullptr;
-}
-
 // Client-side alife-spawn gate. A VM restart doesn't reset this static, so the
 // gate also checks for a live peer session.
 static bool s_client_create_gate = false;
@@ -479,18 +457,6 @@ bool xrr_client_alife_create_blocked(const char* what)
     return true;
 }
 
-bool xrr_session_active()
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->is_session_active();
-}
-
-bool xrr_has_active_peers()
-{
-    XrrNetManager* mgr = XrrNetManager::get();
-    return mgr && mgr->has_active_peers();
-}
-
 u32 xrr_player_dummy_ids(u16* out, u32 cap)
 {
     XrrNetManager* mgr = XrrNetManager::get();
@@ -516,25 +482,6 @@ void xrr_send_entity_released(u16 host_id)
 {
     if (XrrHost* host = xrr_host())
         xrr_alife_send_entity_released(&host->net, host_id);
-}
-
-void xrr_tick(lua_State* L)
-{
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->update(L);
-}
-
-void xrr_menu_tick()
-{
-    // tick() resolves the Lua state itself — the menu has no actor to hand one in.
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->tick();
-}
-
-void xrr_on_local_actor_net_spawned()
-{
-    if (XrrNetManager* mgr = XrrNetManager::get())
-        mgr->on_local_actor_net_spawned();
 }
 
 void xrr_on_alife_save(const char* save_name)

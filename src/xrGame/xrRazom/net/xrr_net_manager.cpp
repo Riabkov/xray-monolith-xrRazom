@@ -112,6 +112,53 @@ XrrPeer* xrr_peer()
     return mgr && mgr->is_session_active() && !mgr->is_host() ? &mgr->m_peer_ctx : nullptr;
 }
 
+bool xrr_is_peer_session()
+{
+    return xrr_peer() != nullptr;
+}
+
+bool xrr_is_host_session()
+{
+    return xrr_host() != nullptr;
+}
+
+bool xrr_session_active()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    return mgr && mgr->is_session_active();
+}
+
+bool xrr_has_active_peers()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    return mgr && mgr->has_active_peers();
+}
+
+void xrr_tick(lua_State* L)
+{
+    if (XrrNetManager* mgr = XrrNetManager::get())
+        mgr->update(L);
+}
+
+void xrr_menu_tick()
+{
+    // tick() resolves the Lua state itself — the menu has no actor to hand one in.
+    if (XrrNetManager* mgr = XrrNetManager::get())
+        mgr->tick();
+}
+
+void xrr_on_local_actor_net_spawned()
+{
+    if (XrrNetManager* mgr = XrrNetManager::get())
+        mgr->on_local_actor_net_spawned();
+}
+
+void xrr_on_level_objects_removed()
+{
+    if (XrrNetManager* mgr = XrrNetManager::get())
+        mgr->end_objects();
+}
+
 XrrNetManager::XrrNetManager()
 {
     // execUserScript has already restored g_xrr_player_name from user.ltx.

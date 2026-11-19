@@ -209,6 +209,12 @@ void xrr_handle_peer_npc_hit(XrrUp& c)
     xrr_request_relation_sync(attacker_host_id);
 }
 
+bool xrr_friendly_fire()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    return mgr && mgr->friendly_fire();
+}
+
 static void apply_actor_hit(const XrrHitWire& wire)
 {
     CObject* actor = Level().CurrentEntity();
