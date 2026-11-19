@@ -104,8 +104,6 @@ local function apply_zl_pending()
 end
 
 local function on_anomaly_zone_layer(zone_id, layer_num)
-    if XrrIsHost() then return end
-
     if try_zone_layer(zone_id, layer_num) then return end
 
     zl_pending[#zl_pending + 1] = { zone_id = zone_id, layer = layer_num, tg = time_global() }
@@ -190,8 +188,6 @@ local function apply_af_path_pending()
 end
 
 local function on_artifact_path(local_id, path_name, waypoint_idx, force_xz, force_y)
-    if XrrIsHost() then return end
-
     local obj = level.object_by_id(local_id)
     if obj then
         local artefact = obj:get_artefact()
