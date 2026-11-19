@@ -70,9 +70,19 @@ return {
         save_var(db.actor, FETCH_VAR, "vodka")
         alife_create_item("vodka", db.actor)
         t.wait_until(function() return db.actor:object("vodka") ~= nil end, 10, "the planted vodka")
+        -- Which time events frar asks for: its pay rides the "delay_reward" one, and
+        -- CreateTimeEvent silently keeps an event already queued under that name.
+        local asked = {}
+        local real_create = _G.CreateTimeEvent
+        _G.CreateTimeEvent = function(ev_id, act_id, ...)
+            asked[#asked + 1] = tostring(ev_id) .. "/" .. tostring(act_id)
+            return real_create(ev_id, act_id, ...)
+        end
         _G.xrr_completing_task_id = "xrr_test_frar"
         local ok, err = pcall(xr_effects.fetch_reward_and_remove, db.actor, db.actor, { FETCH_VAR, "1" })
         _G.xrr_completing_task_id = false
+        _G.CreateTimeEvent = real_create
+        t.log("frar asked for time events: " .. (asked[1] and table.concat(asked, ", ") or "none"))
         t.check(ok, "frar ran", tostring(err))
         dialogs_agr_u.give_money_reward(db.actor, db.actor)
         t.log("frar armed, dialog pay fired")

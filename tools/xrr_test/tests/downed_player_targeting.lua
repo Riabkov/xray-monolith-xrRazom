@@ -8,11 +8,18 @@ local PHASE = "xrr_t_phase"   -- host -> peer: "down" | "end"
 local STATE = "xrr_t_state"   -- peer -> host: "downed"
 local HELD_HP = 0.08          -- under XRR_WND_ENTER_T, above death
 
--- alife_release does nothing for a creature with no squad, as in vanilla.
+-- alife_release does nothing for a creature with no squad, as in vanilla, and both the
+-- dogs and the stalker here are spawned without one.
 local function release(id)
-    local se = alife_object(id)
-    if not se then return end
-    if IsMonster(nil, se:clsid()) then xrr_release_entity(id) else alife_release(se) end
+    if alife_object(id) then xrr_release_entity(id) end
+end
+
+-- God mode skips the condition tick, so a player still downed when it comes back on
+-- would stay downed through every later test.
+local function stand_up_and_restore_god(god)
+    if db.actor:alive() then db.actor:set_health_ex(1) end
+    if XrrPlayers():IsLocalWounded() then exec_console_cmd("xrr_wounded_debug exit") end
+    exec_console_cmd("g_god " .. (god and "on" or "off"))
 end
 
 local function peer_entry()
@@ -65,12 +72,11 @@ return {
         local spawned = {}
         t.defer(function()
             for _, id in ipairs(spawned) do release(id) end
-            if db.actor:alive() then db.actor:set_health_ex(1) end
             if nick then
                 p:SetPeerVarOf(nick, PHASE, "")
                 p:SetPeerVarOf(nick, STATE, "")
             end
-            t.cmd("g_god " .. (god and "on" or "off"))
+            stand_up_and_restore_god(god)
             t.cmd("xrr_rescue " .. (rescue and "on" or "off"))
         end)
         t.wait_until(function()
@@ -137,10 +143,7 @@ return {
     peer = function(t)
         local god = get_console_cmd(1, "g_god")
         t.cmd("g_god off")
-        t.defer(function()
-            if db.actor:alive() then db.actor:set_health_ex(1) end
-            t.cmd("g_god " .. (god and "on" or "off"))
-        end)
+        t.defer(function() stand_up_and_restore_god(god) end)
         local p = XrrPlayers()
         -- Stand beside the host as a join leaves the players: an earlier test's xrr_goto
         -- may have left this actor on the AI graph, below a host on a raised spot.
