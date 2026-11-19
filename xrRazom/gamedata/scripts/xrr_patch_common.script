@@ -732,7 +732,7 @@ local function patch_actor_in_zone_team()
         end
         xr_conditions[fname] = function(actor, npc, p)
             if orig(actor, npc, p) then return true end
-            if XrrIsHosted() and p then
+            if XrrHosting and p then
                 for i = 1, #p do
                     local zone = db.zone_by_name[p[i]]
                     if zone and XrrPlayers():AnyPlayerInside(zone:id()) then return true end
@@ -767,7 +767,7 @@ local function patch_arena_start_gate()
     -- vanilla's enter edge must not pre-empt the team computation below
     local orig_enter = cls.on_enter
     cls.on_enter = function(self, zone, obj)
-        if XrrIsHosted() and zone and ALL_PLAYERS_ZONES[zone:name()] then return end
+        if XrrHosting and zone and ALL_PLAYERS_ZONES[zone:name()] then return end
         return orig_enter(self, zone, obj)
     end
 
@@ -775,7 +775,7 @@ local function patch_arena_start_gate()
     if type(orig_inside) == "function" then
         xr_conditions.bar_arena_actor_inside = function(actor, npc)
             if not orig_inside(actor, npc) then return false end
-            if XrrIsHosted() then
+            if XrrHosting then
                 local zone = db.zone_by_name["bar_arena_waiter"]
                 if zone and not all_players_in_zone(zone) then return false end
             end
@@ -785,7 +785,7 @@ local function patch_arena_start_gate()
 
     local owned = false
     CreateTimeEvent("xrr_arena", "start_gate", 0.5, function()
-        if XrrIsHosted() then
+        if XrrHosting then
             owned = true
             for name in pairs(ALL_PLAYERS_ZONES) do
                 local zone = db.zone_by_name[name]
@@ -954,7 +954,7 @@ local function patch_sleepbag_packup()
             if bed then peer_packup(bed, obj_c, "itm_sleepbag") end
             return
         end
-        if XrrIsHosted() then
+        if XrrHosting then
             local bed = nearest_deployed("ph_sleepbag", dist or 1.5)
             if not bed then return end
             host_packup(bed:id(), obj_c, "itm_sleepbag")
@@ -982,7 +982,7 @@ local function patch_sleepbag_packup()
             if tent then peer_packup(tent, bag, "itm_tent") end
             return
         end
-        if XrrIsHosted() then
+        if XrrHosting then
             local id = item_tent.get_nearby_tent(3.5, true)
             if not id then return end
             host_packup(id, bag, "itm_tent")
