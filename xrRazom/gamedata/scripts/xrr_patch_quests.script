@@ -1043,13 +1043,15 @@ function apply()
             end
         end
         -- PEER: the flag no-ops the peer's DRX overrides for the replay (the host
-        -- owns those side effects).
+        -- owns those side effects); pcall so it can't leak true.
         if XrrPeering then
             local id_ = tsk:get_id()
             printf("[xrRazom][quest] task_callback PEER id=%s state=%s known=%s",
                 tostring(id_), tostring(state),
                 tostring(task_manager.get_task_manager().task_info[id_] ~= nil))
-            local ok, err = xrr_with("xrr_host_driven_task_effect", true, _orig_task_callback, tsk, state)
+            _G.xrr_host_driven_task_effect = true
+            local ok, err = pcall(_orig_task_callback, tsk, state)
+            _G.xrr_host_driven_task_effect = false
             if not ok then
                 printf("[xrRazom][quest] task_callback PEER _orig error: %s", tostring(err))
             end
