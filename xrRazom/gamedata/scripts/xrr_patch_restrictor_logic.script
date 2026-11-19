@@ -68,7 +68,6 @@ local applied = false
 
 local orig_try_switch, orig_determine, orig_initialize, orig_switch
 
-local function on_peer()       return XrrSessionActive and not XrrHosting end
 local function hosting_peers() return XrrHosting and XrrPeerCount > 0 end
 
 -- Effects that touch only this machine's UI or player. sr_teleport is the
@@ -357,7 +356,7 @@ local function determine_section(npc, ini, section_logic, actor)
     local st = db.storage[npc:id()]
     if st and st.stype == STYPE_RESTRICTOR then
         classify(npc, st, ini)
-        if on_peer() and st.xrr_local == false then
+        if XrrPeering and st.xrr_local == false then
             local s = xrr_patch_logic_section.take_pending(npc:id())
             if s and (s == "nil" or ini:section_exist(s)) then return s end
             return "nil"
@@ -404,7 +403,7 @@ local function patch_sr_timer_peer_gate()
     local orig = cls and cls.update
     if type(orig) ~= "function" then return end
     function cls:update(delta)
-        local ost = on_peer() and db.storage[self.object:id()]
+        local ost = XrrPeering and db.storage[self.object:id()]
         if ost and ost.xrr_local == false then
             local on_value = self.st.on_value
             self.st.on_value = EMPTY

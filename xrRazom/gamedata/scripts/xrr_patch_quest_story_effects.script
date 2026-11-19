@@ -214,7 +214,7 @@ function apply()
     local _of_create_squad = xr_effects.create_squad
     if _of_create_squad then
         xr_effects.create_squad = function(actor, npc, p)
-            if XrrIsClient() and _G.xrr_in_condlist_effects then
+            if XrrPeering and _G.xrr_in_condlist_effects then
                 _G.xrr_suppress_condlist_info_sync = true
             end
             return _of_create_squad(actor, npc, p)
@@ -227,10 +227,10 @@ function apply()
         if orig then
             local capture = REWARD_CAPTURE[name]
             xr_effects[name] = function(actor, npc, p)
-                if not (XrrIsClient() or XrrIsHosted()) then
+                if not (XrrPeering or XrrHosting) then
                     return orig(actor, npc, p)  -- solo: vanilla verbatim (incl. throw semantics)
                 end
-                if XrrIsClient() and _G.xrr_in_condlist_effects then
+                if XrrPeering and _G.xrr_in_condlist_effects then
                     return
                 end
                 -- A condlist-fired reward is a real one, never frar's pay.
@@ -288,7 +288,7 @@ function apply()
         local orig = xr_effects[name]
         if orig then
             xr_effects[name] = function(actor, npc, p)
-                if not (XrrIsClient() or XrrIsHosted()) then
+                if not (XrrPeering or XrrHosting) then
                     return orig(actor, npc, p)  -- solo: vanilla verbatim (incl. throw semantics)
                 end
                 if _G.xrr_in_condlist_effects and not crate_should_fire() then

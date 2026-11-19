@@ -194,7 +194,7 @@ function on_game_start()
     end
 
     pda.calculate_rankings = function()
-        if XrrIsHost() then return _orig_calculate_rankings() end
+        if XrrOwnsWorld then return _orig_calculate_rankings() end
         local now = time_global()
         if now - _ranking_last_request < RANKING_COOLDOWN_MS then return end
         _ranking_last_request = now
@@ -215,7 +215,7 @@ function on_game_start()
     end)
 
     pda.coc_rankings_can_show = function(index)
-        if XrrIsHost() then return _orig_coc_can_show(index) end
+        if XrrOwnsWorld then return _orig_coc_can_show(index) end
         if index == pda.get_rankings_array_size() + 1 then
             -- Actor's forced slot: hidden until the host reply lands.
             if not _ranking_got_reply then return false end
@@ -231,7 +231,7 @@ function on_game_start()
     end
 
     pda.coc_rankings_set_name = function(index)
-        if XrrIsHost() then
+        if XrrOwnsWorld then
             local av = host_avatar_row(index)
             if av then return strformat("%s. %s", index, av:character_name()) end
             -- Vanilla's place lives in a pda.script local the avatar insert cannot shift.
@@ -252,7 +252,7 @@ function on_game_start()
     pda.coc_rankings_set_description = function(index)
         local max_top = pda.get_rankings_array_size()
         local e
-        if XrrIsHost() then
+        if XrrOwnsWorld then
             local av = host_avatar_row(index)
             if not av then return _orig_coc_set_desc(index) end
             e = {
@@ -292,7 +292,7 @@ function on_game_start()
     end
 
     pda.coc_rankings_set_hint = function(index)
-        if XrrIsHost() then
+        if XrrOwnsWorld then
             -- The vanilla hint is avatar-safe except its DEV_DEBUG profile_name probe.
             if host_avatar_row(index) then return "" end
             return _orig_coc_set_hint(index)
@@ -301,7 +301,7 @@ function on_game_start()
     end
 
     pda.coc_rankings_set_icon = function(index)
-        if XrrIsHost() then
+        if XrrOwnsWorld then
             local av = host_avatar_row(index)
             if av then return av:character_icon() or "ui\\ui_noise" end
             return _orig_coc_set_icon(index)
@@ -315,7 +315,7 @@ function on_game_start()
     end
 
     pda.coc_rankings_show_border = function(index)
-        if XrrIsHost() then return _orig_coc_show_brd(index) end
+        if XrrOwnsWorld then return _orig_coc_show_brd(index) end
         return index == pda.get_rankings_array_size() + 1
     end
 

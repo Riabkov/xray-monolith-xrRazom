@@ -9,12 +9,6 @@
 -- "Return nil", as distinct from "no entry".
 local NIL = {}
 
--- XrrIsClient() without the luabind calls: an orphaned peer world stays a peer's
--- until its disconnect lands.
-local function is_peer()
-    return (XrrSessionActive and not XrrHosting) or XrrPeerWorldOrphaned
-end
-
 -- Per table: functor name -> peer return value (a literal, or the NIL sentinel).
 local HOST_ONLY = {
     xr_conditions = {
@@ -60,7 +54,7 @@ local function apply_host_only_guards()
                 if type(orig) == "function" then
                     local peer_ret = (ret == NIL) and nil or ret
                     tbl[fn_name] = function(...)
-                        if is_peer() then return peer_ret end
+                        if XrrPeering then return peer_ret end
                         return orig(...)
                     end
                 end
@@ -85,7 +79,7 @@ local function wrap_task_functors()
         task_functor[k] = function(task_id, field, p, tsk, ...)
             -- A local task was given here, so this machine's functors are the authority.
             local local_tasks = _G.xrr_local_tasks
-            if is_peer() and not (local_tasks and local_tasks[task_id]) then
+            if XrrPeering and not (local_tasks and local_tasks[task_id]) then
                 if field == "target" then
                     -- Every host update carries its target; none means the host shows no marker.
                     local synced = _G.xrr_synced_task_targets[task_id]
@@ -140,7 +134,7 @@ local function install_host_after_hooks()
     local _orig_bounty = xr_effects.setup_bounty_task
     if type(_orig_bounty) == "function" then
         xr_effects.setup_bounty_task = function(actor, npc, p)
-            if is_peer() then return true end
+            if XrrPeering then return true end
             _orig_bounty(actor, npc, p)
             if p and p[1] and axr_task_manager.bounties_by_id then
                 local tid = axr_task_manager.bounties_by_id[p[1]]
@@ -245,7 +239,7 @@ end
 local function install_barrier_party_distance()
     if type(xr_conditions.distance_to_barrier) ~= "function" then return end
     xr_conditions.distance_to_barrier = function(actor, npc, p)
-        if is_peer() then return false end
+        if XrrPeering then return false end
         if not (p and p[1] and p[2] and tonumber(p[2])) then
             printf("![xrRazom] distance_to_barrier: bad args, expected (le|ge:number)")
             return false
@@ -283,7 +277,7 @@ local function install_barrier_completion_share()
 
         if type(orig) == "function" then
             tasks_defense[fname] = function(a, b)
-                if XrrIsClient() then
+                if XrrPeering then
                     -- Nothing locally: the reward comes back through OnQuestReward.
                     local host_id = xrr_pending_npc_lock_host_id()
                     if host_id and host_id > 0 then

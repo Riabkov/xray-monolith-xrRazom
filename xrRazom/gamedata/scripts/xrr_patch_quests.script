@@ -20,12 +20,6 @@ _G.xrr_quest_avail_full = _G.xrr_quest_avail_full or {}
 -- check_task builds it, so solo never pays for it.
 local task_watch = nil
 
--- XrrIsClient() without the luabind calls: an orphaned peer world stays a peer's
--- until its disconnect lands.
-local function is_peer()
-    return (XrrSessionActive and not XrrHosting) or XrrPeerWorldOrphaned
-end
-
 local peer_dialog_npc_id = nil
 
 -- HOST: the "servicing a peer's dialog" window. The generators need both the
@@ -682,7 +676,7 @@ end
 -- PEER: on_complete() runs once every id has answered or on timeout. False while
 -- another batch is in flight (not queued).
 function xrr_request_task_availability(ids, on_complete)
-    if XrrIsHost() then return false end
+    if XrrOwnsWorld then return false end
     if _avail_req then
         printf("[xrRazom][quest] avail_req SKIP — batch already in flight")
         return false
@@ -784,16 +778,8 @@ function apply()
     -- are the last link of any mod's patch chain.
     local _orig_give_task    = task_manager.CRandomTask.give_task
     local _orig_check_task   = task_objects.CGeneralTask.check_task
-    local _orig_gen_tasks    = axr_task_manager.generate_available_tasks
-    local _orig_npc_has_task = dialogs.text_npc_has_task
     local _orig_npc_skip     = dialogs.npc_skip_task
     local _orig_talking_npc  = mob_trade.GetTalkingNpc
-    local _orig_actor_has_finished     = dialogs.actor_has_finished_ordered_task
-    local _orig_actor_sim_has_finished = dialogs.actor_sim_has_finished_ordered_task
-    local _orig_text_task_finish       = dialogs.text_task_finish
-    local _orig_text_sim_task_finish   = dialogs.text_sim_task_finish
-    local _orig_npc_set_finished       = dialogs.npc_set_finished_task_complete
-    local _orig_npc_sim_set_finished   = dialogs.npc_sim_set_finished_task_complete
     local _orig_task_callback          = task_manager.task_callback
     local _orig_task_complete          = task_manager.CRandomTask.task_complete
     local _orig_give_reward            = task_objects.CGeneralTask.give_reward
@@ -801,25 +787,26 @@ function apply()
 
     -- The peer filters the host's snapshot, refreshed by each
     -- QUEST_LIST_RESPONSE (dialog open or a board refresh).
-    axr_task_manager.generate_available_tasks = function(npc, is_sim)
-        if XrrIsHost() then return _orig_gen_tasks(npc, is_sim) end
-        if not npc then return end
-        local id   = npc:id()
-        local full = _G.xrr_quest_avail_full and _G.xrr_quest_avail_full[id]
-        local tm_  = task_manager.get_task_manager()
-        local ti   = tm_ and tm_.task_info or {}
-        local rebuilt = {}
-        if full then
-            for _, tid in ipairs(full) do
-                if ti[tid] == nil then
-                    rebuilt[#rebuilt + 1] = tid
+    if XrrPeering then
+        axr_task_manager.generate_available_tasks = function(npc, is_sim)
+            if not npc then return end
+            local id   = npc:id()
+            local full = _G.xrr_quest_avail_full and _G.xrr_quest_avail_full[id]
+            local tm_  = task_manager.get_task_manager()
+            local ti   = tm_ and tm_.task_info or {}
+            local rebuilt = {}
+            if full then
+                for _, tid in ipairs(full) do
+                    if ti[tid] == nil then
+                        rebuilt[#rebuilt + 1] = tid
+                    end
                 end
             end
+            axr_task_manager.available_tasks = axr_task_manager.available_tasks or {}
+            axr_task_manager.available_tasks[id] = rebuilt
+            printf("[xrRazom][quest] generate_available_tasks PEER npc=%s full=%s rebuilt=%s",
+                tostring(id), tostring(full and #full or 0), tostring(#rebuilt))
         end
-        axr_task_manager.available_tasks = axr_task_manager.available_tasks or {}
-        axr_task_manager.available_tasks[id] = rebuilt
-        printf("[xrRazom][quest] generate_available_tasks PEER npc=%s full=%s rebuilt=%s",
-            tostring(id), tostring(full and #full or 0), tostring(#rebuilt))
     end
 
     -- Both resolve to the NPC whose dialog the host is servicing for a peer.
@@ -843,7 +830,7 @@ function apply()
             printf("[xrRazom][quest] give_task HOST id=%s giver=%s -> broadcast",
                 task_id, tostring(task_giver_id))
             broadcast_task(task_id)
-        elseif XrrIsClient() then
+        elseif XrrPeering then
             -- The host already has a remote-applied task; an echoed accept could
             -- re-give it and duplicate on_fail effects.
             if _G.xrr_applying_remote_task then
@@ -889,7 +876,7 @@ function apply()
         local orig = xr_effects[fname]
         if not orig then return end
         xr_effects[fname] = function(actor, npc, p)
-            if (XrrIsConnected() or XrrIsHosted()) and p and p[1] and db.actor then
+            if XrrSessionActive and p and p[1] and db.actor then
                 local sec, cnt = fetch_var(p[1])
                 if sec then
                     dialogs._FETCH_TEXT = ui_item.get_sec_name(sec)
@@ -937,7 +924,7 @@ function apply()
         -- PEER: completion/failure is host-authoritative and arrives as FORCED_TASK.
         -- Run here, the status functor and condlists latch last_check_task = "fail"
         -- on a giver this peer holds no record of. A local task keeps its condlists.
-        if is_peer() then
+        if XrrPeering then
             local saved_sf, saved_cl = self.status_functor, self.condlist
             self.status_functor = nil
             local local_tasks = _G.xrr_local_tasks
@@ -1057,7 +1044,7 @@ function apply()
         end
         -- PEER: the flag no-ops the peer's DRX overrides for the replay (the host
         -- owns those side effects); pcall so it can't leak true.
-        if XrrIsClient() then
+        if XrrPeering then
             local id_ = tsk:get_id()
             printf("[xrRazom][quest] task_callback PEER id=%s state=%s known=%s",
                 tostring(id_), tostring(state),
@@ -1122,14 +1109,14 @@ function apply()
 
     -- Peer rewards arrive as QUEST_REWARD.
     function task_objects.CGeneralTask:give_reward()
-        if XrrIsClient() then return end
+        if XrrPeering then return end
         _orig_give_reward(self)
     end
 
     -- The host runs on_init on every give, a peer's accept included, and its
     -- effects replicate.
     function task_objects.CGeneralTask:give_task()
-        if XrrIsClient() then self.on_init = nil end
+        if XrrPeering then self.on_init = nil end
         return _orig_general_give_task(self)
     end
 
@@ -1243,97 +1230,6 @@ function apply()
         return nil
     end
 
-    dialogs.text_npc_has_task = function(a, b)
-        if XrrIsHost() then return _orig_npc_has_task(a, b) end
-        local npc = dialogs.who_is_npc(a, b)
-        if not npc then return game.translate_string("st_no_available_task") end
-        local npc_id = npc:id()
-        local task_id = axr_task_manager.available_tasks[npc_id]
-                        and axr_task_manager.available_tasks[npc_id][1]
-        printf("[xrRazom][quest] text_npc_has_task PEER npc=%s task=%s",
-            tostring(npc_id), tostring(task_id))
-        return peer_task_text(npc_id, task_id)
-    end
-
-    local _orig_npc_has_task_bool = dialogs.npc_has_task
-    dialogs.npc_has_task = function(a, b)
-        if XrrIsHost() then return _orig_npc_has_task_bool(a, b) end
-        local npc = dialogs.who_is_npc(a, b)
-        if not npc then return false end
-        local npc_id = npc:id()
-        local has = axr_task_manager.available_tasks[npc_id]
-                    and axr_task_manager.available_tasks[npc_id][1] ~= nil
-        printf("[xrRazom][quest] npc_has_task PEER npc=%s result=%s",
-            tostring(npc_id), tostring(has))
-        return has
-    end
-
-    -- dialogs.last_task_id: set by DRX text functions that generate locally.
-    local _orig_npc_has_ordered = dialogs.npc_has_ordered_task_to_give
-    dialogs.npc_has_ordered_task_to_give = function(a, b)
-        if XrrIsHost() then return _orig_npc_has_ordered(a, b) end
-        if dialogs.last_task_id then return true end
-        local npc = dialogs.who_is_npc(a, b)
-        if not npc then return false end
-        local npc_id = npc:id()
-        local has = axr_task_manager.available_tasks[npc_id]
-                    and axr_task_manager.available_tasks[npc_id][1] ~= nil
-        printf("[xrRazom][quest] npc_has_ordered_task PEER npc=%s result=%s last_task=%s",
-            tostring(npc_id), tostring(has), tostring(dialogs.last_task_id))
-        return has
-    end
-
-    local function peer_has_finished(orig, is_sim, name)
-        return function(a, b)
-            if XrrIsHost() then return orig(a, b) end
-            local npc = dialogs.who_is_npc(a, b)
-            if not npc then return false end
-            local tid = peer_get_first_finished_task(npc, is_sim)
-            printf("[xrRazom][quest] %s PEER npc=%s result=%s",
-                name, tostring(npc:id()), tostring(tid))
-            return tid ~= nil
-        end
-    end
-
-    local function default_finish_text()
-        return game.translate_string("st_default_task_finished_" .. math.random(1, 3))
-    end
-
-    local function peer_finish_text(orig, is_sim, name)
-        return function(a, b)
-            if XrrIsHost() then return orig(a, b) end
-            local npc = dialogs.who_is_npc(a, b)
-            if not npc then return default_finish_text() end
-            local tid = peer_get_first_finished_task(npc, is_sim)
-            printf("[xrRazom][quest] %s PEER npc=%s tid=%s",
-                name, tostring(npc:id()), tostring(tid))
-            if tid then
-                local descr = task_manager.task_ini:r_string_ex(tid, "task_complete_descr")
-                if descr then return game.translate_string(descr) end
-            end
-            return default_finish_text()
-        end
-    end
-
-    local function peer_set_finished(orig, is_sim, name)
-        return function(a, b)
-            if XrrIsHost() then return orig(a, b) end
-            local npc = dialogs.who_is_npc(a, b)
-            if not npc then return end
-            local tid = peer_get_first_finished_task(npc, is_sim)
-            printf("[xrRazom][quest] %s PEER npc=%s tid=%s",
-                name, tostring(npc:id()), tostring(tid))
-            if tid then
-                task_manager.get_task_manager():set_task_completed(tid)
-            end
-        end
-    end
-
-    dialogs.actor_has_finished_ordered_task = peer_has_finished(
-        _orig_actor_has_finished, false, "actor_has_finished_ordered_task")
-    dialogs.actor_sim_has_finished_ordered_task = peer_has_finished(
-        _orig_actor_sim_has_finished, true, "actor_sim_has_finished")
-
     dialogs.actor_has_not_finished_ordered_task = function(a, b)
         return not dialogs.actor_has_finished_ordered_task(a, b)
     end
@@ -1342,17 +1238,102 @@ function apply()
         return not dialogs.actor_sim_has_finished_ordered_task(a, b)
     end
 
-    dialogs.text_task_finish     = peer_finish_text(_orig_text_task_finish,     false, "text_task_finish")
-    dialogs.text_sim_task_finish = peer_finish_text(_orig_text_sim_task_finish, true,  "text_sim_task_finish")
+    if XrrPeering then
+        dialogs.text_npc_has_task = function(a, b)
+            local npc = dialogs.who_is_npc(a, b)
+            if not npc then return game.translate_string("st_no_available_task") end
+            local npc_id = npc:id()
+            local task_id = axr_task_manager.available_tasks[npc_id]
+                            and axr_task_manager.available_tasks[npc_id][1]
+            printf("[xrRazom][quest] text_npc_has_task PEER npc=%s task=%s",
+                tostring(npc_id), tostring(task_id))
+            return peer_task_text(npc_id, task_id)
+        end
 
-    dialogs.npc_set_finished_task_complete = peer_set_finished(
-        _orig_npc_set_finished, false, "npc_set_finished_task_complete")
-    dialogs.npc_sim_set_finished_task_complete = peer_set_finished(
-        _orig_npc_sim_set_finished, true, "npc_sim_set_finished_task_complete")
+        dialogs.npc_has_task = function(a, b)
+            local npc = dialogs.who_is_npc(a, b)
+            if not npc then return false end
+            local npc_id = npc:id()
+            local has = axr_task_manager.available_tasks[npc_id]
+                        and axr_task_manager.available_tasks[npc_id][1] ~= nil
+            printf("[xrRazom][quest] npc_has_task PEER npc=%s result=%s",
+                tostring(npc_id), tostring(has))
+            return has
+        end
+
+        -- dialogs.last_task_id: set by DRX text functions that generate locally.
+        dialogs.npc_has_ordered_task_to_give = function(a, b)
+            if dialogs.last_task_id then return true end
+            local npc = dialogs.who_is_npc(a, b)
+            if not npc then return false end
+            local npc_id = npc:id()
+            local has = axr_task_manager.available_tasks[npc_id]
+                        and axr_task_manager.available_tasks[npc_id][1] ~= nil
+            printf("[xrRazom][quest] npc_has_ordered_task PEER npc=%s result=%s last_task=%s",
+                tostring(npc_id), tostring(has), tostring(dialogs.last_task_id))
+            return has
+        end
+
+        local function peer_has_finished(is_sim, name)
+            return function(a, b)
+                local npc = dialogs.who_is_npc(a, b)
+                if not npc then return false end
+                local tid = peer_get_first_finished_task(npc, is_sim)
+                printf("[xrRazom][quest] %s PEER npc=%s result=%s",
+                    name, tostring(npc:id()), tostring(tid))
+                return tid ~= nil
+            end
+        end
+
+        local function default_finish_text()
+            return game.translate_string("st_default_task_finished_" .. math.random(1, 3))
+        end
+
+        local function peer_finish_text(is_sim, name)
+            return function(a, b)
+                local npc = dialogs.who_is_npc(a, b)
+                if not npc then return default_finish_text() end
+                local tid = peer_get_first_finished_task(npc, is_sim)
+                printf("[xrRazom][quest] %s PEER npc=%s tid=%s",
+                    name, tostring(npc:id()), tostring(tid))
+                if tid then
+                    local descr = task_manager.task_ini:r_string_ex(tid, "task_complete_descr")
+                    if descr then return game.translate_string(descr) end
+                end
+                return default_finish_text()
+            end
+        end
+
+        local function peer_set_finished(is_sim, name)
+            return function(a, b)
+                local npc = dialogs.who_is_npc(a, b)
+                if not npc then return end
+                local tid = peer_get_first_finished_task(npc, is_sim)
+                printf("[xrRazom][quest] %s PEER npc=%s tid=%s",
+                    name, tostring(npc:id()), tostring(tid))
+                if tid then
+                    task_manager.get_task_manager():set_task_completed(tid)
+                end
+            end
+        end
+
+        dialogs.actor_has_finished_ordered_task =
+            peer_has_finished(false, "actor_has_finished_ordered_task")
+        dialogs.actor_sim_has_finished_ordered_task =
+            peer_has_finished(true, "actor_sim_has_finished")
+
+        dialogs.text_task_finish     = peer_finish_text(false, "text_task_finish")
+        dialogs.text_sim_task_finish = peer_finish_text(true,  "text_sim_task_finish")
+
+        dialogs.npc_set_finished_task_complete =
+            peer_set_finished(false, "npc_set_finished_task_complete")
+        dialogs.npc_sim_set_finished_task_complete =
+            peer_set_finished(true, "npc_sim_set_finished_task_complete")
+    end
 
     dialogs.npc_skip_task = function(a, b)
         local result = _orig_npc_skip(a, b)
-        if not XrrIsHost() then
+        if XrrPeering then
             local host_id = xrr_pending_npc_lock_host_id()
             if host_id and host_id > 0 then
                 printf("[xrRazom][quest] npc_skip_task PEER -> SendQuestSkip npc=%s", tostring(host_id))
@@ -1371,7 +1352,7 @@ function apply()
         if not se_obj then
             -- A giver squad none of whose members this peer held has no record here; one
             -- the host still tracks counts as alive.
-            return not XrrIsHost() and XrrAlife():IsTrackedSquad(tsk.task_giver_id)
+            return XrrPeering and XrrAlife():IsTrackedSquad(tsk.task_giver_id)
         end
         local cls = se_obj:clsid()
         if IsSquad(nil, cls) then return true end
@@ -1774,7 +1755,7 @@ local function peer_measure_update()
     local tg = time_global()
     if tg < _measure_tg then return end
     _measure_tg = tg + 500
-    if not (XrrIsClient() and db.actor) then return end
+    if not (XrrPeering and db.actor) then return end
 
     local det = db.actor:active_detector()
     local sec = det and det:section()
