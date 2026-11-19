@@ -177,7 +177,7 @@ before that logs "attempt to kill dead object".
 **Host quits** with a peer connected.
 - The peer sees the link close and runs `end_session`, then `OnSessionLost`: it sets
   `PendingError` = connection lost, then disconnects. `XrrPeering` stays true until the
-  world unloads.
+  world unloads (UNCONFIRMED: no test kills the host).
 - Detection delay UNCONFIRMED. Prefer `EndSession` before `quit`.
 
 ## 8. Moving around, level change, save/load
