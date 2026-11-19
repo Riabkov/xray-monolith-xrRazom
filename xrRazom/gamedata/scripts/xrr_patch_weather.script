@@ -210,7 +210,7 @@ end
 
 -- Anabiotic's ~40 min skip would move the shared clock: strip the skip, surge-end and
 -- forced weather, and hold anabiotic_in_process until the emission ends instead.
-local _orig_ana_cb, _orig_ana_cb2
+local _orig_ana_cb
 
 local _ana_active      = false
 local _ana_t0          = 0
@@ -218,10 +218,6 @@ local _ana_seen_surge  = false
 local _ana_next_check  = 0
 local ANA_GRACE_MS     = 20000    -- popped with no emission incoming → clear after this
 local ANA_MAX_HOLD_MS  = 300000   -- safety cap so immunity can't latch forever
-
-local function _ana_in_session()
-    return XrrIsHosted() or XrrIsConnected()
-end
 
 local function emission_active()
     if surge_manager.is_started() then return true end
@@ -246,7 +242,7 @@ local function _ana_poll()
             _ana_active     = false
             _ana_seen_surge = false
         end
-    elseif _ana_in_session() and has_alife_info("anabiotic_in_process") then
+    elseif XrrSessionActive and has_alife_info("anabiotic_in_process") then
         -- A join-bulk flag: the joiner must not inherit immunity (disable_info stays local).
         disable_info("anabiotic_in_process")
     end
@@ -254,7 +250,7 @@ end
 
 -- `survive` blocks only the HP wave; arszi_psy's psi damage never checks the flag.
 local function _ana_before_hit(s_hit)
-    if not _ana_in_session() then return end
+    if not XrrSessionActive then return end
     if not s_hit or s_hit.type ~= 4 then return end   -- 4 == Telepatic (matches arszi_psy)
     if not has_alife_info("anabiotic_in_process") then return end
     s_hit.power = 0
@@ -265,7 +261,7 @@ end
 
 -- Armed at item use, not in anabiotic_callback, so the fade-in is covered too.
 local function _ana_on_item_use(item)
-    if not _ana_in_session() then return end
+    if not XrrSessionActive then return end
     if not item or item:section() ~= "drug_anabiotic" then return end
     _ana_active     = true
     _ana_t0         = time_global()
@@ -274,28 +270,24 @@ end
 
 local function apply_anabiotic()
     if _orig_ana_cb then return end  -- already installed (guard re-apply on rejoin)
-    _orig_ana_cb  = bind_stalker_ext.anabiotic_callback
-    _orig_ana_cb2 = bind_stalker_ext.anabiotic_callback2
-    if not (_orig_ana_cb and _orig_ana_cb2) then
-        _orig_ana_cb = nil   -- keep guard open so a later apply can retry
+    -- Both or neither, so a later apply can retry.
+    if not (bind_stalker_ext.anabiotic_callback and bind_stalker_ext.anabiotic_callback2) then
         return
     end
 
-    bind_stalker_ext.anabiotic_callback = function()
-        if not _ana_in_session() then return _orig_ana_cb() end
+    _orig_ana_cb = xrr_wrap_session(bind_stalker_ext, "anabiotic_callback", function()
         level.add_cam_effector("camera_effects\\surge_01.anm", 10, false,
             "bind_stalker_ext.anabiotic_callback2")
-    end
+    end)
 
     -- Deliberately leaves anabiotic_in_process set — _ana_poll owns clearing it.
-    bind_stalker_ext.anabiotic_callback2 = function()
-        if not _ana_in_session() then return _orig_ana_cb2() end
+    xrr_wrap_session(bind_stalker_ext, "anabiotic_callback2", function()
         xr_effects.enable_ui(db.actor, nil)
         exec_console_cmd("snd_volume_music " .. tostring(_G.mus_vol))
         exec_console_cmd("snd_volume_eff " .. tostring(_G.amb_vol))
         _G.amb_vol = 0
         _G.mus_vol = 0
-    end
+    end)
 
     RegisterScriptCallback("actor_on_item_use", _ana_on_item_use)
     RegisterScriptCallback("actor_on_update", _ana_poll)
@@ -432,7 +424,7 @@ end
 -- NPC deaths are the host's and replicate: a peer sweep would judge mirrors by its own wave.
 local function hold_npc_sweep(class, orig)
     function class:kill_objects_at_pos(...)
-        if XrrIsClient() then return end   -- also holds in the orphaned frames after a host drop
+        if XrrPeering then return end
         return orig(self, ...)
     end
 end

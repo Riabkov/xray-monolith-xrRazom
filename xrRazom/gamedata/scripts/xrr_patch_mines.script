@@ -61,24 +61,23 @@ end
 function on_game_start()
     -- A peer plants on the host; the source item goes as in vanilla, on a 0 s
     -- time event after the plant.
-    local vanilla_plant_bomb = txr_mines.plant_bomb
-    function txr_mines.plant_bomb(obj, mode, delay)
-        if XrrIsHost() then return vanilla_plant_bomb(obj, mode, delay) end
+    if XrrPeering then
+        function txr_mines.plant_bomb(obj, mode, delay)
+            local section = obj:section()
+            local sfx     = FX_BY_SECTION[section]
+            if sfx then actor_effects.play_item_fx(sfx) end
 
-        local section = obj:section()
-        local sfx     = FX_BY_SECTION[section]
-        if sfx then actor_effects.play_item_fx(sfx) end
-
-        local pos = db.actor:position()
-        XrrWorld():SendPeerMinePlant(section, mode, delay or FUSE_TIME, pos.x, pos.y, pos.z,
-                                     db.actor:level_vertex_id(), db.actor:game_vertex_id())
-        CreateTimeEvent(0, "release_planted_mine", 0, txr_mines.release_item, obj:id())
+            local pos = db.actor:position()
+            XrrWorld():SendPeerMinePlant(section, mode, delay or FUSE_TIME, pos.x, pos.y, pos.z,
+                                         db.actor:level_vertex_id(), db.actor:game_vertex_id())
+            CreateTimeEvent(0, "release_planted_mine", 0, txr_mines.release_item, obj:id())
+        end
     end
 
     -- Vanilla looks trigger_mine up by name at call time, so a field wrap lands.
     local vanilla_trigger_mine = txr_mines.trigger_mine
     txr_mines.trigger_mine = function(mine_id)
-        if not XrrIsHost() then return end
+        if not XrrOwnsWorld then return end
         return vanilla_trigger_mine(mine_id)
     end
 
@@ -86,7 +85,7 @@ function on_game_start()
     local vanilla_mine_killer = txr_mines.mine_killer
     if vanilla_mine_killer then
         txr_mines.mine_killer = function()
-            if not XrrIsHost() then return end
+            if not XrrOwnsWorld then return end
             return vanilla_mine_killer()
         end
     end

@@ -90,7 +90,7 @@ local function on_before_hit(npc, s_hit)
 end
 
 local function on_set(args, sender)
-    if not XrrIsHost() or sender == "host" then return end
+    if not XrrOwnsWorld or sender == "host" then return end
     if args == "" then
         peer_bribes[sender] = nil
         printf("[xrRazom][bribe] peer %s: all ceasefires cleared", sender)
@@ -124,18 +124,14 @@ end
 
 -- Peer: the ceasefire lives on the host, so nothing is stored here.
 local function patch_peer_side()
-    local orig_set = xr_bribe.set_bribe
     xr_bribe.set_bribe = function(faction, distance, seconds)
-        if XrrIsHost() then return orig_set(faction, distance, seconds) end
         if not xrr_script_event.send(EVT_SET, "host",
                 strformat("%s,%s,%s", tostring(faction), tostring(distance), tostring(seconds))) then
             printf("![xrRazom][bribe] ceasefire with %s not sent to the host", tostring(faction))
         end
     end
 
-    local orig_reset = xr_bribe.cmd.bribes_reset
     xr_bribe.cmd.bribes_reset = function(...)
-        if XrrIsHost() then return orig_reset(...) end
         xrr_script_event.send(EVT_SET, "host", "")
         return "all ceasefires removed"
     end
@@ -151,7 +147,7 @@ function on_game_start()
         return
     end
     installed = true
-    patch_peer_side()
+    if XrrPeering then patch_peer_side() end
 
     -- is_enemy runs its vanilla body under a peer's identity, where this branch would
     -- read the host's ceasefires and break them on the peer's approach.
@@ -169,10 +165,10 @@ function on_game_start()
     RegisterScriptCallback("npc_on_before_hit", on_before_hit)
     -- Host-only: a peer's own save must not revive entries and expire them from there.
     RegisterScriptCallback("save_state", function(m_data)
-        if XrrIsHost() then m_data.xrr_peer_bribes = peer_bribes end
+        if XrrOwnsWorld then m_data.xrr_peer_bribes = peer_bribes end
     end)
     RegisterScriptCallback("load_state", function(m_data)
-        peer_bribes = XrrIsHost() and m_data.xrr_peer_bribes or {}
+        peer_bribes = XrrOwnsWorld and m_data.xrr_peer_bribes or {}
         last_warning = {}
     end)
     RegisterScriptCallback("actor_on_first_update", function()

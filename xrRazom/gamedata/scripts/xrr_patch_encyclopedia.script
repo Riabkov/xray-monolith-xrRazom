@@ -75,26 +75,14 @@ local function apply_section(section, silent)
     return unlock_and_verify(section, _orig_unlock_article, "all")
 end
 
-local function sharing()
-    return XrrIsHosted() or XrrIsConnected()
-end
-
 local function announce(section)
     if section then
         XrrPda():SendEncyclopediaUnlocked(tostring(section))
     end
 end
 
-local function unlock_note_wrapper(section)
-    if not sharing() then return _orig_unlock_note(section) end
-    local res = unlock_and_verify(section, _orig_unlock_note)
-    if res then announce(section) end
-    return res
-end
-
-local function unlock_article_wrapper(section)
-    if not sharing() then return _orig_unlock_article(section) end
-    local res = unlock_and_verify(section, _orig_unlock_article)
+local function unlock_and_announce(orig, section)
+    local res = unlock_and_verify(section, orig)
     if res then announce(section) end
     return res
 end
@@ -180,11 +168,9 @@ function on_game_start()
     end
     mute_during_apply(actor_menu, "set_notification")
     mute_during_apply(enc, "set_article")
-    _orig_unlock_note    = enc.unlock_note
-    _orig_unlock_article = enc.unlock_article
     -- The module env is this table, so the tab's own internal calls hit the wrappers too.
-    enc.unlock_note      = unlock_note_wrapper
-    enc.unlock_article   = unlock_article_wrapper
+    _orig_unlock_note    = xrr_wrap_session(enc, "unlock_note", unlock_and_announce)
+    _orig_unlock_article = xrr_wrap_session(enc, "unlock_article", unlock_and_announce)
     log("[xrRazom] encyclopedia sync: wrapped unlock_note + unlock_article")
 end
 

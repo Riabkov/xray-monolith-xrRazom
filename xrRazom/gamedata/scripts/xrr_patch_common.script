@@ -20,11 +20,11 @@ local function patch_change_level_guard()
     _G.ChangeLevel = function(pos, lvid, gvid, angle, anim)
         local suppress = _G.XrrSuppressTransitionNotice
         _G.XrrSuppressTransitionNotice = nil
-        if XrrIsClient() and not _G.GameLoaded then
+        if XrrPeering and not _G.GameLoaded then
             log("[xrRazom] Suppressed vanilla ChangeLevel during co-op join")
             return
         end
-        if not suppress and (XrrIsHosted() or XrrIsClient()) then
+        if not suppress and (XrrHosting or XrrPeering) then
             log("[xrRazom] transition accept — sending TRANSITION_PENDING notice")
             XrrPlayers():SendTransitionPending()
         end
@@ -60,7 +60,7 @@ local function patch_sr_teleport_transition_notice()
     end
     local orig = cls.OnMsgOk
     cls.OnMsgOk = function(self)
-        if (XrrIsHosted() or XrrIsClient()) and self.name and is_map_edge_route(self.name) then
+        if (XrrHosting or XrrPeering) and self.name and is_map_edge_route(self.name) then
             log("[xrRazom] map-edge transition accept — sending TRANSITION_PENDING notice")
             XrrPlayers():SendTransitionPending()
         end
@@ -552,7 +552,7 @@ local function patch_peer_heli_binder()
     end
     local orig_net_spawn = heli_b.net_spawn
     function heli_b:net_spawn(se_abstract)
-        if XrrIsClient() then
+        if XrrPeering then
             self.is_story_heli = true
             self.initialized = true
             if self.st then self.st.immortal = true end
@@ -822,7 +822,7 @@ local function patch_arena_gear_ownership()
 
     local _orig_tp = xr_effects.bar_arena_teleport
     xr_effects.bar_arena_teleport = function(actor, npc, p)
-        if db.actor and (XrrIsHosted() or XrrIsConnected()) then
+        if db.actor and XrrSessionActive then
             _arena_deposit = {}
             local ids = {}
             db.actor:inventory_for_each(function(item)
@@ -843,7 +843,7 @@ local function patch_arena_gear_ownership()
 
     local _orig_tp2 = xr_effects.bar_arena_teleport_2
     xr_effects.bar_arena_teleport_2 = function(actor, npc, p)
-        if not (XrrIsHosted() or XrrIsConnected()) then
+        if not XrrSessionActive then
             return _orig_tp2(actor, npc, p)
         end
         -- Vanilla body, except the restore is ownership-filtered and a peer never
@@ -949,7 +949,7 @@ local function patch_sleepbag_packup()
     local _orig_comp = item_tent.use_compression_bag
     function item_tent.use_compression_bag(obj_c, dist)
         if not db.actor then return end
-        if XrrIsClient() then
+        if XrrPeering then
             local bed = nearest_deployed("ph_sleepbag", dist or 1.5)
             if bed then peer_packup(bed, obj_c, "itm_sleepbag") end
             return
@@ -966,7 +966,7 @@ local function patch_sleepbag_packup()
     -- The peer never populates spawned_tents: scan for the prop instead.
     local _orig_nearby_tent = item_tent.get_nearby_tent
     function item_tent.get_nearby_tent(dist, result)
-        if not (XrrIsClient() and db.actor) then return _orig_nearby_tent(dist, result) end
+        if not (XrrPeering and db.actor) then return _orig_nearby_tent(dist, result) end
         local tent = nearest_deployed("ph_tent", dist or 3.5)
         if not tent then return nil end
         return (result == true) and tent:id() or true
@@ -977,7 +977,7 @@ local function patch_sleepbag_packup()
     function item_tent.itm_tent_bag_func()
         if not db.actor then return end
         local bag = db.actor:object("itm_tent_bag")
-        if XrrIsClient() then
+        if XrrPeering then
             local tent = nearest_deployed("ph_tent", 3.5)
             if tent then peer_packup(tent, bag, "itm_tent") end
             return
@@ -1046,7 +1046,7 @@ local function patch_reset_goodwill_own()
         return
     end
     game_relations.reset_goodwill = function(...)
-        if not (XrrIsClient() or XrrIsHosted()) then return orig(...) end
+        if not (XrrPeering or XrrHosting) then return orig(...) end
         XrrWorld():BeginOwnGoodwill()
         local ok, err = pcall(orig, ...)
         XrrWorld():EndOwnGoodwill()

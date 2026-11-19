@@ -19,7 +19,7 @@ function on_game_start()
         orig(id, name, varname, val)
         -- Numeric ids only: MarkSeObjectDirty's luabind u32 parameter rejects any
         -- other key type, and a non-numeric key is never an alife id anyway.
-        if type(id) == "number" and (XrrIsHosted() or XrrIsConnected()) then
+        if type(id) == "number" and XrrSessionActive then
             XrrWorld():MarkSeObjectDirty(id)
         end
     end

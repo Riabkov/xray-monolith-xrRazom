@@ -24,7 +24,7 @@ local function try_apply_logic_section(obj_id, section)
     if not kind then return true end
 
     -- Restrictors are host-authoritative; a peer never legitimately sends one.
-    if XrrIsHost() and kind ~= "door" then return true end
+    if XrrOwnsWorld and kind ~= "door" then return true end
     -- Runs vanilla on every machine already; never overwritten by replication.
     if kind == "restrictor" and to.xrr_local then return true end
 

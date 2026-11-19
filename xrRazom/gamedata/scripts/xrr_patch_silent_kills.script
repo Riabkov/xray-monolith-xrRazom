@@ -19,7 +19,7 @@ function on_game_start()
     -- The module resolves feature_enabled at call time, so the table write is
     -- enough. Runs per NPC update: plain session globals, no luabind crossing.
     gsk.feature_enabled = function()
-        if XrrSessionActive and not XrrHosting then return false end
+        if XrrPeering then return false end
         return orig()
     end
     log("[xrRazom][silentkills] installed: in a session, only the host judges silent kills")

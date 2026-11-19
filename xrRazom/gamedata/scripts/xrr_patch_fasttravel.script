@@ -21,21 +21,17 @@ function veto_travel()
        and xrr_group_action.veto_if_ungathered()
 end
 
-local function in_session()
-    return XrrIsHosted() or XrrIsConnected()
-end
-
 -- The origin rides the wire so gathered teammates self-gate; recipients dedup,
 -- so the initiator's own echo is at worst a small jitter. A move to another level
 -- needs none: ChangeLevel already takes the party.
 local function drag_party(pos0, gvid0, lvl0)
-    if not (in_session() and db.actor) or level.name() ~= lvl0
+    if not (XrrSessionActive and db.actor) or level.name() ~= lvl0
         or db.actor:position():distance_to(pos0) <= MOVE_EPS
         or not xrr_travel_settings_authority.session_rule("sync_teleport") then
         return
     end
     local d = db.actor:position()
-    if XrrIsHost() then
+    if XrrOwnsWorld then
         XrrPlayers():SendTeleportAll(d.x, d.y, d.z, TP_NO_DIR,
                                      pos0.x, pos0.y, pos0.z, gvid0)
     else
@@ -89,7 +85,7 @@ local function call_armed(arm, fn, ...)
 end
 
 local function property_box_clicked_wrapper(property_ui)
-    if not (in_session() and db.actor) then
+    if not (XrrSessionActive and db.actor) then
         return _orig_property_box_clicked(property_ui)
     end
 
@@ -102,14 +98,14 @@ local function property_box_clicked_wrapper(property_ui)
     local gvid0 = db.actor:game_vertex_id()
     local lvl0  = level.name()
 
-    local r = call_armed(vanilla and XrrIsClient(),
+    local r = call_armed(vanilla and XrrPeering,
                          _orig_property_box_clicked, property_ui)
     drag_party(pos0, gvid0, lvl0)
     return r
 end
 
 local function on_try_fast_travel(trip)
-    if not in_session() then return end
+    if not XrrSessionActive then return end
     if veto_travel() then
         trip.ret_value = false
     end
@@ -117,7 +113,7 @@ end
 
 -- FFT's single time chokepoint, guide travel included.
 local function advance_trip_time_wrapper(tt, dist, mapchange, pause_survival)
-    return call_armed(in_session() and XrrIsClient(),
+    return call_armed(XrrSessionActive and XrrPeering,
                       _orig_advance, tt, dist, mapchange, pause_survival)
 end
 

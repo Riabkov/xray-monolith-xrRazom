@@ -23,7 +23,7 @@ local function gate_button(cls, control, method)
     cls.InitCallBacks = function(self, ...)
         orig_init(self, ...)
         self:AddCallback(control, ui_events.BUTTON_CLICKED, function(self)
-            if XrrIsHost() then return self[method](self) end
+            if XrrOwnsWorld then return self[method](self) end
             run_peer_chain(self[method], self)
         end, self)
     end

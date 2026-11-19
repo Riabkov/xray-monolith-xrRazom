@@ -34,7 +34,7 @@ local function teleport_actor_wrapper(actor, npc, p)
     end
 
     if not xrr_travel_settings_authority.session_rule("sync_teleport")
-       or not (XrrIsHosted() or XrrIsConnected())
+       or not XrrSessionActive
        or not db.actor or not XrrPlayers() or not (p and p[1]) then
         return _orig_teleport_actor(actor, npc, p)
     end
@@ -49,7 +49,7 @@ local function teleport_actor_wrapper(actor, npc, p)
     local gvid    = db.actor:game_vertex_id()
     local send_h  = has_dir and heading or TP_NO_DIR
 
-    if XrrIsHost() then
+    if XrrOwnsWorld then
         XrrPlayers():SendTeleportAll(dest.x, dest.y, dest.z, send_h,
                                         o.x, o.y, o.z, gvid)
     else

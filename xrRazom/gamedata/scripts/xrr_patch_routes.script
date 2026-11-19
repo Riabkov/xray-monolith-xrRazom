@@ -19,7 +19,7 @@ local function route_has_closed_spot(map1, map2)
 end
 
 local function open_route_wrapper(map1, map2, no_msg)
-    local xpda = map1 and map2 and (XrrIsHosted() or XrrIsConnected()) and XrrPda()
+    local xpda = map1 and map2 and XrrSessionActive and XrrPda()
     local opens = xpda and route_has_closed_spot(map1, map2)
     _orig_open_route(map1, map2, no_msg)
     if opens then
