@@ -1443,8 +1443,9 @@ conventions.
 2. **Order against the network design.** This doc puts structure first and that design's tracks C
    to H after it. The alternative is to interleave D.1 (the row flags tail), which is small and
    depends on nothing.
-3. **The Lua renames.** `XrrIsHost()` → `XrrOwnsWorld` and its siblings change a shipped mod API
-   and cost a deprecation cycle. The alternative keeps the names and corrects only the docs.
+3. **The Lua renames:** decided: `XrrIsHost()` → `XrrOwnsWorld` and its siblings are renamed, and
+   the old names stay for one release as deprecated aliases, because they are a shipped mod API.
+   Keeping the names and correcting only the docs was the alternative.
 4. **The lifetime mechanism** (§4.9): decided and built: the declared lifetime, which makes a
    missing reset impossible for plain state. The state table in the house style was the alternative; review
    would have had to keep it complete.
