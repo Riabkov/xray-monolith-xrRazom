@@ -36,7 +36,7 @@ Severity is a triage call from the row text, not a re-check against the tree.
 | S4 | Corpse-loot generation ran on a dead avatar. Not the release pass (`decide_items_to_keep` is already guarded) but the additive leaves: ammo, patch and outfit copies, loot tables, cash minted from the avatar's balance. Fixed: `handle_container_open` skips `xrr_ensure_corpse_loot` for `xrr_is_player_dummy` | `net/xrr_rpc_npc_trade.cpp` `handle_container_open` | fixed, untested in-game | I |
 | S4 | A live NPC's weapon unload logged `UNLOAD intent` but sent nothing. Fixed: it logs `UNLOAD refused` | `sync/xrr_container_intent.cpp` `xrr_route_weapon_unload` | fixed, untested in-game | M |
 | S4 | `avatar N drops money_* — transferred`: the peer sent `TRANSFERRED` because the transfer windows were tested before the lost-entity check. Fixed: `xrr_server_entity_lost` → `DEPLETED` runs first | `net/xrr_item_intent_send.cpp` `xrr_on_actor_item_drop` | fixed, untested in-game | G |
-| S4 | `tests/item_possession.lua` clears its peer vars (`gift`, `gift_ok`, …) at the end of its normal path only, with no deferred cleanup, so an abort leaves `gift` set and the next test, `gamma_gift_after_create`, fails on it. A test defect | `tools/xrr_test/tests/item_possession.lua` | seen in one suite run, not fixed | T6 |
+| S4 | `tests/item_possession.lua` clears its peer vars (`gift`, `gift_ok`, …) at the end of its normal path only, with no deferred cleanup, so an abort leaves `gift` set and the next test, `gamma_gift_after_create`, fails on it. A test defect. Fixed: the host clears them in `t.defer`, and the peer turns its fake lag (`xrr_net_sim`) off in `t.defer` too | `tools/xrr_test/tests/item_possession.lua` | fixed | T6 |
 
 ## World sync
 
