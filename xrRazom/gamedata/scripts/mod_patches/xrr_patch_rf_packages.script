@@ -165,6 +165,6 @@ end
 
 function on_game_start()
     if not tb_rf_receiver_packages then return end
-    printf("[xrRazom][rf-pkg] patch applied (%s)", XrrIsClient() and "peer" or "host")
-    if XrrIsClient() then apply_peer() else apply_host() end
+    printf("[xrRazom][rf-pkg] patch applied (%s)", XrrPeering and "peer" or "host")
+    if XrrPeering then apply_peer() else apply_host() end
 end
