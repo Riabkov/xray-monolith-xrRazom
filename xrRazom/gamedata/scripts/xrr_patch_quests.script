@@ -1830,7 +1830,6 @@ end
 -- DLL → Lua callbacks, resolved by name in _G
 
 function OnQuestListRequest(sender_conn, npc_host_id)
-    if not XrrIsHost() then return end
     printf("[xrRazom][quest] OnQuestListRequest conn=%s npc=%s",
         tostring(sender_conn), tostring(npc_host_id))
     local npc = level.object_by_id(npc_host_id)
@@ -1913,7 +1912,7 @@ local function store_quest_list(npc_host_id, blob)
 end
 
 function OnQuestListResponse(npc_host_id, blob)
-    if not XrrIsHost() then store_quest_list(npc_host_id, blob) end
+    store_quest_list(npc_host_id, blob)
     avail_req_note_answer(npc_host_id)
 end
 
@@ -1929,7 +1928,6 @@ end
 
 -- fetch_sec / fetch_count: the peer's fetch pick, "" / 0 when none.
 function OnQuestAccept(sender_conn, task_id, npc_host_id, fetch_sec, fetch_count)
-    if not XrrIsHost() then return end
     printf("[xrRazom][quest] OnQuestAccept conn=%s task=%s npc=%s fetch=%s x%s",
         tostring(sender_conn), task_id, tostring(npc_host_id),
         tostring(fetch_sec), tostring(fetch_count))
@@ -1974,7 +1972,6 @@ function OnQuestAccept(sender_conn, task_id, npc_host_id, fetch_sec, fetch_count
 end
 
 function OnQuestSkip(sender_conn, npc_host_id)
-    if not XrrIsHost() then return end
     local npc = level.object_by_id(npc_host_id)
     if not npc then
         printf("[xrRazom][quest] OnQuestSkip FAIL npc not found id=%s", tostring(npc_host_id))
@@ -1994,7 +1991,6 @@ end
 -- items_str: "section1,section2,..."; an "@effect:arg1:arg2" entry is a relayed
 -- xr_effects call to run locally.
 function OnQuestReward(task_id, money, items_str)
-    if XrrIsHost() then return end
     printf("[xrRazom][quest] OnQuestReward task=%s money=%s items=[%s]",
         task_id, tostring(money), tostring(items_str))
     if money and money > 0 then
