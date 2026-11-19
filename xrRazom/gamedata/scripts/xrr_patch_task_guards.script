@@ -294,7 +294,7 @@ local function install_barrier_completion_share()
                     return
                 end
                 orig(a, b)
-                if XrrIsHosted() then
+                if XrrHosting then
                     xrr_quest_reward.add_pending(task_id, reward.money, reward.items)
                 end
             end
