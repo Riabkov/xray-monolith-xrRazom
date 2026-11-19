@@ -97,6 +97,6 @@ function on_game_start()
     end
     RegisterScriptCallback("xrr_on_peer_item_take", on_peer_item_take)
     -- Solo play keeps the mod's deferred roll; a peer's world items are the host's.
-    if XrrIsClient() or not XrrWillHost() then return end
+    if XrrPeering or not XrrWillHost() then return end
     apply_host()
 end
