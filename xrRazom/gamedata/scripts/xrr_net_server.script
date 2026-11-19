@@ -470,7 +470,7 @@ function xrr_wrap_mutant_loot_host()
     -- Vanilla's open-lock is local only. With EA animations this fires twice, harmlessly.
     local _orig_start = ui_mutant_loot.start
     ui_mutant_loot.start = function(obj, ...)
-        if XrrIsHosted() and obj
+        if XrrHosting and obj
            and se_load_var(obj:id(), obj:name(), "looted") then
             XrrWorld():SendMutantLootedEdge(obj:id(), true)
         end
@@ -481,7 +481,7 @@ function xrr_wrap_mutant_loot_host()
     local _orig_set_state = ui_mutant_loot.UIMutantLoot.SetMutantState
     ui_mutant_loot.UIMutantLoot.SetMutantState = function(self, is_more_loot, obj_mutant)
         _orig_set_state(self, is_more_loot, obj_mutant)
-        if not XrrIsHosted() then return end
+        if not XrrHosting then return end
         local obj = obj_mutant or level.object_by_id(self.id)
         if obj then
             local looted = se_load_var(obj:id(), obj:name(), "looted") and true or false
@@ -493,7 +493,7 @@ function xrr_wrap_mutant_loot_host()
     local _orig_loot_mutant = ui_mutant_loot.loot_mutant
     ui_mutant_loot.loot_mutant = function(section, cls, loot_table, npc, dont_create, victim)
         _orig_loot_mutant(section, cls, loot_table, npc, dont_create, victim)
-        if XrrIsHosted() and victim and npc and not dont_create and npc:id() ~= AC_ID then
+        if XrrHosting and victim and npc and not dont_create and npc:id() ~= AC_ID then
             XrrWorld():SendMutantLootedEdge(victim:id(), true)
         end
     end
