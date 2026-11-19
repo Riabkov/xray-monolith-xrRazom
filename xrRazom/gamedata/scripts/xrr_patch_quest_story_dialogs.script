@@ -31,7 +31,7 @@ function on_game_start()
     end
 
     local function share_psi_helmet(kind)
-        if not XrrIsHosted() then return end
+        if not XrrHosting then return end
         XrrAlife():SendQuestReward("__yan_" .. kind .. "_helmet", 0,
                                    "@xrr_give_psi_helmet:" .. kind)
     end
