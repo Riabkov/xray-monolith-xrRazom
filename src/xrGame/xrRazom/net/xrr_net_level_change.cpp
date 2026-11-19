@@ -12,6 +12,8 @@
 #include "../core/xrr_id_space.h"
 #include "../core/xrr_lifetime.h"
 #include "../player/xrr_player_sync.h"
+#include "../player/xrr_peer_proxy.h"
+#include "../mirror/xrr_mirror_registry.h"
 #include "../sync/xrr_trade_sync.h"
 #include "../sync/xrr_npc_lock.h"
 #include "../sync/xrr_container_sync.h"
@@ -915,6 +917,113 @@ void xrr_level_flush_save_load_notify(XrrNetManager* mgr)
             "— minted against the LOADED world", n.nick.c_str(), n.netid,
             (u32)pd->inventory.size());
     }
+}
+
+void xrr_on_alife_save(const char* save_name)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr) return;
+    // Otherwise PeerDb saves the relations snapshot from the last disconnect.
+    xrr_proxy_snapshot_all_relations();
+    const u64 now = xrr_game_time_now_ms();
+    for (auto& kv : mgr->peer_db())
+        if (kv.second.connected)
+            kv.second.last_seen = now;
+    // Noted on a peer too: its transition reloads its own save, which has no sidecar.
+    u16 car_id;
+    u8  seat;
+    xrr_vehicle_note_saved_seat(car_id, seat);
+    mgr->peer_db().save(save_name, car_id, xrr_host() ? seat : u8(0));
+}
+
+// Every reservation the replaced generator held is re-taken here: a fresh mint
+// from on_register() onwards takes the lowest free id, leased or not.
+void xrr_on_alife_ids_restored(const char* save_name, bool loaded_from_save)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr) return;
+
+    xrr_level_on_alife_load(mgr, save_name, loaded_from_save);
+
+    // The marks belong to the replaced generator, and a keep-live transition
+    // carries PeerDb across it.
+    xrr_forget_gear_reservations();
+
+    R_ASSERT2(!g_pGameLevel || !Level().Server || Level().Server == &ai().alife().server(),
+              "xrRazom: the alife restored its ids into another server's generator");
+
+    // Gated on world history: the load that starts a hosting session runs
+    // before the session does.
+    if (!xrr_is_peer_session() && mgr->peer_db().has_any_character())
+        xrr_reserve_gear_ids_after_load();
+
+    // After the gear: losing a lease id is cheap, losing a gear id re-keys an item.
+    if (xrr_host())
+    {
+        xrr::idspace::host_reserve_wire_sentinels("after load");
+        xrr::idspace::host_reserve_lease_records_after_load();
+    }
+}
+
+void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr) return;
+
+    // Before any host creature can arrive.
+    if (xrr_is_peer_session())
+        xrr_peer_world_begin();
+
+    if (xrr_host())
+    {
+        // A bare reservation of the replaced generator; the next join mints a fresh one.
+        xrr_proxy_drop_host_actor_wire_id("alife load");
+        xrr::idspace::host_audit_lease_records("alife load");
+    }
+
+    // Only now: the bundle is served from this world's generator and sidecar.
+    if (xrr_host())
+        xrr_level_flush_save_load_notify(mgr);
+}
+
+bool xrr_should_hold_load()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr || !xrr_world_entry().behind_load_screen())
+        return false;
+    if (mgr->world_sync_ready())
+    {
+        xrr_world_entry().enter(XrrEntryPhase::Live, "world ready");
+        // Here rather than in shroud_reconcile a tick later: this runs inside the
+        // game_loaded() call that creates the prompt, so input returns this frame.
+        mgr->shroud_release("world ready");
+        return false;
+    }
+    return true;
+}
+
+void xrr_on_host_save_load(const char* save_name)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (mgr) xrr_level_on_host_save_load(save_name);
+}
+
+void xrr_broadcast_game_saved(const char* save_name)
+{
+    if (XrrHost* host = xrr_host())
+        host->net.broadcast_game_saved(save_name);
+}
+
+void xrr_send_peer_load_last_save_request()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (mgr) mgr->send_peer_load_last_save_request();
+}
+
+void xrr_send_peer_quicksave_request()
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (mgr) mgr->send_peer_quicksave_request();
 }
 
 // Live, not ready: ready flips before the peer applies its gear restore, and a
