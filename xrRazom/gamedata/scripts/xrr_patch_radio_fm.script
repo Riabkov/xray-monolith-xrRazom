@@ -87,7 +87,7 @@ end
 
 -- Join catch-up: the live stream skips peers that are not ready yet.
 function broadcast_all()
-    if not (_ready and XrrIsHosted()) then return end
+    if not (_ready and XrrHosting) then return end
     for ch in pairs(_names) do send_state(ch) end
 end
 
