@@ -201,7 +201,7 @@ local function ground_eject(id)
     end
     local mag_id = _orig_ground_eject(id)
     -- A peer picking the weapon up keeps its own copy's rider, magazine included.
-    if on_ground and XrrIsHosted() then XrrWorld():MarkSeObjectDirty(id) end
+    if on_ground and XrrHosting then XrrWorld():MarkSeObjectDirty(id) end
     return mag_id
 end
 

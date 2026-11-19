@@ -23,7 +23,7 @@ function on_game_start()
     -- Ahead of the host's car carry, which reads who still sits in a car.
     local orig = _G.CALifeUpdateManager__on_before_change_level
     _G.CALifeUpdateManager__on_before_change_level = function(packet)
-        if XrrIsHosted() then
+        if XrrHosting then
             for i = 1, XrrPlayers():GetPeerCount() do
                 leave_car(level.object_by_id(XrrPlayers():GetPeerLocalIdAt(i)))
             end

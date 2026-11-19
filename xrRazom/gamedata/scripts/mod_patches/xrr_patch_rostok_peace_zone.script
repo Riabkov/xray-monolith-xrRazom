@@ -15,7 +15,7 @@ local mod            -- gameplay_peace_zone, once its shape is verified
 local orig_friendly  -- its npcs_friendly_to_community, before our wrap
 
 local function peer_key(obj)
-    if not (obj and XrrIsHosted()) then return nil end
+    if not (obj and XrrHosting) then return nil end
     local players = XrrPlayers()
     if not players:IsPlayerDummy(obj:id()) then return nil end
     local netid = players:PlayerDummyPeerNetid(obj:id())

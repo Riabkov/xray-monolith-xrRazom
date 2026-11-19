@@ -90,7 +90,7 @@ local actor_view = setmetatable({}, {
 
 local db_view = setmetatable({}, {
     __index = function(_, k)
-        if k == "actor" and db.actor and XrrIsHosted() then return actor_view end
+        if k == "actor" and db.actor and XrrHosting then return actor_view end
         return db[k]
     end,
     __newindex = function(_, k, v) db[k] = v end,

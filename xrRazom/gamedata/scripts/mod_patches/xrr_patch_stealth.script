@@ -73,7 +73,7 @@ function on_game_start()
         if not (who and XrrPeerCount > 0 and XrrPlayers():IsPlayerDummy(who:id())) then
             return orig(npc, who, ...)
         end
-        if not XrrIsHosted() then
+        if not XrrHosting then
             -- A mirror's vision: only the memory branch's IsStalker gate matters here.
             local ok, result = XrrAvatarAwareCall(orig, npc, who, ...)
             if ok then return result end
