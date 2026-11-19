@@ -61,7 +61,7 @@ function on_game_start()
     _G.xrr_story_quest_handlers["__help_wounded"]         = host_help_medkit
     _G.xrr_story_quest_handlers["__help_wounded_bandage"] = host_help_bandage
 
-    if XrrIsHost() then return end
+    if XrrOwnsWorld then return end
 
     local function consume_own(sections)
         for i = 1, #sections do
