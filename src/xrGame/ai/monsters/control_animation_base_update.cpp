@@ -252,30 +252,7 @@ void CControlAnimationBase::SetTurnAnimation()
 	// every pass because SelectAnimation resets the motion to idle each tick.
 	if (m_object->xrr_mirror_anim)
 	{
-		const u8 cur_ts = m_object->xrr_turn_sync;
-		const int motion_before = (int)cur_anim_info().get_motion();
-		if (cur_ts == 1)
-			m_object->SetTurnAnimation(true);
-		else if (cur_ts == 2)
-			m_object->SetTurnAnimation(false);
-		const int motion_after = (int)cur_anim_info().get_motion();
-
-		// Diagnostic: the host's turn did not change the motion.
-		if (cur_ts != 0 && motion_before == motion_after)
-		{
-			static std::unordered_map<u32, u32> s_last_log;
-			const u32 oid = (u32)m_object->ID();
-			const u32 now = Device.dwFrame;
-			const u32 last = s_last_log.count(oid) ? s_last_log[oid] : 0;
-			if (now - last >= 30)
-			{
-				s_last_log[oid] = now;
-				Msg("[xrRazom][turn-NOOP] id=%u frame=%u sync=%u motion=%d "
-					"override=%d (SetCurAnim didn't change motion)",
-					oid, now, (unsigned)cur_ts,
-					motion_before, (int)get_override_animation());
-			}
-		}
+		xrr_mirror_turn_animation(this, m_object);
 		return;
 	}
 

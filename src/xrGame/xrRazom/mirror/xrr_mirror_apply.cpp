@@ -218,6 +218,34 @@ void xrr_mirror_follow_capsule(CCustomMonster* mon)
     mc->SetPosition(mon->Position());
 }
 
+void xrr_mirror_turn_animation(CControlAnimationBase* control, CBaseMonster* monster)
+{
+    const u8 cur_ts = monster->xrr_turn_sync;
+    const int motion_before = (int)control->cur_anim_info().get_motion();
+    if (cur_ts == 1)
+        monster->SetTurnAnimation(true);
+    else if (cur_ts == 2)
+        monster->SetTurnAnimation(false);
+    const int motion_after = (int)control->cur_anim_info().get_motion();
+
+    // Diagnostic: the host's turn did not change the motion.
+    if (cur_ts != 0 && motion_before == motion_after)
+    {
+        static std::unordered_map<u32, u32> s_last_log;
+        const u32 oid = (u32)monster->ID();
+        const u32 now = Device.dwFrame;
+        const u32 last = s_last_log.count(oid) ? s_last_log[oid] : 0;
+        if (now - last >= 30)
+        {
+            s_last_log[oid] = now;
+            Msg("[xrRazom][turn-NOOP] id=%u frame=%u sync=%u motion=%d "
+                "override=%d (SetCurAnim didn't change motion)",
+                oid, now, (unsigned)cur_ts,
+                motion_before, (int)control->get_override_animation());
+        }
+    }
+}
+
 void apply_strapped_mode(CAI_Stalker* st, u8 flags)
 {
     CWeapon* w = smart_cast<CWeapon*>(st->inventory().ActiveItem());

@@ -136,6 +136,11 @@ void xrr_on_mirror_hit(CGameObject* victim, const SHit& hit);
 class CCustomMonster;
 void xrr_mirror_follow_capsule(CCustomMonster* mon);
 
+// CControlAnimationBase::SetTurnAnimation for a monster mirror: plays the host's turn.
+class CControlAnimationBase;
+class CBaseMonster;
+void xrr_mirror_turn_animation(CControlAnimationBase* control, CBaseMonster* monster);
+
 // Live stalker mirror, from CAI_Stalker::UpdateCL: once before inherited::UpdateCL (gait
 // stop, rotation flag) and once after it (wire angles, aim target, XFORM onto NET_Last).
 class CAI_Stalker;
