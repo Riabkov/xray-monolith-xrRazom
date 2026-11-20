@@ -46,7 +46,7 @@
 // File-scope so their capacity, writer buffers included, survives across ticks.
 namespace
 {
-    struct PeerTx { u64 netid; HSteamNetConnection conn; u32 proxy_hid; Fvector pos; Fvector fwd; bool scoped; XrrWriter w; u16 count; };
+    struct PeerTx { u64 netid; HSteamNetConnection conn; u32 proxy_hid; Fvector pos; Fvector fwd; bool scoped; XrrWriter writer; u16 count; };
     // fresh: due for a peer with no baseline yet (infinitely late). late: the
     // largest finite lateness over its due peers, the tie-break among fresh ones.
     struct NpcEntry { u32 host_id; CCustomMonster* mon; bool is_stalker;
@@ -65,31 +65,31 @@ namespace {
 
 static_assert(eAnimCount < 255, "EMotionAnim must fit in u8");
 
-static u8 derive_flags_stalker(CAI_Stalker* s, CWeapon* w)
+static u8 derive_flags_stalker(CAI_Stalker* stalker, CWeapon* weapon)
 {
     u8 flags = 0;
 
     // Before the scripted short-circuit: the peer's torso selector needs the
     // weapon bits to pick no_object_animation vs weapon_animation.
-    if (w)
+    if (weapon)
     {
-        if (w->strapped_mode())
+        if (weapon->strapped_mode())
             flags |= FLAG_STRAPPED;
-        if (w->IsWorking())
+        if (weapon->IsWorking())
             flags |= FLAG_FIRING;
-        if (w->GetState() == CWeapon::eReload)
+        if (weapon->GetState() == CWeapon::eReload)
             flags |= FLAG_RELOAD;
     }
 
     // Peers can't replay a script anim, and the body flags under one (often Crouch)
     // would render a bare squat. animation_movement_controlled() is deliberately
     // not gated: walking NPCs use it normally.
-    if (s->bfScriptAnimation())
+    if (stalker->bfScriptAnimation())
         return flags;
 
-    if (s->movement().body_state() == MonsterSpace::eBodyStateCrouch)
+    if (stalker->movement().body_state() == MonsterSpace::eBodyStateCrouch)
         flags |= FLAG_CROUCH;
-    switch (s->movement().mental_state()) {
+    switch (stalker->movement().mental_state()) {
         case MonsterSpace::eMentalStateDanger: flags |= FLAG_MENTAL_LO; break;
         case MonsterSpace::eMentalStatePanic:  flags |= FLAG_MENTAL_HI; break;
         default: break; // eMentalStateFree → 00
@@ -97,11 +97,11 @@ static u8 derive_flags_stalker(CAI_Stalker* s, CWeapon* w)
     return flags;
 }
 
-static u8 derive_flags_monster(CBaseMonster* m)
+static u8 derive_flags_monster(CBaseMonster* monster)
 {
     u8 flags = 0;
 
-    if (auto* bs = smart_cast<CAI_Bloodsucker*>(m))
+    if (auto* bs = smart_cast<CAI_Bloodsucker*>(monster))
     {
         auto vis = bs->get_visibility_state();
         if (vis == CAI_Bloodsucker::partial_visibility)
@@ -113,36 +113,36 @@ static u8 derive_flags_monster(CBaseMonster* m)
     return flags;
 }
 
-static u8 derive_monster_ability(CBaseMonster* m)
+static u8 derive_monster_ability(CBaseMonster* monster)
 {
-    if (m->xrr_ability != MA_NONE)
-        return m->xrr_ability;
+    if (monster->xrr_ability != MA_NONE)
+        return monster->xrr_ability;
 
     // 3rd-level controls ride MONSTER_CONTROL_EDGE; only polled overrides go here.
-    if (auto* burer = smart_cast<CBurer*>(m))
+    if (auto* burer = smart_cast<CBurer*>(monster))
     {
         if (burer->m_shield_active)
             return MA_BURER_SHIELD;
         if (burer->CTelekinesis::is_active() && burer->CTelekinesis::get_objects_count() > 0)
             return MA_BURER_TELE;
     }
-    if (auto* aa = m->get_anti_aim())
+    if (auto* aa = monster->get_anti_aim())
     {
         if (aa->is_active())
             return MA_BURER_ANTIAIM;
     }
     // Bloodsucker, dog, pseudodog and flesh play eAnimThreaten directly,
     // bypassing CControlThreaten.
-    if (m->anim().GetCurAnim() == eAnimThreaten)
+    if (monster->anim().GetCurAnim() == eAnimThreaten)
         return MA_THREATEN_ANIM;
 
     // The attack-on-run override persists until update_attack clears it post-hit.
     {
-        EMotionAnim const ovr = m->anim().get_override_animation();
+        EMotionAnim const ovr = monster->anim().get_override_animation();
         if (ovr == eAnimAttackOnRunLeft)  return MA_ATTACK_ON_RUN_L;
         if (ovr == eAnimAttackOnRunRight) return MA_ATTACK_ON_RUN_R;
     }
-    if (auto* polter = smart_cast<CPoltergeist*>(m))
+    if (auto* polter = smart_cast<CPoltergeist*>(monster))
     {
         if (polter->CTelekinesis::is_active() && polter->CTelekinesis::get_objects_count() > 0)
             return MA_POLTER_TELE;
@@ -151,9 +151,9 @@ static u8 derive_monster_ability(CBaseMonster* m)
     return MA_NONE;
 }
 
-static u8 derive_slot_stalker(CAI_Stalker* s)
+static u8 derive_slot_stalker(CAI_Stalker* stalker)
 {
-    return static_cast<u8>(s->inventory().GetActiveSlot() & 0xFF);
+    return static_cast<u8>(stalker->inventory().GetActiveSlot() & 0xFF);
 }
 
 } // namespace
@@ -178,29 +178,29 @@ struct AiEntityState
     bool    torch_on     { false };  // stalker head-torch deployed + lit (AI_TORCH)
 };
 
-static void extract_stalker_state(CAI_Stalker* s, AiEntityState& out, u32 tick,
+static void extract_stalker_state(CAI_Stalker* stalker, AiEntityState& out, u32 tick,
                                   AiSentState& sent)
 {
-    out.scripted = s->bfScriptAnimation() || s->animation_movement_controlled();
+    out.scripted = stalker->bfScriptAnimation() || stalker->animation_movement_controlled();
 
-    PIItem   aw = s->inventory().ActiveItem();
-    CWeapon* w  = smart_cast<CWeapon*>(aw);
+    PIItem   aw = stalker->inventory().ActiveItem();
+    CWeapon* weapon  = smart_cast<CWeapon*>(aw);
 
-    out.flags = derive_flags_stalker(s, w);
-    out.slot  = derive_slot_stalker(s);
+    out.flags = derive_flags_stalker(stalker, weapon);
+    out.slot  = derive_slot_stalker(stalker);
 
     out.weapon_section = aw ? aw->object().cNameSect().c_str() : "";
 
-    if (w)
+    if (weapon)
     {
-        out.weapon_state    = static_cast<u8>(w->GetState() & 0xFF);
-        out.weapon_substate = static_cast<u8>(w->GetReloadState() & 0xFF);
+        out.weapon_state    = static_cast<u8>(weapon->GetState() & 0xFF);
+        out.weapon_substate = static_cast<u8>(weapon->GetReloadState() & 0xFF);
     }
 
     if (!out.scripted)
     {
         out.planner_state = static_cast<u8>(
-            s->CObjectHandler::planner().current_action_state_id() & 0xFF);
+            stalker->CObjectHandler::planner().current_action_state_id() & 0xFF);
     }
 
     // Found by section, as sr_light picks it: NVG shares TORCH_SLOT, and stock or
@@ -209,9 +209,9 @@ static void extract_stalker_state(CAI_Stalker* s, AiEntityState& out, u32 tick,
     if (sent.torch_item_id != 0)
     {
         CObject* to = Level().Objects.net_Find(sent.torch_item_id);
-        CTorch*  t  = to ? smart_cast<CTorch*>(to) : nullptr;
-        if (t && t->H_Parent() == s)
-            out.torch_on = t->torch_active();
+        CTorch*  torch  = to ? smart_cast<CTorch*>(to) : nullptr;
+        if (torch && torch->H_Parent() == stalker)
+            out.torch_on = torch->torch_active();
         else
         {
             sent.torch_item_id = 0;      // detached / released / id recycled
@@ -224,29 +224,29 @@ static void extract_stalker_state(CAI_Stalker* s, AiEntityState& out, u32 tick,
     if (torch_scan)
     {
         sent.torch_next_rescan = tick + HEARTBEAT_TICKS;
-        for (CInventoryItem* it : s->inventory().m_all)
+        for (CInventoryItem* it : stalker->inventory().m_all)
         {
-            CTorch* t = smart_cast<CTorch*>(it);
-            if (t && 0 == xr_strcmp(t->cNameSect().c_str(), "device_torch"))
+            CTorch* torch = smart_cast<CTorch*>(it);
+            if (torch && 0 == xr_strcmp(torch->cNameSect().c_str(), "device_torch"))
             {
-                sent.torch_item_id = static_cast<u16>(t->ID());
-                out.torch_on = t->torch_active();
+                sent.torch_item_id = static_cast<u16>(torch->ID());
+                out.torch_on = torch->torch_active();
                 break;
             }
         }
     }
 
-    out.body_yaw    = s->movement().m_body.current.yaw;
+    out.body_yaw    = stalker->movement().m_body.current.yaw;
     // Aim lives on m_head, which sight smooths toward the target; m_body gives
     // body-aligned yaw and ~0 pitch.
-    out.torso_yaw   = s->movement().m_head.current.yaw;
-    out.torso_pitch = s->movement().m_head.current.pitch;
+    out.torso_yaw   = stalker->movement().m_head.current.yaw;
+    out.torso_pitch = stalker->movement().m_head.current.pitch;
 
     // A tracked target's id lets the mirror angle-track it live. Scripted NPCs
     // skip: the wire angles already follow the script's head motion.
     if (!out.scripted)
     {
-        const CSightControlAction& sa = s->sight().current_action();
+        const CSightControlAction& sa = stalker->sight().current_action();
         const SightManager::ESightType st = sa.sight_type();
         if (st == SightManager::eSightTypeObject
             || st == SightManager::eSightTypeFireObject)
@@ -258,9 +258,9 @@ static void extract_stalker_state(CAI_Stalker* s, AiEntityState& out, u32 tick,
 
     // From movement_type(), not velocity: walking NPCs are
     // animation_movement_controlled, which suppresses their physics velocity.
-    if (!s->bfScriptAnimation())
+    if (!stalker->bfScriptAnimation())
     {
-        switch (s->movement().movement_type())
+        switch (stalker->movement().movement_type())
         {
         case MonsterSpace::eMovementTypeWalk: out.vtier = 1; break;
         case MonsterSpace::eMovementTypeRun:  out.vtier = 2; break;
@@ -269,30 +269,30 @@ static void extract_stalker_state(CAI_Stalker* s, AiEntityState& out, u32 tick,
     }
 }
 
-static void extract_monster_state(CBaseMonster* m, AiEntityState& out)
+static void extract_monster_state(CBaseMonster* monster, AiEntityState& out)
 {
-    out.flags = derive_flags_monster(m);
-    out.slot  = derive_monster_ability(m);
+    out.flags = derive_flags_monster(monster);
+    out.slot  = derive_monster_ability(monster);
 
     // vtier: bits 0-3 resolved EAction (ACT_NONE → 0x0F), bits 4-5 turn state
     // (0 none, 1 run-turn-L, 2 run-turn-R, 3 stand-turn), bit 6 stand-turn right.
     // Resolved as SelectAnimation does: a chasing dog's m_tAction stays idle.
-    EAction act = m->anim().m_tAction;
+    EAction act = monster->anim().m_tAction;
     // ACT_ATTACK is set only briefly mid-chase; path sampling would overwrite it.
     if (act != ACT_ATTACK
-        && m->control().path_builder().is_moving_on_path() && m->path().enabled())
-        act = m->anim().GetActionFromPath();
+        && monster->control().path_builder().is_moving_on_path() && monster->path().enabled())
+        act = monster->anim().GetActionFromPath();
     const u8 act_bits = (act == ACT_NONE) ? 0x0Fu : static_cast<u8>(act & 0x0F);
     u8 ts = 0;
     u8 sr = 0;
-    if      (m->m_bRunTurnLeft)   ts = 1;
-    else if (m->m_bRunTurnRight)  ts = 2;
-    else if (m->xrr_turn != 0)  { ts = 3; sr = (m->xrr_turn == 2) ? 1 : 0; }
+    if      (monster->m_bRunTurnLeft)   ts = 1;
+    else if (monster->m_bRunTurnRight)  ts = 2;
+    else if (monster->xrr_turn != 0)  { ts = 3; sr = (monster->xrr_turn == 2) ? 1 : 0; }
     out.vtier = static_cast<u8>(act_bits | (ts << 4) | (sr << 6));
 
     // The mirror's script get_enemy() reads this.
-    if (m->g_Alive())
-        if (CEntity* enemy = m->GetCurrentEnemy())
+    if (monster->g_Alive())
+        if (CEntity* enemy = monster->GetCurrentEnemy())
             out.aim_target_host_id = static_cast<u16>(enemy->ID());
 }
 
@@ -317,7 +317,7 @@ static void classify_npc(CObject* obj, NpcClass& nc)
     nc.obj        = obj;
     nc.mon        = nullptr;
     nc.is_stalker = false;
-    if (CAI_Stalker* s = smart_cast<CAI_Stalker*>(obj))        { nc.mon = s;  nc.is_stalker = true; }
+    if (CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(obj))        { nc.mon = stalker;  nc.is_stalker = true; }
     else if (CBaseMonster* bm = smart_cast<CBaseMonster*>(obj)) { nc.mon = bm; }
     nc.classified = true;
 }
@@ -326,9 +326,9 @@ void XrrAiBroadcast::backfill_alive_npcs(XrrNetManager* mgr)
 {
     if (!g_pGameLevel) return;
     CObjectList& list = Level().Objects;
-    const u32 n = list.o_count();
+    const u32 count = list.o_count();
     u32 added = 0;
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < count; ++i)
     {
         CObject* obj = list.o_get_by_iterator(i);
         if (!obj || !obj->Local()) continue;
@@ -372,14 +372,14 @@ void XrrAiBroadcast::flush_npc_shots(XrrHost& host)
 {
     if (m_pending_shots.empty()) return;
 
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(m_pending_shots.size()));
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(m_pending_shots.size()));
     for (const auto& kv : m_pending_shots)
     {
-        w.w_u16(static_cast<u16>(kv.first));
-        w.w_u8(kv.second > 255u ? u8(255) : static_cast<u8>(kv.second));
+        writer.w_u16(static_cast<u16>(kv.first));
+        writer.w_u8(kv.second > 255u ? u8(255) : static_cast<u8>(kv.second));
     }
-    host.net.send_rpc_all(XrrMsgType::NPC_SHOTS, w.buf);
+    host.net.send_rpc_all(XrrMsgType::NPC_SHOTS, writer.buf);
     m_pending_shots.clear();
 }
 
@@ -445,9 +445,9 @@ void xrr_on_weapon_shot(CGameObject* parent)
     host->net.ai_broadcast().note_npc_shot(parent->ID());
 }
 
-static bool peer_has_room(const PeerTx& t)
+static bool peer_has_room(const PeerTx& peer_tx)
 {
-    return t.w.buf.size() + XRR_MAX_ENTRY_BYTES <= XRR_BULK_CHUNK_BYTES;
+    return peer_tx.writer.buf.size() + XRR_MAX_ENTRY_BYTES <= XRR_BULK_CHUNK_BYTES;
 }
 
 static u32 skip_interval_for_dist_sq(float dist_sq)
@@ -537,39 +537,39 @@ static u16 compute_delta_mask(const AiEntityState& cur, const PeerSentState& pre
     return mask;
 }
 
-static void write_state_wire(XrrWriter& w, u16 npc_id, u16 mask, const AiEntityState& cur)
+static void write_state_wire(XrrWriter& writer, u16 npc_id, u16 mask, const AiEntityState& cur)
 {
-    w.w_u16(npc_id);
-    w.w_u16(mask);
+    writer.w_u16(npc_id);
+    writer.w_u16(mask);
 
     if (mask & AI_POS)
-        w.w_vec3(cur.pos);
+        writer.w_vec3(cur.pos);
     if (mask & AI_YAW)
-        w.w_f32(cur.body_yaw);
+        writer.w_f32(cur.body_yaw);
     if (mask & AI_AIM)
     {
-        w.w_f32(cur.torso_yaw);
-        w.w_f32(cur.torso_pitch);
+        writer.w_f32(cur.torso_yaw);
+        writer.w_f32(cur.torso_pitch);
     }
     if (mask & AI_HEALTH)
-        w.w_f32(cur.health);
+        writer.w_f32(cur.health);
     if (mask & AI_FLAGS)
     {
-        w.w_u8(cur.flags);
-        w.w_u8(cur.slot);
-        w.w_u8(cur.vtier);
+        writer.w_u8(cur.flags);
+        writer.w_u8(cur.slot);
+        writer.w_u8(cur.vtier);
     }
     if (mask & AI_WEAPON_STATE)
     {
-        w.w_u8(cur.weapon_state);
-        w.w_u8(cur.weapon_substate);
+        writer.w_u8(cur.weapon_state);
+        writer.w_u8(cur.weapon_substate);
     }
     if (mask & AI_INVULN)
-        w.w_u8(cur.invulnerable ? 1u : 0u);
+        writer.w_u8(cur.invulnerable ? 1u : 0u);
     if (mask & AI_TORCH)
-        w.w_u8(cur.torch_on ? 1u : 0u);
+        writer.w_u8(cur.torch_on ? 1u : 0u);
     if (mask & AI_AIM_TARGET)
-        w.w_u16(cur.aim_target_host_id);
+        writer.w_u16(cur.aim_target_host_id);
 }
 
 static void update_cache(PeerSentState& prev, const AiEntityState& cur, u32 tick)
@@ -606,19 +606,19 @@ void XrrAiBroadcast::extract_and_dispatch_global(XrrHost& host, u32 host_id,
 
     if (is_stalker)
     {
-        CAI_Stalker* s = static_cast<CAI_Stalker*>(mon);
-        extract_stalker_state(s, cur, m_tick, prev);
+        CAI_Stalker* stalker = static_cast<CAI_Stalker*>(mon);
+        extract_stalker_state(stalker, cur, m_tick, prev);
     }
     else
     {
         if (bm)
             extract_monster_state(bm, cur);
 
-        // getHPB returns h = -yaw.
+        // getHPB returns heading = -yaw.
         {
-            float h, p, b;
-            mon->XFORM().getHPB(h, p, b);
-            cur.body_yaw    = -h;
+            float heading, pitch, bank;
+            mon->XFORM().getHPB(heading, pitch, bank);
+            cur.body_yaw    = -heading;
             cur.torso_yaw   = cur.body_yaw;
             cur.torso_pitch = 0.f;
         }
@@ -729,30 +729,30 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
     // The peer maps its NET timestamps onto this timeline, so receive jitter
     // doesn't distort inter-sample dt.
     const u32 host_ms = Level().timeServer();
-    for (const auto& p : pm->peers())
+    for (const auto& peer : pm->peers())
     {
-        if (!pm->is_ready(p.netid)) continue;
-        const u16 hid = host.net.dummies().avatar_id(p.netid);
+        if (!pm->is_ready(peer.netid)) continue;
+        const u16 hid = host.net.dummies().avatar_id(peer.netid);
         if (hid == u16(-1)) continue;                          // proxy not registered yet
         CObject* dummy = Level().Objects.net_Find(hid);
         if (!dummy) continue;
 
         if (ntx == tx.size()) tx.emplace_back();
-        PeerTx& t = tx[ntx++];
-        t.netid = p.netid;
-        t.conn  = p.conn;
-        t.proxy_hid = hid;   // this receiver's own avatar — AIM_TARGET_SELF substitution
-        t.pos   = dummy->Position();
+        PeerTx& peer_tx = tx[ntx++];
+        peer_tx.netid = peer.netid;
+        peer_tx.conn  = peer.conn;
+        peer_tx.proxy_hid = hid;   // this receiver's own avatar — AIM_TARGET_SELF substitution
+        peer_tx.pos   = dummy->Position();
         Fvector dir = dummy->Direction(); dir.y = 0.f;
         const float dm = dir.magnitude();
         if (dm > EPS_S) dir.div(dm); else dir.set(0.f, 0.f, 0.f);
-        t.fwd   = dir;
-        t.scoped = xrr_dummy_is_scoped(dummy);
-        t.w.buf.clear();                                       // reuse keeps capacity
-        t.w.w_u32(m_tick);
-        t.w.w_u32(host_ms);                                    // sender timeline
-        t.w.w_u16(0);                                          // entry count, patched at flush
-        t.count = 0;
+        peer_tx.fwd   = dir;
+        peer_tx.scoped = xrr_dummy_is_scoped(dummy);
+        peer_tx.writer.buf.clear();                                       // reuse keeps capacity
+        peer_tx.writer.w_u32(m_tick);
+        peer_tx.writer.w_u32(host_ms);                                    // sender timeline
+        peer_tx.writer.w_u16(0);                                          // entry count, patched at flush
+        peer_tx.count = 0;
     }
     if (ntx == 0) return;
     if (tx.size() > ntx) tx.resize(ntx);                       // a peer left — drop its slot
@@ -797,15 +797,15 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
         float npc_late = 0.f;
         for (size_t pi = 0; pi < tx.size(); ++pi)
         {
-            const PeerTx& t = tx[pi];
+            const PeerTx& peer_tx = tx[pi];
             PeerSentState* ps = nullptr;
             if (eit != m_peer_sent.end())
             {
-                auto j = eit->second.find(t.netid);
-                if (j != eit->second.end()) ps = &j->second;
+                auto found = eit->second.find(peer_tx.netid);
+                if (found != eit->second.end()) ps = &found->second;
             }
             bool geom_in = false;
-            const u32 skip = relevance_skip(npc_pos, t.pos, t.fwd, t.scoped, m_tick,
+            const u32 skip = relevance_skip(npc_pos, peer_tx.pos, peer_tx.fwd, peer_tx.scoped, m_tick,
                                             ps ? ps->last_in_tick : 0u, geom_in);
             if (geom_in) geom_mask |= (1u << pi);
             if (ps == nullptr)
@@ -831,8 +831,8 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
     }
 
     // Full prune: a surviving baseline would make a reused id look like a known entity.
-    for (u32 h : to_prune)
-        prune_entity(h);
+    for (u32 pruned_id : to_prune)
+        prune_entity(pruned_id);
 
     {
         XrrPerfStats& st = xrr_stats();
@@ -852,52 +852,52 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
     // Latest first, by each NPC's own interval, so overload slows every tier alike;
     // one order serves all peers, so with several it is the NPC's worst peer's.
     // Fresh pairs lead; finite lateness keeps the other peers' order through a join.
-    std::sort(eligible.begin(), eligible.end(), [](const NpcEntry& a, const NpcEntry& b)
+    std::sort(eligible.begin(), eligible.end(), [](const NpcEntry& first, const NpcEntry& second)
     {
-        if (a.fresh != b.fresh) return a.fresh;
-        return a.late > b.late;
+        if (first.fresh != second.fresh) return first.fresh;
+        return first.late > second.late;
     });
 
     u32 emitted = 0;
-    for (const NpcEntry& e : eligible)
+    for (const NpcEntry& entry : eligible)
     {
         if (emitted >= XRR_EXTRACT_CEIL) break;
 
         // Due only for full peers: left untouched, it stays due and grows later.
         bool room = false;
         for (size_t pi = 0; pi < tx.size() && !room; ++pi)
-            room = (e.due_mask & (1u << pi)) && peer_has_room(tx[pi]);
+            room = (entry.due_mask & (1u << pi)) && peer_has_room(tx[pi]);
         if (!room) continue;
 
         AiEntityState cur;
-        extract_and_dispatch_global(host, e.host_id, e.mon, e.is_stalker, cur);
+        extract_and_dispatch_global(host, entry.host_id, entry.mon, entry.is_stalker, cur);
         ++emitted;
         // id 0 is every machine's own actor.
         if (cur.aim_target_host_id == 0)
             cur.aim_target_host_id = XRR_PARENT_HOST_ACTOR;
 
-        auto& peer_map = m_peer_sent[e.host_id];
+        auto& peer_map = m_peer_sent[entry.host_id];
         for (size_t pi = 0; pi < tx.size(); ++pi)
         {
-            PeerTx& t = tx[pi];
+            PeerTx& peer_tx = tx[pi];
             // Nothing feeding relevance_skip may mutate between the sweep and here.
-            if (!(e.due_mask & (1u << pi))) continue;         // not due this peer
+            if (!(entry.due_mask & (1u << pi))) continue;         // not due this peer
             // Before the create-on-miss: a skip there would leave a zeroed
             // baseline, and the full first send would never happen.
-            if (!peer_has_room(t)) continue;
-            const bool is_new = (peer_map.find(t.netid) == peer_map.end());
+            if (!peer_has_room(peer_tx)) continue;
+            const bool is_new = (peer_map.find(peer_tx.netid) == peer_map.end());
 
-            PeerSentState& ps = peer_map[t.netid];           // create-on-miss → is_new full mask
+            PeerSentState& ps = peer_map[peer_tx.netid];           // create-on-miss → is_new full mask
             // The sweep stamped only entries that already existed.
-            if (is_new && (e.geom_mask & (1u << pi))) ps.last_in_tick = m_tick;
+            if (is_new && (entry.geom_mask & (1u << pi))) ps.last_in_tick = m_tick;
 
             // A receiver has no mirror of its own avatar, so an aim at it ships as
             // XRR_AIM_TARGET_SELF. cur is shared across peers: restore on every exit.
             const u16 saved_aim = cur.aim_target_host_id;
-            if (saved_aim != 0xFFFF && static_cast<u32>(saved_aim) == t.proxy_hid)
+            if (saved_aim != 0xFFFF && static_cast<u32>(saved_aim) == peer_tx.proxy_hid)
                 cur.aim_target_host_id = XRR_AIM_TARGET_SELF;
 
-            u16 mask = compute_delta_mask(cur, ps, is_new, e.is_stalker);
+            u16 mask = compute_delta_mask(cur, ps, is_new, entry.is_stalker);
             if (mask == 0)
             {
                 if (m_tick - ps.last_sent_tick < HEARTBEAT_TICKS)
@@ -911,13 +911,13 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
                 mask = AI_POS | AI_YAW | AI_AIM | AI_HEALTH | AI_FLAGS;
             }
             // The bulk is unreliable: an edge-only bit is lost with its packet.
-            if (e.is_stalker) mask |= AI_TORCH;
+            if (entry.is_stalker) mask |= AI_TORCH;
             else              mask |= AI_AIM_TARGET;
 
-            write_state_wire(t.w, static_cast<u16>(e.host_id), mask, cur);
+            write_state_wire(peer_tx.writer, static_cast<u16>(entry.host_id), mask, cur);
             update_cache(ps, cur, m_tick);
             cur.aim_target_host_id = saved_aim;
-            ++t.count;
+            ++peer_tx.count;
         }
     }
     {
@@ -930,12 +930,12 @@ void XrrAiBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 
     // NoNagle: sent this frame instead of held to coalesce with later messages.
     u32 bytes_max = 0;
-    for (PeerTx& t : tx)
+    for (PeerTx& peer_tx : tx)
     {
-        if (t.count == 0) continue;
-        pstor_patch_u16(t.w.buf, 8, t.count);   // count sits after u32 tick + u32 host_ms
-        bytes_max = _max(bytes_max, static_cast<u32>(t.w.buf.size()));
-        host.net.send_rpc_to_conn_unreliable(t.conn, XrrMsgType::ALIFE_NPC_STATE_BULK, t.w.buf,
+        if (peer_tx.count == 0) continue;
+        pstor_patch_u16(peer_tx.writer.buf, 8, peer_tx.count);   // count sits after u32 tick + u32 host_ms
+        bytes_max = _max(bytes_max, static_cast<u32>(peer_tx.writer.buf.size()));
+        host.net.send_rpc_to_conn_unreliable(peer_tx.conn, XrrMsgType::ALIFE_NPC_STATE_BULK, peer_tx.writer.buf,
                                              /*no_nagle=*/true);
     }
 

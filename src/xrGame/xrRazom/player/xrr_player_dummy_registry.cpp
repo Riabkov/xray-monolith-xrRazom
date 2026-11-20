@@ -49,21 +49,21 @@ void XrrPlayerDummyRegistry::defer_player_equipped(u64 sender_netid, pcstr visua
                                                    u16 helmet_item_id, u16 torch_item_id,
                                                    u16 worn_light_id)
 {
-    DeferredPlayerEquipped d;
-    d.visual         = visual ? visual : "";
-    d.weapon_sec     = weapon_sec ? weapon_sec : "";
-    d.active_slot    = active_slot;
-    d.lights         = lights;
-    d.device_id      = device_id;
-    d.addon_state    = addon_state;
-    d.fire_mode      = fire_mode;
-    d.gl_mode        = gl_mode;
-    d.weapon_item_id = weapon_item_id;
-    d.outfit_item_id = outfit_item_id;
-    d.helmet_item_id = helmet_item_id;
-    d.torch_item_id  = torch_item_id;
-    d.worn_light_id  = worn_light_id;
-    m_deferred_equipped[sender_netid] = std::move(d);
+    DeferredPlayerEquipped deferred;
+    deferred.visual         = visual ? visual : "";
+    deferred.weapon_sec     = weapon_sec ? weapon_sec : "";
+    deferred.active_slot    = active_slot;
+    deferred.lights         = lights;
+    deferred.device_id      = device_id;
+    deferred.addon_state    = addon_state;
+    deferred.fire_mode      = fire_mode;
+    deferred.gl_mode        = gl_mode;
+    deferred.weapon_item_id = weapon_item_id;
+    deferred.outfit_item_id = outfit_item_id;
+    deferred.helmet_item_id = helmet_item_id;
+    deferred.torch_item_id  = torch_item_id;
+    deferred.worn_light_id  = worn_light_id;
+    m_deferred_equipped[sender_netid] = std::move(deferred);
     Msg("[xrRazom][Client] defer_player_equipped: netid=%llu visual=%s weapon=%s torch=%u lights=%u worn_light=%u",
         sender_netid, visual ? visual : "", weapon_sec ? weapon_sec : "",
         (unsigned)torch_item_id, (unsigned)lights, (unsigned)worn_light_id);
@@ -122,20 +122,20 @@ bool xrr_is_player_dummy(u16 id)
     return mgr && mgr->dummies().is_dummy(id);
 }
 
-bool xrr_is_remote_actor(const CActor* a)
+bool xrr_is_remote_actor(const CActor* actor)
 {
-    return a != g_actor;
+    return actor != g_actor;
 }
 
 u32 xrr_player_dummy_ids(u16* out, u32 cap)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return 0;
-    u32 n = 0;
+    u32 count = 0;
     for (u32 host_id : mgr->dummies().ids())
     {
-        if (n >= cap) break;
-        out[n++] = u16(host_id);
+        if (count >= cap) break;
+        out[count++] = u16(host_id);
     }
-    return n;
+    return count;
 }

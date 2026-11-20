@@ -44,50 +44,50 @@ ui_shader& ring_shader()
 
 pcstr use_key_name()
 {
-    const _binding& b = g_key_bindings[kUSE];
-    if (b.m_keyboard[0] && !b.m_keyboard[0]->key_local_name.empty())
-        return b.m_keyboard[0]->key_local_name.c_str();
+    const _binding& binding = g_key_bindings[kUSE];
+    if (binding.m_keyboard[0] && !binding.m_keyboard[0]->key_local_name.empty())
+        return binding.m_keyboard[0]->key_local_name.c_str();
     return "F";
 }
 
 void draw_line(float y_ui, u32 color, pcstr text)
 {
-    CGameFont* f = UI().Font().pFontGraffiti22Russian;
-    if (!f) return;
-    f->SetAligment(CGameFont::alCenter);
-    f->SetColor(color);
+    CGameFont* font = UI().Font().pFontGraffiti22Russian;
+    if (!font) return;
+    font->SetAligment(CGameFont::alCenter);
+    font->SetColor(color);
     // CGameFont::Out is printf-style: text goes through "%s".
-    f->Out(Device.dwWidth * 0.5f, Device.dwHeight * (y_ui / UI_BASE_HEIGHT), "%s", text);
+    font->Out(Device.dwWidth * 0.5f, Device.dwHeight * (y_ui / UI_BASE_HEIGHT), "%s", text);
 }
 
 // Sutherland–Hodgman clip of a convex polygon to y >= y_line (screen y grows
 // downward). A quad clipped by one line yields at most 5 vertices.
-u32 clip_below(const Fvector2* in, u32 n, float y_line, Fvector2* out)
+u32 clip_below(const Fvector2* in, u32 count, float y_line, Fvector2* out)
 {
-    u32 m = 0;
-    for (u32 i = 0; i < n; ++i)
+    u32 out_count = 0;
+    for (u32 i = 0; i < count; ++i)
     {
-        const Fvector2& a = in[i];
-        const Fvector2& b = in[(i + 1) % n];
-        const bool a_in = a.y >= y_line;
-        const bool b_in = b.y >= y_line;
-        if (a_in) out[m++] = a;
+        const Fvector2& from = in[i];
+        const Fvector2& to = in[(i + 1) % count];
+        const bool a_in = from.y >= y_line;
+        const bool b_in = to.y >= y_line;
+        if (a_in) out[out_count++] = from;
         if (a_in != b_in)
         {
-            const float t = (y_line - a.y) / (b.y - a.y);
-            out[m++].set(a.x + (b.x - a.x) * t, y_line);
+            const float fraction = (y_line - from.y) / (to.y - from.y);
+            out[out_count++].set(from.x + (to.x - from.x) * fraction, y_line);
         }
     }
-    return m;
+    return out_count;
 }
 
-void push_fan(const Fvector2* p, u32 n, u32 color)
+void push_fan(const Fvector2* points, u32 count, u32 color)
 {
-    for (u32 k = 1; k + 1 < n; ++k)
+    for (u32 vertex = 1; vertex + 1 < count; ++vertex)
     {
-        UIRender->PushPoint(p[0].x,     p[0].y,     0, color, 0.f, 0.f);
-        UIRender->PushPoint(p[k].x,     p[k].y,     0, color, 0.f, 0.f);
-        UIRender->PushPoint(p[k + 1].x, p[k + 1].y, 0, color, 0.f, 0.f);
+        UIRender->PushPoint(points[0].x,     points[0].y,     0, color, 0.f, 0.f);
+        UIRender->PushPoint(points[vertex].x,     points[vertex].y,     0, color, 0.f, 0.f);
+        UIRender->PushPoint(points[vertex + 1].x, points[vertex + 1].y, 0, color, 0.f, 0.f);
     }
 }
 
@@ -116,8 +116,8 @@ void draw_ring(float cx, float cy, float r_in, float r_out, float frac, u32 colo
         quad[2].set(cx + r_in  * s1, cy - r_in  * c1);
         quad[3].set(cx + r_in  * s0, cy - r_in  * c0);
 
-        const u32 n = clip_below(quad, 4, y_line, clipped);
-        if (n >= 3) push_fan(clipped, n, color);
+        const u32 count = clip_below(quad, 4, y_line, clipped);
+        if (count >= 3) push_fan(clipped, count, color);
     }
 
     UIRender->FlushPrimitive();

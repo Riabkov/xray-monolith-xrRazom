@@ -56,10 +56,10 @@ XrrPlayerSyncState& xrr_player_sync_state() { return s_player_sync; }
 static u8 xrr_actor_lights(CActor* actor)
 {
     u8 lights = 0;
-    if (CTorch* t = smart_cast<CTorch*>(actor->inventory().ItemFromSlot(TORCH_SLOT)))
-        if (t->torch_active()) lights |= XRR_LIGHT_HEAD_TORCH;
-    if (CFlashlight* f = smart_cast<CFlashlight*>(actor->inventory().ItemFromSlot(DETECTOR_SLOT)))
-        if (f->IsWorking()) lights |= XRR_LIGHT_HAND_LIGHT;
+    if (CTorch* torch = smart_cast<CTorch*>(actor->inventory().ItemFromSlot(TORCH_SLOT)))
+        if (torch->torch_active()) lights |= XRR_LIGHT_HEAD_TORCH;
+    if (CFlashlight* flashlight = smart_cast<CFlashlight*>(actor->inventory().ItemFromSlot(DETECTOR_SLOT)))
+        if (flashlight->IsWorking()) lights |= XRR_LIGHT_HAND_LIGHT;
     return lights;
 }
 
@@ -96,18 +96,18 @@ u8 xrr_avatar_hand_slot(CActor* actor)
 
 static AvatarWeaponView resolve_avatar_weapon(CActor* actor)
 {
-    AvatarWeaponView v;
+    AvatarWeaponView view;
     CInventory& inv = actor->inventory();
 
     PIItem active = inv.ActiveItem();
     if (avatar_can_hold(active))
     {
-        v.item = active;
-        v.slot = static_cast<u8>(inv.GetActiveSlot());
-        CWeapon* w = smart_cast<CWeapon*>(active);
-        v.strapped = w && w->strapped_mode();
-        remember_inhand_slot(v.slot);
-        return v;
+        view.item = active;
+        view.slot = static_cast<u8>(inv.GetActiveSlot());
+        CWeapon* weapon = smart_cast<CWeapon*>(active);
+        view.strapped = weapon && weapon->strapped_mode();
+        remember_inhand_slot(view.slot);
+        return view;
     }
 
     // Mid-switch shows the incoming weapon unslung, avoiding a strap/draw dance.
@@ -117,11 +117,11 @@ static AvatarWeaponView resolve_avatar_weapon(CActor* actor)
         PIItem ni = inv.ItemFromSlot(next);
         if (avatar_can_hold(ni))
         {
-            v.item = ni;
-            v.slot = next;
-            v.strapped = false;
+            view.item = ni;
+            view.slot = next;
+            view.strapped = false;
             remember_inhand_slot(next);
-            return v;
+            return view;
         }
     }
 
@@ -129,15 +129,15 @@ static AvatarWeaponView resolve_avatar_weapon(CActor* actor)
     const u8 last = s_player_sync.last_inhand_slot;
     if (last != NO_ACTIVE_SLOT)
     {
-        CWeapon* w = smart_cast<CWeapon*>(inv.ItemFromSlot(last));
-        if (w && w->can_be_strapped())
+        CWeapon* weapon = smart_cast<CWeapon*>(inv.ItemFromSlot(last));
+        if (weapon && weapon->can_be_strapped())
         {
-            v.item = w;
-            v.slot = last;
-            v.strapped = true;
+            view.item = weapon;
+            view.slot = last;
+            view.strapped = true;
         }
     }
-    return v;
+    return view;
 }
 
 bool xrr_resolve_avatar_weapon_view(CActor* actor, xr_string& weapon_sec, u8& slot)
@@ -166,21 +166,21 @@ u8 derive_player_flags(CActor* actor)
     // occupying the slot.
     if (smart_cast<CPda*>(active))
         active = nullptr;
-    if (CWeapon* w = smart_cast<CWeapon*>(active))
+    if (CWeapon* weapon = smart_cast<CWeapon*>(active))
     {
         // A knife never sets bWorking, so it reads GetState(). Ranged weapons must
         // not: eFire lingers ~100 ms after release and turns a tap into a burst.
-        bool is_knife = smart_cast<CWeaponKnife*>(w) != nullptr;
-        if (w->IsWorking() || (is_knife && (w->GetState() == CWeapon::eFire || w->GetState() == CWeapon::eFire2)))
+        bool is_knife = smart_cast<CWeaponKnife*>(weapon) != nullptr;
+        if (weapon->IsWorking() || (is_knife && (weapon->GetState() == CWeapon::eFire || weapon->GetState() == CWeapon::eFire2)))
             flags |= FLAG_FIRING;
-        if (w->GetState() == CWeapon::eReload)
+        if (weapon->GetState() == CWeapon::eReload)
             flags |= FLAG_RELOAD;
         if (Actor()->is_safemode())
             flags |= FLAG_SAFE;              // lowered weapon
         else
         {
             flags |= FLAG_MENTAL_LO;
-            if (w->IsZoomed())
+            if (weapon->IsZoomed())
                 flags |= FLAG_AIM;
         }
     }
@@ -339,11 +339,11 @@ static void push_detection_tick(CActor* actor, Role& role, XrrPlayerSyncState& s
             continue;
 
         Fvector dir = horiz;  dir.mul(dist > 0.001f ? (1.f / dist) : 0.f);
-        XrrWriter w;
-        w.w_u64(target_netid);
-        w.w_f32(dir.x);
-        w.w_f32(dir.z);
-        send_push(role, target_netid, w.buf);
+        XrrWriter writer;
+        writer.w_u64(target_netid);
+        writer.w_f32(dir.x);
+        writer.w_f32(dir.z);
+        send_push(role, target_netid, writer.buf);
 
         ts.contact_ms  = 0;
         ts.cooldown_ms = PUSH_COOLDOWN_MS;
@@ -364,71 +364,71 @@ struct XrrPlayerStateWire
     Fquaternion phys_quat{};
 };
 
-static void write_player_state(XrrWriter& w, u64 snetid, u16 mask, const XrrPlayerStateWire& s)
+static void write_player_state(XrrWriter& writer, u64 snetid, u16 mask, const XrrPlayerStateWire& state)
 {
-    w.w_u64(snetid);
-    w.w_u16(++s_player_sync.state_seq);
-    w.w_u16(mask);
+    writer.w_u64(snetid);
+    writer.w_u16(++s_player_sync.state_seq);
+    writer.w_u16(mask);
 
     if (mask & AI_POS)
-        w.w_vec3(s.pos);
+        writer.w_vec3(state.pos);
     if (mask & AI_YAW)
-        w.w_f32(s.body_yaw);
+        writer.w_f32(state.body_yaw);
     if (mask & AI_AIM)
     {
-        w.w_f32(s.torso_yaw);
-        w.w_f32(s.torso_pitch);
+        writer.w_f32(state.torso_yaw);
+        writer.w_f32(state.torso_pitch);
     }
     if (mask & AI_HEALTH)
-        w.w_f32(s.health);
+        writer.w_f32(state.health);
     if (mask & AI_FLAGS)
     {
-        w.w_u8(s.flags);
-        w.w_u8(s.slot);
-        w.w_u32(s.mstate);   // PLAYER_STATE-only extension of the AI_FLAGS slice
+        writer.w_u8(state.flags);
+        writer.w_u8(state.slot);
+        writer.w_u32(state.mstate);   // PLAYER_STATE-only extension of the AI_FLAGS slice
     }
     if (mask & AI_WEAPON_STATE)
     {
-        w.w_u8(s.weapon_state);
-        w.w_u8(s.weapon_substate);
+        writer.w_u8(state.weapon_state);
+        writer.w_u8(state.weapon_substate);
     }
     if (mask & PLAYER_RADIATION)
-        w.w_f32(s.radiation);
+        writer.w_f32(state.radiation);
     if (mask & PLAYER_LEAN)
-        w.w_f32(s.torso_roll);
+        writer.w_f32(state.torso_roll);
     if (mask & PLAYER_VEL)
-        w.w_vec3(s.vel);
+        writer.w_vec3(state.vel);
     // No position here: the receiver takes it from AI_POS and collapses
     // previous_position onto it.
     if (mask & PLAYER_PHYS)
     {
-        w.w_vec3(s.phys_lin_vel);
-        w.w_quat(s.phys_quat);
+        writer.w_vec3(state.phys_lin_vel);
+        writer.w_quat(state.phys_quat);
     }
 }
 
 // False when this life's death edge already went out.
-static bool write_death_edge(XrrWriter& w, XrrNetManager& net)
+static bool write_death_edge(XrrWriter& writer, XrrNetManager& net)
 {
     auto& st = s_player_sync;
     if (!st.last_alive) return false;
     st.last_alive = false;
-    w.w_u64(net.get_my_snetid());
+    writer.w_u64(net.get_my_snetid());
     return true;
 }
 
 static void on_local_death(XrrHost& host)
 {
-    XrrWriter w;
-    if (write_death_edge(w, host.net))
-        host.net.send_rpc_all(XrrMsgType::PLAYER_DIED, w.buf);
+    XrrWriter writer;
+    if (write_death_edge(writer, host.net))
+        host.net.send_rpc_all(XrrMsgType::PLAYER_DIED, writer.buf);
 }
 
 static void on_local_death(XrrPeer& peer)
 {
-    XrrWriter w;
-    if (write_death_edge(w, peer.net))
-        peer.net.send_to_host_reliable(XrrMsgType::PLAYER_DIED, w.buf);
+    XrrWriter writer;
+    if (write_death_edge(writer, peer.net))
+        peer.net.send_to_host_reliable(XrrMsgType::PLAYER_DIED, writer.buf);
 }
 
 void xrr_player_sync_on_local_death()
@@ -499,9 +499,9 @@ static void player_sync_tick(Role& role)
         // Only sets the SetMaximumVelocity(accel/10) cap (~15 m/s), which must
         // exceed the pusher's ~5 m/s or the shove is invisible.
         constexpr float PUSH_VEL_CAP = 150.f;
-        Fvector v = st.push_residual_dir;
-        v.mul(PUSH_VEL_CAP);
-        actor->character_physics_support()->movement()->AddControlVel(v);
+        Fvector velocity = st.push_residual_dir;
+        velocity.mul(PUSH_VEL_CAP);
+        actor->character_physics_support()->movement()->AddControlVel(velocity);
         if (st.push_residual_ms > tick_dt_ms) st.push_residual_ms -= tick_dt_ms;
         else                                  st.push_residual_ms = 0;
     }
@@ -553,16 +553,16 @@ static void player_sync_tick(Role& role)
     {
         if (CPHSynchronize* sync = actor->PHGetSyncItem(0))
         {
-            SPHNetState s;
-            sync->get_State(s);
-            ws.phys_lin_vel = s.linear_vel;
-            ws.phys_quat    = s.quaternion;
+            SPHNetState state;
+            sync->get_State(state);
+            ws.phys_lin_vel = state.linear_vel;
+            ws.phys_quat    = state.quaternion;
         }
     }
 
-    XrrWriter w;
-    write_player_state(w, role.net.get_my_snetid(), mask, ws);
-    send_player_state(role, w.buf);
+    XrrWriter writer;
+    write_player_state(writer, role.net.get_my_snetid(), mask, ws);
+    send_player_state(role, writer.buf);
 
     st.vel = vel;
     st.torso_roll = torso_roll;
@@ -621,17 +621,17 @@ void xrr_player_sync_send_full(u64 to_netid)
                    | PLAYER_RADIATION | PLAYER_LEAN | PLAYER_VEL;
 
     XrrNetManager& net = host ? host->net : peer->net;
-    XrrWriter w;
-    write_player_state(w, net.get_my_snetid(), mask, ws);
+    XrrWriter writer;
+    write_player_state(writer, net.get_my_snetid(), mask, ws);
 
     if (host)
     {
-        host->net.send_rpc_to(to_netid, XrrMsgType::PLAYER_STATE, w.buf);
+        host->net.send_rpc_to(to_netid, XrrMsgType::PLAYER_STATE, writer.buf);
         Msg("[xrRazom][player-sync] send_full to peer=%llu", to_netid);
     }
     else
     {
-        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_STATE, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_STATE, writer.buf);
         Msg("[xrRazom][player-sync] send_full to host (reliable)");
     }
 
@@ -723,19 +723,19 @@ struct WeaponModes
 // m_iCurFireMode is never initialised on a weapon without fire_modes.
 static WeaponModes read_weapon_modes(CObject* obj)
 {
-    WeaponModes m;
+    WeaponModes modes;
     CWeapon* wpn = smart_cast<CWeapon*>(obj);
-    if (!wpn) return m;
-    m.addon_state = wpn->GetAddonsState();
+    if (!wpn) return modes;
+    modes.addon_state = wpn->GetAddonsState();
     if (CWeaponMagazined* mag = smart_cast<CWeaponMagazined*>(wpn))
         if (mag->HasFireModes())
-            m.fire_mode = static_cast<u8>(mag->GetFireModeIndex());
+            modes.fire_mode = static_cast<u8>(mag->GetFireModeIndex());
     if (CWeaponMagazinedWGrenade* gl = smart_cast<CWeaponMagazinedWGrenade*>(wpn))
-        m.gl_mode = gl->GetGrenadeLauncherMode() ? 1 : 0;
-    return m;
+        modes.gl_mode = gl->GetGrenadeLauncherMode() ? 1 : 0;
+    return modes;
 }
 
-static bool write_equipped(XrrWriter& w, XrrNetManager& net,
+static bool write_equipped(XrrWriter& writer, XrrNetManager& net,
                            pcstr weapon_section, u8 slot, u16 weapon_item_id)
 {
     if (!g_pGameLevel) return false;
@@ -758,47 +758,47 @@ static bool write_equipped(XrrWriter& w, XrrNetManager& net,
     if (PIItem helm = actor->inventory().ItemFromSlot(HELMET_SLOT))
         helmet_sec = helm->object().cNameSect().c_str();
 
-    w.w_u64(net.get_my_snetid());
-    w.w_str(visual.c_str());
-    w.w_str(armor_sec.c_str());
-    w.w_str(weapon_section ? weapon_section : "");
-    w.w_u8(slot);
-    w.w_u8(modes.addon_state);
-    w.w_u16(read_active_device_id(actor));
-    w.w_u8(modes.fire_mode);
-    w.w_u8(modes.gl_mode);
-    w.w_u8(xrr_actor_lights(actor));
-    w.w_str(helmet_sec.c_str());
+    writer.w_u64(net.get_my_snetid());
+    writer.w_str(visual.c_str());
+    writer.w_str(armor_sec.c_str());
+    writer.w_str(weapon_section ? weapon_section : "");
+    writer.w_u8(slot);
+    writer.w_u8(modes.addon_state);
+    writer.w_u16(read_active_device_id(actor));
+    writer.w_u8(modes.fire_mode);
+    writer.w_u8(modes.gl_mode);
+    writer.w_u8(xrr_actor_lights(actor));
+    writer.w_str(helmet_sec.c_str());
     // Ids, because a section cannot tell two alike items apart.
-    w.w_u16(weapon_item_id);
-    w.w_u16(slot_item_id(actor, OUTFIT_SLOT));
-    w.w_u16(slot_item_id(actor, HELMET_SLOT));
-    w.w_u16(slot_item_id(actor, TORCH_SLOT));
-    w.w_u16(s_player_sync.worn_light_id);
+    writer.w_u16(weapon_item_id);
+    writer.w_u16(slot_item_id(actor, OUTFIT_SLOT));
+    writer.w_u16(slot_item_id(actor, HELMET_SLOT));
+    writer.w_u16(slot_item_id(actor, TORCH_SLOT));
+    writer.w_u16(s_player_sync.worn_light_id);
     return true;
 }
 
 static void send_equipped(XrrHost& host, pcstr weapon_section, u8 slot, u16 weapon_item_id)
 {
-    XrrWriter w;
-    if (write_equipped(w, host.net, weapon_section, slot, weapon_item_id))
-        host.net.send_rpc_all(XrrMsgType::PLAYER_EQUIPPED, w.buf);
+    XrrWriter writer;
+    if (write_equipped(writer, host.net, weapon_section, slot, weapon_item_id))
+        host.net.send_rpc_all(XrrMsgType::PLAYER_EQUIPPED, writer.buf);
 }
 
 // The other peers already hold this set from the poll.
 static void host_seed_equipped(XrrHost& host, u64 to_netid, pcstr weapon_section, u8 slot,
                                u16 weapon_item_id)
 {
-    XrrWriter w;
-    if (write_equipped(w, host.net, weapon_section, slot, weapon_item_id))
-        host.net.send_rpc_to(to_netid, XrrMsgType::PLAYER_EQUIPPED, w.buf);
+    XrrWriter writer;
+    if (write_equipped(writer, host.net, weapon_section, slot, weapon_item_id))
+        host.net.send_rpc_to(to_netid, XrrMsgType::PLAYER_EQUIPPED, writer.buf);
 }
 
 static void send_equipped(XrrPeer& peer, pcstr weapon_section, u8 slot, u16 weapon_item_id)
 {
-    XrrWriter w;
-    if (write_equipped(w, peer.net, weapon_section, slot, weapon_item_id))
-        peer.net.send_to_host_reliable(XrrMsgType::PLAYER_EQUIPPED, w.buf);
+    XrrWriter writer;
+    if (write_equipped(writer, peer.net, weapon_section, slot, weapon_item_id))
+        peer.net.send_to_host_reliable(XrrMsgType::PLAYER_EQUIPPED, writer.buf);
 }
 
 void xrr_player_set_worn_light(u16 item_id)
@@ -813,10 +813,10 @@ static constexpr pcstr OUTFIT_GESTURE = "xrr_leer_outfit";
 static MotionID outfit_gesture_motion(CActor* actor, float& duration)
 {
     IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(actor->Visual());
-    const MotionID m = ka ? ka->ID_Cycle_Safe(OUTFIT_GESTURE) : MotionID();
-    if (m.valid())
-        duration = ka->LL_GetRootMotion(m)->GetLength() / ka->LL_GetMotionDef(m)->Speed();
-    return m;
+    const MotionID motion = ka ? ka->ID_Cycle_Safe(OUTFIT_GESTURE) : MotionID();
+    if (motion.valid())
+        duration = ka->LL_GetRootMotion(motion)->GetLength() / ka->LL_GetMotionDef(motion)->Speed();
+    return motion;
 }
 
 void xrr_on_outfit_worn_changed(CActor* actor)
@@ -827,11 +827,11 @@ void xrr_on_outfit_worn_changed(CActor* actor)
         if (mgr->pending_restore().has_pending()) return;
 
     float duration = 0.f;
-    const MotionID m = outfit_gesture_motion(actor, duration);
-    if (!m.valid()) return;
+    const MotionID motion = outfit_gesture_motion(actor, duration);
+    if (!motion.valid()) return;
     // A non-phased gesture replaces a phased one, as it does on the avatar.
     s_player_sync.local_gesture.reset();
-    actor->xrr_play_torso_overlay(m, true, duration);
+    actor->xrr_play_torso_overlay(motion, true, duration);
 }
 
 template <class Role>
@@ -969,11 +969,11 @@ static void send_inventory_snapshot(XrrNetManager* mgr)
     CActor* actor = smart_cast<CActor*>(Level().CurrentViewEntity());
     if (!actor || !actor->g_Alive()) return;
 
-    XrrWriter w;
-    w.w_u32(actor->get_money());
+    XrrWriter writer;
+    writer.w_u32(actor->get_money());
 
-    size_t count_pos = w.buf.size();
-    w.w_u16(0);
+    size_t count_pos = writer.buf.size();
+    writer.w_u16(0);
 
     u16 item_count = 0;
     for (PIItem pi : actor->inventory().m_all)
@@ -991,16 +991,16 @@ static void send_inventory_snapshot(XrrNetManager* mgr)
         // for anything else it is 1, not the snapshot's zero.
         if (!smart_cast<CWeaponAmmo*>(&pi->object()))
             it.count = 1;
-        it.write_entry(w);
+        it.write_entry(writer);
         ++item_count;
     }
 
-    std::memcpy(&w.buf[count_pos], &item_count, sizeof(u16));
+    std::memcpy(&writer.buf[count_pos], &item_count, sizeof(u16));
 
     for (int i = 0; i < 4; ++i)
-        w.w_str(ACTOR_DEFS::g_quick_use_slots[i]);
+        writer.w_str(ACTOR_DEFS::g_quick_use_slots[i]);
 
-    mgr->send_to_host_reliable(XrrMsgType::PLAYER_INVENTORY, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::PLAYER_INVENTORY, writer.buf);
 }
 
 void xrr_player_inventory_tick(XrrNetManager* mgr)
@@ -1050,14 +1050,14 @@ void xrr_player_quickslots_poll(XrrPeer& peer)
     }
     if (!changed) return;
 
-    XrrWriter w;
+    XrrWriter writer;
     for (int i = 0; i < 4; ++i)
     {
-        w.w_str(ACTOR_DEFS::g_quick_use_slots[i]);
+        writer.w_str(ACTOR_DEFS::g_quick_use_slots[i]);
         st.last_quick_slots[i] = ACTOR_DEFS::g_quick_use_slots[i];
     }
 
-    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_QUICKSLOTS, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_QUICKSLOTS, writer.buf);
 }
 
 // FDDA (and FDDA Redone) spawn this hidden dummy into the actor as the use clip
@@ -1077,8 +1077,8 @@ static void send_use_gesture(XrrNetManager& net, pcstr section)
     if (!kind) return;
 
     auto has = [section](pcstr sub) { return strstr(section, sub) != nullptr; };
-    auto isk = [kind](pcstr k)      { return 0 == xr_strcmp(kind, k); };
-    auto iss = [section](pcstr s)   { return 0 == xr_strcmp(section, s); };
+    auto isk = [kind](pcstr other_kind)      { return 0 == xr_strcmp(kind, other_kind); };
+    auto iss = [section](pcstr other_section)   { return 0 == xr_strcmp(section, other_section); };
 
     const bool medical = isk("i_medical");
     const bool cigar   = has("cigar");

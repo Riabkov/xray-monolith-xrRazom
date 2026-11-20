@@ -118,16 +118,16 @@ static Fvector find_free_spawn_pos(const Fvector& wanted, u32& lvid)
 
         // A cell with no node on this floor resolves to the floor below; the walk along
         // linked cells rejects that, and walls.
-        u32 v = node_under(lg, candidate.x, candidate.y, candidate.z);
-        if (!lg.valid_vertex_id(v) || !lg.check_vertex_in_direction(start, wanted, v)) continue;
+        u32 vertex = node_under(lg, candidate.x, candidate.y, candidate.z);
+        if (!lg.valid_vertex_id(vertex) || !lg.check_vertex_in_direction(start, wanted, vertex)) continue;
 
-        float d = candidate.distance_to_sqr(actor_pos);
-        if (d > best_dist_sq)
+        float dist_sq = candidate.distance_to_sqr(actor_pos);
+        if (dist_sq > best_dist_sq)
         {
             best = candidate;
-            best.y = EPS_L + lg.vertex_plane_y(v, candidate.x, candidate.z);
-            best_dist_sq = d;
-            lvid = v;
+            best.y = EPS_L + lg.vertex_plane_y(vertex, candidate.x, candidate.z);
+            best_dist_sq = dist_sq;
+            lvid = vertex;
         }
     }
 
@@ -144,7 +144,7 @@ static Fvector find_free_spawn_pos(const Fvector& wanted, u32& lvid)
 
 // Join-time bulk
 
-static bool bulk_add_peer_avatar(XrrHost& host, CObject* o, u16 host_id, pcstr section,
+static bool bulk_add_peer_avatar(XrrHost& host, CObject* obj, u16 host_id, pcstr section,
                                  u64 peer_netid, u16 joining_proxy_id)
 {
     if (host_id == joining_proxy_id) return false;
@@ -152,15 +152,15 @@ static bool bulk_add_peer_avatar(XrrHost& host, CObject* o, u16 host_id, pcstr s
     const u64 owner_netid = host.net.dummies().peer_netid(host_id);
     if (owner_netid == 0) return false;
 
-    CGameObject*     go   = smart_cast<CGameObject*>(o);
-    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(o);
+    CGameObject*     go   = smart_cast<CGameObject*>(obj);
+    CInventoryOwner* iown = smart_cast<CInventoryOwner*>(obj);
     if (!go || !iown) return false;
 
     pcstr weapon_sec  = "";
     if (PIItem item = iown->inventory().ActiveItem())
         weapon_sec = item->object().cNameSect().c_str();
     const u8 active_slot = static_cast<u8>(iown->inventory().GetActiveSlot());
-    pcstr visual_name = o->cNameVisual().c_str();
+    pcstr visual_name = obj->cNameVisual().c_str();
     pcstr char_name = "";
     if (const CALifeSimulator* alife = ai().get_alife())
     {
@@ -169,24 +169,24 @@ static bool bulk_add_peer_avatar(XrrHost& host, CObject* o, u16 host_id, pcstr s
             char_name = trader->m_character_name_str.c_str();
     }
 
-    PendingMirrorSpawn e;
-    e.host_id       = host_id;
-    e.section       = xrr_wire_str(section);
-    e.pos           = go->Position();
-    e.yaw           = xrr_spawn_body_yaw(go);
-    e.gvid          = go->ai_location().game_vertex_id();
-    e.lvid          = go->ai_location().level_vertex_id();
-    e.alive         = 1;
-    e.weap_sec      = xrr_wire_str(weapon_sec);
-    e.weap_slot     = active_slot;
-    e.visual        = xrr_wire_str(visual_name);
-    e.char_name     = xrr_wire_str(char_name);
-    e.body_state    = 1;
-    e.mental_state  = 1;
-    e.movement_type = 2;
-    e.planner_state = XRR_PLANNER_PLAYER_DUMMY;
-    e.owner_netid   = owner_netid;
-    host.net.online_bulk().add_entity(e);
+    PendingMirrorSpawn entry;
+    entry.host_id       = host_id;
+    entry.section       = xrr_wire_str(section);
+    entry.pos           = go->Position();
+    entry.yaw           = xrr_spawn_body_yaw(go);
+    entry.gvid          = go->ai_location().game_vertex_id();
+    entry.lvid          = go->ai_location().level_vertex_id();
+    entry.alive         = 1;
+    entry.weap_sec      = xrr_wire_str(weapon_sec);
+    entry.weap_slot     = active_slot;
+    entry.visual        = xrr_wire_str(visual_name);
+    entry.char_name     = xrr_wire_str(char_name);
+    entry.body_state    = 1;
+    entry.mental_state  = 1;
+    entry.movement_type = 2;
+    entry.planner_state = XRR_PLANNER_PLAYER_DUMMY;
+    entry.owner_netid   = owner_netid;
+    host.net.online_bulk().add_entity(entry);
 
     // The avatar spawns from a faction-neutral section and DISGUISE_MIRROR fires
     // only on change, so a late joiner needs the community seeded.
@@ -198,70 +198,70 @@ static bool bulk_add_peer_avatar(XrrHost& host, CObject* o, u16 host_id, pcstr s
 
 static void bulk_add_crow(XrrHost& host, CAI_Crow* crow)
 {
-    PendingMirrorSpawn e;
-    e.host_id = crow->ID();
-    e.section = xrr_wire_str(crow->cNameSect().c_str());
-    e.pos     = crow->Position();
-    e.yaw     = xrr_spawn_body_yaw(crow);
-    e.alive   = crow->g_Alive() ? 1 : 0;
-    e.gvid    = crow->ai_location().game_vertex_id();
-    e.lvid    = crow->ai_location().level_vertex_id();
-    host.net.online_bulk().add_entity(e);
+    PendingMirrorSpawn entry;
+    entry.host_id = crow->ID();
+    entry.section = xrr_wire_str(crow->cNameSect().c_str());
+    entry.pos     = crow->Position();
+    entry.yaw     = xrr_spawn_body_yaw(crow);
+    entry.alive   = crow->g_Alive() ? 1 : 0;
+    entry.gvid    = crow->ai_location().game_vertex_id();
+    entry.lvid    = crow->ai_location().level_vertex_id();
+    host.net.online_bulk().add_entity(entry);
 }
 
 static void bulk_add_creature(XrrHost& host, CCustomMonster* mon)
 {
-    PendingMirrorSpawn e;
-    xrr_fill_creature_record(e, mon, /*pose_observable=*/true);
-    host.net.online_bulk().add_entity(e);
+    PendingMirrorSpawn entry;
+    xrr_fill_creature_record(entry, mon, /*pose_observable=*/true);
+    host.net.online_bulk().add_entity(entry);
 }
 
 static bool bulk_add_host_actor(XrrHost& host, u64 peer_netid)
 {
-    CActor* a = smart_cast<CActor*>(Level().CurrentEntity());
-    if (!a || !a->g_Alive()) return false;
+    CActor* actor = smart_cast<CActor*>(Level().CurrentEntity());
+    if (!actor || !actor->g_Alive()) return false;
 
-    // Never a->ID(): that is 0, which every receiver reads as its own actor.
+    // Never actor->ID(): that is 0, which every receiver reads as its own actor.
     const u16 wire_id = host_actor_wire_id();
     if (!wire_id) return false;
 
-    const Fvector& pos  = a->Position();
-    const u32      lvid = a->ai_location().level_vertex_id();
-    const u16      gvid = a->ai_location().game_vertex_id();
+    const Fvector& pos  = actor->Position();
+    const u32      lvid = actor->ai_location().level_vertex_id();
+    const u16      gvid = actor->ai_location().game_vertex_id();
 
-    pcstr visual_name = a->cNameVisual().c_str();
+    pcstr visual_name = actor->cNameVisual().c_str();
     xr_string weapon_sec;
     u8        active_slot = NO_ACTIVE_SLOT;
-    xrr_resolve_avatar_weapon_view(a, weapon_sec, active_slot);
+    xrr_resolve_avatar_weapon_view(actor, weapon_sec, active_slot);
 
     // The actor CSE's m_character_name is the section default, not the player's handle.
     pcstr char_name = host.net.get_nickname();
 
     pcstr host_faction = "";
-    if (auto* iown = smart_cast<CInventoryOwner*>(a))
+    if (auto* iown = smart_cast<CInventoryOwner*>(actor))
         host_faction = *iown->CharacterInfo().Community().id();
 
-    u8 host_flags = derive_player_flags(a);
+    u8 host_flags = derive_player_flags(actor);
 
-    PendingMirrorSpawn e;
-    e.host_id       = wire_id;
-    e.section       = xrr_wire_str(AVATAR_SECTION);
-    e.pos           = pos;
-    e.yaw           = xrr_spawn_body_yaw(a);
-    e.gvid          = gvid;
-    e.lvid          = lvid;
-    e.alive         = 1;
-    e.weap_sec      = weapon_sec;
-    e.weap_slot     = active_slot;
-    e.visual        = xrr_wire_str(visual_name);
-    e.char_name     = xrr_wire_str(char_name);
-    e.body_state    = 1;
-    e.mental_state  = 1;
-    e.movement_type = 2;
-    e.flags         = host_flags;
-    e.planner_state = XRR_PLANNER_PLAYER_DUMMY;
-    e.owner_netid   = host.net.get_my_snetid();
-    host.net.online_bulk().add_entity(e);
+    PendingMirrorSpawn entry;
+    entry.host_id       = wire_id;
+    entry.section       = xrr_wire_str(AVATAR_SECTION);
+    entry.pos           = pos;
+    entry.yaw           = xrr_spawn_body_yaw(actor);
+    entry.gvid          = gvid;
+    entry.lvid          = lvid;
+    entry.alive         = 1;
+    entry.weap_sec      = weapon_sec;
+    entry.weap_slot     = active_slot;
+    entry.visual        = xrr_wire_str(visual_name);
+    entry.char_name     = xrr_wire_str(char_name);
+    entry.body_state    = 1;
+    entry.mental_state  = 1;
+    entry.movement_type = 2;
+    entry.flags         = host_flags;
+    entry.planner_state = XRR_PLANNER_PLAYER_DUMMY;
+    entry.owner_netid   = host.net.get_my_snetid();
+    host.net.online_bulk().add_entity(entry);
 
     pcstr host_comm = host_faction;
     if (host_comm && std::strncmp(host_comm, "actor_", 6) == 0) host_comm += 6;
@@ -295,20 +295,20 @@ void xrr_proxy_emit_join_sync_to(u64 peer_netid)
     if (!host || !g_pGameLevel) return;
 
     CObjectList& list = Level().Objects;
-    const u32    n    = list.o_count();
+    const u32    count    = list.o_count();
 
     const u16 joining_proxy_id = host->net.dummies().avatar_id(peer_netid);
 
     host->net.online_bulk().begin(peer_netid);
     u32 bulk_count = 0;
 
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < count; ++i)
     {
-        CObject* o = list.o_get_by_iterator(i);
-        if (!o) continue;
+        CObject* obj = list.o_get_by_iterator(i);
+        if (!obj) continue;
 
-        const u16 host_id = o->ID();
-        pcstr     section = o->cNameSect().c_str();
+        const u16 host_id = obj->ID();
+        pcstr     section = obj->cNameSect().c_str();
 
         // Before the class gates: the avatar is CActor-derived and would be dropped.
         // The section check catches one whose registration hasn't landed yet.
@@ -318,21 +318,21 @@ void xrr_proxy_emit_join_sync_to(u64 peer_netid)
 
         if (is_dummy)
         {
-            if (bulk_add_peer_avatar(*host, o, host_id, section, peer_netid, joining_proxy_id))
+            if (bulk_add_peer_avatar(*host, obj, host_id, section, peer_netid, joining_proxy_id))
                 ++bulk_count;
             continue;
         }
 
-        if (smart_cast<CActor*>(o)) continue;
+        if (smart_cast<CActor*>(obj)) continue;
 
-        if (CAI_Crow* crow = smart_cast<CAI_Crow*>(o))
+        if (CAI_Crow* crow = smart_cast<CAI_Crow*>(obj))
         {
             bulk_add_crow(*host, crow);
             ++bulk_count;
             continue;
         }
 
-        CCustomMonster* mon = smart_cast<CCustomMonster*>(o);
+        CCustomMonster* mon = smart_cast<CCustomMonster*>(obj);
         if (!mon) continue;
 
         const CALifeSimulator* alife = ai().get_alife();
@@ -585,7 +585,7 @@ void xrr_proxy_snapshot_all_relations()
 
 u32 xrr_proxy_host_avatar_host_id(const XrrNetManager* mgr)
 {
-    const u64 h = mgr->online_bulk().inbound_source_netid();
-    const u16 id = h ? mgr->dummies().avatar_id(h) : u16(-1);
+    const u64 host_netid = mgr->online_bulk().inbound_source_netid();
+    const u16 id = host_netid ? mgr->dummies().avatar_id(host_netid) : u16(-1);
     return id != u16(-1) ? id : 0;
 }

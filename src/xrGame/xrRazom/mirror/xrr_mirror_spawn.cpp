@@ -77,23 +77,23 @@ namespace
 
 void MirrorRegistry::queued_spawn_died(u32 host_id)
 {
-    for (auto& e : m_pending_spawns)
-        if (e.host_id == host_id && e.planner_state != XRR_PLANNER_PLAYER_DUMMY)
+    for (auto& entry : m_pending_spawns)
+        if (entry.host_id == host_id && entry.planner_state != XRR_PLANNER_PLAYER_DUMMY)
         {
-            e.alive = 0;
+            entry.alive = 0;
             Msg("[xrRazom][rel] queued mirror spawn host=%u sec=%s forced to corpse "
-                "(NPC_DIED beat the drain)", host_id, e.section.c_str());
+                "(NPC_DIED beat the drain)", host_id, entry.section.c_str());
         }
 }
 
 void MirrorRegistry::queued_spawn_moved(u32 host_id, const Fvector& pos, u32 lvid, u16 gvid)
 {
-    for (auto& e : m_pending_spawns)
-        if (e.host_id == host_id && e.planner_state != XRR_PLANNER_PLAYER_DUMMY)
+    for (auto& entry : m_pending_spawns)
+        if (entry.host_id == host_id && entry.planner_state != XRR_PLANNER_PLAYER_DUMMY)
         {
-            e.pos  = pos;
-            e.lvid = lvid;
-            e.gvid = gvid;
+            entry.pos  = pos;
+            entry.lvid = lvid;
+            entry.gvid = gvid;
         }
 }
 
@@ -101,46 +101,46 @@ void MirrorRegistry::queued_spawn_moved(u32 host_id, const Fvector& pos, u32 lvi
 // edge must not, because the host keeps the entity.
 void MirrorRegistry::queued_spawn_released(u32 host_id, bool drop_avatars)
 {
-    const auto doomed = [host_id, drop_avatars](const PendingMirrorSpawn& e)
-    { return e.host_id == host_id && (drop_avatars || e.planner_state != XRR_PLANNER_PLAYER_DUMMY); };
+    const auto doomed = [host_id, drop_avatars](const PendingMirrorSpawn& entry)
+    { return entry.host_id == host_id && (drop_avatars || entry.planner_state != XRR_PLANNER_PLAYER_DUMMY); };
 
-    for (const auto& e : m_pending_spawns)
-        if (doomed(e))
+    for (const auto& entry : m_pending_spawns)
+        if (doomed(entry))
             Msg("[xrRazom][rel] DROP queued mirror spawn host=%u sec=%s "
-                "(release beat the drain)", host_id, e.section.c_str());
+                "(release beat the drain)", host_id, entry.section.c_str());
 
     m_pending_spawns.erase(
         std::remove_if(m_pending_spawns.begin(), m_pending_spawns.end(), doomed),
         m_pending_spawns.end());
 }
 
-void MirrorRegistry::enqueue_spawn(PendingMirrorSpawn e)
+void MirrorRegistry::enqueue_spawn(PendingMirrorSpawn entry)
 {
     m_pending_spawns.erase(
         std::remove_if(m_pending_spawns.begin(), m_pending_spawns.end(),
-            [&e](const PendingMirrorSpawn& q) { return q.host_id == e.host_id; }),
+            [&entry](const PendingMirrorSpawn& queued) { return queued.host_id == entry.host_id; }),
         m_pending_spawns.end());
 
     // Item facts follow on the same stream, and only an existing CSE takes them in
     // order.
-    if (e.planner_state != XRR_PLANNER_PLAYER_DUMMY && register_mirror(e) == MirrorClaim::Drop)
+    if (entry.planner_state != XRR_PLANNER_PLAYER_DUMMY && register_mirror(entry) == MirrorClaim::Drop)
         return;
-    m_pending_spawns.push_back(std::move(e));
+    m_pending_spawns.push_back(std::move(entry));
 }
 
 bool MirrorRegistry::awaiting_online(u16 id) const
 {
-    for (const auto& e : m_pending_spawns)
-        if (e.host_id == id && e.planner_state != XRR_PLANNER_PLAYER_DUMMY)
+    for (const auto& entry : m_pending_spawns)
+        if (entry.host_id == id && entry.planner_state != XRR_PLANNER_PLAYER_DUMMY)
             return true;
     return false;
 }
 
 void MirrorRegistry::mark_pending_setup_dead(u16 id)
 {
-    for (auto& s : m_pending_setups)
-        if (s.id == id)
-            s.alive = 0;
+    for (auto& pending_setup : m_pending_setups)
+        if (pending_setup.id == id)
+            pending_setup.alive = 0;
 }
 
 void MirrorRegistry::drop_pending_setup(u16 id)
@@ -148,13 +148,13 @@ void MirrorRegistry::drop_pending_setup(u16 id)
     XrrNetManager* mgr = XrrNetManager::get();
     m_pending_setups.erase(
         std::remove_if(m_pending_setups.begin(), m_pending_setups.end(),
-            [mgr, id](const PendingMirrorSetup& s)
+            [mgr, id](const PendingMirrorSetup& pending_setup)
             {
-                if (s.id != id) return false;
+                if (pending_setup.id != id) return false;
                 // A stranded avatar deferral would replay over a later setup
                 // for the same netid.
-                if (s.planner_state == XRR_PLANNER_PLAYER_DUMMY && s.netid != 0 && mgr)
-                    mgr->dummies().clear_deferred_equipped(s.netid);
+                if (pending_setup.planner_state == XRR_PLANNER_PLAYER_DUMMY && pending_setup.netid != 0 && mgr)
+                    mgr->dummies().clear_deferred_equipped(pending_setup.netid);
                 return true;
             }),
         m_pending_setups.end());
@@ -182,11 +182,11 @@ void MirrorRegistry::note_script_anim(u16 id, pcstr name, u8 flags)
     const char* anim  = clear ? "" : name;
     const u8    aflag = clear ? 0 : flags;
     // A queued record overwrites the mirror's clip when it drains, so it takes the edge too.
-    for (auto& e : m_pending_spawns)
-        if (e.host_id == id && e.planner_state != XRR_PLANNER_PLAYER_DUMMY)
+    for (auto& entry : m_pending_spawns)
+        if (entry.host_id == id && entry.planner_state != XRR_PLANNER_PLAYER_DUMMY)
         {
-            e.script_anim       = anim;
-            e.script_anim_flags = aflag;
+            entry.script_anim       = anim;
+            entry.script_anim_flags = aflag;
         }
 
     // A one-shot pops on the host with no edge, so keeping it would replay it stale.
@@ -207,15 +207,15 @@ void MirrorRegistry::drain_spawned_script_anims()
 
     const u32 now = Device.dwFrame;
     auto it = std::remove_if(m_spawned_script_anims.begin(), m_spawned_script_anims.end(),
-        [this, now](const SpawnedMirror& s)
+        [this, now](const SpawnedMirror& spawned)
         {
-            if (now <= s.frame) return false;
+            if (now <= spawned.frame) return false;
 
-            const auto clip = m_script_anims.find(s.id);
+            const auto clip = m_script_anims.find(spawned.id);
             if (clip == m_script_anims.end()) return true;
 
             // A queued clip is an edge applied since the spawn, which is newer.
-            CAI_Stalker* st = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(s.id));
+            CAI_Stalker* st = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(spawned.id));
             if (st && st->g_Alive() && st->animation().script_animations().empty())
                 xrr_mirror_add_script_anim(st, clip->second.name.c_str(),
                                            (clip->second.flags & 0x02u) != 0,
@@ -238,8 +238,8 @@ void MirrorRegistry::drain_pending_mirror_spawns(XrrNetManager& net, u64 inbound
     // it is never drawn.
     if (Device.dwPrecacheFrame > 0) return;
 
-    CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
-    if (!a) return;
+    CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife) return;
 
     // Stamped here, past the precache gate, which can hold the drain for seconds.
     const u32 now = Device.dwTimeGlobal;
@@ -293,28 +293,28 @@ void MirrorRegistry::drain_pending_mirror_spawns(XrrNetManager& net, u64 inbound
     };
 
     // False = the entry waits a frame.
-    const auto online_mirror = [this, a, inbound_source_netid, &online_budget, &slots_ready]
+    const auto online_mirror = [this, alife, inbound_source_netid, &online_budget, &slots_ready]
         (PendingMirrorSpawn& entry)
     {
         if (!online_budget)
             return false;
         // Its own live object fills the slots; reonline_mirror only refreshes the clip.
         const auto* dyn = smart_cast<const CSE_ALifeDynamicObject*>(
-            static_cast<const CALifeSimulator*>(a)->objects().object(u16(entry.host_id), true));
+            static_cast<const CALifeSimulator*>(alife)->objects().object(u16(entry.host_id), true));
         if (dyn && dyn->m_bOnline)
         {
-            reonline_mirror(entry, a, inbound_source_netid);
+            reonline_mirror(entry, alife, inbound_source_netid);
             return true;
         }
         if (!slots_ready(entry))
             return false;
-        if (reonline_mirror(entry, a, inbound_source_netid))
+        if (reonline_mirror(entry, alife, inbound_source_netid))
             --online_budget;
         return true;
     };
 
     auto it = std::remove_if(m_pending_spawns.begin(), m_pending_spawns.end(),
-        [this, a, &net, inbound_source_netid, &on_player_dummy, &keep_retrying, &online_mirror, &slots_ready]
+        [this, alife, &net, inbound_source_netid, &on_player_dummy, &keep_retrying, &online_mirror, &slots_ready]
         (PendingMirrorSpawn& entry)
         {
             if (holds_entity(entry))
@@ -356,7 +356,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(XrrNetManager& net, u64 inbound
             if (!slots_ready(entry))
                 return false;
 
-            CSE_Abstract* se = create_mirror_cse(entry, a);
+            CSE_Abstract* se = create_mirror_cse(entry, alife);
             if (!se)
                 return drop();
             const u16 id = static_cast<u16>(se->ID);
@@ -368,7 +368,7 @@ void MirrorRegistry::drain_pending_mirror_spawns(XrrNetManager& net, u64 inbound
             // After registration, so the first net_Spawn is already gated.
             if (auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(se))
             {
-                a->switch_online(dyn);
+                alife->switch_online(dyn);
                 dyn->can_switch_offline(false);
                 dyn->can_switch_online(false);
             }
@@ -440,9 +440,9 @@ MirrorClaim MirrorRegistry::claim_host_id(const PendingMirrorSpawn& entry)
     return MirrorClaim::Drop;
 }
 
-CSE_Abstract* MirrorRegistry::create_mirror_cse(const PendingMirrorSpawn& entry, CALifeSimulator* a)
+CSE_Abstract* MirrorRegistry::create_mirror_cse(const PendingMirrorSpawn& entry, CALifeSimulator* alife)
 {
-    CSE_Abstract* se = a->spawn_item(entry.section.c_str(), entry.pos, entry.lvid, entry.gvid,
+    CSE_Abstract* se = alife->spawn_item(entry.section.c_str(), entry.pos, entry.lvid, entry.gvid,
                                      u16(-1), true, u16(entry.host_id));
     if (!se)
     {
@@ -499,15 +499,15 @@ CSE_Abstract* MirrorRegistry::create_mirror_cse(const PendingMirrorSpawn& entry,
 
 MirrorClaim MirrorRegistry::register_mirror(const PendingMirrorSpawn& entry)
 {
-    CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
-    if (!a)
+    CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife)
         return MirrorClaim::Retry;
 
     const MirrorClaim claim = claim_host_id(entry);
     if (claim != MirrorClaim::Adopted)
         return claim;
 
-    CSE_Abstract* se = create_mirror_cse(entry, a);
+    CSE_Abstract* se = create_mirror_cse(entry, alife);
     if (!se)
         return MirrorClaim::Drop;
 
@@ -541,23 +541,23 @@ void MirrorRegistry::adopt_row(CSE_ALifeDynamicObject* se)
         mon->m_smart_terrain_id = 0xffff;
 }
 
-pcstr MirrorRegistry::register_row(CALifeSimulator* a, CSE_ALifeDynamicObject* obj, bool root)
+pcstr MirrorRegistry::register_row(CALifeSimulator* alife, CSE_ALifeDynamicObject* obj, bool root)
 {
-    if (pcstr why = xrr_host_row_claim_id(a, obj)) return why;
+    if (pcstr why = xrr_host_row_claim_id(alife, obj)) return why;
     if (root)
         adopt_row(obj);
-    xrr_host_row_register(a, obj);
+    xrr_host_row_register(alife, obj);
     return nullptr;
 }
 
 XrrRowsApply MirrorRegistry::apply_creature_rows(XrrReader& rd, PendingMirrorSpawn& out)
 {
-    const u16 n = rd.r_u16();
+    const u16 count = rd.r_u16();
     // A row is at least 7 bytes: a garbage count must not size the allocation.
-    if (!n || n > rd.remaining() / 7) return XrrRowsApply::Malformed;
-    xr_vector<XrrHostRow> rows(n);
-    for (XrrHostRow& r : rows)
-        if (!xrr_host_row_read(rd, r)) return XrrRowsApply::Malformed;
+    if (!count || count > rd.remaining() / 7) return XrrRowsApply::Malformed;
+    xr_vector<XrrHostRow> rows(count);
+    for (XrrHostRow& row : rows)
+        if (!xrr_host_row_read(rd, row)) return XrrRowsApply::Malformed;
     if (!out.read_tail(rd)) return XrrRowsApply::Malformed;
 
     const CALifeSimulator* ca = ai().get_alife();
@@ -566,7 +566,7 @@ XrrRowsApply MirrorRegistry::apply_creature_rows(XrrReader& rd, PendingMirrorSpa
         Msg("![xrRazom][rows] creature row id=%u arrived with no a-life — dropped", u32(rows[0].id));
         return XrrRowsApply::Skip;
     }
-    CALifeSimulator* a = const_cast<CALifeSimulator*>(ca);
+    CALifeSimulator* alife = const_cast<CALifeSimulator*>(ca);
 
     CSE_ALifeDynamicObject* root = xrr_host_row_create(rows[0]);
     if (!root)
@@ -616,7 +616,7 @@ XrrRowsApply MirrorRegistry::apply_creature_rows(XrrReader& rd, PendingMirrorSpa
             {
                 xrr_host_row_discard(root);
                 if (!rec->m_bOnline)
-                    refresh_from_rows(a, rec, rows, alive);
+                    refresh_from_rows(alife, rec, rows, alive);
                 return XrrRowsApply::Enqueue;
             }
             Msg("![xrRazom][rows] creature row id=%u sec=%s: the record here is another creature (%s) — torn down",
@@ -625,7 +625,7 @@ XrrRowsApply MirrorRegistry::apply_creature_rows(XrrReader& rd, PendingMirrorSpa
         }
     }
 
-    if (pcstr why = register_row(a, root, /*root*/ true))
+    if (pcstr why = register_row(alife, root, /*root*/ true))
     {
         Msg("![xrRazom][rows] creature row id=%u sec=%s not registered — %s; it mirrors through the create path",
             u32(id), out.section.c_str(), why);
@@ -641,7 +641,7 @@ XrrRowsApply MirrorRegistry::apply_creature_rows(XrrReader& rd, PendingMirrorSpa
         CSE_ALifeDynamicObject* child = xrr_host_row_create(rows[i]);
         pcstr why = !child ? "unreadable"
                   : !kept.count(static_cast<u16>(child->ID_Parent)) ? "parent not registered"
-                  : register_row(a, child, /*root*/ false);
+                  : register_row(alife, child, /*root*/ false);
         if (why)
         {
             if (s_row_drop_lines++ < ROW_DROP_LINES)
@@ -661,7 +661,7 @@ XrrRowsApply MirrorRegistry::apply_creature_rows(XrrReader& rd, PendingMirrorSpa
     return XrrRowsApply::Enqueue;
 }
 
-void MirrorRegistry::refresh_from_rows(CALifeSimulator* a, CSE_ALifeDynamicObject* rec,
+void MirrorRegistry::refresh_from_rows(CALifeSimulator* alife, CSE_ALifeDynamicObject* rec,
                                        const xr_vector<XrrHostRow>& rows, bool alive)
 {
     const u16 id = static_cast<u16>(rec->ID);
@@ -680,24 +680,24 @@ void MirrorRegistry::refresh_from_rows(CALifeSimulator* a, CSE_ALifeDynamicObjec
     for (size_t i = 1; i < rows.size(); ++i)
         wanted[rows[i].id] = &rows[i];
 
-    const CALifeSimulator* ca = a;
+    const CALifeSimulator* ca = alife;
     u32 kept_n = 0, released = 0, registered = 0, dropped = 0;
     xr_set<u16> present;
     present.insert(id);
     const xr_vector<ALife::_OBJECT_ID> had = rec->children;
-    for (const ALife::_OBJECT_ID c : had)
+    for (const ALife::_OBJECT_ID child_id : had)
     {
-        auto* child = smart_cast<CSE_ALifeDynamicObject*>(ca->objects().object(c, true));
-        const auto it = wanted.find(static_cast<u16>(c));
+        auto* child = smart_cast<CSE_ALifeDynamicObject*>(ca->objects().object(child_id, true));
+        const auto it = wanted.find(static_cast<u16>(child_id));
         if (child && it != wanted.end() && xrr_host_row_read_in_place(*it->second, child))
         {
-            present.insert(static_cast<u16>(c));
-            xrr_host_row_store_blob(static_cast<u16>(c), it->second->blob);
+            present.insert(static_cast<u16>(child_id));
+            xrr_host_row_store_blob(static_cast<u16>(child_id), it->second->blob);
             ++kept_n;
             continue;
         }
         // The record is offline, so this release is synchronous.
-        xrr_release_entity(static_cast<u16>(c));
+        xrr_release_entity(static_cast<u16>(child_id));
         ++released;
     }
     for (size_t i = 1; i < rows.size(); ++i)
@@ -706,7 +706,7 @@ void MirrorRegistry::refresh_from_rows(CALifeSimulator* a, CSE_ALifeDynamicObjec
         CSE_ALifeDynamicObject* child = xrr_host_row_create(rows[i]);
         pcstr why = !child ? "unreadable"
                   : !present.count(static_cast<u16>(child->ID_Parent)) ? "parent not registered"
-                  : register_row(a, child, /*root*/ false);
+                  : register_row(alife, child, /*root*/ false);
         if (why)
         {
             if (s_row_drop_lines++ < ROW_DROP_LINES)
@@ -745,21 +745,21 @@ void MirrorRegistry::push_mirror_setup(const PendingMirrorSpawn& entry, u16 id, 
         setup.netid = entry.owner_netid != 0 ? entry.owner_netid : inbound_netid;
 
     // Newest wins: a stale setup must not replay pre-offline state over a re-online.
-    for (auto& s : m_pending_setups)
-        if (s.id == id)
+    for (auto& pending_setup : m_pending_setups)
+        if (pending_setup.id == id)
         {
-            s = std::move(setup);
+            pending_setup = std::move(setup);
             return;
         }
     m_pending_setups.push_back(std::move(setup));
 }
 
-bool MirrorRegistry::reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimulator* a,
+bool MirrorRegistry::reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimulator* alife,
                                      u64 inbound_netid)
 {
     const u16 id = u16(entry.host_id);
     auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(
-        static_cast<const CALifeSimulator*>(a)->objects().object(id, true));
+        static_cast<const CALifeSimulator*>(alife)->objects().object(id, true));
     if (!dyn) return false;
 
     set_script_anim(id, entry.script_anim.c_str(), entry.script_anim_flags);
@@ -783,13 +783,13 @@ bool MirrorRegistry::reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimu
 
     // Not a field write: the graph registry buckets by m_tGraphID. Also undoes the
     // peer's own offline a-life drift while the mirror was held.
-    a->teleport_object(id, entry.gvid, entry.lvid, entry.pos);
+    alife->teleport_object(id, entry.gvid, entry.lvid, entry.pos);
     // The CSE stores the negated body yaw, as create_mirror_cse writes it.
     dyn->o_Angle.y = -entry.yaw;
     if (auto* cr = smart_cast<CSE_ALifeCreatureAbstract*>(dyn))
         cr->o_torso.yaw = -entry.yaw;
 
-    a->switch_online(dyn);
+    alife->switch_online(dyn);
     // Only the host's offline edge takes it offline again.
     dyn->can_switch_offline(false);
 
@@ -807,11 +807,11 @@ void MirrorRegistry::drain_pending_mirror_setups(XrrNetManager& net)
 {
     if (!g_pGameLevel || m_pending_setups.empty()) return;
 
-    CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
-    if (!a) return;
+    CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife) return;
 
     auto it = std::remove_if(m_pending_setups.begin(), m_pending_setups.end(),
-        [this, a, &net](PendingMirrorSetup& entry)
+        [this, alife, &net](PendingMirrorSetup& entry)
         {
             // No timeout: the state is sent once and unrecoverable.
             CObject* obj = Level().Objects.net_Find(entry.id);
@@ -945,57 +945,57 @@ void MirrorRegistry::drain_grenades(const std::function<void(CObject* obj, u16 i
 {
     if (!g_pGameLevel || m_pending_grenades.empty()) return;
 
-    CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
-    if (!a) return;
+    CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife) return;
 
     auto it = std::remove_if(m_pending_grenades.begin(), m_pending_grenades.end(),
-        [this, a, &expired, &on_thrown](PendingPeerGrenade& e)
+        [this, alife, &expired, &on_thrown](PendingPeerGrenade& grenade)
         {
             // Peers only (the host pre-fills entity_id). The copy flies at the host's
             // id or not at all: its damage is the host's either way.
-            if (e.entity_id == 0)
+            if (grenade.entity_id == 0)
             {
-                const u16 id = u16(e.host_grenade_id);
-                const bool named = e.host_grenade_id != 0 && e.host_grenade_id < 0xFFFFu;
-                if (!named || xrr_claim_host_id(id, e.section.c_str(), "grenade", /*spawns_online=*/true)
+                const u16 id = u16(grenade.host_grenade_id);
+                const bool named = grenade.host_grenade_id != 0 && grenade.host_grenade_id < 0xFFFFu;
+                if (!named || xrr_claim_host_id(id, grenade.section.c_str(), "grenade", /*spawns_online=*/true)
                                   != XrrIdClaim::Claimed)
                 {
                     Msg("![xrRazom][grenade] host id %u (%s) not claimed here — no visual",
-                        e.host_grenade_id, e.section.c_str());
+                        grenade.host_grenade_id, grenade.section.c_str());
                     return true;
                 }
-                CSE_Abstract* se = a->spawn_item(e.section.c_str(), e.pos, e.lvid, e.gvid, u16(-1), true, id);
+                CSE_Abstract* se = alife->spawn_item(grenade.section.c_str(), grenade.pos, grenade.lvid, grenade.gvid, u16(-1), true, id);
                 if (!se)
                 {
-                    Msg("![xrRazom] PeerGrenade spawn failed: sec=%s", e.section.c_str());
+                    Msg("![xrRazom] PeerGrenade spawn failed: sec=%s", grenade.section.c_str());
                     return true;
                 }
-                e.entity_id   = se->ID;
-                e.since_ms    = Device.dwTimeGlobal;
-                e.since_frame = Device.dwFrame;
+                grenade.entity_id   = se->ID;
+                grenade.since_ms    = Device.dwTimeGlobal;
+                grenade.since_frame = Device.dwFrame;
                 if (auto* ao = smart_cast<CSE_ALifeObject*>(se))
                     ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
                 return false;
             }
 
-            CObject* obj = Level().Objects.net_Find(e.entity_id);
+            CObject* obj = Level().Objects.net_Find(grenade.entity_id);
             if (!obj)
             {
                 // The section guards against the id's release and re-mint.
-                const CSE_Abstract* se = xrr_server_entity(e.entity_id);
-                if (!se || 0 != xr_strcmp(se->s_name.c_str(), e.section.c_str()))
+                const CSE_Abstract* se = xrr_server_entity(grenade.entity_id);
+                if (!se || 0 != xr_strcmp(se->s_name.c_str(), grenade.section.c_str()))
                 {
                     Msg("![xrRazom] PeerGrenade entity=%u sec=%s released before its object came",
-                        e.entity_id, e.section.c_str());
+                        grenade.entity_id, grenade.section.c_str());
                     return true;
                 }
-                if (xrr_client_spawn_queued(e.entity_id)) return false;
-                if (Device.dwTimeGlobal - e.since_ms > GRENADE_WAIT_MS
-                    && Device.dwFrame - e.since_frame > GRENADE_WAIT_FRAMES)
+                if (xrr_client_spawn_queued(grenade.entity_id)) return false;
+                if (Device.dwTimeGlobal - grenade.since_ms > GRENADE_WAIT_MS
+                    && Device.dwFrame - grenade.since_frame > GRENADE_WAIT_FRAMES)
                 {
                     Msg("![xrRazom] PeerGrenade timeout: entity=%u sec=%s — released",
-                        e.entity_id, e.section.c_str());
-                    expired.push_back(e.entity_id);
+                        grenade.entity_id, grenade.section.c_str());
+                    expired.push_back(grenade.entity_id);
                     return true;
                 }
                 return false;
@@ -1004,13 +1004,13 @@ void MirrorRegistry::drain_grenades(const std::function<void(CObject* obj, u16 i
             CMissile* missile = smart_cast<CMissile*>(obj);
             if (missile)
             {
-                missile->peer_activate_throw(e.pos, e.vel, e.initiator_id);
+                missile->peer_activate_throw(grenade.pos, grenade.vel, grenade.initiator_id);
                 // Else Initiator() is the grenade itself and Explode's mirror gate
                 // stops suppressing the local damage.
                 if (CExplosive* explosive = smart_cast<CExplosive*>(obj))
-                    explosive->SetInitiator(e.initiator_id);
+                    explosive->SetInitiator(grenade.initiator_id);
 
-                on_thrown(obj, e.entity_id);
+                on_thrown(obj, grenade.entity_id);
             }
             return true;
         });

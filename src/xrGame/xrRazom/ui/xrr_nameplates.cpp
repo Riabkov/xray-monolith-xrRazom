@@ -56,13 +56,13 @@ u16 resolve_head_bone(CObject* obj)
     return head;
 }
 
-bool project_head(CObject* obj, IKinematics* K, u16 head_bone,
+bool project_head(CObject* obj, IKinematics* kinematics, u16 head_bone,
                   float& out_x, float& out_y)
 {
-    Fmatrix M;
-    M.mul(obj->XFORM(), K->LL_GetTransform(head_bone));
+    Fmatrix xform;
+    xform.mul(obj->XFORM(), kinematics->LL_GetTransform(head_bone));
 
-    Fvector v0 = M.c, v1 = M.c;
+    Fvector v0 = xform.c, v1 = xform.c;
     v1.add(Device.vCameraTop);
 
     Fvector v0r, v1r;
@@ -71,10 +71,10 @@ bool project_head(CObject* obj, IKinematics* K, u16 head_bone,
     const float size = v1r.distance_to(v0r);
 
     const float delta_up = (size < MID_SIZE) ? UP_SIZE : UP_SIZE * (MID_SIZE / size);
-    M.c.y += HEAD_OFFSET_Y + delta_up;
+    xform.c.y += HEAD_OFFSET_Y + delta_up;
 
     Fvector4 v_res;
-    Device.mFullTransform.transform(v_res, M.c);
+    Device.mFullTransform.transform(v_res, xform.c);
     if (v_res.z < 0 || v_res.w < 0) return false;
     if (v_res.x < -1.f || v_res.x > 1.f || v_res.y < -1.f || v_res.y > 1.f) return false;
 
@@ -127,12 +127,12 @@ void xrr_render_nameplates()
         const u16 head_bone = resolve_head_bone(obj);
         if (head_bone == BI_NONE) continue;
 
-        IKinematics* K = smart_cast<IKinematics*>(obj->Visual());
-        if (!K) continue;
-        K->CalculateBones();
+        IKinematics* kinematics = smart_cast<IKinematics*>(obj->Visual());
+        if (!kinematics) continue;
+        kinematics->CalculateBones();
 
         float x = 0.f, y = 0.f;
-        if (!project_head(obj, K, head_bone, x, y)) continue;
+        if (!project_head(obj, kinematics, head_bone, x, y)) continue;
 
         string32 dist_buf;
         const int dist = int(Device.vCameraPosition.distance_to(obj->Position()));

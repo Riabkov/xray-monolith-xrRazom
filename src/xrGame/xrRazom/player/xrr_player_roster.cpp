@@ -66,14 +66,14 @@ void send_table(XrrNetManager* mgr)
             table.push_back({ peer.netid, pd->palette_index });
     }
 
-    XrrWriter w;
-    w.w_u8(u8(table.size()));
+    XrrWriter writer;
+    writer.w_u8(u8(table.size()));
     for (const RosterEntry& entry : table)
     {
-        w.w_u64(entry.netid);
-        w.w_u8(entry.index);
+        writer.w_u64(entry.netid);
+        writer.w_u8(entry.index);
     }
-    mgr->send_rpc_all(XrrMsgType::PLAYER_ROSTER, w.buf);
+    mgr->send_rpc_all(XrrMsgType::PLAYER_ROSTER, writer.buf);
     xrr_player_roster_tint_arrows(mgr);
 }
 
@@ -102,9 +102,9 @@ void xrr_player_roster_on_join(XrrNetManager* mgr, u64 netid)
     send_table(mgr);
 }
 
-void xrr_player_roster_receive(XrrDown& c)
+void xrr_player_roster_receive(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     const u8 count = rd.r_u8();
     xr_vector<RosterEntry> table(count);
     for (RosterEntry& entry : table)
@@ -118,7 +118,7 @@ void xrr_player_roster_receive(XrrDown& c)
         return;
     }
     s_session->table.swap(table);
-    xrr_player_roster_tint_arrows(&c.peer.net);
+    xrr_player_roster_tint_arrows(&down.peer.net);
 }
 
 void xrr_player_roster_tint_arrows(XrrNetManager* mgr)

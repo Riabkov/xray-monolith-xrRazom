@@ -63,9 +63,9 @@ void xrr::idspace::log_high_water(const char* tag)
     u32 run = 0, best_run = 0, best_run_start = 0;
     u32 fill_empty = 0, fill_low = 0, fill_mid = 0, fill_high = 0, fill_full = 0;
 
-    for (u32 b = 0; b < block_count; ++b)
+    for (u32 block = 0; block < block_count; ++block)
     {
-        const u32 b_used = srv.xrr_id_block_used_count(b);
+        const u32 b_used = srv.xrr_id_block_used_count(block);
 
         if (!b_used)
         {
@@ -73,7 +73,7 @@ void xrr::idspace::log_high_water(const char* tag)
             if (++run > best_run)
             {
                 best_run = run;
-                best_run_start = b + 1 - run;
+                best_run_start = block + 1 - run;
             }
         }
         else
@@ -181,33 +181,33 @@ static void host_mint_into_lease(u64 netid, HostLease& lease, u32 count,
     if (!srv || !mgr) return;
 
     const u32 capacity = host_free_id_count(*srv);
-    const u32 n = std::min(count, capacity);
-    if (n < count)
+    const u32 grant_count = std::min(count, capacity);
+    if (grant_count < count)
         Msg("![xrRazom][idspace] lease: generator has only %u free — short grant (wanted %u)",
             capacity, count);
-    if (!n) return;
+    if (!grant_count) return;
 
-    lease.ids.reserve(lease.ids.size() + n);
+    lease.ids.reserve(lease.ids.size() + grant_count);
     if (out_ids)
-        out_ids->reserve(out_ids->size() + n);
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(n));
+        out_ids->reserve(out_ids->size() + grant_count);
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(grant_count));
     u16 batch_min = u16(-1), batch_max = 0;
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < grant_count; ++i)
     {
         const u16 id = srv->PerformIDgen(u16(-1));
         lease.ids.push_back(id);
         s_host_lease_owner[id] = netid;
         if (out_ids) out_ids->push_back(id);
-        else         w.w_u16(id);
+        else         writer.w_u16(id);
         if (id < batch_min) batch_min = id;
         if (id > batch_max) batch_max = id;
     }
 
     if (!out_ids)
-        mgr->send_rpc_to(netid, XrrMsgType::ID_LEASE_GRANT, w.buf);
+        mgr->send_rpc_to(netid, XrrMsgType::ID_LEASE_GRANT, writer.buf);
     Msg("[xrRazom][idspace] lease: %s %u ids [%u..%u] to peer %llu (outstanding %u)",
-        out_ids ? "minted inline" : "granted", n, u32(batch_min), u32(batch_max),
+        out_ids ? "minted inline" : "granted", grant_count, u32(batch_min), u32(batch_max),
         netid, (u32)lease.ids.size());
 }
 
@@ -291,8 +291,8 @@ void xrr::idspace::host_lease_consume(u64 netid, u16 id)
 {
     auto it = s_host_leases.find(netid);
     if (it == s_host_leases.end()) return;
-    auto& v = it->second.ids;
-    v.erase(std::remove(v.begin(), v.end(), id), v.end());
+    auto& lease_ids = it->second.ids;
+    lease_ids.erase(std::remove(lease_ids.begin(), lease_ids.end(), id), lease_ids.end());
     s_host_lease_owner.erase(id);
 }
 
@@ -562,10 +562,10 @@ u16 xrr_lease_draw()
         s_peer_refill_in_flight = true;
         s_peer_refill_asked_frame = Device.dwFrame;
         const u16 wanted = static_cast<u16>(xrr::idspace::LEASE_INITIAL - s_peer_pool.size());
-        XrrWriter w;
-        w.w_u64(peer->net.get_my_snetid());
-        w.w_u16(wanted);
-        peer->net.send_to_host_reliable(XrrMsgType::ID_LEASE_REFILL, w.buf);
+        XrrWriter writer;
+        writer.w_u64(peer->net.get_my_snetid());
+        writer.w_u16(wanted);
+        peer->net.send_to_host_reliable(XrrMsgType::ID_LEASE_REFILL, writer.buf);
         Msg("[xrRazom][idspace] lease pool low (%u) — refill of %u requested",
             (u32)s_peer_pool.size(), u32(wanted));
     }
@@ -583,14 +583,14 @@ void xrr_handle_id_lease_grant(XrrReader& rd)
         xrr::idspace::peer_apply_lease_grant(ids.data(), (u32)ids.size());
 }
 
-void xrr_handle_id_lease_refill(XrrUp& c)
+void xrr_handle_id_lease_refill(XrrUp& up)
 {
-    const u64 claimed = c.rd.r_u64();
-    const u16 wanted  = c.rd.r_u16();
-    if (!c.rd.good()) return;
+    const u64 claimed = up.rd.r_u64();
+    const u16 wanted  = up.rd.r_u16();
+    if (!up.rd.good()) return;
 
     // The connection is the identity; the payload netid is only a claim.
-    const u64 sender_netid = c.sender;
+    const u64 sender_netid = up.sender;
     if (sender_netid != claimed)
         Msg("![xrRazom][idspace] lease refill claims netid %llu but the sender is %llu — using the sender",
             claimed, sender_netid);

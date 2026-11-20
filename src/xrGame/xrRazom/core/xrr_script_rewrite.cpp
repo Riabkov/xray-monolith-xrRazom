@@ -22,15 +22,15 @@ struct Rewrite { std::string from, to; };
 std::unordered_map<std::string, std::vector<Rewrite>> g_rewrites;
 bool g_loaded = false;
 
-std::string lowered(const char* s)
+std::string lowered(const char* text)
 {
-    std::string r = s ? s : "";
-    for (char& c : r) c = (char)tolower((unsigned char)c);
-    return r;
+    std::string result = text ? text : "";
+    for (char& character : result) character = (char)tolower((unsigned char)character);
+    return result;
 }
 
 // CInifile stores a valueless `key =` as a null shared_str, so c_str() is null there.
-std::string str_or_empty(const char* s) { return s ? s : ""; }
+std::string str_or_empty(const char* text) { return text ? text : ""; }
 
 void load_rewrites()
 {
@@ -61,17 +61,17 @@ void load_rewrites()
                     pairs[idx].to = str_or_empty(ini.r_string_wb(sect.Name, key).c_str());
             }
             std::vector<Rewrite> sites;
-            for (auto& p : pairs)
+            for (auto& entry : pairs)
             {
                 // A `to` may not add lines, so script error line numbers still match the file.
-                if (p.second.from.empty() || p.second.to.empty() || p.second.to.find('\n') != std::string::npos)
+                if (entry.second.from.empty() || entry.second.to.empty() || entry.second.to.find('\n') != std::string::npos)
                 {
                     Msg("[xrRazom][rewrite] INSTALL FAILED: %s pair %d is empty or multi-line; section dropped",
-                        sect.Name.c_str(), p.first);
+                        sect.Name.c_str(), entry.first);
                     sites.clear();
                     break;
                 }
-                sites.push_back(p.second);
+                sites.push_back(entry.second);
             }
             if (sites.empty()) continue;
             std::vector<Rewrite>& all = g_rewrites[lowered(sect.Name.c_str())];
@@ -95,18 +95,18 @@ bool apply_rewrites(const std::vector<Rewrite>& sites, const char* label, const 
     out.assign(src, len);
     for (const Rewrite& rw : sites)
     {
-        size_t a = out.find(rw.from);
-        if (a == std::string::npos)
+        size_t match_pos = out.find(rw.from);
+        if (match_pos == std::string::npos)
         {
             Msg("[xrRazom][rewrite] INSTALL FAILED: %s lacks '%s'; file runs untouched", label, rw.from.c_str());
             return false;
         }
-        if (out.find(rw.from, a + rw.from.size()) != std::string::npos)
+        if (out.find(rw.from, match_pos + rw.from.size()) != std::string::npos)
         {
             Msg("[xrRazom][rewrite] INSTALL FAILED: %s matches '%s' more than once; file runs untouched", label, rw.from.c_str());
             return false;
         }
-        out.replace(a, rw.from.size(), rw.to);
+        out.replace(match_pos, rw.from.size(), rw.to);
     }
     Msg("[xrRazom][rewrite] %s: %u site(s) rewritten", label, (unsigned)sites.size());
     return true;
@@ -121,7 +121,7 @@ bool read_module_source(lua_State* L, const char* modname, std::string& path_out
     lua_pop(L, 2);
 
     std::string rel = modname;
-    for (char& c : rel) if (c == '.') c = '\\';
+    for (char& character : rel) if (character == '.') character = '\\';
 
     size_t pos = 0;
     while (pos <= templates.size())
@@ -131,17 +131,17 @@ bool read_module_source(lua_State* L, const char* modname, std::string& path_out
         std::string path = templates.substr(pos, end - pos);
         pos = end + 1;
         if (path.empty()) continue;
-        for (size_t q = path.find('?'); q != std::string::npos; q = path.find('?', q + rel.size()))
-            path.replace(q, 1, rel);
+        for (size_t mark = path.find('?'); mark != std::string::npos; mark = path.find('?', mark + rel.size()))
+            path.replace(mark, 1, rel);
 
-        FILE* f = fopen(path.c_str(), "rb");
-        if (!f) continue;
-        fseek(f, 0, SEEK_END);
-        long size = ftell(f);
-        fseek(f, 0, SEEK_SET);
+        FILE* file = fopen(path.c_str(), "rb");
+        if (!file) continue;
+        fseek(file, 0, SEEK_END);
+        long size = ftell(file);
+        fseek(file, 0, SEEK_SET);
         src_out.resize(size > 0 ? (size_t)size : 0);
-        size_t got = src_out.empty() ? 0 : fread(&src_out[0], 1, src_out.size(), f);
-        fclose(f);
+        size_t got = src_out.empty() ? 0 : fread(&src_out[0], 1, src_out.size(), file);
+        fclose(file);
         src_out.resize(got);
         path_out = path;
         return true;
@@ -205,8 +205,8 @@ void xrr_install_lua_rewrite_searcher(lua_State* L)
     if (!lua_istable(L, -1)) { lua_pop(L, 2); return; }
 
     // table.insert(package.loaders, 2, searcher): after preload, before the Lua file loader.
-    int n = (int)lua_objlen(L, -1);
-    for (int i = n; i >= 2; --i)
+    int count = (int)lua_objlen(L, -1);
+    for (int i = count; i >= 2; --i)
     {
         lua_rawgeti(L, -1, i);
         lua_rawseti(L, -2, i + 1);

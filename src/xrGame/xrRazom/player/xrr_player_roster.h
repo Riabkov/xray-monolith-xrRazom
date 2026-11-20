@@ -14,7 +14,7 @@ u32 xrr_player_color(u64 netid);
 
 // Host, from sync_join_all once the peer is ready.
 void xrr_player_roster_on_join(XrrNetManager* mgr, u64 netid);
-void xrr_player_roster_receive(XrrDown& c);
+void xrr_player_roster_receive(XrrDown& down);
 
 // The other players' map arrows in their colour: on a roster change and on each new arrow.
 void xrr_player_roster_tint_arrows(XrrNetManager* mgr);

@@ -33,15 +33,15 @@ void MirrorRegistry::refill_weapon(CInventoryOwner* st, bool force)
 {
     if (!st) return;
 
-    CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(st->inventory().ActiveItem());
-    if (!w) return;
+    CWeaponMagazined* weapon = smart_cast<CWeaponMagazined*>(st->inventory().ActiveItem());
+    if (!weapon) return;
 
     // The reload AI is dead on mirrors, so the host's reload edge forces the top-up.
-    if (!force && w->GetAmmoElapsed() >= 5) return;
+    if (!force && weapon->GetAmmoElapsed() >= 5) return;
 
     // An empty magazine fails VERIFY(m_magazine.size()) in FireTrace. Runs on every
     // replayed burst, so no log.
-    w->RefillMagazineForMirror();
+    weapon->RefillMagazineForMirror();
 }
 
 // InitAddons re-registers physics geoms, so only on a real change.
@@ -65,9 +65,9 @@ static CInventoryItem* drawn_in_slot(CInventoryOwner* io, u8 slot)
 
 // The bound id wins, since an avatar can hold two of one section. Section is the
 // fallback for unbound entries and a re-bind after a snapshot re-apply re-ids.
-static CInventoryItem* find_desired_item(const MirrorWeapon& w, CInventoryOwner* io)
+static CInventoryItem* find_desired_item(const MirrorWeapon& weapon, CInventoryOwner* io)
 {
-    const u16  bound      = w.item_id;
+    const u16  bound      = weapon.item_id;
     const bool have_bound = bound != 0 && bound != u16(-1);
     CInventoryItem* by_section = nullptr;
     for (CInventoryItem* item : io->inventory().m_all)
@@ -75,7 +75,7 @@ static CInventoryItem* find_desired_item(const MirrorWeapon& w, CInventoryOwner*
         if (!item) continue;
         if (have_bound && item->object().ID() == bound)
             return item;
-        if (!by_section && w.section == item->object().cNameSect().c_str())
+        if (!by_section && weapon.section == item->object().cNameSect().c_str())
             by_section = item;
     }
     return by_section;
@@ -175,11 +175,11 @@ bool MirrorRegistry::owner_already_holds_desired(u16 id) const
 
 void MirrorRegistry::queue_arm(u16 id)
 {
-    for (auto& e : m_pending_slot_activations)
-        if (e.id == id)
+    for (auto& entry : m_pending_slot_activations)
+        if (entry.id == id)
         {
-            e.spawned     = false;
-            e.deadline_ms = Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS;
+            entry.spawned     = false;
+            entry.deadline_ms = Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS;
             return;
         }
     m_pending_slot_activations.push_back({ id, false, Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS });
@@ -196,8 +196,8 @@ void MirrorRegistry::rearm(u16 id)
 
 bool MirrorRegistry::arm_queued(u16 id) const
 {
-    for (const auto& e : m_pending_slot_activations)
-        if (e.id == id) return true;
+    for (const auto& entry : m_pending_slot_activations)
+        if (entry.id == id) return true;
     return false;
 }
 
@@ -205,11 +205,11 @@ void MirrorRegistry::cancel_pending_arm(u16 id)
 {
     m_pending_slot_activations.erase(
         std::remove_if(m_pending_slot_activations.begin(), m_pending_slot_activations.end(),
-            [id](const PendingSlotActivate& e) { return e.id == id; }),
+            [id](const PendingSlotActivate& entry) { return entry.id == id; }),
         m_pending_slot_activations.end());
     m_pending_weapon_changes.erase(
         std::remove_if(m_pending_weapon_changes.begin(), m_pending_weapon_changes.end(),
-            [id](const PendingWeaponChange& e) { return e.id == id; }),
+            [id](const PendingWeaponChange& entry) { return entry.id == id; }),
         m_pending_weapon_changes.end());
 }
 
@@ -245,11 +245,11 @@ void MirrorRegistry::ensure_weapon(u16 id, u8 slot, pcstr section, u8 addon_stat
             return;
         }
 
-    MirrorWeapon& w = m_weapons[id];
-    w.section     = section;
-    w.slot        = slot;
-    w.addon_state = addon_state;
-    w.item_id     = id_known ? item_id : u16(-1);
+    MirrorWeapon& weapon = m_weapons[id];
+    weapon.section     = section;
+    weapon.slot        = slot;
+    weapon.addon_state = addon_state;
+    weapon.item_id     = id_known ? item_id : u16(-1);
 
     if (!reconcile_active_weapon(id))
         queue_arm(id);
@@ -260,48 +260,48 @@ void MirrorRegistry::drain_pending_slot_activations()
     if (!g_pGameLevel || m_pending_slot_activations.empty()) return;
 
     auto it = std::remove_if(m_pending_slot_activations.begin(), m_pending_slot_activations.end(),
-        [this](PendingSlotActivate& e)
+        [this](PendingSlotActivate& entry)
         {
-            if (!Level().Objects.net_Find(e.id))
+            if (!Level().Objects.net_Find(entry.id))
                 return true;
 
-            if (reconcile_active_weapon(e.id))
+            if (reconcile_active_weapon(entry.id))
                 return true;
 
             // Activate() doesn't update GetActiveSlot() within the calling frame, so
             // a held weapon is only waiting on activation.
-            const bool held = owner_already_holds_desired(e.id);
+            const bool held = owner_already_holds_desired(entry.id);
 
-            const bool held_or_coming = held || xrr_avatar_gear_pending(e.id);
+            const bool held_or_coming = held || xrr_avatar_gear_pending(entry.id);
 
             // Only a bolt is minted; any other weapon is the host's item, re-armed when it lands.
-            const auto wit = m_weapons.find(e.id);
-            const bool is_avatar = avatar_of(e.id) != nullptr;
+            const auto wit = m_weapons.find(entry.id);
+            const bool is_avatar = avatar_of(entry.id) != nullptr;
             const bool mintable  = wit != m_weapons.end() && xrr_section_is_bolt(wit->second.section.c_str());
 
-            if (!e.spawned && mintable && is_avatar && !held_or_coming)
+            if (!entry.spawned && mintable && is_avatar && !held_or_coming)
             {
-                spawn_weapon_entity(e.id);
-                e.spawned     = true;
-                e.deadline_ms = Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS;
+                spawn_weapon_entity(entry.id);
+                entry.spawned     = true;
+                entry.deadline_ms = Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS;
             }
-            else if (Device.dwTimeGlobal > e.deadline_ms)
+            else if (Device.dwTimeGlobal > entry.deadline_ms)
             {
-                if (!e.spawned && !held && (mintable || !is_avatar))
+                if (!entry.spawned && !held && (mintable || !is_avatar))
                 {
-                    spawn_weapon_entity(e.id);
-                    e.spawned     = true;
-                    e.deadline_ms = Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS;
+                    spawn_weapon_entity(entry.id);
+                    entry.spawned     = true;
+                    entry.deadline_ms = Device.dwTimeGlobal + ACTIVATE_TIMEOUT_MS;
                 }
                 else
                 {
                     pcstr want = "?";
-                    if (auto wit = m_weapons.find(e.id); wit != m_weapons.end())
+                    if (auto wit = m_weapons.find(entry.id); wit != m_weapons.end())
                         want = wit->second.section.c_str();
                     int   in_inv   = -1;    // -1 = owner unresolved
                     u32   act_slot = 0;
                     pcstr act_sec  = "";
-                    if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(e.id)))
+                    if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(entry.id)))
                     {
                         in_inv = 0;
                         for (CInventoryItem* item : io->inventory().m_all)
@@ -315,7 +315,7 @@ void MirrorRegistry::drain_pending_slot_activations()
                             act_sec = act->object().cNameSect().c_str();
                     }
                     Msg("![xrRazom][Client] mirror weapon arm timeout: client=%u want=%s in_inv=%d act_slot=%u act=%s",
-                        e.id, want, in_inv, act_slot, act_sec);
+                        entry.id, want, in_inv, act_slot, act_sec);
                     return true;
                 }
             }
@@ -335,12 +335,12 @@ void MirrorRegistry::apply_weapon_change(u16 id, u8 slot, pcstr section)
 
 void MirrorRegistry::defer_weapon_change(u16 id, u8 slot, pcstr section)
 {
-    for (auto& e : m_pending_weapon_changes)
+    for (auto& entry : m_pending_weapon_changes)
     {
-        if (e.id == id)
+        if (entry.id == id)
         {
-            e.slot    = slot;
-            e.section = section ? section : "";
+            entry.slot    = slot;
+            entry.section = section ? section : "";
             return;
         }
     }
@@ -352,11 +352,11 @@ void MirrorRegistry::drain_pending_weapon_changes()
     if (!g_pGameLevel || m_pending_weapon_changes.empty()) return;
 
     auto it = std::remove_if(m_pending_weapon_changes.begin(), m_pending_weapon_changes.end(),
-        [this](PendingWeaponChange& e)
+        [this](PendingWeaponChange& entry)
         {
-            if (resolve_obj(e.id))
+            if (resolve_obj(entry.id))
             {
-                ensure_weapon(e.id, e.slot, e.section.c_str());
+                ensure_weapon(entry.id, entry.slot, entry.section.c_str());
                 return true;
             }
             return false;

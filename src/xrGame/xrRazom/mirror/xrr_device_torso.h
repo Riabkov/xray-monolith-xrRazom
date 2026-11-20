@@ -19,7 +19,7 @@ struct XrrDeviceTorso
 
     bool is_active() const { return type != eNone; }
 
-    void     activate  (EType t, IKinematicsAnimated* KA);
+    void     activate  (EType device_type,IKinematicsAnimated* KA);
     void     deactivate(IKinematicsAnimated* KA);
     void     reset     () { type = eNone; phase = eActive; phase_end_ms = 0; }
 

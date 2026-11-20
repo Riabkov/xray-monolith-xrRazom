@@ -87,7 +87,7 @@ private:
     PeerInfo*       find(u64 netid);
     const PeerInfo* find(u64 netid) const;
     // The only writer of PeerInfo::stage.
-    void enter(PeerInfo& p, XrrPeerStage next, pcstr why);
+    void enter(PeerInfo& info, XrrPeerStage next, pcstr why);
 
     xr_vector<PeerInfo>  m_peers;
 };
@@ -97,7 +97,7 @@ private:
 PeerPlayerData* xrr_peer_data_for(XrrHost& host, u64 sender, u64* out_netid = nullptr);
 
 // A payload netid is only a claim: true when it names the sender's own.
-bool xrr_sent_by(const XrrUp& c, u64 claimed, pcstr what);
+bool xrr_sent_by(const XrrUp& up, u64 claimed, pcstr what);
 
 // Host-only; nullptr elsewhere.
 PeerPlayerData* xrr_peer_data_for_proxy(u32 proxy_id);

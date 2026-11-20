@@ -62,7 +62,7 @@ public:
     u16  loaded_host_car()  const { return m_loaded_host_car; }
     u8   loaded_host_seat() const { return m_loaded_host_seat; }
 
-    static xr_string to_lower(pcstr s);
+    static xr_string to_lower(pcstr text);
 
 private:
     Map m_db;

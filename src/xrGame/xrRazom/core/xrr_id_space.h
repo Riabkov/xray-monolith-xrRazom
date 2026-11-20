@@ -95,4 +95,4 @@ struct XrrReader;
 struct XrrUp;
 void xrr_handle_id_lease_grant(XrrReader& rd);    // peer
 // The sending connection is the identity; the payload netid is only a claim.
-void xrr_handle_id_lease_refill(XrrUp& c);
+void xrr_handle_id_lease_refill(XrrUp& up);

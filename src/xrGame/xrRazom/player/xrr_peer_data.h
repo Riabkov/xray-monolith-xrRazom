@@ -41,7 +41,7 @@ struct PeerInventoryItem
     bool      attached{ false };
 
     // Entry form (PLAYER_INVENTORY, WORLD_CREATE): every field except fixed* and attached.
-    void write_entry(XrrWriter& w) const;
+    void write_entry(XrrWriter& writer) const;
     bool read_entry(XrrReader& rd);   // false when the reader ran dry mid-entry
 };
 

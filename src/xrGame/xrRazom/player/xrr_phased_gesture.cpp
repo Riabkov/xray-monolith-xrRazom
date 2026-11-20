@@ -47,9 +47,9 @@ void XrrPhasedGesture::start_out(EExit exit, u32 mstate)
         return;
     }
 
-    const MotionID& m = (exit == eExitAction && m_action_out.valid()) ? m_action_out : m_out;
-    if (m.valid())
-        start(eOut, m);
+    const MotionID& motion = (exit == eExitAction && m_action_out.valid()) ? m_action_out : m_out;
+    if (motion.valid())
+        start(eOut, motion);
     else
         release("no out clip");
 }

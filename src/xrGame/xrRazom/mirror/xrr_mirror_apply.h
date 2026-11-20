@@ -6,15 +6,15 @@ struct XrrDown;
 class CAI_Stalker;
 class CCustomMonster;
 
-void xrr_apply_npc_state_bulk(XrrDown& c);
+void xrr_apply_npc_state_bulk(XrrDown& down);
 
-void xrr_apply_npc_script_anim(XrrDown& c);
+void xrr_apply_npc_script_anim(XrrDown& down);
 
 // The ALIFE_NPC_SCRIPT_ANIM add, shared with the mirror's spawn-time setup.
 void xrr_mirror_add_script_anim(CAI_Stalker* st, const char* anim, bool hand_usage,
                                 bool use_movement_ctrl);
 
-void xrr_apply_npc_shots(XrrDown& c);
+void xrr_apply_npc_shots(XrrDown& down);
 
 // Session boundary: also re-baselines the bulk sender timeline.
 void xrr_clear_monster_ability_state();

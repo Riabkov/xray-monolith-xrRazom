@@ -220,20 +220,20 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
         if (actor && actor->g_Alive() && !m_slot_assignments.empty())
         {
             CInventory& inv = actor->inventory();
-            for (u16 s = KNIFE_SLOT; s <= inv.LastSlot(); ++s)
+            for (u16 slot = KNIFE_SLOT; slot <= inv.LastSlot(); ++slot)
             {
                 bool has_assignment = false;
-                for (const auto& a : m_slot_assignments)
-                    if (a.place == 1 && a.slot == s) { has_assignment = true; break; }
+                for (const auto& assignment : m_slot_assignments)
+                    if (assignment.place == 1 && assignment.slot == slot) { has_assignment = true; break; }
                 if (has_assignment) continue;
 
-                PIItem si = inv.ItemFromSlot(s);
+                PIItem si = inv.ItemFromSlot(slot);
                 if (!si) continue;
                 if (smart_cast<CWeapon*>(&si->object()))
                 {
                     inv.Ruck(si);
                     Msg("[xrRazom] Holster window: moved %s from slot %u to ruck",
-                        si->object().cNameSect().c_str(), s);
+                        si->object().cNameSect().c_str(), slot);
                 }
             }
         }
@@ -291,13 +291,13 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
     m_holster_frames = 15;
 
     u32 cleared = 0;
-    for (u16 s = KNIFE_SLOT; s <= inv.LastSlot(); ++s)
+    for (u16 slot = KNIFE_SLOT; slot <= inv.LastSlot(); ++slot)
     {
-        PIItem si = inv.ItemFromSlot(s);
+        PIItem si = inv.ItemFromSlot(slot);
         if (!si) continue;
         bool keep = false;
-        for (const auto& a : m_slot_assignments)
-            if (a.place == 1 && a.slot == s && a.section == si->object().cNameSect().c_str())
+        for (const auto& assignment : m_slot_assignments)
+            if (assignment.place == 1 && assignment.slot == slot && assignment.section == si->object().cNameSect().c_str())
             { keep = true; break; }
         if (keep) continue;
         inv.Ruck(si);
@@ -307,35 +307,35 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
     // Slots before the belt: the bare actor has zero artifact-belt slots, the
     // outfit unlocks them.
     u32 slotted = 0, belted = 0;
-    for (const auto& a : m_slot_assignments)
+    for (const auto& assignment : m_slot_assignments)
     {
-        if (a.place != 1) continue;
+        if (assignment.place != 1) continue;
         for (PIItem pi : inv.m_all)
         {
             if (!pi) continue;
-            if (a.section != pi->object().cNameSect().c_str()) continue;
+            if (assignment.section != pi->object().cNameSect().c_str()) continue;
             if (pi->CurrPlace() == eItemPlaceSlot) continue;
-            if (inv.Slot(a.slot, pi, true))
+            if (inv.Slot(assignment.slot, pi, true))
             {
                 ++slotted;
-                Msg("[xrRazom] Deferred equip: slotted %s → slot %u", a.section.c_str(), a.slot);
+                Msg("[xrRazom] Deferred equip: slotted %s → slot %u", assignment.section.c_str(), assignment.slot);
             }
             break;
         }
     }
 
-    for (const auto& a : m_slot_assignments)
+    for (const auto& assignment : m_slot_assignments)
     {
-        if (a.place != 2) continue;
+        if (assignment.place != 2) continue;
         for (PIItem pi : inv.m_all)
         {
             if (!pi) continue;
-            if (a.section != pi->object().cNameSect().c_str()) continue;
+            if (assignment.section != pi->object().cNameSect().c_str()) continue;
             if (pi->CurrPlace() == eItemPlaceBelt) continue;
             if (inv.Belt(pi))
             {
                 ++belted;
-                Msg("[xrRazom] Deferred equip: belted %s", a.section.c_str());
+                Msg("[xrRazom] Deferred equip: belted %s", assignment.section.c_str());
             }
             break;
         }
@@ -343,8 +343,8 @@ void XrrPendingRestore::try_deferred_equip(XrrPlayerSyncState& sync_state)
 
     // The active slot last, through the engine's own switch: nothing is active by
     // now, so Activate() queues it and Update shows it.
-    for (const auto& a : m_slot_assignments)
-        if (a.place == 1 && a.slot == m_equip_slot)
+    for (const auto& assignment : m_slot_assignments)
+        if (assignment.place == 1 && assignment.slot == m_equip_slot)
         {
             inv.Activate(m_equip_slot);
             break;

@@ -88,14 +88,14 @@ u16 resolve_head_bone(CObject* obj)
 // Requires obj->Visual().
 Fvector entity_anchor(CObject* obj)
 {
-    IKinematics* K = smart_cast<IKinematics*>(obj->Visual());
-    const u16 head_bone = K ? resolve_head_bone(obj) : BI_NONE;
-    if (K && head_bone != BI_NONE)
+    IKinematics* kinematics = smart_cast<IKinematics*>(obj->Visual());
+    const u16 head_bone = kinematics ? resolve_head_bone(obj) : BI_NONE;
+    if (kinematics && head_bone != BI_NONE)
     {
-        K->CalculateBones();
-        Fmatrix M;
-        M.mul(obj->XFORM(), K->LL_GetTransform(head_bone));
-        Fvector anchor = M.c;
+        kinematics->CalculateBones();
+        Fmatrix xform;
+        xform.mul(obj->XFORM(), kinematics->LL_GetTransform(head_bone));
+        Fvector anchor = xform.c;
         anchor.y += HEAD_OFFSET_Y;
         return anchor;
     }

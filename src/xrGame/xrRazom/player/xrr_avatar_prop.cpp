@@ -47,9 +47,9 @@ bool xrr_attach_prop(CGameObject* owner, pcstr sec)
     if (pSettings->line_exist(sec, "attach_bone_name"))
         bone = pSettings->r_string(sec, "attach_bone_name");
 
-    if (IKinematics* K = smart_cast<IKinematics*>(owner->Visual()))
+    if (IKinematics* kinematics = smart_cast<IKinematics*>(owner->Visual()))
     {
-        u16 bid = K->LL_BoneID(bone);
+        u16 bid = kinematics->LL_BoneID(bone);
         if (bid != BI_NONE)
             att->SetParentBone(bid);
     }
@@ -63,9 +63,9 @@ bool xrr_attach_prop(CGameObject* owner, pcstr sec)
         att->SetRotation(pSettings->r_fvector3(sec, "xrr_hand_offset_rot"));
     else if (pSettings->line_exist(sec, "attach_angle_offset"))
     {
-        Fvector a = pSettings->r_fvector3(sec, "attach_angle_offset");
-        a.mul(180.f / PI);
-        att->SetRotation(a);
+        Fvector angles = pSettings->r_fvector3(sec, "attach_angle_offset");
+        angles.mul(180.f / PI);
+        att->SetRotation(angles);
     }
 
     owner->add_attachment(PROP_ATTACH_NAME, att);

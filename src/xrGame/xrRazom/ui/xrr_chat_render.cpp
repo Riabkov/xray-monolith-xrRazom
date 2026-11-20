@@ -23,11 +23,11 @@ u8 fade_alpha(u32 age_ms)
     if (age_ms >= LINE_LIFETIME_MS) return 0;
     const u32 fade_start = LINE_LIFETIME_MS - LINE_FADE_MS;
     if (age_ms <= fade_start) return 255;
-    const float t = float(LINE_LIFETIME_MS - age_ms) / float(LINE_FADE_MS);
-    return u8(t * 255.f);
+    const float fraction = float(LINE_LIFETIME_MS - age_ms) / float(LINE_FADE_MS);
+    return u8(fraction * 255.f);
 }
 
-inline u32 with_alpha(u32 rgb, u8 a) { return (u32(a) << 24) | (rgb & 0x00ffffff); }
+inline u32 with_alpha(u32 rgb, u8 alpha) { return (u32(alpha) << 24) | (rgb & 0x00ffffff); }
 
 } // namespace
 
@@ -71,17 +71,17 @@ void xrr_render_chat()
     for (const size_t idx : visible)
     {
         const XrrChatLine& ln = lines[idx];
-        const u8 a = open ? 255 : fade_alpha(now - ln.received_at);
+        const u8 alpha = open ? 255 : fade_alpha(now - ln.received_at);
 
         // CGameFont::Out is printf-style: user text always goes through "%s".
-        pFont->SetColor(with_alpha(NICK_COLOR, a));
+        pFont->SetColor(with_alpha(NICK_COLOR, alpha));
         pFont->Out(x, y, "%s: ", ln.nick.c_str());
 
         string256 nick_buf;
         xr_sprintf(nick_buf, "%s: ", ln.nick.c_str());
         const float text_x = x + pFont->SizeOf_(nick_buf);
 
-        pFont->SetColor(with_alpha(TEXT_COLOR, a));
+        pFont->SetColor(with_alpha(TEXT_COLOR, alpha));
         pFont->Out(text_x, y, "%s", ln.text.c_str());
 
         y += line_h;

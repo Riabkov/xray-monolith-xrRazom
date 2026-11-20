@@ -46,10 +46,10 @@ namespace
         else if (pSettings->line_exist(sec, "attach_position_offset"))
             pos = pSettings->r_fvector3(sec, "attach_position_offset");
 
-        Fmatrix m;
-        m.setHPB(VPUSH(rot));
-        m.c = pos;
-        return m;
+        Fmatrix xform;
+        xform.setHPB(VPUSH(rot));
+        xform.c = pos;
+        return xform;
     }
 }
 
@@ -88,8 +88,8 @@ void CXrrPeerAvatar::hold_device(CInventoryItem* item)
 
     // The attachment callback indexes the bone unchecked.
     pcstr bone = READ_IF_EXISTS(pSettings, r_string, sec, "attach_bone_name", "bip01_l_hand");
-    IKinematics* K = smart_cast<IKinematics*>(Visual());
-    if (!K || K->LL_BoneID(bone) == BI_NONE)
+    IKinematics* kinematics = smart_cast<IKinematics*>(Visual());
+    if (!kinematics || kinematics->LL_BoneID(bone) == BI_NONE)
     {
         Msg("![xrRazom][detector] client=%u %s id=%u: the avatar has no bone '%s'",
             (unsigned)ID(), sec, (unsigned)m_xrr_device_id, bone);
@@ -141,8 +141,8 @@ void CXrrPeerAvatar::release_held_device(CInventoryItem* item)
 // No shadow: every observer would pay one shadowed point light per wearer.
 void CXrrPeerAvatar::reconcile_worn_light()
 {
-    IKinematics* K = smart_cast<IKinematics*>(Visual());
-    m_xrr_worn_light_bone = K ? K->LL_BoneID("bip01_l_forearm") : BI_NONE;
+    IKinematics* kinematics = smart_cast<IKinematics*>(Visual());
+    m_xrr_worn_light_bone = kinematics ? kinematics->LL_BoneID("bip01_l_forearm") : BI_NONE;
 
     const u16 want = m_xrr_gear_known ? m_xrr_want_worn_light_id : u16(-1);
     if (want == m_xrr_worn_light_item) return;
@@ -173,12 +173,12 @@ void CXrrPeerAvatar::update_worn_light()
     if (!m_xrr_worn_light) return;
 
     Fvector pos;
-    IKinematics* K = smart_cast<IKinematics*>(Visual());
-    if (K && m_xrr_worn_light_bone < K->LL_BoneCount())
+    IKinematics* kinematics = smart_cast<IKinematics*>(Visual());
+    if (kinematics && m_xrr_worn_light_bone < kinematics->LL_BoneCount())
     {
-        Fmatrix M;
-        M.mul_43(XFORM(), K->LL_GetTransform(m_xrr_worn_light_bone));
-        pos = M.c;
+        Fmatrix xform;
+        xform.mul_43(XFORM(), kinematics->LL_GetTransform(m_xrr_worn_light_bone));
+        pos = xform.c;
     }
     else
         Center(pos);

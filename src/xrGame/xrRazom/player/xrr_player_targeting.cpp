@@ -47,17 +47,17 @@ CEntityAlive* xrr_find_nearest_proxy(const Fvector& pos, float max_dist)
 // host's avatar themselves.
 static u32 live_players(CEntityAlive** out, u32 cap)
 {
-    u32 n = 0;
-    if (g_actor && g_actor->g_Alive() && n < cap) out[n++] = g_actor;
+    u32 count = 0;
+    if (g_actor && g_actor->g_Alive() && count < cap) out[count++] = g_actor;
     XrrHost* host = xrr_host();
-    if (!host) return n;
+    if (!host) return count;
     for (u32 host_id : host->net.dummies().ids())
     {
-        if (n >= cap) break;
+        if (count >= cap) break;
         CEntityAlive* ea = smart_cast<CEntityAlive*>(Level().Objects.net_Find(u16(host_id)));
-        if (ea && ea->g_Alive()) out[n++] = ea;
+        if (ea && ea->g_Alive()) out[count++] = ea;
     }
-    return n;
+    return count;
 }
 
 static const u32 XRR_MAX_PLAYERS = 17;
@@ -65,11 +65,11 @@ static const u32 XRR_MAX_PLAYERS = 17;
 bool xrr_any_player_sees(const CGameObject* obj)
 {
     CEntityAlive* players[XRR_MAX_PLAYERS];
-    const u32 n = live_players(players, XRR_MAX_PLAYERS);
-    for (u32 i = 0; i < n; ++i)
+    const u32 count = live_players(players, XRR_MAX_PLAYERS);
+    for (u32 i = 0; i < count; ++i)
     {
-        const CActor* a = smart_cast<const CActor*>(players[i]);
-        if (a && a->memory().visual().visible_now(obj)) return true;
+        const CActor* actor = smart_cast<const CActor*>(players[i]);
+        if (actor && actor->memory().visual().visible_now(obj)) return true;
     }
     return false;
 }
@@ -102,26 +102,26 @@ const CEntityAlive* xrr_pick_player_target(const CEntityAlive* current_enemy, co
                                            bool (*qualifies)(const CEntityAlive*, void*), void* ctx)
 {
     CEntityAlive* players[XRR_MAX_PLAYERS];
-    const u32 n = live_players(players, XRR_MAX_PLAYERS);
+    const u32 count = live_players(players, XRR_MAX_PLAYERS);
 
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < count; ++i)
         if (players[i] == current_enemy && !xrr_is_player_downed(players[i]) && qualifies(players[i], ctx))
             return current_enemy;
 
     const CEntityAlive* standing = nullptr;
     const CEntityAlive* downed = nullptr;
     float standing_d = flt_max, downed_d = flt_max;
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < count; ++i)
     {
         if (!qualifies(players[i], ctx)) continue;
-        const float d = from.distance_to_sqr(players[i]->Position());
+        const float dist_sq = from.distance_to_sqr(players[i]->Position());
         if (xrr_is_player_downed(players[i]))
         {
-            if (d < downed_d) { downed_d = d; downed = players[i]; }
+            if (dist_sq < downed_d) { downed_d = dist_sq; downed = players[i]; }
         }
-        else if (d < standing_d)
+        else if (dist_sq < standing_d)
         {
-            standing_d = d;
+            standing_d = dist_sq;
             standing = players[i];
         }
     }
