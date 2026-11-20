@@ -4,6 +4,7 @@
 
 struct XrrDown;
 class CAI_Stalker;
+class CCustomMonster;
 
 void xrr_apply_npc_state_bulk(XrrDown& c);
 
@@ -24,3 +25,7 @@ void xrr_erase_monster_ability_state(u16 id);
 // Host only. `action` is a MonsterControlEdge code; `arg` is 0 unless the edge
 // carries jump entry-state / rotation-jump flags.
 void xrr_send_monster_control_edge(u16 host_id, u8 action, u8 arg = 0);
+
+// Live mirror, each UpdateCL once XFORM holds the drawn pose. Missiles, props and the
+// actor collide with the capsule, which vanilla moves only from the skipped AI path step.
+void xrr_mirror_follow_capsule(CCustomMonster* mon);

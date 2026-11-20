@@ -18,3 +18,11 @@ void xrr_handle_peer_heli_hit(XrrUp& c);
 
 // Peer: the heli's id was released; its streamed state must not reach a recycled id.
 void xrr_heli_forget(u16 id);
+
+// False until a snapshot has arrived; the caller then keeps the last XFORM.
+bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
+                               bool& out_has_enemy, Fvector& out_enemy_pos,
+                               bool& out_flaming);
+
+// 0 = none, 1 = death, 2 = explode. Clears on read.
+u8 xrr_heli_consume_lifecycle(u16 id);

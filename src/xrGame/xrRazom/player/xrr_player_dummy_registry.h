@@ -74,3 +74,6 @@ private:
     std::unordered_map<u64, xr_string>        m_community;
     std::unordered_map<u64, DeferredPlayerEquipped> m_deferred_equipped;
 };
+
+// Returns the count written (≤ cap); 0 in solo.
+u32 xrr_player_dummy_ids(u16* out, u32 cap);

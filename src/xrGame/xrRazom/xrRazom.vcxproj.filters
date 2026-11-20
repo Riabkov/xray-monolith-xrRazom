@@ -592,6 +592,9 @@
     <ClInclude Include="sync\xrr_heli_sync.h">
       <Filter>sync</Filter>
     </ClInclude>
+    <ClInclude Include="sync\xrr_grenade_send.h">
+      <Filter>sync</Filter>
+    </ClInclude>
     <ClInclude Include="sync\xrr_mounted_gun_sync.h">
       <Filter>sync</Filter>
     </ClInclude>

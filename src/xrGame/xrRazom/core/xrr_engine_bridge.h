@@ -131,11 +131,6 @@ struct SHit;
 // For a mirror NPC or mirror corpse; the caller then returns without its own hit body.
 void xrr_on_mirror_hit(CGameObject* victim, const SHit& hit);
 
-// Live mirror, each UpdateCL once XFORM holds the drawn pose. Missiles, props and the
-// actor collide with the capsule, which vanilla moves only from the skipped AI path step.
-class CCustomMonster;
-void xrr_mirror_follow_capsule(CCustomMonster* mon);
-
 // CControlAnimationBase::SetTurnAnimation for a monster mirror: plays the host's turn.
 class CControlAnimationBase;
 class CBaseMonster;
@@ -148,11 +143,6 @@ void xrr_mirror_monster_resnap(CBaseMonster* monster);
 // stop, rotation flag) and once after it (wire angles, aim target, XFORM onto NET_Last).
 class CAI_Stalker;
 void xrr_mirror_stalker_update_cl(CAI_Stalker* stalker, bool after_inherited);
-
-// grenade_id is the local m_fake_missile id.
-void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
-                                   float ox, float oy, float oz,
-                                   float vx, float vy, float vz);
 
 // CMissile::Throw by the actor: relays it; true when the caller returns (a peer's fake is destroyed).
 class CMissile;
@@ -169,9 +159,6 @@ void xrr_send_polter_detection(u16 source_host_id, u16 proxy_host_id, float fact
 class CEntityAlive;
 // nullptr when no proxy is in range or no session.
 CEntityAlive* xrr_find_nearest_proxy(const Fvector& pos, float max_dist);
-
-// Returns the count written (≤ cap); 0 in solo.
-u32 xrr_player_dummy_ids(u16* out, u32 cap);
 
 // The local actor or, on the host, any avatar sees obj now. In solo: the actor's own sight.
 bool xrr_any_player_sees(const CGameObject* obj);
@@ -409,14 +396,6 @@ void xrr_on_heli_destroy(u16 id);
 
 // CHelicopter::UpdateCL on a peer, in place of the heli's own simulation.
 void xrr_heli_mirror_update_cl(CHelicopter* heli);
-
-// False until a snapshot has arrived; the caller then keeps the last XFORM.
-bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
-                               bool& out_has_enemy, Fvector& out_enemy_pos,
-                               bool& out_flaming);
-
-// 0 = none, 1 = death, 2 = explode. Clears on read.
-u8 xrr_heli_consume_lifecycle(u16 id);
 
 // Only the local actor's hits are forwarded; the caller drops the rest.
 void xrr_send_peer_heli_hit(u16 id, const SHit& hit);

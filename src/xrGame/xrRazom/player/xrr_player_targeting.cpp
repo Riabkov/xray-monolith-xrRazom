@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "../core/xrr_engine_bridge.h"
 #include "../net/xrr_net_manager.h"
+#include "xrr_player_dummy_registry.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
 #include "Actor.h"

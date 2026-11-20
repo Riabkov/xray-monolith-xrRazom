@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "../net/xrr_net_manager.h"
+#include "xrr_grenade_send.h"
 #include "../sync/xrr_physics_sync.h"
 #include "../core/xrr_buf.h"
 #include "../core/xrr_engine_bridge.h"
@@ -42,7 +43,7 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
     }
 }
 
-// xrRazom: actor throw — the origin/velocity below repeat what
+// actor throw — the origin/velocity below repeat what
 // activate_physic_shell computes, so every machine flies the same arc.
 bool xrr_missile_relay_actor_throw(CMissile* missile)
 {
@@ -65,7 +66,7 @@ bool xrr_missile_relay_actor_throw(CMissile* missile)
         origin.x, origin.y, origin.z,
         vel.x, vel.y, vel.z);
 
-    // xrRazom: the host mints the real missile off this message, so a peer destroys its fake.
+    // the host mints the real missile off this message, so a peer destroys its fake.
     // Not nulled: CGrenade::Throw dereferences it after this returns, and the round-tripped
     // GE_OWNERSHIP_REJECT nulls it as in a vanilla throw.
     if (missile->m_fake_missile && xrr_is_peer_session())

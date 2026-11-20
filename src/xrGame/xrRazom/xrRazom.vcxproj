@@ -488,6 +488,7 @@
     <ClInclude Include="sync\xrr_world_rows.h" />
     <ClInclude Include="sync\xrr_destroyable_sync.h" />
     <ClInclude Include="sync\xrr_heli_sync.h" />
+    <ClInclude Include="sync\xrr_grenade_send.h" />
     <ClInclude Include="sync\xrr_mounted_gun_sync.h" />
     <ClInclude Include="sync\xrr_vehicle_sync.h" />
     <ClInclude Include="sync\xrr_level_music_sync.h" />
