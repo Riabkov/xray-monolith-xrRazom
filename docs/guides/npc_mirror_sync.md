@@ -233,7 +233,7 @@ near the host's camera, so the host extends each of its distance throttles to th
 |---|---|---|---|
 | A-life online / offline | the host actor | the nearest avatar | `xrr_nearest_actor_distance`, [alife-objects-ids.md](../engine/alife-objects-ids.md#online-and-offline) |
 | AI think rate (`shedule_Scale`) | the host camera | the nearest avatar, in any direction | `CCustomMonster::shedule_Scale` |
-| Per-frame `UpdateCL` (crow) | the host camera | 25 m around each avatar, a ~140° wedge to 200 m (100 m sphere if its facing is unknown), and the scope sightline | `crow_classify`, `mirror/xrr_mirror_registry.cpp` |
+| Per-frame `UpdateCL` (crow) | the host camera | 25 m around each avatar, a ~140° wedge to 200 m (100 m sphere if its facing is unknown), and the scope sightline | `crow_classify`, `net/xrr_sched_views.cpp` |
 | The NPC's held weapon | its owner's crow | the same, so it can fire more than once per think | `CWeapon::AlwaysTheCrow` |
 | Bone computation (MT) | the host camera's frustum | a 100 m sphere around each avatar, the crow wedge to 200 m, and the scope sightline capped at fog distance | `CalculateBonesThread`, `xrEngine/EngineThreading.cpp` |
 
@@ -354,7 +354,7 @@ hitting peer, and the hit-then-death order. This section is what xrRazom adds ar
     `inherited::Hit`. The amount is `100 × power`, and the direction is in world space.
 
 **Script health writes on a remote-authored object are refused.** This covers mirrors, their corpses
-and avatars. The check is `xrr_script_health_write_refused` (`mirror/xrr_mirror_registry.cpp`), used by
+and avatars. The check is `xrr_script_health_write_refused` (`sync/xrr_entity_release.cpp`), used by
 `CScriptGameObject::SetHealth`, `ChangeHealth` and `SetHealthEx`. It is the one guard that stops a hit
 listener (GBO's `set_health_ex`, a bleeding mod) from changing a mirror's health on the peer.
 
@@ -573,7 +573,7 @@ Vanilla monster abilities target `Actor()`. On the host each one also considers 
 - **Controller psy hit** (`controller_psy_hit.cpp`): prefers the actor, then the first live avatar it
   sees beyond the minimum range (`m_target`, `m_target_is_proxy`). Against an avatar it skips the local
   actor's effects and sends psy start and end.
-- **Bloodsucker vampire:** `xrr_find_nearest_proxy` (`mirror/xrr_mirror_registry.cpp`) picks the avatar
+- **Bloodsucker vampire:** `xrr_find_nearest_proxy` (`player/xrr_player_targeting.cpp`) picks the avatar
   and sets `xrr_vampire_proxy`.
 - **Burer gravi:** the prepare and hit stages send their effects to an avatar enemy; the wave is
   broadcast.

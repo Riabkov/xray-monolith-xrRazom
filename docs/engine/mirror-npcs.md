@@ -366,7 +366,7 @@ shield tests `xrr_dummy_is_reloading_weapon` (`burer.cpp`, used in `burer_state_
 **Where an ability chooses or weighs a player itself.** Most abilities act on `EnemyMan.get_enemy()` and
 treat an avatar like the host. Vanilla wrote seven sites against `Actor()` alone (audited `Actor()` /
 `g_actor` / `CurrentEntity()` across `ai/monsters/`). xrRazom makes each ask about every player through
-two bridge helpers in `mirror/xrr_mirror_registry.cpp`:
+two bridge helpers in `player/xrr_player_targeting.cpp`:
 - `xrr_any_player_sees(obj)`: the local actor or, on the host, any avatar sees `obj`;
 - `xrr_pick_player_target(current_enemy, from, qualifies, ctx)`: the current enemy if it is a standing
   player that passes the site's own vanilla test, else the nearest standing player that passes, else a
@@ -457,7 +457,7 @@ overrides extend vanilla's bubbles to the peers:
   plays step sounds, which AI hears, near a peer as it does near the camera.
 - `CCustomMonster::AlwaysTheCrow` and `CAI_Stalker::AlwaysTheCrow` (a stalker has its own override)
   force-crow an NPC that `xrr_peer_wants_crow_id` names. The set is built by `crow_classify`
-  (`mirror/xrr_mirror_registry.cpp`) from three regions: a 25 m sphere around each peer, a wedge of
+  (`net/xrr_sched_views.cpp`) from three regions: a 25 m sphere around each peer, a wedge of
   about 140° out to 200 m in front of its body (the send cone's reach, `XRR_TX_RADIUS_SQ`), and the
   scope wedge (see [networking.md](networking.md#the-hosts-npc-stream-rates)). With the facing unknown
   it falls back to a 100 m sphere (`XRR_PEER_CROW_SPHERE_RADIUS_SQ`). Player avatars are always in the

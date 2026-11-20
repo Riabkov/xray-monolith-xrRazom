@@ -67,7 +67,7 @@ return se_mag.id          -- <- outside the guard
 
 The nil arrives from **our** client-side alife-spawn gate: `weapon:parent()` is the corpse, so
 `id_parent != 0` and `xrr_gated_spawn_item2` refuses (`alife_simulator_script.cpp`,
-`xrr_mirror_registry.cpp`). The mod guards the branch it uses and then dereferences the same
+`xrr_entity_release.cpp`). The mod guards the branch it uses and then dereferences the same
 value unguarded one line later. The stack frame is `ActionCustom`, i.e. the RMB custom functor —
 the tester's report ("unloading a mag while it is still in a corpse") matches exactly.
 

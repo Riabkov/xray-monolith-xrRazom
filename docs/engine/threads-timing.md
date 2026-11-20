@@ -398,7 +398,7 @@ VM. The loader can create shaders while the main thread does too, so `CResourceM
 and `_lua_Create` take `creationGuard`, as the generic renderer variant does.
 
 **xrRazom: the peer's load screen outlives the load; frames and workers run behind it.**
-`xrr_should_hold_load()` (`mirror/xrr_mirror_registry.cpp`) is the first statement of
+`xrr_should_hold_load()` (`net/xrr_net_level_change.cpp`) is the first statement of
 `CGamePersistent::game_loaded`. While it returns true, `m_intro_event` stays bound, so
 `load_screen_renderer.stop()` is skipped and the "press any key" prompt never appears, while
 `FrameMove` and `GameThread` run normally. It is true while the peer's entry phase is behind the load screen

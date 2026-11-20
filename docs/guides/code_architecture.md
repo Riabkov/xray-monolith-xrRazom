@@ -50,10 +50,11 @@ One line per folder; `ls` it for the current files. The named files are the anch
 - **net/**: transport and RPC. `xrr_msg_table.h` (one row per message), `xrr_net_rpc.h` (`XrrMsgType`,
   `AiStateMask`, `XrrRpcDispatcher`), `xrr_net_rpc.cpp` (the `dispatch_typed` chain and the residual
   handlers), `xrr_net_manager.*` (`XrrNetManager`), `xrr_transport.*` (the Steam SDK or standalone GNS),
-  `xrr_net_handshake.*` (HELLO and the fingerprints). `xrr_rpc_*.cpp` are per-domain inbound handlers.
+  `xrr_net_handshake.*` (HELLO and the fingerprints), `xrr_sched_views.*` (the host's readers of the
+  scheduler peer-view cache, and the crow set). `xrr_rpc_*.cpp` are per-domain inbound handlers.
 - **player/**: the peer avatar. `xrr_peer_avatar.*` (`CXrrPeerAvatar`), `xrr_peer_proxy.cpp` (its spawn),
   `xrr_player_manager.*` (netid ↔ avatar registry), `xrr_peer_db.*` (persistent per-player data and its
-  save sidecar).
+  save sidecar), `xrr_player_targeting.cpp` (which player a monster ability or sight check aims at).
 - **mirror/**: the peer's copies of the host's online creatures. `xrr_mirror_registry.*` (per-mirror
   state, the spawn and setup queues, the peer-world flag, task shadows), `xrr_mirror_apply.*` (applying
   incoming NPC state).
@@ -92,9 +93,11 @@ include it, never a header.
 Every injection point is a free function declared in the bridge: predicates such as `xrr_is_host_session()`, `xrr_is_peer_session()`,
 `xrr_peer_world()`, `xrr_peer_world_live(entity)`, `xrr_is_npc_mirror(obj)`, `xrr_is_host_creature_se(se)`,
 `xrr_is_remote_authored(obj)`, `xrr_is_player_dummy(id)`, and event hooks such as
-`xrr_on_object_net_spawn`, `xrr_on_entity_die`, `xrr_on_mirror_hit`, `xrr_relay_npc_hit_to_peer`. The
-header is the full list. A co-op branch in an engine file is a call and a few lines; anything longer goes
-behind a bridge function.
+`xrr_on_object_net_spawn`, `xrr_on_entity_die`, `xrr_on_mirror_hit`. The bridge declares what engine files
+call, plus the few an engine file defines and the halves kept beside an engine-called partner; a function used only inside xrRazom is declared in
+its module's header. A co-op branch in an engine file is a call and a few lines; anything longer goes
+behind a bridge function. When the lifted block reads protected or private members, the function is a
+`friend` of the class, as `xrr_heli_mirror_update_cl` is of `CHelicopter` (`helicopter.h`).
 
 **Detecting mirrors and avatars.** Never with `Local()` / `Remote()`, and never by clearing the bit.
 - Every object on every xrRazom machine is `Local()`, because each machine runs its own server, so the
@@ -801,15 +804,12 @@ with a second world entry, because a slip in reset code stays silent until re-en
     `sync/xrr_relation_sync.cpp`, which already holds the reader.
 
   They are owed a move to their domain modules.
-- **The save/load bridge entry points live in `mirror/xrr_mirror_registry.cpp`**, not a save or session
-  module: `xrr_broadcast_game_saved`, `xrr_send_peer_quicksave_request`,
-  `xrr_send_peer_load_last_save_request`, `xrr_on_host_save_load`, `xrr_on_alife_save`.
 - **A few `XrrNet()` binds are not session or connection:** `PackI18nText` / `UnpackI18nText`,
   `ResyncDifficulty`, `SetClientCreateGate`, `PendingJoinFaction`, `HostEcoTier` (`net/xrr_net_script.cpp`).
 - **Units on the class that could be modules:**
   - the three broadcasters plus the actor-shot accumulator;
-  - the scheduler peer-view cache (`PeerView`, `refresh_sched_peer_views`), read only by
-    `mirror/xrr_mirror_registry.cpp`;
+  - the scheduler peer-view cache (`PeerView`, `refresh_sched_peer_views`), still a member of the
+    manager though read only by `net/xrr_sched_views.cpp`;
   - `set_pending_join_steam64` forwarded from `m_link`.
 - `OnlineBulkAccumulator` holds a back-reference to the manager (`m_online_bulk{ *this }`,
   `sync/xrr_online_bulk.h`).
@@ -867,7 +867,7 @@ with a second world entry, because a slip in reset code stays silent until re-en
 **Peer-side world logic is muted by enumeration.** Stalker planners never run on a peer, but binder-driven
 Lua that authors world state still does. `xrr_patch_client.script` mutes it row by row, so a mod's new
 world-authoring Lua runs on the peer until it gets a row, or until the C++ create gate
-(`xrr_client_alife_create_blocked`, `mirror/xrr_mirror_registry.cpp`) refuses its spawn.
+(`xrr_client_alife_create_blocked`, `sync/xrr_entity_release.cpp`) refuses its spawn.
 
 **Later investigation: a C++ test seam.** There is no executable C++ test. Tests today are the in-game
 Lua harness (`test.ps1`, `tools/xrr_test/`). A unit-test exe was sketched but never built: it would test

@@ -79,7 +79,7 @@ result is heap corruption that crashes far away, typically in `~CALifeObjectRegi
 **A reservation belongs to one generator instance: records of ids held across a world rebuild are
 forgotten or re-taken, never freed.** The reason: every world creation (new game, save load, level
 change) builds a new generator. xrRazom forgets or re-takes its records in `xrr_on_alife_ids_restored`
-(`mirror/xrr_mirror_registry.cpp`, called from `CALifeStorageManager::load` and
+(`net/xrr_net_level_change.cpp`, called from `CALifeStorageManager::load` and
 `CALifeUpdateManager::new_game`):
 - `xrr_forget_gear_reservations` drops the gear marks (the generator reservations PeerDb keeps for each
   peer's gear).
@@ -183,7 +183,7 @@ own seam. The rule behind this: [the game type stays single](networking.md#the-g
 **xrRazom: on a connected peer, the Lua spawn gate refuses world creates.** `alife():create`,
 `create_ammo`, `create_on_level`, `register` and `release` are bound to `xrr_gated_*` wrappers
 (`alife_simulator_script.cpp`). The wrappers refuse on a connected peer
-(`xrr_client_alife_create_blocked`, `mirror/xrr_mirror_registry.cpp`), with three exemptions:
+(`xrr_client_alife_create_blocked`, `sync/xrr_entity_release.cpp`), with three exemptions:
 - A create parented to the local actor (`id_parent == 0`). `alife_create_item(sec, db.actor)` works; a
   parentless world spawn returns nil.
 - The peer-chain window around a dialog click (`XrrNet():SetPeerChainWindow`).
@@ -473,7 +473,7 @@ placed only in that binding therefore runs in solo play only.
 `se_*.script` `on_unregister` raises its own (vanilla, and repo-root `se_projector`, `se_stmgun`,
 `sim_squad_scripted`), as each `on_register` raises `server_entity_on_register`. Both are observe-only:
 they fire after the engine has committed.
-xrRazom's host-ownership gate (`xrr_is_host_owned_entity`, `core/xrr_engine_bridge.h`, and the
+xrRazom's host-ownership gate (`xrr_is_host_owned_entity`, `sync/xrr_entity_release.cpp`, and the
 `_G.alife_release` wrapper) runs before the mutation, so it is never a place to refuse one.
 
 Known gap: xrRazom's `_G.alife_release` (`xrRazom/gamedata/scripts/xrr_core.script`) replaces vanilla's
@@ -511,7 +511,7 @@ The peer's own a-life switches non-creature records by the distance to the peer'
 come online and go offline only when the host switches them: their mirrors are pinned
 (`can_switch_offline(false)`), so the peer's distance walk never switches them (see
 [world_sync_overview.md](../guides/world_sync_overview.md#the-model)). `xrr_peer_blocks_online`
-(`mirror/xrr_mirror_registry.cpp`) keeps the peer's own creature records (task shadows and a-life
+(`sync/xrr_entity_release.cpp`) keeps the peer's own creature records (task shadows and a-life
 phantoms) from going online at all.
 
 The peer cannot infer "offline" from distance. On a host save load or level transition, the engine's

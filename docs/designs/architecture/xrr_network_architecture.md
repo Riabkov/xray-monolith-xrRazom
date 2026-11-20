@@ -134,7 +134,7 @@ rule makes membership explicit for every kind.
 
 **A1 — Every mutation kind has one classifier and one gate, and a refused kind names what its
 legitimate peer caller becomes.** A gate asks the kind's classifier and logs one budgeted line
-naming the kind, as `xrr_client_alife_create_blocked` (`mirror/xrr_mirror_registry.cpp`) already
+naming the kind, as `xrr_client_alife_create_blocked` (`sync/xrr_entity_release.cpp`) already
 does. The gate sits where the engine sees the write. Two placements, and they decide whether a
 host apply can meet the gate:
 

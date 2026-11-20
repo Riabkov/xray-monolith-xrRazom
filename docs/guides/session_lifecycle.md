@@ -621,7 +621,7 @@ relations, PDA statistics, pstor and m_data keys. Engine-local actor state that 
 survives a cross-level reload, never a disconnect.
 
 **PeerDb reaches disk only in the sidecar, at a host save.** `xrr_on_alife_save`
-(`mirror/xrr_mirror_registry.cpp`) snapshots every avatar's relations, stamps `last_seen` on connected
+(`net/xrr_net_level_change.cpp`) snapshots every avatar's relations, stamps `last_seen` on connected
 records, then `XrrPeerDb::save` writes `<save>.xrr_peers` (versioned; an older version loads and
 migrates at the next save):
 - only records with `has_character`, plus the host's car seat as a trailer;

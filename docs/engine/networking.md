@@ -270,7 +270,7 @@ in a patch is also the solo branch. The one exception is a peer whose host dropp
 world is still loaded: `XrrPeering` is `XrrNetManager::is_peering`, which folds in
 `xrr_peer_world()`, so that world keeps the Lua peer-side guards until it unloads †. C++ session gates
 read those frames as solo:
-`xrr_is_peer_session()` (`mirror/xrr_mirror_registry.cpp`) needs a live link, and `xrr_is_host_session()`
+`xrr_is_peer_session()` (`net/xrr_net_manager.cpp`) needs a live link, and `xrr_is_host_session()`
 is `m_is_host`, false as in solo. Creature-class gates use `xrr_peer_world()`, which holds until
 `CLevel::remove_objects` reaches `XrrNetManager::end_objects`.
 
@@ -368,7 +368,7 @@ frame.** Far from the host actor, an NPC's locomotion is integrated at schedule 
 second. Extra sends of it carry nothing new. A "crow" is an object the engine updates every frame
 (`CObject::AlwaysTheCrow`, `xr_object.cpp`) instead of at its scheduled, distance-scaled rate. So the
 host force-crows NPCs near or in front of each peer (`crow_classify`,
-`mirror/xrr_mirror_registry.cpp`). The force-crow set is rebuilt and read on the main thread; the
+`net/xrr_sched_views.cpp`). The force-crow set is rebuilt and read on the main thread; the
 peer views it is built from are also read on workers (see
 [threads-timing.md](threads-timing.md#xrrazom-code-on-worker-threads)).
 
@@ -377,7 +377,7 @@ scope or binoculars (the `FLAG_AIM` bit already on the wire, `ai/xrr_ai_flags.h`
 about 30° and 600 m in front of its body gets:
 - a faster send rate: `XRR_SCOPE_TX_RADIUS_SQ` / `XRR_SCOPE_TX_COS2` (`ai/xrr_ai_broadcast.h`);
 - force-crowing: `XRR_PEER_SCOPE_CROW_RADIUS_SQ` / `XRR_PEER_SCOPE_CROW_COS2`
-  (`mirror/xrr_mirror_registry.cpp`);
+  (`net/xrr_sched_views.cpp`);
 - per-frame bones in `CalculateBonesThread`'s peer bubble: `XRR_PEER_SCOPE_BONES_*`
   (`EngineThreading.cpp`).
 

@@ -461,7 +461,7 @@ It repeats the register loop with the values it already has: `g_SpatialSpace->q_
 `feel_sound_new(who, SOUND_TYPE_MONSTER_TALKING, nullptr, pos, Power)` directly.
 `SOUND_TYPE_MONSTER_TALKING` is `ai_sounds.h:61`; a null `user_data` is checked before use
 (`sound_memory_manager.cpp:140-141`). `who` is the speaker's avatar (or the host actor), which
-monster AI already treats as a player via `xrr_player_dummy_ids` (`xrr_engine_bridge.h:200`).
+monster AI already treats as a player via `xrr_player_dummy_ids` (`player/xrr_player_dummy_registry.h`).
 `power` = `loudness / 255`, from the packet header the host reads without decoding, throttled to
 one call per 250 ms per speaker. Stages 1–3 leave every input in place: the host has position,
 loudness and object identity for every speaker at relay time.

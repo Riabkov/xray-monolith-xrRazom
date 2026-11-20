@@ -76,7 +76,7 @@ A lease is freed when its peer disconnects and when the session ends. The host n
 from the peer's pool: `ID_LEASE_GRANT` carries a count and ids, with no revoke.
 
 **The lease survives a host world reload.** The host re-takes every leased id at the generator-rebuild
-seam, `xrr_on_alife_ids_restored` (`mirror/xrr_mirror_registry.cpp`, through
+seam, `xrr_on_alife_ids_restored` (`net/xrr_net_level_change.cpp`, through
 `host_reserve_lease_records_after_load`). It is called from `CALifeStorageManager::load` right after
 every saved entity's id is re-taken and before `registry().load` and the `on_register()` pass, and from
 `CALifeUpdateManager::new_game` after `spawn_new_objects()`. At that instant the generator holds

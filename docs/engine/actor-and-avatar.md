@@ -157,7 +157,7 @@ is no way out of being downed.
 
 **xrRazom: a script cannot write the health of a remote-authored entity or a corpse.**
 `CScriptGameObject::SetHealth` (`script_game_object.cpp`) and `SetHealthEx` (`script_game_object4.cpp`)
-return early when `xrr_script_health_write_refused(id)` (`mirror/xrr_mirror_registry.cpp`) is true.
+return early when `xrr_script_health_write_refused(id)` (`sync/xrr_entity_release.cpp`) is true.
 It is true for an avatar on any machine, and for a mirror (alive or dead) on a peer. The refusal is
 logged at most once a second. The reason: the owner streams that health, and a positive write would
 revive a corpse.

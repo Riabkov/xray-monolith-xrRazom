@@ -285,7 +285,7 @@ creature at that id. **It keeps no list of mirrors**, and avatars are not in it.
 the host's except the peer's own actor, task shadows and psy-field phantoms (`CPhantom`, not a
 `CCustomMonster`), so "is this a mirror?" is answered by a flag and the class.
 
-| Predicate (`mirror/xrr_mirror_registry.cpp`, declared in `core/xrr_engine_bridge.h`) | True for |
+| Predicate (`mirror/xrr_mirror_registry.cpp`, declared in `core/xrr_engine_bridge.h`, the two `*host_creature_at` in `mirror/xrr_mirror_registry.h`) | True for |
 |---|---|
 | `xrr_peer_world()` | a peer's world: set by `xrr_peer_world_begin` from `xrr_on_alife_load` on a peer, cleared by `xrr_peer_world_end` from `XrrNetManager::end_objects` |
 | `xrr_peer_world_live(e)` | the flag, `g_Alive()`, and `e` is not the id inside `XrrHostDeathScope` |

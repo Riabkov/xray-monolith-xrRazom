@@ -184,7 +184,7 @@ The build keeps two peer-side sets:
 
 **Peer Lua creates are gated.** `xrr_patch_client.script` arms the client create gate
 (`XrrNet():SetClientCreateGate(true)`), and the `alife():create` family in `alife_simulator_script.cpp`
-asks `xrr_client_alife_create_blocked` (`mirror/xrr_mirror_registry.cpp`). On a peer it returns nil
+asks `xrr_client_alife_create_blocked` (`sync/xrr_entity_release.cpp`). On a peer it returns nil
 except for a create parented to the peer's own actor (`id_parent == 0`) and inside the peer-chain
 window ([item_sync.md](item_sync.md#container-held-writes-the-chain-window)). It logs three blocked
 creates a frame by name, then a count.

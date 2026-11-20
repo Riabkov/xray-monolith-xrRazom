@@ -110,18 +110,17 @@ the repeat, but no design proposes it, and
 
 - `XrrRpcDispatcher::dispatch_pending` (`net/xrr_net_rpc.cpp`), about 250 lines.
 - `xrr_move_item` (`sync/xrr_possession.cpp`), about 315 lines.
-- `mirror/xrr_mirror_registry.cpp`, about 930 lines. Beside `MirrorRegistry` it holds the session
-  predicates (`xrr_is_host`, `xrr_session_active`, `xrr_peer_world`), the save and load seams
-  (`xrr_on_alife_save`, `xrr_on_alife_load`, `xrr_on_host_save_load`), the frame ticks (`xrr_tick`,
-  `xrr_menu_tick`), player targeting (`xrr_find_nearest_proxy`, `xrr_any_player_sees`,
-  `xrr_nearest_peer_dist_sq`) and the crow set (`xrr_crow_set_rebuild`).
 - `handle_load_level` and `handle_client_ready` (`net/xrr_rpc_join.cpp`), listed in
   [guides/code_architecture.md](guides/code_architecture.md#known-gaps).
 
+`mirror/xrr_mirror_registry.cpp` is split by job, about 400 lines: the session predicates and the
+ticks are in `net/xrr_net_manager.cpp`, the save and load seams in `net/xrr_net_level_change.cpp`,
+player targeting in `player/xrr_player_targeting.cpp`, the crow set and the peer-view readers in
+`net/xrr_sched_views.cpp`. The peer-world group (`xrr_peer_world`, the task shadows,
+`XrrHostDeathScope`) stays beside `MirrorRegistry`, because its functions share four statics.
+
 **Direction:** split by job, under the filing rules in
-[guides/code_architecture.md](guides/code_architecture.md): the registry file keeps the mirror
-registry, the session predicates and save seams move to session modules, targeting to its own unit.
-No design yet.
+[guides/code_architecture.md](guides/code_architecture.md). No design yet.
 
 ## Null checks on the manager, and hand-kept module lists
 
