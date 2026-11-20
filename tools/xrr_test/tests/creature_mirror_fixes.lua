@@ -89,8 +89,18 @@ return {
         t.check(not xr_combat_ignore.fighting_with_actor_npcs[fighter:id()],
             "fight: the avatar's attacker stays out of fighting_with_actor_npcs", tostring(fighter:id()))
 
+        -- The id is read before the release frees the record, and the wait tests the
+        -- section too: a fresh mint takes the lowest free id, which this one just was.
+        local squad_id = sq.id
         sq:remove_squad()
-        t.wait_until(function() return alife_object(sq.id) == nil end, 30, "the squad released on the host")
+        t.wait_until(function()
+            local se = alife_object(squad_id)
+            return se == nil or se:section_name() ~= SQUAD_SECTION
+        end, 30, "the squad released on the host")
+        local holder = alife_object(squad_id)
+        if holder then
+            t.log(string.format("the squad's id %d was taken again by %s", squad_id, holder:section_name()))
+        end
         host_phase(t, nick, "end")
         p:SetPeerVarOf(nick, PHASE, "")
         p:SetPeerVarOf(nick, RESULT, "")

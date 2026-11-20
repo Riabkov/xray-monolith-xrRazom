@@ -174,11 +174,13 @@ return {
         local sm, pump, dir, base, base_v
         for _, c in ipairs(cands) do
             local at = c.sm.position
+            local reach = 0
             local line = vector():set(hp.x - at.x, 0, hp.z - at.z)
             if line:magnitude() < 1 then line = vector():set(1, 0, 0) end
             line:normalize()
             for _, deg in ipairs({ 0, 30, -30, 60, -60, 90, -90, 135, -135, 180 }) do
                 local spot, v = grid_walk(c.sm.m_level_vertex_id, rotated(line, deg), SPOT_DIST)
+                reach = math.max(reach, spot:distance_to(at))
                 if spot:distance_to(at) >= SPOT_DIST - 40 then
                     sm, pump, dir, base, base_v = c.sm, at, rotated(line, deg), spot, v
                     break
@@ -189,8 +191,14 @@ return {
                                     hp.x, hp.y, hp.z, hp:distance_to(pump), sm:name(), c.pop, level.name()))
                 break
             end
+            t.log(string.format("%s: the longest grid walk reached %.0f m", c.sm:name(), reach))
         end
-        if not sm then return t.fail("no smart terrain on " .. level.name() .. " with an 80 m grid spot") end
+        if not sm then
+            t.log(string.format("%d candidates; %s %s", #cands, PUMP_SMART,
+                                pump_sm and (on_this_level(pump_sm) and "is on this level" or "is on another level")
+                                or "is not on the sim board"))
+            return t.fail("no smart terrain on " .. level.name() .. " with an 80 m grid spot")
+        end
 
         -- Peers stand side by side, 4 m apart across the line to the smart terrain.
         local side = vector():set(-dir.z, 0, dir.x)
