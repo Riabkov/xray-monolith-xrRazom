@@ -20,7 +20,7 @@ static const float XRR_PEER_BONES_RADIUS_SQ    = XRR_PEER_BONES_RADIUS * XRR_PEE
 static const float XRR_PEER_BONES_WEDGE_RADIUS = 200.f;
 static const float XRR_PEER_BONES_WEDGE_COS2   = 0.117f;   // cos(70 deg)^2 → ~140 deg wedge
 // xrRazom: a scoped peer's sightline, the counterpart of the host camera's
-// frustum branch. Keep in sync with XRR_PEER_SCOPE_CROW_* (xrr_mirror_registry.cpp)
+// frustum branch. Keep in sync with XRR_PEER_SCOPE_CROW_* (xrr_sched_views.cpp)
 // and XRR_SCOPE_TX_* (xrr_ai_broadcast.h).
 static const float XRR_PEER_SCOPE_BONES_RADIUS = 600.f;
 static const float XRR_PEER_SCOPE_BONES_COS2   = 0.933f;   // cos(15 deg)^2 → ~30 deg wedge
