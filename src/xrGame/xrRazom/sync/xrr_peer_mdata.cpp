@@ -509,10 +509,10 @@ bool xrr_peer_mdata_split_blob(const xr_vector<u8>& bytes, XrrPstorByteMap& out)
         const XrrStrView k = rd.r_str();
         if (!rd.good()) return false;
         xr_string key(k.ptr, k.len);
-        const u8* value_begin = rd.p;
+        const u8* value_begin = rd.cursor;
         if (!pstor_skip_value(rd)) return false;
         if (key != LEGACY_STAMP_KEY)
-            out[std::move(key)].assign(value_begin, rd.p);
+            out[std::move(key)].assign(value_begin, rd.cursor);
     }
     return rd.good();
 }

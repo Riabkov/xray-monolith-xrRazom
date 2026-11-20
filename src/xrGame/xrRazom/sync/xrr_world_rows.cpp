@@ -786,7 +786,7 @@ namespace
             rd.r_u16();
             if (!xrr_read_se_blob_field(rd, blob)) return false;
         }
-        return rd.good() && rd.p == rd.end;
+        return rd.good() && rd.cursor == rd.end;
     }
 }
 
@@ -822,7 +822,7 @@ static void peer_chunk(XrrReader& rd)
         Msg("![xrRazom][rows] rx: chunk %u outside a cut (%s) — dropped", u32(idx), state_name(s_peer.state));
         return;
     }
-    if (!rd.good() || rd.p == rd.end || idx >= XRR_ROWS_MAX_CHUNKS)
+    if (!rd.good() || rd.cursor == rd.end || idx >= XRR_ROWS_MAX_CHUNKS)
     {
         peer_fail("chunk malformed");
         return;
@@ -834,7 +834,7 @@ static void peer_chunk(XrrReader& rd)
         peer_fail("duplicate chunk");
         return;
     }
-    s_peer.chunks[idx].assign(rd.p, rd.end);
+    s_peer.chunks[idx].assign(rd.cursor, rd.end);
     ++s_peer.received;
 }
 

@@ -531,7 +531,7 @@ static void handle_world_create(XrrDown& c)
     }
 
     // A gear-less transition ends here; good() would still be true.
-    if (rd.ok && rd.p < rd.end)
+    if (rd.ok && rd.cursor < rd.end)
     {
         u32 money      = rd.r_u32();
         u16 item_count = rd.r_u16();

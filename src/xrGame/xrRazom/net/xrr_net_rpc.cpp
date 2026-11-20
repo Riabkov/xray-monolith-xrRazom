@@ -733,8 +733,8 @@ static void xrr_handle_npc_edge_batch(XrrDown& c)
         }
 
         // A view over the parent buffer: no alloc + copy per entry.
-        XrrReader sub(rd.p, len);
-        rd.p += len;
+        XrrReader sub(rd.cursor, len);
+        rd.cursor += len;
         XrrDown e{ c.peer, k_HSteamNetConnection_Invalid, sub, c.raw, c.L };
         switch (static_cast<XrrMsgType>(inner))
         {

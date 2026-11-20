@@ -336,14 +336,14 @@ bool xrr_kin_sample(KinObjectState& s, u32 clock_now, u32 dt_ms,
 
     const XrrBracket br = xrr_bracket_playback(render_ms, s.count,
         [&s](u8 i) { return s.snaps[i].host_ms; });
-    const KinSnap& a = s.snaps[br.a];
-    const KinSnap& b = s.snaps[br.b];
+    const KinSnap& a = s.snaps[br.from];
+    const KinSnap& b = s.snaps[br.to];
 
-    pos.lerp(a.pos, b.pos, br.t);
-    quat.slerp(a.quat, b.quat, br.t);
+    pos.lerp(a.pos, b.pos, br.fraction);
+    quat.slerp(a.quat, b.quat, br.fraction);
 
     lin_vel.set(0.f, 0.f, 0.f);
-    const u8 seg_end = br.hold() ? br.a : br.b;
+    const u8 seg_end = br.hold() ? br.from : br.to;
     if (seg_end > 0)
     {
         const KinSnap& s0 = s.snaps[seg_end - 1];

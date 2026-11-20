@@ -1011,7 +1011,7 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid)
     for (const auto& kv : host_state.squads)
     {
         chunker.next_entry();
-        SquadEntry::of(kv.first, kv.second).write_upsert(chunker.w);
+        SquadEntry::of(kv.first, kv.second).write_upsert(chunker.writer);
     }
     const u32 total = chunker.finish();
     host_state.peer_tick[netid] = host_state.tick;

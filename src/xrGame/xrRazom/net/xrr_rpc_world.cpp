@@ -509,11 +509,11 @@ static void push_emission(lua_State* L, const XrrEmissionWire& e)
 {
     lua_pushboolean(L, e.is_psy);
     lua_pushboolean(L, e.active);
-    lua_pushnumber(L, e.inited.y); lua_pushnumber(L, e.inited.mo); lua_pushnumber(L, e.inited.d);
-    lua_pushnumber(L, e.inited.h); lua_pushnumber(L, e.inited.mi); lua_pushnumber(L, e.inited.s);
+    lua_pushnumber(L, e.inited.year); lua_pushnumber(L, e.inited.month); lua_pushnumber(L, e.inited.day);
+    lua_pushnumber(L, e.inited.hour); lua_pushnumber(L, e.inited.minute); lua_pushnumber(L, e.inited.second);
     lua_pushnumber(L, e.delta);
-    lua_pushnumber(L, e.last.y);   lua_pushnumber(L, e.last.mo);   lua_pushnumber(L, e.last.d);
-    lua_pushnumber(L, e.last.h);   lua_pushnumber(L, e.last.mi);   lua_pushnumber(L, e.last.s);
+    lua_pushnumber(L, e.last.year);   lua_pushnumber(L, e.last.month);   lua_pushnumber(L, e.last.day);
+    lua_pushnumber(L, e.last.hour);   lua_pushnumber(L, e.last.minute);   lua_pushnumber(L, e.last.second);
 }
 
 static void handle_emission(XrrDown& c)
@@ -595,12 +595,12 @@ static void handle_time_sync(XrrDown& c)
 {
     lua_State* L  = c.L;
     XrrReader& rd = c.rd;
-    if (rd.end - rd.p >= 12)
+    if (rd.end - rd.cursor >= 12)
     {
         u64   host_time_ms  = rd.r_u64();
         float host_tf       = rd.r_f32();
         // Optional trailing flag, present only on the join-phase sync.
-        bool  is_join       = (rd.end - rd.p >= 1) ? (rd.r_u8() != 0) : false;
+        bool  is_join       = (rd.end - rd.cursor >= 1) ? (rd.r_u8() != 0) : false;
         // As of now, not of frame start: the join-bulk frame can last seconds.
         u64   local_time_ms = xrr_game_time_now_ms();
 
@@ -689,7 +689,7 @@ static void handle_weather_sync(XrrDown& c)
     lua_State* L  = c.L;
     XrrReader& rd = c.rd;
     bool changed = rd.r_bool();
-    if (rd.end - rd.p < 2)
+    if (rd.end - rd.cursor < 2)
     {
         lua_pushboolean(L, changed);
         xrr_lua_call_safe(L, "OnWeatherChanged", 1);
@@ -717,7 +717,7 @@ static void handle_weather_sync(XrrDown& c)
         }
     }
     const auto to_shared = [](const XrrStrView& s) { return shared_str(xr_string(s.ptr, s.len).c_str()); };
-    if (name.len && rd.p < rd.end)
+    if (name.len && rd.cursor < rd.end)
     {
         CEnvironment& env = g_pGamePersistent->Environment();
         const auto tail = XrrWeatherJoinTail(rd.r_u8());

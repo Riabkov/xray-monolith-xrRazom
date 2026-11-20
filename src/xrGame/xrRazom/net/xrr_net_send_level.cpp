@@ -167,7 +167,7 @@ bool xrr_read_world_create_head(XrrReader& rd, xr_vector<u16>& lease, u64& host_
 {
     lease.clear();
     const u16 n = rd.r_u16();
-    if (!rd.ok || u32(n) * 2 > u32(rd.end - rd.p))
+    if (!rd.ok || u32(n) * 2 > u32(rd.end - rd.cursor))
     {
         rd.ok = false;
         return false;

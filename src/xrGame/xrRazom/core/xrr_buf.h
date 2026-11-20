@@ -80,13 +80,13 @@ inline XrrStrView xrr_str_view(pcstr s)
 // check good() before trusting any field of the record.
 struct XrrReader
 {
-    const u8* p;
+    const u8* cursor;
     const u8* end;
     bool      ok = true;
 
-    XrrReader(const u8* data, size_t size) : p(data), end(data + size) {}
+    XrrReader(const u8* data, size_t size) : cursor(data), end(data + size) {}
 
-    u8   r_u8()   { if (p >= end) { ok = false; return 0; } return *p++; }
+    u8   r_u8()   { if (cursor >= end) { ok = false; return 0; } return *cursor++; }
     bool r_bool() { return r_u8() != 0; }
     u16  r_u16()  { u16 lo = r_u8(); u16 hi = r_u8(); return lo | u16(hi << 8); }
     u32  r_u32()  { u32 lo = r_u16(); return lo | (u32(r_u16()) << 16); }
@@ -95,23 +95,23 @@ struct XrrReader
     double r_f64() { u64 bits = r_u64(); double v; memcpy(&v, &bits, 8); return v; }
     XrrStrView r_str() {
         u16 len = r_u16();
-        if (!ok || len > size_t(end - p)) { ok = false; return {"", 0}; }
-        XrrStrView sv{ reinterpret_cast<const char*>(p), len };
-        p += len;
+        if (!ok || len > size_t(end - cursor)) { ok = false; return {"", 0}; }
+        XrrStrView sv{ reinterpret_cast<const char*>(cursor), len };
+        cursor += len;
         return sv;
     }
     void r_raw(void* dst, u32 len) {
-        if (!ok || len > size_t(end - p)) { ok = false; return; }
-        memcpy(dst, p, len);
-        p += len;
+        if (!ok || len > size_t(end - cursor)) { ok = false; return; }
+        memcpy(dst, cursor, len);
+        cursor += len;
     }
     s32 r_s32() { return static_cast<s32>(r_u32()); }
     s16 r_i16() { return static_cast<s16>(r_u16()); }
     XrrStrView r_str_raw(u32 len) {
-        // Bound against the remaining size: a wire-controlled `p + len` can wrap on Win32.
-        if (!ok || len > size_t(end - p)) { ok = false; return {"", 0}; }
-        XrrStrView sv{ reinterpret_cast<const char*>(p), static_cast<u16>(len) };
-        p += len;
+        // Bound against the remaining size: a wire-controlled `cursor + len` can wrap on Win32.
+        if (!ok || len > size_t(end - cursor)) { ok = false; return {"", 0}; }
+        XrrStrView sv{ reinterpret_cast<const char*>(cursor), static_cast<u16>(len) };
+        cursor += len;
         return sv;
     }
     float r_float_q8(float mn, float mx) {
@@ -139,8 +139,8 @@ struct XrrReader
         q.z = r_float_q16(-1.f, 1.f); q.w = r_float_q16(-1.f, 1.f);
         return q;
     }
-    size_t remaining() const { return size_t(end - p); }
+    size_t remaining() const { return size_t(end - cursor); }
     // No read has failed, not "bytes remain": a fully consumed reader is still good.
     // Use remaining() to ask whether more data follows.
-    bool good() const { return ok && p <= end; }
+    bool good() const { return ok && cursor <= end; }
 };

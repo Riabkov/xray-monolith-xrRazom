@@ -388,16 +388,16 @@ void emit_stash_join_bulk(HSteamNetConnection conn, u64 netid)
         {
             const StashMeta& meta = sv.second;
             c.next_entry();
-            c.w.w_u32(host_id);
-            c.w.w_str(sv.first.c_str());
+            c.writer.w_u32(host_id);
+            c.writer.w_str(sv.first.c_str());
             XrrSectionPlacement place;
             place.section = XrrStrView{ meta.section.c_str(),
                                         u16(meta.section.size()) };
             place.pos  = meta.pos;
             place.lvid = meta.lvid;
             place.gvid = meta.gvid;
-            place.write(c.w);
-            XrrNewsI18n::write_parts(c.w, meta.hint_parts);
+            place.write(c.writer);
+            XrrNewsI18n::write_parts(c.writer, meta.hint_parts);
         }
     }
 

@@ -312,12 +312,12 @@ void xrr::squadrows::host_forget(u16 id)
 
 bool xrr::squadrows::peer_apply(XrrReader& rd)
 {
-    const u8* begin = rd.p;
+    const u8* begin = rd.cursor;
     XrrHostRow row;
     if (!xrr_host_row_read(rd, row)) return false;
     const bool online = rd.r_u8() != 0;
     if (!rd.good()) return false;
-    apply(row, online, begin, size_t(rd.p - begin), Device.dwTimeGlobal);
+    apply(row, online, begin, size_t(rd.cursor - begin), Device.dwTimeGlobal);
     return true;
 }
 

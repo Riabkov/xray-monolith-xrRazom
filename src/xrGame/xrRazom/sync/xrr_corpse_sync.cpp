@@ -411,11 +411,11 @@ void XrrCorpseBroadcast::on_peer_tick(XrrPeer& peer)
 
         const XrrBracket br = xrr_bracket_playback(render_ms, s.count,
             [&s](u8 i) { return s.snaps[i].host_ms; });
-        const CorpseSnap& a = s.snaps[br.a];
+        const CorpseSnap& a = s.snaps[br.from];
 
         if (!br.hold())
         {
-            apply_corpse_pose(psh, shell, a, s.snaps[br.b], br.t);
+            apply_corpse_pose(psh, shell, a, s.snaps[br.to], br.fraction);
             s.holding = false;
         }
         else if (!s.holding || s.hold_ms != a.host_ms)

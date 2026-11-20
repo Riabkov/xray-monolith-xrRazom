@@ -73,7 +73,7 @@ void info_portions(HSteamNetConnection conn, u64 netid)
     for (const char* n : names)
     {
         c.next_entry();
-        c.w.w_str(n);
+        c.writer.w_str(n);
     }
     const u32 total = c.finish();
     Msg("[xrRazom] SyncJoinInfoPortions: %u portions (%u chunks) → peer %llu",
@@ -106,8 +106,8 @@ void actor_pstor(HSteamNetConnection conn, u64 netid, lua_State* L)
                     !XrrPstorEssentials::is_local_task_key(key, klen))
                 {
                     c.next_entry();
-                    pstor_write_lua_str(c.w, key, klen);
-                    pstor_write_value(c.w, L, -1, 3);
+                    pstor_write_lua_str(c.writer, key, klen);
+                    pstor_write_value(c.writer, L, -1, 3);
                 }
                 else
                 {
@@ -217,24 +217,24 @@ void tasks(HSteamNetConnection conn, u64 netid, lua_State* L)
 
                 const u32 anchor = resolve_task_marker_anchor(target_id);
                 c.next_entry();
-                pstor_write_lua_str(c.w, task_id, id_len);
-                c.w.w_u32(giver_id);
-                c.w.w_u16(stage);
-                c.w.w_u32(anchor);
-                task_shadow_of(anchor).write(c.w);
+                pstor_write_lua_str(c.writer, task_id, id_len);
+                c.writer.w_u32(giver_id);
+                c.writer.w_u16(stage);
+                c.writer.w_u32(anchor);
+                task_shadow_of(anchor).write(c.writer);
 
                 // Host-resolved text: the peer's own title/descr functors read
                 // machine-local state. An empty string means the host had none.
                 lua_getfield(L, -1, "current_title");
                 size_t      t_len = 0;
                 const char* t_str = lua_tolstring(L, -1, &t_len);
-                pstor_write_lua_str(c.w, t_str ? t_str : "", t_str ? t_len : 0);
+                pstor_write_lua_str(c.writer, t_str ? t_str : "", t_str ? t_len : 0);
                 lua_pop(L, 1);
 
                 lua_getfield(L, -1, "current_descr");
                 size_t      d_len = 0;
                 const char* d_str = lua_tolstring(L, -1, &d_len);
-                pstor_write_lua_str(c.w, d_str ? d_str : "", d_str ? d_len : 0);
+                pstor_write_lua_str(c.writer, d_str ? d_str : "", d_str ? d_len : 0);
                 lua_pop(L, 1);
 
                 Msg("[xrRazom] SyncJoinTasks: task=%.*s giver=%u stage=%u target=%u anchor=%u",
@@ -469,11 +469,11 @@ void interactables(HSteamNetConnection conn, u64 netid, lua_State* L)
         lua_pop(L, 1);
 
         c.next_entry();
-        c.w.w_u16(obj_id);
-        c.w.w_u8(type);
+        c.writer.w_u16(obj_id);
+        c.writer.w_u8(type);
 
         lua_rawgeti(L, -1, i + 2);
-        c.w.w_bool(lua_toboolean(L, -1) != 0);
+        c.writer.w_bool(lua_toboolean(L, -1) != 0);
         lua_pop(L, 1);
     }
 
@@ -515,7 +515,7 @@ void artifact_paths(HSteamNetConnection conn, u64 netid, lua_State* L)
     for (u16 i = 0; i < count; ++i)
     {
         c.next_entry();
-        xrr_write_artifact_path_entry(L, idx, c.w);
+        xrr_write_artifact_path_entry(L, idx, c.writer);
     }
 
     lua_pop(L, 1);  // result table
@@ -563,9 +563,9 @@ void torrid_zones(HSteamNetConnection conn, u64 netid)
         const u8 flags = anim->IsPlaying() ? 1u : 0u;
 
         c.next_entry();
-        c.w.w_u16(static_cast<u16>(obj->ID()));
-        c.w.w_f32(torrid_phase_shifted(anim, anim->anim_param().t_current, since_update_ms));
-        c.w.w_u8(flags);
+        c.writer.w_u16(static_cast<u16>(obj->ID()));
+        c.writer.w_f32(torrid_phase_shifted(anim, anim->anim_param().t_current, since_update_ms));
+        c.writer.w_u8(flags);
     }
 
     const u32 total = c.finish();
@@ -593,9 +593,9 @@ void zone_states(HSteamNetConnection conn, u64 netid)
         if (!cz) continue;
 
         c.next_entry();
-        c.w.w_u16(static_cast<u16>(obj->ID()));
-        c.w.w_u8(static_cast<u8>(cz->ZoneState()));
-        c.w.w_u32(XrrZoneStateSync::section_crc(obj->cNameSect().c_str()));
+        c.writer.w_u16(static_cast<u16>(obj->ID()));
+        c.writer.w_u8(static_cast<u8>(cz->ZoneState()));
+        c.writer.w_u32(XrrZoneStateSync::section_crc(obj->cNameSect().c_str()));
     }
 
     const u32 total = c.finish();

@@ -266,9 +266,9 @@ void append_role_to_join_bulk(JoinBulkChunker& c)
         for (const auto& spot : kv.second)
         {
             c.next_entry();
-            c.w.w_str(spot.c_str());
-            c.w.w_u32(static_cast<u32>(id));
-            c.w.w_u8(0);  // empty hint: the entry shape is shared with sterrain
+            c.writer.w_str(spot.c_str());
+            c.writer.w_u32(static_cast<u32>(id));
+            c.writer.w_u8(0);  // empty hint: the entry shape is shared with sterrain
         }
     }
 }

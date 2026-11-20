@@ -27,10 +27,10 @@ inline s32 xrr_ms_diff(u32 a, u32 b) { return static_cast<s32>(a - b); }
 
 struct XrrBracket
 {
-    u8    a{ 0 };
-    u8    b{ 0 };
-    float t{ 0.f };
-    bool  hold() const { return a == b; }
+    u8    from{ 0 };
+    u8    to{ 0 };
+    float fraction{ 0.f };
+    bool  hold() const { return from == to; }
 };
 
 // stamp(i) is snapshot i's host ms, strictly ascending over [0, n), n >= 1.
@@ -41,13 +41,13 @@ XrrBracket xrr_bracket_playback(u32 render_ms, u8 n, StampFn stamp)
     XrrBracket r;
     if (xrr_ms_diff(render_ms, stamp(n - 1)) >= 0)
     {
-        r.a = r.b = static_cast<u8>(n - 1);
+        r.from = r.to = static_cast<u8>(n - 1);
         return r;
     }
     if (xrr_ms_diff(render_ms, stamp(0)) <= 0) return r;
 
-    while (xrr_ms_diff(render_ms, stamp(r.a + 1)) >= 0) ++r.a;
-    r.b = static_cast<u8>(r.a + 1);
-    r.t = float(xrr_ms_diff(render_ms, stamp(r.a))) / float(xrr_ms_diff(stamp(r.b), stamp(r.a)));
+    while (xrr_ms_diff(render_ms, stamp(r.from + 1)) >= 0) ++r.from;
+    r.to = static_cast<u8>(r.from + 1);
+    r.fraction = float(xrr_ms_diff(render_ms, stamp(r.from))) / float(xrr_ms_diff(stamp(r.to), stamp(r.from)));
     return r;
 }

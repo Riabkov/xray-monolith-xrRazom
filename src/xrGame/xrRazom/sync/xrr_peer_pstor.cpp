@@ -559,18 +559,18 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     XrrNetManager* mgr = XrrNetManager::get();
     const bool merge_key = mgr && !mgr->is_host() && L
         && XrrPstorEssentials::is_task_id_key(key, klen)
-        && rd.p < rd.end && *rd.p == PSTOR_TABLE;
+        && rd.cursor < rd.end && *rd.cursor == PSTOR_TABLE;
     if (!merge_key)
         return pstor_apply_actor_var(L, key, klen, rd);
 
-    const u8* val_begin = rd.p;
+    const u8* val_begin = rd.cursor;
     push_live_pstor_value(L, key, klen);
     if (!lua_istable(L, -1))
     {
         lua_pop(L, 1);
         const bool ok = pstor_apply_actor_var(L, key, klen, rd);
         if (ok)
-            s_peer_world_state->host_baseline[xr_string(key, klen)].assign(val_begin, rd.p);
+            s_peer_world_state->host_baseline[xr_string(key, klen)].assign(val_begin, rd.cursor);
         return ok;
     }
 
@@ -615,7 +615,7 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     }
     lua_pop(L, 2);                      // incoming, live (mutated in place)
 
-    s_peer_world_state->host_baseline[key_name].assign(val_begin, rd.p);
+    s_peer_world_state->host_baseline[key_name].assign(val_begin, rd.cursor);
     Msg("[xrRazom][PeerPstor] task '%s' merged: %u host fields, %u own kept%s",
         key_name.c_str(), host_n, own_kept,
         dropped_n ? " (host dropped fields removed)" : "");

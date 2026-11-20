@@ -579,7 +579,7 @@ void xrr::creationrows::peer_handle(XrrReader& rd)
     const u16 entries = rd.r_u16();
     for (u16 e = 0; e < entries && rd.good(); ++e)
     {
-        const u8* start = rd.p;
+        const u8* start = rd.cursor;
         xr_vector<XrrHostRow> rows;
         xr_vector<u8> flags;
         if (!read_rows(rd, rows, flags))
@@ -592,7 +592,7 @@ void xrr::creationrows::peer_handle(XrrReader& rd)
         pe.id = rows[0].id;
         for (const XrrHostRow& r : rows)
             pe.ids.push_back(r.id);
-        pe.bytes.assign(start, rd.p);
+        pe.bytes.assign(start, rd.cursor);
         pe.since_ms    = 0;
         pe.since_frame = 0;
         s_parked.push_back(std::move(pe));

@@ -133,9 +133,9 @@ void append_sterrain_to_join_bulk(JoinBulkChunker& c)
         for (const auto& spot : kv.second)
         {
             c.next_entry();
-            c.w.w_str(spot.first.c_str());
-            c.w.w_u32(static_cast<u32>(id));
-            XrrNewsI18n::write_parts(c.w, spot.second.parts);
+            c.writer.w_str(spot.first.c_str());
+            c.writer.w_u32(static_cast<u32>(id));
+            XrrNewsI18n::write_parts(c.writer, spot.second.parts);
         }
     }
 }

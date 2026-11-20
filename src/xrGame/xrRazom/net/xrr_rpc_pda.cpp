@@ -417,9 +417,9 @@ static void handle_quest_list_response(XrrDown& c)
     lua_State* L  = c.L;
     XrrReader& rd = c.rd;
     u32 npc_host_id = rd.r_u32();
-    size_t blob_len = rd.end - rd.p;
-    const char* blob = reinterpret_cast<const char*>(rd.p);
-    rd.p = rd.end;
+    size_t blob_len = rd.end - rd.cursor;
+    const char* blob = reinterpret_cast<const char*>(rd.cursor);
+    rd.cursor = rd.end;
 
     lua_pushnumber(L, npc_host_id);
     lua_pushlstring(L, blob, blob_len);
@@ -552,9 +552,9 @@ static void handle_ranking_response(XrrDown& c)
 {
     lua_State* L  = c.L;
     XrrReader& rd = c.rd;
-    size_t blob_len = rd.end - rd.p;
-    const char* blob = reinterpret_cast<const char*>(rd.p);
-    rd.p = rd.end;
+    size_t blob_len = rd.end - rd.cursor;
+    const char* blob = reinterpret_cast<const char*>(rd.cursor);
+    rd.cursor = rd.end;
     lua_pushlstring(L, blob, blob_len);
     xrr_lua_call_safe(L, "OnRankingResponse", 1);
 }
@@ -578,9 +578,9 @@ static void handle_rf_bind(XrrDown& c)
 {
     lua_State* L  = c.L;
     XrrReader& rd = c.rd;
-    size_t blob_len = rd.end - rd.p;
-    const char* blob = reinterpret_cast<const char*>(rd.p);
-    rd.p = rd.end;
+    size_t blob_len = rd.end - rd.cursor;
+    const char* blob = reinterpret_cast<const char*>(rd.cursor);
+    rd.cursor = rd.end;
     lua_pushlstring(L, blob, blob_len);
     xrr_lua_call_safe(L, "OnRfBind", 1);
 }

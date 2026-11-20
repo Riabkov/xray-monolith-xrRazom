@@ -105,7 +105,7 @@ void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
 
     JoinBulkChunker c(conn, XrrMsgType::NPC_INFO_PORTION);
     c.next_entry();
-    write_entry(c.w, kClearAll, "", false);
+    write_entry(c.writer, kClearAll, "", false);
     for (const auto& [id, infos] : alife->registry().get<CInfoPortionRegistry>().objects())
     {
         // The registry keeps a released NPC's infos, and its id may now hold an item; a
@@ -117,7 +117,7 @@ void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
             if (is_npcx(name.c_str()))
             {
                 c.next_entry();
-                write_entry(c.w, id, name.c_str(), true);
+                write_entry(c.writer, id, name.c_str(), true);
             }
     }
     const u32 total = c.finish() - 1;

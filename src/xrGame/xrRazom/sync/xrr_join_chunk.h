@@ -8,7 +8,7 @@
 // no terminator chunk: the receiver must apply each message on its own.
 struct JoinBulkChunker
 {
-    XrrWriter w;
+    XrrWriter writer;
 
     JoinBulkChunker(HSteamNetConnection conn, XrrMsgType type)
         : m_conn(conn), m_type(type)
@@ -16,11 +16,11 @@ struct JoinBulkChunker
         begin();
     }
 
-    // Call before writing each entry into w. Flushing before the write lets an
+    // Call before writing each entry into writer. Flushing before the write lets an
     // oversized entry ship as one large chunk instead of overflowing the next.
     void next_entry()
     {
-        if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 256)
+        if (writer.buf.size() > XRR_BULK_CHUNK_BYTES - 256)
             flush();
         ++m_count;
     }
@@ -39,15 +39,15 @@ struct JoinBulkChunker
 private:
     void begin()
     {
-        w.buf.clear();
-        w.w_u16(0);   // count placeholder, patched in flush()
+        writer.buf.clear();
+        writer.w_u16(0);   // count placeholder, patched in flush()
         m_count = 0;
     }
 
     void flush()
     {
-        std::memcpy(w.buf.data(), &m_count, 2);
-        XrrRpcDispatcher::send_reliable(m_conn, m_type, w.buf);
+        std::memcpy(writer.buf.data(), &m_count, 2);
+        XrrRpcDispatcher::send_reliable(m_conn, m_type, writer.buf);
         m_total += m_count;
         ++m_chunks;
         begin();
