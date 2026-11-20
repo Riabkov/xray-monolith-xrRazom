@@ -98,7 +98,7 @@ files call, plus the few an engine file defines and the halves kept beside an en
 function used only inside xrRazom is declared in its module's header. A co-op branch in an engine file is
 a call and a few lines; anything longer goes behind a bridge function. When the lifted block reads
 protected or private members, the function is a `friend` of the class, as `xrr_heli_mirror_update_cl` is
-of `CHelicopter` (`helicopter.h`) †.
+of `CHelicopter` (`helicopter.h`).
 
 **Detecting mirrors and avatars.** Never with `Local()` / `Remote()`, and never by clearing the bit.
 - Every object on every xrRazom machine is `Local()`, because each machine runs its own server, so the
