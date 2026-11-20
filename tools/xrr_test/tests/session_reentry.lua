@@ -201,7 +201,10 @@ local function host_second_join(t, players, nick)
     local hello = last_index(lines, "HELLO accepted: peer_id=")
     t.check(count_after(lines, mark, DRAIN) == 1, "the leaver's disconnect drained once",
             count_after(lines, mark, DRAIN) .. " lines")
-    if drained and hello and drained < hello then
+    local drain_first = drained ~= nil and hello ~= nil and drained < hello
+    t.check(drain_first, "the leaver's disconnect drained before the second HELLO",
+            tostring(drained) .. " vs " .. tostring(hello))
+    if drain_first then
         local failed, unreg = 0, 0
         for i = drained + 1, hello - 1 do
             if lines[i]:find("RELIABLE SEND FAILED", 1, true) then failed = failed + 1 end
