@@ -90,7 +90,9 @@ Engine files include `core/xrr_engine_bridge.h` and nothing else of xrRazom. The
 non-bridge include. No engine file includes `net/xrr_net_manager.h`, and inside xrRazom only `.cpp` files
 include it, never a header.
 
-Every injection point is a free function declared in the bridge: predicates such as `xrr_is_host_session()`, `xrr_is_peer_session()`,
+Every injection point is a free function declared in the bridge, apart from the few `xrr_`-named helpers
+an engine file defines for itself (the file-static `xrr_add_peer_bone_spatials` in
+`xrEngine/EngineThreading.cpp`, members such as `CActor::xrr_full_body_motion`): predicates such as `xrr_is_host_session()`, `xrr_is_peer_session()`,
 `xrr_peer_world()`, `xrr_peer_world_live(entity)`, `xrr_is_npc_mirror(obj)`, `xrr_is_host_creature_se(se)`,
 `xrr_is_remote_authored(obj)`, `xrr_is_player_dummy(id)`, and event hooks such as
 `xrr_on_object_net_spawn`, `xrr_on_entity_die`, `xrr_on_mirror_hit`. The bridge declares what engine
