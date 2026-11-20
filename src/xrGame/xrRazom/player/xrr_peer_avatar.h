@@ -110,12 +110,12 @@ public:
     void Die(CObject* who) override;
 
     // The server entity is a plain CSE_ALifeCreatureActor: skip CActorMP's MP wire format.
-    void net_Export(NET_Packet& P) override { actor_inherited::net_Export(P); }
-    void net_Import(NET_Packet& P) override { actor_inherited::net_Import(P); }
+    void net_Export(NET_Packet& packet) override { actor_inherited::net_Export(packet); }
+    void net_Import(NET_Packet& packet) override { actor_inherited::net_Import(packet); }
     BOOL net_Relevant() override { return actor_inherited::net_Relevant(); }
 
     // Skips CActorMP's vanilla-MP GEG_PLAYER_USE_BOOSTER path.
-    void OnEvent(NET_Packet& P, u16 type) override { actor_inherited::OnEvent(P, type); }
+    void OnEvent(NET_Packet& packet, u16 type) override { actor_inherited::OnEvent(packet, type); }
 
     // CActor's version keys its interval on a function-local static shared by every
     // CActor, so an avatar running it starves the local player's belt/outfit update.
@@ -137,9 +137,9 @@ protected:
 
     bool xrr_torso_pitch_active() override;
 
-    void g_WeaponBones(int& L, int& R1, int& R2) override;
+    void g_WeaponBones(int& left_bone, int& R1, int& R2) override;
 
-    void g_fireParams(const CHudItem* pHudItem, Fvector& P, Fvector& D) override;
+    void g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& fire_dir) override;
 
 private:
     void apply_strap_transition(bool want_strapped);

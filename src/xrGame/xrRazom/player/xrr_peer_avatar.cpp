@@ -90,9 +90,9 @@ void xrr_on_avatar_footstep(CGameObject* avatar, pcstr material, float power)
 
 bool xrr_avatar_weapon_in_hands(const CActor* avatar)
 {
-    const auto* a = smart_cast<const CXrrPeerAvatar*>(avatar);
-    return a && !a->xrr_weapon_strapped() &&
-           smart_cast<const CWeapon*>(a->inventory().ActiveItem());
+    const auto* peer_avatar = smart_cast<const CXrrPeerAvatar*>(avatar);
+    return peer_avatar && !peer_avatar->xrr_weapon_strapped() &&
+           smart_cast<const CWeapon*>(peer_avatar->inventory().ActiveItem());
 }
 
 static void raise_avatar_jump(CXrrPeerAvatar* avatar)
@@ -138,37 +138,37 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
     // Wire yaws are the negation of r_model_yaw / r_torso.yaw; pitch is not. torso_yaw
     // is the sender's never-wrapping camera accumulator and angle_lerp corrects only
     // one 2*PI wrap, so it is normalized into IStart's bounded domain.
-    net_update N;
-    N.dwTimeStamp   = ts;
-    N.p_pos         = (mask & AI_POS)      ? pos          : Position();
-    N.o_model       = (mask & AI_YAW)      ? -body_yaw    : r_model_yaw;
-    N.o_torso.yaw   = (mask & AI_AIM)      ? angle_normalize_signed(-torso_yaw) : unaffected_r_torso.yaw;
-    N.o_torso.pitch = (mask & AI_AIM)      ? torso_pitch  : unaffected_r_torso.pitch;
-    N.o_torso.roll  = (mask & PLAYER_LEAN) ? torso_roll   : unaffected_r_torso.roll;
-    N.mstate        = (mask & AI_FLAGS)    ? mstate_bits : mstate_real;
-    N.fHealth       = GetfHealth();
+    net_update update;
+    update.dwTimeStamp   = ts;
+    update.p_pos         = (mask & AI_POS)      ? pos          : Position();
+    update.o_model       = (mask & AI_YAW)      ? -body_yaw    : r_model_yaw;
+    update.o_torso.yaw   = (mask & AI_AIM)      ? angle_normalize_signed(-torso_yaw) : unaffected_r_torso.yaw;
+    update.o_torso.pitch = (mask & AI_AIM)      ? torso_pitch  : unaffected_r_torso.pitch;
+    update.o_torso.roll  = (mask & PLAYER_LEAN) ? torso_roll   : unaffected_r_torso.roll;
+    update.mstate        = (mask & AI_FLAGS)    ? mstate_bits : mstate_real;
+    update.fHealth       = GetfHealth();
     if (have_vel)
     {
-        N.p_velocity = vel;
-        N.p_accel    = vel;
+        update.p_velocity = vel;
+        update.p_accel    = vel;
     }
 
     // As CActorMP::net_Import's remote branch: g_sv_Orientate and the torso-twist
     // bone callbacks read the peer's aim from these.
-    unaffected_r_torso.yaw   = N.o_torso.yaw;
-    unaffected_r_torso.pitch = N.o_torso.pitch;
-    unaffected_r_torso.roll  = N.o_torso.roll;
-    cam_Active()->yaw   = -N.o_torso.yaw;
-    cam_Active()->pitch =  N.o_torso.pitch;
+    unaffected_r_torso.yaw   = update.o_torso.yaw;
+    unaffected_r_torso.pitch = update.o_torso.pitch;
+    unaffected_r_torso.roll  = update.o_torso.roll;
+    cam_Active()->yaw   = -update.o_torso.yaw;
+    cam_Active()->pitch =  update.o_torso.pitch;
     // cam_Active is the look-at camera (cam_Set); g_fireParams reads the eye camera.
-    cam_FirstEye()->yaw   = -N.o_torso.yaw;
-    cam_FirstEye()->pitch =  N.o_torso.pitch;
+    cam_FirstEye()->yaw   = -update.o_torso.yaw;
+    cam_FirstEye()->pitch =  update.o_torso.pitch;
 
-    process_packet(N);
+    process_packet(update);
 
     // Vanilla refreshes NET_Last only in PH_B_CrPr, which the PHYS slice arms; the
     // PHYS-less join-seed packet would otherwise leave it stale (legs frozen).
-    NET_Last = N;
+    NET_Last = update;
 
     if (mask & AI_FLAGS)
     {
@@ -201,8 +201,8 @@ void CXrrPeerAvatar::apply_player_state(u16 mask,
 
         // Flag-only: OnZoomIn/OnZoomOut carry local-player DOF / NV / g_player_hud
         // side effects. Engine paths may clear it; the per-tick stream re-asserts.
-        if (CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem()))
-            w->xrr_set_zoom_state((flags & FLAG_AIM) != 0);
+        if (CWeapon* weapon = smart_cast<CWeapon*>(inventory().ActiveItem()))
+            weapon->xrr_set_zoom_state((flags & FLAG_AIM) != 0);
 
         // Landing speed is not on the wire; m_xrr_wire_speed still holds the
         // previous packet's body speed here, i.e. the last airborne one.
@@ -350,45 +350,45 @@ void CXrrPeerAvatar::make_Interpolation()
     // Cap at the peer's reported body speed: a catch-up teleport's spline velocity
     // would fracture props on contact.
     CPHMovementControl* mc = character_physics_support()->movement();
-    Fvector v = mc->GetVelocity();
-    const float vm  = v.magnitude();
+    Fvector velocity = mc->GetVelocity();
+    const float vm  = velocity.magnitude();
     const float cap = m_xrr_wire_speed * 1.25f + 0.5f;
     if (vm > cap)
     {
-        v.mul(cap / vm);
-        mc->SetVelocity(v);
+        velocity.mul(cap / vm);
+        mc->SetVelocity(velocity);
     }
 }
 
 void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
 {
-    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
-    if (!w) return;
+    CWeapon* weapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!weapon) return;
 
     // CWeapon narrows OnStateSwitch to protected; CHudItem's is public and
     // dispatches virtually.
-    CHudItem* hi = static_cast<CHudItem*>(w);
+    CHudItem* hi = static_cast<CHudItem*>(weapon);
 
     // Mid slot-switch, eReload would pin the outgoing weapon and stall the hide.
     if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot()) return;
 
     if (weapon_state == CWeapon::eReload)
     {
-        const u32 old = w->GetState();
+        const u32 old = weapon->GetState();
 
         // Before any OnStateSwitch, matching vanilla's m_sub_state-then-SwitchState order.
-        w->SetReloadState(substate);
+        weapon->SetReloadState(substate);
 
         if (old != CWeapon::eReload)
         {
-            CWeaponMagazined* wm = smart_cast<CWeaponMagazined*>(w);
+            CWeaponMagazined* wm = smart_cast<CWeaponMagazined*>(weapon);
             if (wm && wm->IsTriStateReload())
             {
                 // CWeaponShotgun::OnStateSwitch is an ammo-state machine the avatar
                 // weapon can't feed, and fires a local-player no-ammo callback per
                 // shell: puppet the raw state with one reload sound instead.
                 wm->xrr_play_reload_sound();
-                w->SetState(CWeapon::eReload);
+                weapon->SetState(CWeapon::eReload);
             }
             else
             {
@@ -403,7 +403,7 @@ void CXrrPeerAvatar::apply_weapon_state(u8 weapon_state, u8 substate)
                 mgr->mirrors().refill_weapon(this, /*force=*/true);
         }
     }
-    else if (w->GetState() == CWeapon::eReload)
+    else if (weapon->GetState() == CWeapon::eReload)
     {
         // Through OnStateSwitch so switch2_Idle clears the pending flag. Only from
         // eReload: an ACTOR_SHOTS replay may already own eFire this tick.
@@ -435,8 +435,8 @@ void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate, u8 aux)
         return;
     }
 
-    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
-    if (!w) return;
+    CWeapon* weapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!weapon) return;
 
     switch (weapon_state)
     {
@@ -448,19 +448,19 @@ void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate, u8 aux)
     case CWeapon::eSwitch:
         // aux = the sender's post-flip GL mode. SwitchMode's idle gate drops the flip
         // on a busy avatar weapon, so fall back to the silent absolute.
-        if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
+        if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(weapon))
         {
             const bool want = (aux != 0);
             if (glw->GetGrenadeLauncherMode() == want) break;
-            if (w->GetState() == CWeapon::eIdle && !w->IsPending())
-                static_cast<CHudItem*>(w)->OnStateSwitch(CWeapon::eSwitch, w->GetState());
+            if (weapon->GetState() == CWeapon::eIdle && !weapon->IsPending())
+                static_cast<CHudItem*>(weapon)->OnStateSwitch(CWeapon::eSwitch, weapon->GetState());
             if (glw->GetGrenadeLauncherMode() != want)
                 glw->SetGrenadeLauncherMode(want);
         }
         break;
 
     case CWeapon::eBore:
-        static_cast<CHudItem*>(w)->OnStateSwitch(CWeapon::eBore, w->GetState());
+        static_cast<CHudItem*>(weapon)->OnStateSwitch(CWeapon::eBore, weapon->GetState());
         break;
 
     case CWeapon::eFire:
@@ -468,13 +468,13 @@ void CXrrPeerAvatar::apply_weapon_edge(u8 weapon_state, u8 substate, u8 aux)
         // Only the knife relays fire edges; the swing is damage-less here (SendHitAllowed).
         // A running swing is normalized first so switch2_Attacking's pending gate
         // can't swallow a back-to-back stab.
-        if (smart_cast<CWeaponKnife*>(w))
+        if (smart_cast<CWeaponKnife*>(weapon))
         {
-            CHudItem* hi = static_cast<CHudItem*>(w);
-            const u32 cur = w->GetState();
+            CHudItem* hi = static_cast<CHudItem*>(weapon);
+            const u32 cur = weapon->GetState();
             if (cur == CWeapon::eFire || cur == CWeapon::eFire2)
                 hi->OnStateSwitch(CWeapon::eIdle, cur);
-            hi->OnStateSwitch(weapon_state, w->GetState());
+            hi->OnStateSwitch(weapon_state, weapon->GetState());
         }
         break;
     }
@@ -487,10 +487,10 @@ void CXrrPeerAvatar::restore_seated_pose()
     CCar* car = Holder() ? Holder()->cast_car() : nullptr;
     if (!car || car->IsRemoteControl()) return;
 
-    IKinematics* K = smart_cast<IKinematics*>(Visual());
-    K->LL_GetBoneInstance(K->LL_BoneID("bip01_spine")).reset_callback();
-    K->LL_GetBoneInstance(K->LL_BoneID("bip01_spine1")).reset_callback();
-    K->LL_GetBoneInstance(K->LL_BoneID("bip01_spine2")).reset_callback();
+    IKinematics* kinematics = smart_cast<IKinematics*>(Visual());
+    kinematics->LL_GetBoneInstance(kinematics->LL_BoneID("bip01_spine")).reset_callback();
+    kinematics->LL_GetBoneInstance(kinematics->LL_BoneID("bip01_spine1")).reset_callback();
+    kinematics->LL_GetBoneInstance(kinematics->LL_BoneID("bip01_spine2")).reset_callback();
     const bool passenger = car->SeatOf(this) > 0;
     play_seated_idle(passenger);
     if (!passenger && car->e_state_steer != CCar::idle)
@@ -526,12 +526,12 @@ void CXrrPeerAvatar::apply_equipped(pcstr visual, pcstr weapon, u8 active_slot, 
 
     // Mid slot-switch this may hit the outgoing weapon; the sender re-ships
     // PLAYER_EQUIPPED on any mode change, so it converges.
-    if (CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(inventory().ActiveItem()))
+    if (CWeaponMagazined* active_weapon = smart_cast<CWeaponMagazined*>(inventory().ActiveItem()))
     {
         // SetFireMode would clamp an unstated mode to 0.
         if (fire_mode != XRR_WPN_MODE_UNSTATED)
-            w->SetFireMode(static_cast<int>(fire_mode));
-        if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(w))
+            active_weapon->SetFireMode(static_cast<int>(fire_mode));
+        if (auto* glw = smart_cast<CWeaponMagazinedWGrenade*>(active_weapon))
         {
             // Silent: the join seed, and a backstop for an eSwitch edge dropped on a
             // busy weapon. Live toggles and their sound ride WPN_STATE_EDGE.
@@ -622,8 +622,8 @@ void CXrrPeerAvatar::mint_local_bolt(pcstr section)
         // inline, before the CObject exists for an inventory check.
         if (CSE_Abstract* ase = xrr_server_entity(ID()))
             for (u16 child : ase->children)
-                if (CSE_Abstract* c = xrr_server_entity(child))
-                    if (0 == xr_strcmp(section, c->s_name.c_str()))
+                if (CSE_Abstract* child_se = xrr_server_entity(child))
+                    if (0 == xr_strcmp(section, child_se->s_name.c_str()))
                         return;
 
         Level().spawn_item(section, Position(), ai_location().level_vertex_id(), ID());
@@ -644,12 +644,12 @@ void CXrrPeerAvatar::on_mirror_setup(u64 netid, u8 weap_slot, pcstr weap_sec)
     // Fresher than the spawn record: when present it supplies the equip.
     if (const DeferredPlayerEquipped* deferred = netid ? mgr->dummies().deferred_equipped(netid) : nullptr)
     {
-        const DeferredPlayerEquipped d = *deferred;
+        const DeferredPlayerEquipped equipped = *deferred;
         mgr->dummies().clear_deferred_equipped(netid);
-        apply_equipped(d.visual.c_str(), d.weapon_sec.c_str(), d.active_slot, d.addon_state,
-                       d.fire_mode, d.gl_mode, d.device_id, d.lights,
-                       d.weapon_item_id, d.outfit_item_id, d.helmet_item_id, d.torch_item_id,
-                       d.worn_light_id);
+        apply_equipped(equipped.visual.c_str(), equipped.weapon_sec.c_str(), equipped.active_slot, equipped.addon_state,
+                       equipped.fire_mode, equipped.gl_mode, equipped.device_id, equipped.lights,
+                       equipped.weapon_item_id, equipped.outfit_item_id, equipped.helmet_item_id, equipped.torch_item_id,
+                       equipped.worn_light_id);
     }
     else if (weap_sec && weap_sec[0] && weap_slot > 0)
         mgr->mirrors().ensure_weapon(ID(), weap_slot, weap_sec);
@@ -673,15 +673,15 @@ void CXrrPeerAvatar::note_detector_section(pcstr detector)
     IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
     if (!ka) { m_xrr_device_torso.reset(); return; }
 
-    XrrDeviceTorso::EType t = new_sec.empty() ? XrrDeviceTorso::eNone
+    XrrDeviceTorso::EType type = new_sec.empty() ? XrrDeviceTorso::eNone
                                               : XrrDeviceTorso::classify(new_sec.c_str());
     // Binoculars arrive as a real CWeapon with the native binocular pose.
-    if (t == XrrDeviceTorso::eNone || t == XrrDeviceTorso::eBinoculars)
+    if (type == XrrDeviceTorso::eNone || type == XrrDeviceTorso::eBinoculars)
     {
         m_xrr_device_torso.deactivate(ka);
         return;
     }
-    m_xrr_device_torso.activate(t, ka);
+    m_xrr_device_torso.activate(type, ka);
 }
 
 MotionID CXrrPeerAvatar::xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx)
@@ -692,7 +692,7 @@ MotionID CXrrPeerAvatar::xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx)
     if (!ka) return MotionID();
 
     // Native actor state mapped onto the selector's stalker-shaped inputs.
-    CWeapon*  w  = smart_cast<CWeapon*>(inventory().ActiveItem());
+    CWeapon*  weapon  = smart_cast<CWeapon*>(inventory().ActiveItem());
     CMissile* ms = smart_cast<CMissile*>(inventory().ActiveItem());
 
     using namespace MonsterSpace;
@@ -701,15 +701,15 @@ MotionID CXrrPeerAvatar::xrr_device_torso_motion(u32 mstate_rl, u32 moving_idx)
           (moving_idx == u32(STorsoWpn::eIdle)) ? eMovementTypeStand
         : (moving_idx == u32(STorsoWpn::eWalk)) ? eMovementTypeWalk
                                                 : eMovementTypeRun;
-    EMentalState mental = ((w || ms) && !m_bSafemode) ? eMentalStateDanger
+    EMentalState mental = ((weapon || ms) && !m_bSafemode) ? eMentalStateDanger
                                                       : eMentalStateFree;
-    const bool zoomed = w && w->IsZoomed();
+    const bool zoomed = weapon && weapon->IsZoomed();
 
     u32 anim_slot = 0;   // 0 = empty hands
     if (CHudItem* hi = smart_cast<CHudItem*>(inventory().ActiveItem()))
         anim_slot = hi->animation_slot();
 
-    return m_xrr_device_torso.select(ka, body, move, mental, w, ms, zoomed, anim_slot);
+    return m_xrr_device_torso.select(ka, body, move, mental, weapon, ms, zoomed, anim_slot);
 }
 
 bool CXrrPeerAvatar::xrr_torso_pitch_active()
@@ -718,29 +718,29 @@ bool CXrrPeerAvatar::xrr_torso_pitch_active()
         return false;
     // A slung weapon stays the ActiveItem but isn't aimed.
     CInventoryItem* active = inventory().ActiveItem();
-    CWeapon*        w      = smart_cast<CWeapon*>(active);
-    if (w && w->strapped_mode())
+    CWeapon*        weapon      = smart_cast<CWeapon*>(active);
+    if (weapon && weapon->strapped_mode())
         return false;
     // Lowered binoculars pose as non-combat (g_SetAnimation's xrr_binoc_lowered gate).
-    if (w && !w->IsZoomed() && smart_cast<CWeaponBinoculars*>(w))
+    if (weapon && !weapon->IsZoomed() && smart_cast<CWeaponBinoculars*>(weapon))
         return false;
-    return (w || smart_cast<CMissile*>(active)) && !m_bSafemode;
+    return (weapon || smart_cast<CMissile*>(active)) && !m_bSafemode;
 }
 
-void CXrrPeerAvatar::g_WeaponBones(int& L, int& R1, int& R2)
+void CXrrPeerAvatar::g_WeaponBones(int& left_bone, int& R1, int& R2)
 {
     // CActor has no strap branch; this is CObjectHandler::weapon_bones' back-sling
-    // mapping (b0/b1 → R1/R2, b2 == b1 → L).
-    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
-    if (w && w->strapped_mode())
+    // mapping (b0/b1 → R1/R2, b2 == b1 → left_bone).
+    CWeapon* weapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (weapon && weapon->strapped_mode())
     {
-        if (IKinematics* K = smart_cast<IKinematics*>(Visual()))
+        if (IKinematics* kinematics = smart_cast<IKinematics*>(Visual()))
         {
-            if (w->ID() != m_xrr_strap_object_id)
+            if (weapon->ID() != m_xrr_strap_object_id)
             {
-                m_xrr_strap_bone0     = K->LL_BoneID(w->strap_bone0());
-                m_xrr_strap_bone1     = K->LL_BoneID(w->strap_bone1());
-                m_xrr_strap_object_id = w->ID();
+                m_xrr_strap_bone0     = kinematics->LL_BoneID(weapon->strap_bone0());
+                m_xrr_strap_bone1     = kinematics->LL_BoneID(weapon->strap_bone1());
+                m_xrr_strap_object_id = weapon->ID();
             }
 
             // Unlike stalker rigs, a custom avatar skeleton may lack the strap bones:
@@ -749,32 +749,32 @@ void CXrrPeerAvatar::g_WeaponBones(int& L, int& R1, int& R2)
             {
                 R1 = m_xrr_strap_bone0;
                 R2 = m_xrr_strap_bone1;
-                L  = m_xrr_strap_bone1;
+                left_bone  = m_xrr_strap_bone1;
                 return;
             }
         }
     }
 
-    inherited::g_WeaponBones(L, R1, R2);
+    inherited::g_WeaponBones(left_bone, R1, R2);
 }
 
-void CXrrPeerAvatar::g_fireParams(const CHudItem* pHudItem, Fvector& P, Fvector& D)
+void CXrrPeerAvatar::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& fire_dir)
 {
     // CActor's version reads the local player's HUD pick. Every avatar gun shot is an
     // ACTOR_SHOTS replay, so it takes the ray that message carried.
     const CWeapon* gun = smart_cast<const CWeapon*>(pHudItem);
     if (m_xrr_has_shot_ray && gun && !smart_cast<const CWeaponKnife*>(gun))
     {
-        P = m_xrr_shot_pos;
-        D = m_xrr_shot_dir;
+        fire_pos = m_xrr_shot_pos;
+        fire_dir = m_xrr_shot_dir;
         return;
     }
 
     // Knife swings ride WPN_STATE_EDGE, not ACTOR_SHOTS: CActor's pre-HUD-pick form,
     // the sender's eye ray rebuilt by cam_Update from the synced camera angles.
     const CCameraBase* eye = cam_FirstEye();
-    P = eye->Position();
-    D = eye->Direction();
+    fire_pos = eye->Position();
+    fire_dir = eye->Direction();
 }
 
 // Strapped-weapon holster/draw gesture: animate, then sling, like vanilla
@@ -785,8 +785,8 @@ static const u32 XRR_STRAP_DRAW_MS    = 600;
 
 void CXrrPeerAvatar::apply_strap_transition(bool want_strapped)
 {
-    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
-    if (!w)
+    CWeapon* weapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!weapon)
     {
         m_strap_anim_kind = 0;
         return;
@@ -798,18 +798,18 @@ void CXrrPeerAvatar::apply_strap_transition(bool want_strapped)
         return;
 
     // Slinging a non-strappable weapon would THROW3 in weapon_bones.
-    if (want_strapped && !w->can_be_strapped())
+    if (want_strapped && !weapon->can_be_strapped())
     {
-        if (w->strapped_mode()) w->strapped_mode(false);
+        if (weapon->strapped_mode()) weapon->strapped_mode(false);
         m_strap_anim_kind = 0;
         return;
     }
 
-    const bool is_strapped = w->strapped_mode();
+    const bool is_strapped = weapon->strapped_mode();
 
     if (want_strapped && !is_strapped && m_strap_anim_kind != 1)
     {
-        w->SetState(CWeapon::eHiding);
+        weapon->SetState(CWeapon::eHiding);
         m_strap_anim_kind     = 1;
         m_strap_anim_until_ms = Device.dwTimeGlobal + XRR_STRAP_HOLSTER_MS;
     }
@@ -817,15 +817,15 @@ void CXrrPeerAvatar::apply_strap_transition(bool want_strapped)
     {
         if (is_strapped)
         {
-            w->strapped_mode(false);
-            w->SetState(CWeapon::eShowing);
+            weapon->strapped_mode(false);
+            weapon->SetState(CWeapon::eShowing);
             m_strap_anim_kind     = 2;
             m_strap_anim_until_ms = Device.dwTimeGlobal + XRR_STRAP_DRAW_MS;
         }
         else
         {
             // Holster cancelled before it slung.
-            if (w->GetState() == CWeapon::eHiding) w->SetState(CWeapon::eIdle);
+            if (weapon->GetState() == CWeapon::eHiding) weapon->SetState(CWeapon::eIdle);
             m_strap_anim_kind = 0;
         }
     }
@@ -835,8 +835,8 @@ void CXrrPeerAvatar::update_strap_transition()
 {
     if (m_strap_anim_kind == 0) return;
 
-    CWeapon* w = smart_cast<CWeapon*>(inventory().ActiveItem());
-    if (!w)
+    CWeapon* weapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!weapon)
     {
         m_strap_anim_kind = 0;
         return;
@@ -846,8 +846,8 @@ void CXrrPeerAvatar::update_strap_transition()
     // Re-asserting the gesture every tick wedges the switch.
     if (inventory().GetActiveSlot() != inventory().GetNextActiveSlot())
     {
-        if (w->GetState() == CWeapon::eHiding || w->GetState() == CWeapon::eShowing)
-            w->SetState(CWeapon::eIdle);
+        if (weapon->GetState() == CWeapon::eHiding || weapon->GetState() == CWeapon::eShowing)
+            weapon->SetState(CWeapon::eIdle);
         m_strap_anim_kind = 0;
         return;
     }
@@ -855,16 +855,16 @@ void CXrrPeerAvatar::update_strap_transition()
     if (Device.dwTimeGlobal >= m_strap_anim_until_ms)
     {
         if (m_strap_anim_kind == 1)
-            w->strapped_mode(true);
-        w->SetState(CWeapon::eIdle);
+            weapon->strapped_mode(true);
+        weapon->SetState(CWeapon::eIdle);
         m_strap_anim_kind = 0;
         return;
     }
 
     // The weapon's UpdateCL may reset a raw state.
     const u32 desired = (m_strap_anim_kind == 1) ? u32(CWeapon::eHiding) : u32(CWeapon::eShowing);
-    if (w->GetState() != desired)
-        w->SetState(desired);
+    if (weapon->GetState() != desired)
+        weapon->SetState(desired);
 }
 
 void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
@@ -873,16 +873,16 @@ void CXrrPeerAvatar::apply_grenade_throw(pcstr section, u32 host_grenade_id,
     auto* mgr = XrrNetManager::get();
     if (!mgr) return;
 
-    PendingPeerGrenade e;
-    e.section         = section;
-    e.pos             = origin;
-    e.vel             = velocity;
-    e.lvid            = ai_location().level_vertex_id();
-    e.gvid            = ai_location().game_vertex_id();
-    e.entity_id       = 0;
-    e.initiator_id    = ID();
-    e.host_grenade_id = host_grenade_id;
-    mgr->mirrors().enqueue_grenade(std::move(e));
+    PendingPeerGrenade grenade;
+    grenade.section         = section;
+    grenade.pos             = origin;
+    grenade.vel             = velocity;
+    grenade.lvid            = ai_location().level_vertex_id();
+    grenade.gvid            = ai_location().game_vertex_id();
+    grenade.entity_id       = 0;
+    grenade.initiator_id    = ID();
+    grenade.host_grenade_id = host_grenade_id;
+    mgr->mirrors().enqueue_grenade(std::move(grenade));
 
     drive_throw_pose(section);
 }
@@ -970,8 +970,8 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
         return;
     }
 
-    MotionID m = ka->ID_Cycle_Safe(motion);
-    if (!m.valid())
+    MotionID clip = ka->ID_Cycle_Safe(motion);
+    if (!clip.valid())
     {
         Msg("![xrRazom][peer-anim] apply '%s' skipped on avatar %u - clip not in its OMF set",
             motion, ID());
@@ -982,7 +982,7 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
     // through them; flag 0x10 asks for exactly that on a full-body-authored clip.
     const bool force_torso = (flags & 0x10) != 0;
     bool full_body = true;
-    if (CMotionDef* md = ka->LL_GetMotionDef(m))
+    if (CMotionDef* md = ka->LL_GetMotionDef(clip))
         full_body = (md->bone_or_part != XRR_TORSO_PART);
     if (force_torso)
         full_body = false;
@@ -993,7 +993,7 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
         // which would leave the latch with no owner to clear it.
         xrr_stop_torso_overlay();
 
-        m_xrr_full_body_motion = m;
+        m_xrr_full_body_motion = clip;
         m_xrr_full_body_end_ms = Device.dwTimeGlobal + u32(duration_sec * 1000.f) + 200u;
     }
     else
@@ -1003,7 +1003,7 @@ void CXrrPeerAvatar::play_use_anim(pcstr motion, u8 flags, float duration_sec,
         m_xrr_full_body_end_ms = 0;
         m_xrr_full_body_motion = MotionID();
 
-        xrr_play_torso_overlay(m, force_torso, duration_sec);
+        xrr_play_torso_overlay(clip, force_torso, duration_sec);
     }
 
     if (item_section && item_section[0])

@@ -5,16 +5,16 @@
 
 // A u64 crosses into Lua as a decimal string: a lua_Number double's 53-bit
 // mantissa truncates a ~57-bit Steam ID.
-inline void xrr_lua_push_u64_str(lua_State* L, u64 v)
+inline void xrr_lua_push_u64_str(lua_State* L, u64 value)
 {
     char buf[32];
-    snprintf(buf, sizeof(buf), "%llu", static_cast<unsigned long long>(v));
+    snprintf(buf, sizeof(buf), "%llu", static_cast<unsigned long long>(value));
     lua_pushstring(L, buf);
 }
 
-inline u64 xrr_str_to_u64(const char* s)
+inline u64 xrr_str_to_u64(const char* text)
 {
-    return s ? strtoull(s, nullptr, 10) : 0;
+    return text ? strtoull(text, nullptr, 10) : 0;
 }
 
 inline bool xrr_lua_pcall(lua_State* L, int nargs, int nresults, const char* ctx = nullptr)
@@ -41,9 +41,9 @@ inline bool xrr_lua_call_bool(lua_State* L, const char* fn, u32 arg)
     if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return false; }
     lua_pushnumber(L, arg);
     if (!xrr_lua_pcall(L, 1, 1, fn)) return false;
-    const bool r = lua_toboolean(L, -1) != 0;
+    const bool result = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
-    return r;
+    return result;
 }
 
 // Push the nargs args first. A missing fn returns false silently: callers of a

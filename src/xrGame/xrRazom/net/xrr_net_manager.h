@@ -147,12 +147,12 @@ public:
                                  const Fvector& target_angles);
 
     // Peer: the next change_level is the host's LOAD_LEVEL, not a changer request to intercept.
-    void    set_host_directed_level_change(bool v) { m_host_directed_level_change = v; }
+    void    set_host_directed_level_change(bool value) { m_host_directed_level_change = value; }
     bool    host_directed_level_change()     const { return m_host_directed_level_change; }
 
     // Open while a peer runs a dialog chain the host authored no answer for.
     // Outside it a peer's box-child write may be bind_item replaying a stale value.
-    void    set_peer_chain_window(bool v) { m_peer_chain_window = v; }
+    void    set_peer_chain_window(bool value) { m_peer_chain_window = value; }
     bool    peer_chain_window()     const { return m_peer_chain_window; }
 
     // Join bulk sentinel landed and the mirror spawn queues drained.
@@ -338,21 +338,21 @@ private:
     bool service_session_lifecycle(lua_State* L);   // false = abandon this tick
     void maybe_host_auto_start(lua_State* L);
     void check_coop_boot_landing(lua_State* L);
-    void tick_host(XrrHost& h, lua_State* L, bool live);
-    void tick_peer(XrrPeer& p, lua_State* L, bool live);
+    void tick_host(XrrHost& host, lua_State* L, bool live);
+    void tick_peer(XrrPeer& peer, lua_State* L, bool live);
     void replay_deferred_client_ready(lua_State* L);
     void replay_deferred_load_level(lua_State* L);
     void fire_pending_join_notices(lua_State* L);
     template <class Role> void drain_mirror_queues(Role& role);
-    void run_host_frame_polls(XrrHost& h, lua_State* L);
-    void run_peer_frame_polls(XrrPeer& p, lua_State* L);
-    void refresh_host_peer_views(XrrHost& h, bool game_live);
-    void run_host_broadcasts(XrrHost& h, bool game_live);
-    void flush_host_npc_edges(XrrHost& h, bool game_live);
-    void run_peer_physics(XrrPeer& p, bool game_live);
-    void tick_peer_world_entry(XrrPeer& p, lua_State* L, bool game_live);
-    void run_host_player_streams(XrrHost& h, bool game_live);
-    void run_peer_player_streams(XrrPeer& p, bool game_live);
+    void run_host_frame_polls(XrrHost& host, lua_State* L);
+    void run_peer_frame_polls(XrrPeer& peer, lua_State* L);
+    void refresh_host_peer_views(XrrHost& host, bool game_live);
+    void run_host_broadcasts(XrrHost& host, bool game_live);
+    void flush_host_npc_edges(XrrHost& host, bool game_live);
+    void run_peer_physics(XrrPeer& peer, bool game_live);
+    void tick_peer_world_entry(XrrPeer& peer, lua_State* L, bool game_live);
+    void run_host_player_streams(XrrHost& host, bool game_live);
+    void run_peer_player_streams(XrrPeer& peer, bool game_live);
 
     // Only once the link is up: a failed connect must arm none of it, since no
     // end_session will come to undo it.

@@ -13,13 +13,13 @@ void xrr_artifact_register(u16 id);
 void xrr_artifact_unregister(u16 id);
 
 void xrr_on_artifact_revealed(u16 id);
-void xrr_handle_artifact_reveal_up(XrrUp& c);
-void xrr_handle_artifact_reveal_down(XrrDown& c);
+void xrr_handle_artifact_reveal_up(XrrUp& up);
+void xrr_handle_artifact_reveal_down(XrrDown& down);
 void xrr_reveal_keepalive(u16 id);
 
 void xrr_on_detector_beep();
-void xrr_handle_detector_beep_up(XrrUp& c);
-void xrr_handle_detector_beep_down(XrrDown& c);
+void xrr_handle_detector_beep_up(XrrUp& up);
+void xrr_handle_detector_beep_down(XrrDown& down);
 
 void xrr_artifact_end_level();
 void xrr_artifact_release_sound();
@@ -35,13 +35,13 @@ struct XrrArtifactPathWire
     float      force_xz{ 0.f };
     float      force_y { 0.f };
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_u32(host_id);
-        w.w_str(path);
-        w.w_u16(waypoint);
-        w.w_f32(force_xz);
-        w.w_f32(force_y);
+        writer.w_u32(host_id);
+        writer.w_str(path);
+        writer.w_u16(waypoint);
+        writer.w_f32(force_xz);
+        writer.w_f32(force_y);
     }
 
     bool read(XrrReader& rd)
@@ -57,4 +57,4 @@ struct XrrArtifactPathWire
 
 // Pulls the next five values off the flat table at the top of L's stack and
 // writes them in the same call: the path is borrowed from the stack.
-void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w);
+void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& writer);

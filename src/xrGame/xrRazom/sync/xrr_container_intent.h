@@ -32,9 +32,9 @@ enum class XrrItemResolve : u8
 };
 
 // The sender's copy is wrong, not merely late: answer it with the item's truth.
-inline bool xrr_item_resolve_diverged(XrrItemResolve c)
+inline bool xrr_item_resolve_diverged(XrrItemResolve cause)
 {
-    return c == XrrItemResolve::NoEntity || c == XrrItemResolve::Collision;
+    return cause == XrrItemResolve::NoEntity || cause == XrrItemResolve::Collision;
 }
 
 // Host: item_id if it is held by cont_id (a container, or a trader for the buy)

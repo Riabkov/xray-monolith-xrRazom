@@ -22,37 +22,37 @@
 
 XrrHolder xrr_classify_holder(u16 id)
 {
-    XrrHolder h;
-    if (id == u16(-1) || !g_pGameLevel) return h;
+    XrrHolder holder;
+    if (id == u16(-1) || !g_pGameLevel) return holder;
 
-    h.live = smart_cast<CGameObject*>(xrr_live_object(id));
-    h.se   = smart_cast<CSE_ALifeDynamicObject*>(xrr_server_entity(id));
+    holder.live = smart_cast<CGameObject*>(xrr_live_object(id));
+    holder.se   = smart_cast<CSE_ALifeDynamicObject*>(xrr_server_entity(id));
 
     CObject* me = Level().CurrentEntity();
     if (xrr_is_player_dummy(id) || (me && me->ID() == id))
     {
-        h.cls = XrrHolderClass::Player;
-        return h;
+        holder.cls = XrrHolderClass::Player;
+        return holder;
     }
-    if (h.live)
+    if (holder.live)
     {
-        if (smart_cast<CInventoryBox*>(h.live))
-            h.cls = XrrHolderClass::Box;
-        else if (CEntityAlive* ea = smart_cast<CEntityAlive*>(h.live))
-            h.cls = ea->g_Alive() ? XrrHolderClass::LiveNpc : XrrHolderClass::Corpse;
-        return h;
+        if (smart_cast<CInventoryBox*>(holder.live))
+            holder.cls = XrrHolderClass::Box;
+        else if (CEntityAlive* ea = smart_cast<CEntityAlive*>(holder.live))
+            holder.cls = ea->g_Alive() ? XrrHolderClass::LiveNpc : XrrHolderClass::Corpse;
+        return holder;
     }
-    if (h.se)
+    if (holder.se)
     {
-        if (smart_cast<CSE_ALifeInventoryBox*>(h.se))
-            h.cls = XrrHolderClass::Box;
-        else if (CSE_ALifeCreatureAbstract* ca = smart_cast<CSE_ALifeCreatureAbstract*>(h.se))
-            h.cls = ca->get_health() <= 0.f ? XrrHolderClass::Corpse : XrrHolderClass::LiveNpc;
+        if (smart_cast<CSE_ALifeInventoryBox*>(holder.se))
+            holder.cls = XrrHolderClass::Box;
+        else if (CSE_ALifeCreatureAbstract* ca = smart_cast<CSE_ALifeCreatureAbstract*>(holder.se))
+            holder.cls = ca->get_health() <= 0.f ? XrrHolderClass::Corpse : XrrHolderClass::LiveNpc;
         // A static trader is no creature on the server side.
-        else if (smart_cast<CSE_ALifeTrader*>(h.se))
-            h.cls = XrrHolderClass::LiveNpc;
+        else if (smart_cast<CSE_ALifeTrader*>(holder.se))
+            holder.cls = XrrHolderClass::LiveNpc;
     }
-    return h;
+    return holder;
 }
 
 XrrIntentContKind xrr_container_kind(CObject* obj)
@@ -71,13 +71,13 @@ CPhysicsShell* xrr_item_shell(CGameObject* go)
     return psh ? psh->PPhysicsShell() : nullptr;
 }
 
-void XrrItemPlacement::write(XrrWriter& w) const
+void XrrItemPlacement::write(XrrWriter& writer) const
 {
-    w.w_vec3(pos);
-    w.w_vec3(angle);
-    w.w_u8(fixed ? 1u : 0u);
-    w.w_u32(lvid);
-    w.w_u16(gvid);
+    writer.w_vec3(pos);
+    writer.w_vec3(angle);
+    writer.w_u8(fixed ? 1u : 0u);
+    writer.w_u32(lvid);
+    writer.w_u16(gvid);
 }
 
 void XrrItemPlacement::read(XrrReader& rd)
@@ -113,10 +113,10 @@ float xrr_item_condition_of_se(CSE_Abstract* se, bool* from_table)
     lua_pushnumber(L, se->ID);
     if (!xrr_lua_pcall(L, 1, 1, "xrr_item_saved_condition")) return ii->m_fCondition;
     const bool found = lua_isnumber(L, -1) != 0;
-    const float c = found ? static_cast<float>(lua_tonumber(L, -1)) : ii->m_fCondition;
+    const float condition = found ? static_cast<float>(lua_tonumber(L, -1)) : ii->m_fCondition;
     lua_pop(L, 1);
     if (from_table) *from_table = found;
-    return c;
+    return condition;
 }
 
 XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data)
@@ -126,31 +126,31 @@ XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data)
     if (itm)
         return XrrItemSnapshot::from_item(itm, with_se_data);
 
-    XrrItemSnapshot s;
-    s.item_id = static_cast<u16>(se->ID);
-    s.section = se->s_name.c_str();
+    XrrItemSnapshot snapshot;
+    snapshot.item_id = static_cast<u16>(se->ID);
+    snapshot.section = se->s_name.c_str();
     if (CSE_ALifeInventoryItem* ii = se->cast_inventory_item())
     {
-        s.condition = xrr_item_condition_of_se(se);
-        s.upgrades.reserve(ii->m_upgrades.size());
+        snapshot.condition = xrr_item_condition_of_se(se);
+        snapshot.upgrades.reserve(ii->m_upgrades.size());
         for (const shared_str& upg : ii->m_upgrades)
-            s.upgrades.emplace_back(upg.c_str());
+            snapshot.upgrades.emplace_back(upg.c_str());
     }
     if (CSE_ALifeItemWeapon* wpn = smart_cast<CSE_ALifeItemWeapon*>(se))
     {
-        s.ammo_elapsed = wpn->a_elapsed;
-        s.ammo_type    = wpn->ammo_type;
-        s.addon_state  = static_cast<u8>(wpn->m_addon_flags.get());
-        s.scope_index  = wpn->m_cur_scope;
-        s.gl_grenades  = wpn->a_elapsed_grenades.pack_to_byte();
+        snapshot.ammo_elapsed = wpn->a_elapsed;
+        snapshot.ammo_type    = wpn->ammo_type;
+        snapshot.addon_state  = static_cast<u8>(wpn->m_addon_flags.get());
+        snapshot.scope_index  = wpn->m_cur_scope;
+        snapshot.gl_grenades  = wpn->a_elapsed_grenades.pack_to_byte();
     }
     else if (CSE_ALifeItemAmmo* am = smart_cast<CSE_ALifeItemAmmo*>(se))
     {
-        s.ammo_count = am->a_elapsed;
+        snapshot.ammo_count = am->a_elapsed;
     }
     if (with_se_data)
-        s.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(se->ID));
-    return s;
+        snapshot.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(se->ID));
+    return snapshot;
 }
 
 void xrr_item_facts_end_level(const char* reason)

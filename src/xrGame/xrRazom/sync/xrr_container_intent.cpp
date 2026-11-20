@@ -82,13 +82,13 @@ void xrr_tick_container_suppression()
 static void send_container_put(XrrPeer& peer, XrrIntentContKind kind, u32 container_id,
                                CInventoryItem* itm)
 {
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_PUT);
-    w.w_u8(kind);
-    w.w_u32(container_id);   // every container class wears the host's id
-    XrrItemSnapshot::from_item(itm).write(w);
+    XrrWriter writer;
+    writer.w_u8(XRR_INTENT_PUT);
+    writer.w_u8(kind);
+    writer.w_u32(container_id);   // every container class wears the host's id
+    XrrItemSnapshot::from_item(itm).write(writer);
 
-    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 }
 
 void xrr_notify_container_move(u16 from_id, u16 to_id, u16 item_id)
@@ -223,17 +223,17 @@ void xrr_tick_intent_takes(XrrPeer& peer)
     if (batches.empty()) return;
     for (const auto& batch : batches)
     {
-        XrrWriter w;
-        w.w_u8(XRR_INTENT_TAKE);
-        w.w_u8(batch.kind);
-        w.w_u32(batch.cont_host_id);
-        w.w_u16(static_cast<u16>(batch.items.size()));
+        XrrWriter writer;
+        writer.w_u8(XRR_INTENT_TAKE);
+        writer.w_u8(batch.kind);
+        writer.w_u32(batch.cont_host_id);
+        writer.w_u16(static_cast<u16>(batch.items.size()));
         for (const auto& item : batch.items)
         {
-            w.w_u16(item.first);
-            w.w_str(item.second.c_str());
+            writer.w_u16(item.first);
+            writer.w_str(item.second.c_str());
         }
-        peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+        peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
         Msg("[xrRazom][route] TAKE intent: cont=%u kind=%u items=%u",
             batch.cont_host_id, batch.kind, static_cast<u32>(batch.items.size()));
     }
@@ -331,7 +331,7 @@ u16 xrr_held_item_by_id(u16 cont_id, u16 item_id, const char* section,
                         const char* channel, bool report_contention,
                         XrrItemResolve* out_cause)
 {
-    auto fail = [&](XrrItemResolve c) { if (out_cause) *out_cause = c; return u16(-1); };
+    auto fail = [&](XrrItemResolve cause) { if (out_cause) *out_cause = cause; return u16(-1); };
     if (out_cause) *out_cause = XrrItemResolve::Resolved;
 
     if (item_id == u16(-1)) return fail(XrrItemResolve::NoEntity);
@@ -506,13 +506,13 @@ static void peer_send_container_detach_addon(XrrPeer& peer, u16 cont_id, u16 wpn
     if (wpn_obj->getDestroy())
         return;
 
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_DETACH_ADDON);
-    w.w_u8(kind);
-    w.w_u32(cont_id);
-    w.w_u8(typ);
-    XrrItemSnapshot::matcher_of(itm).write(w);
-    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_INTENT_DETACH_ADDON);
+    writer.w_u8(kind);
+    writer.w_u32(cont_id);
+    writer.w_u8(typ);
+    XrrItemSnapshot::matcher_of(itm).write(writer);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 
     // No optimistic local removal: the answer (ITEM_STATE, or REMOVE + SPAWN for
     // a section swap) is about this very entity.
@@ -546,16 +546,16 @@ void xrr_send_container_mutate(u16 cont_id, u16 item_id, u16 mask)
     if (!itm || obj->getDestroy())
         return;
 
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_CONTAINER_MUTATE);
-    w.w_u8(kind);
-    w.w_u32(cont_id);
-    w.w_u16(item_id);
-    w.w_u16(mask);
+    XrrWriter writer;
+    writer.w_u8(XRR_INTENT_CONTAINER_MUTATE);
+    writer.w_u8(kind);
+    writer.w_u32(cont_id);
+    writer.w_u16(item_id);
+    writer.w_u16(mask);
     // se_object capture runs Lua — gated on the mask naming it.
-    xrr_write_inv_fields(w, mask,
+    xrr_write_inv_fields(writer, mask,
         XrrItemSnapshot::from_item(itm, /*with_se_data=*/(mask & INV_F_SE_DATA) != 0));
-    peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 }
 
 void xrr_host_container_detach_addon(XrrHost&, lua_State* L, HSteamNetConnection sender,
@@ -619,12 +619,12 @@ static void peer_send_container_unload(XrrPeer& peer, u16 cont_id, u16 wpn_id)
     if (wm->GetAmmoElapsed() <= 0)
         return;
 
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_UNLOAD);
-    w.w_u8(kind);
-    w.w_u32(cont_id);
-    XrrItemSnapshot::matcher_of(itm).write(w);
-    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_INTENT_UNLOAD);
+    writer.w_u8(kind);
+    writer.w_u32(cont_id);
+    XrrItemSnapshot::matcher_of(itm).write(writer);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 
     // No optimistic local unload; the ITEM_STATE answer refreshes the open panel.
 }
@@ -643,12 +643,12 @@ static void send_ground_unload(XrrPeer& peer, CGameObject* wpn)
     CWeaponMagazined* wm  = smart_cast<CWeaponMagazined*>(wpn);
     if (!itm || !wm || wpn->getDestroy() || wm->GetAmmoElapsed() <= 0) return;
 
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_UNLOAD);
-    w.w_u8(XRR_CONT_GROUND);
-    w.w_u32(wpn->ID());
-    XrrItemSnapshot::matcher_of(itm).write(w);
-    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_INTENT_UNLOAD);
+    writer.w_u8(XRR_CONT_GROUND);
+    writer.w_u32(wpn->ID());
+    XrrItemSnapshot::matcher_of(itm).write(writer);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 }
 
 // Routes the unload only, not what the caller wanted it for: a caller pairing it
@@ -707,7 +707,7 @@ bool xrr_route_container_addon_detach(CWeaponMagazined* wpn, pcstr addon_section
 
     // The same tests CanDetach makes, so a refused detach is refused here, not
     // sent. Is*Attached also says yes to a permanent addon; the status check does not.
-    const auto attachable = [](ALife::EWeaponAddonStatus s) { return s == ALife::eAddonAttachable; };
+    const auto attachable = [](ALife::EWeaponAddonStatus status) { return status == ALife::eAddonAttachable; };
     u8 typ = 0xFF;
     if (attachable(wpn->get_SilencerStatus()) && wpn->IsSilencerAttached()
         && !xr_strcmp(wpn->GetSilencerName().c_str(), addon_section))
@@ -731,8 +731,8 @@ void xrr_host_container_unload(XrrHost&, HSteamNetConnection sender, XrrIntentCo
 {
     if (kind == XRR_CONT_GROUND)
     {
-        CObject* o = Level().Objects.net_Find(cont_id);
-        CWeaponMagazined* wm = smart_cast<CWeaponMagazined*>(o);
+        CObject* obj = Level().Objects.net_Find(cont_id);
+        CWeaponMagazined* wm = smart_cast<CWeaponMagazined*>(obj);
         if (!wm || wm->H_Parent())
         {
             Msg("[xrRazom] ground_unload: id=%u is not a weapon on the ground here", cont_id);
@@ -804,14 +804,14 @@ void xrr_send_container_disassemble(u16 cont_id, u16 item_id,
     if (xrr_intent_inflight(item_id))
         return;   // answer pending (a take, or a previous disassemble) — swallow
 
-    XrrWriter w;
-    w.w_u8(XRR_INTENT_DISASSEMBLE);
-    w.w_u8(kind);
-    w.w_u32(cont_id);
-    w.w_u16(item_id);
-    w.w_str(itm->object().cNameSect().c_str());
-    w.w_str(tool_section ? tool_section : "");
-    peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_INTENT_DISASSEMBLE);
+    writer.w_u8(kind);
+    writer.w_u32(cont_id);
+    writer.w_u16(item_id);
+    writer.w_str(itm->object().cNameSect().c_str());
+    writer.w_str(tool_section ? tool_section : "");
+    peer->net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 
     xrr_intent_mark_inflight(item_id);
     Msg("[xrRazom][route] DISASSEMBLE intent: %s(%u) in cont=%u tool=%s",

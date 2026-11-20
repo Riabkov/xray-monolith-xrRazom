@@ -10,14 +10,14 @@ struct XrrGameTimeAnchor
 {
     u32 year{ 0 }, month{ 0 }, day{ 0 }, hour{ 0 }, minute{ 0 }, second{ 0 };
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_u16(static_cast<u16>(year));
-        w.w_u8 (static_cast<u8> (month));
-        w.w_u8 (static_cast<u8> (day));
-        w.w_u8 (static_cast<u8> (hour));
-        w.w_u8 (static_cast<u8> (minute));
-        w.w_u8 (static_cast<u8> (second));
+        writer.w_u16(static_cast<u16>(year));
+        writer.w_u8 (static_cast<u8> (month));
+        writer.w_u8 (static_cast<u8> (day));
+        writer.w_u8 (static_cast<u8> (hour));
+        writer.w_u8 (static_cast<u8> (minute));
+        writer.w_u8 (static_cast<u8> (second));
     }
 
     void read(XrrReader& rd)
@@ -35,13 +35,13 @@ struct XrrEmissionWire
     u32               delta { 0 };     // game seconds
     XrrGameTimeAnchor last;
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_bool(is_psy);
-        w.w_bool(active);
-        inited.write(w);
-        w.w_u32(delta);
-        last.write(w);
+        writer.w_bool(is_psy);
+        writer.w_bool(active);
+        inited.write(writer);
+        writer.w_u32(delta);
+        last.write(writer);
     }
 
     void read(XrrReader& rd)

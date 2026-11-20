@@ -23,36 +23,36 @@ struct XrrWorldEntry
 
     // Not in XrrPendingJoin: the connect consumes that before WORLD_CREATE lands
     // in the boot hold.
-    void  set_join_health(float v) { m_join_health = v; }
+    void  set_join_health(float value) { m_join_health = value; }
     float join_health() const      { return m_join_health; }
 
     // Keeps the health seed to builds that relocated a join actor.
     void arm_join_relocated()  { m_join_relocated = true; }
-    bool take_join_relocated() { const bool v = m_join_relocated; m_join_relocated = false; return v; }
+    bool take_join_relocated() { const bool value = m_join_relocated; m_join_relocated = false; return value; }
 
     // Latched: the pending join is cleared before the kill seam, and the actor
     // spawns alive and is killed once the world is live.
-    void set_join_died(bool v) { m_join_died = v; }
+    void set_join_died(bool value) { m_join_died = value; }
     bool join_died() const     { return m_join_died; }
 
     pcstr pending_faction() const        { return m_pending_faction.c_str(); }
-    void  set_pending_faction(pcstr f)   { m_pending_faction = f ? f : ""; }
+    void  set_pending_faction(pcstr faction)   { m_pending_faction = faction ? faction : ""; }
     void  clear_pending_faction()        { m_pending_faction.clear(); }
 
     // Host's new-game modes from WORLD_CREATE, applied at the world step.
-    void set_pending_world_modes(u8 m) noexcept { m_pending_world_modes = m; }
+    void set_pending_world_modes(u8 modes) noexcept { m_pending_world_modes = modes; }
     void clear_pending_world_modes() noexcept   { m_pending_world_modes = -1; }
-    bool take_pending_world_modes(u8& m) noexcept
+    bool take_pending_world_modes(u8& modes) noexcept
          {
              if (m_pending_world_modes < 0) return false;
-             m = u8(m_pending_world_modes);
+             modes = u8(m_pending_world_modes);
              m_pending_world_modes = -1;
              return true;
          }
 
     // Host's economy tier from SHOW_START; 1 = easiest.
     u8   host_eco_tier() const   { return m_host_eco_tier; }
-    void set_host_eco_tier(u8 t) { m_host_eco_tier = t ? t : u8(1); }
+    void set_host_eco_tier(u8 tier) { m_host_eco_tier = tier ? tier : u8(1); }
 
     // Applied at the world step, before scripts stamp a game-time baseline;
     // Phase B's TIME_SYNC is too late. recv_ms is Device.TimerAsync().
@@ -76,20 +76,20 @@ struct XrrWorldEntry
     // The three boot shapes
 
     // Peer: a same-level reload needs a disconnect and a fresh start.
-    void set_pending_auto_rejoin(bool v) { m_pending_auto_rejoin = v; }
+    void set_pending_auto_rejoin(bool value) { m_pending_auto_rejoin = value; }
     bool consume_pending_auto_rejoin()
          {
-             bool v = m_pending_auto_rejoin;
+             bool value = m_pending_auto_rejoin;
              m_pending_auto_rejoin = false;
              // The menu calls StartGame the moment this returns true.
-             if (v)
+             if (value)
              {
                  if (!booting())
                      enter(m_phase == XrrEntryPhase::LiveUnjoined ? XrrEntryPhase::Resetting
                                                                   : XrrEntryPhase::Booting, "menu rejoin");
                  arm_coop_boot_latch();
              }
-             return v;
+             return value;
          }
 
     // Peer: holds the world step until WORLD_CREATE and the actor-state group
@@ -105,7 +105,7 @@ struct XrrWorldEntry
     // does not start a second server.
     bool auto_rejoin_pending() const { return m_pending_auto_rejoin; }
 
-    void set_boot_shape(XrrBootShape s) noexcept { m_boot_shape = s; }
+    void set_boot_shape(XrrBootShape shape) noexcept { m_boot_shape = shape; }
     // A ChangeLevel reloads the peer's own save, refused or not, so its actor pstor
     // is newer than the RESTORE minted beside LOAD_LEVEL.
     bool keeps_own_world() const noexcept { return m_boot_shape == XrrBootShape::ChangeLevel; }
@@ -120,7 +120,7 @@ struct XrrWorldEntry
     // Survives reset() once booted: a session dying mid-boot is what it catches.
     void arm_coop_boot_latch() noexcept { m_coop_boot_latch = true; }
     bool consume_coop_boot_latch()
-         { const bool v = m_coop_boot_latch; m_coop_boot_latch = false; return v; }
+         { const bool value = m_coop_boot_latch; m_coop_boot_latch = false; return value; }
 
     // Re-armed only on a fresh net_Spawn, not reset(): a mid-game disconnect
     // must not re-host and block its own reconnect.
@@ -130,7 +130,7 @@ struct XrrWorldEntry
 
     void arm_show_connecting()  { m_pending_show_connecting = true; }
     bool consume_show_connecting()
-         { const bool v = m_pending_show_connecting; m_pending_show_connecting = false; return v; }
+         { const bool value = m_pending_show_connecting; m_pending_show_connecting = false; return value; }
 
     // LOAD_LEVEL held across a world build, replayed once the world is live.
     // Cleared in reset(), not by a level teardown, which runs inside the boot it
@@ -174,7 +174,7 @@ struct XrrWorldEntry
 
     // The applied state of the hold shroud, not the request.
     bool shroud_on() const   { return m_shroud_on; }
-    void set_shroud_on(bool v) { m_shroud_on = v; }
+    void set_shroud_on(bool value) { m_shroud_on = value; }
 
     void reset();
 

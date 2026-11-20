@@ -48,7 +48,7 @@ public:
     void disconnect(bool linger = false);
 
     HSteamNetConnection connection() const { return m_connection.load(std::memory_order_relaxed); }
-    void assign_connection(HSteamNetConnection c) { m_connection.store(c, std::memory_order_relaxed); }
+    void assign_connection(HSteamNetConnection conn) { m_connection.store(conn, std::memory_order_relaxed); }
 
 private:
     std::atomic<HSteamNetConnection> m_connection{ k_HSteamNetConnection_Invalid };

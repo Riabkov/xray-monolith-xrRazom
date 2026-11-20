@@ -118,11 +118,11 @@ struct PendingMirrorSpawn {
     u32       slots_wait_since_frame{ 0 };
 
     // write() derives npc_flags from host_id and ignores the member.
-    void write(XrrWriter& w) const;
+    void write(XrrWriter& writer) const;
     bool read(XrrReader& rd);       // false when the reader ran dry mid-record
 
     // The live state a creature's rows do not carry: yaw onward, minus the spawn fields.
-    void write_tail(XrrWriter& w) const;
+    void write_tail(XrrWriter& writer) const;
     bool read_tail(XrrReader& rd);
 };
 
@@ -270,8 +270,8 @@ public:
     // Dispatch only. Newest wins for the id, avatar or not: the host releases an id
     // before re-minting it, and two stale entries would tear each other down every
     // drain. Registers a non-avatar entry's mirror; a Drop is not queued.
-    void enqueue_spawn  (PendingMirrorSpawn  e);
-    void enqueue_grenade(PendingPeerGrenade  e) { m_pending_grenades.push_back(std::move(e)); }
+    void enqueue_spawn  (PendingMirrorSpawn  entry);
+    void enqueue_grenade(PendingPeerGrenade  grenade) { m_pending_grenades.push_back(std::move(grenade)); }
 
     // Dispatch only, at an XRR_ONLINE_ROWS entry past its kind byte: creates the
     // creature's record from its rows, or refreshes the offline one kept since its
@@ -306,7 +306,7 @@ private:
     void set_script_anim(u16 id, pcstr name, u8 flags);
 
     // True when it switched the mirror online.
-    bool reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimulator* a, u64 inbound_netid);
+    bool reonline_mirror(const PendingMirrorSpawn& entry, CALifeSimulator* alife, u64 inbound_netid);
 
     // A mirror, corpse or avatar is registered at the id.
     bool holds_id(u16 id) const;
@@ -315,15 +315,15 @@ private:
     // corpse under an alive entry.
     bool holds_entity(const PendingMirrorSpawn& entry) const;
     MirrorClaim claim_host_id(const PendingMirrorSpawn& entry);
-    CSE_Abstract* create_mirror_cse(const PendingMirrorSpawn& entry, CALifeSimulator* a);
+    CSE_Abstract* create_mirror_cse(const PendingMirrorSpawn& entry, CALifeSimulator* alife);
 
     // The pins, before register_object: on_register's mod hooks already see a
     // record that never goes online or into a save on its own.
     void adopt_row(CSE_ALifeDynamicObject* se);
     // Probes the id, evicts a non-own squatter, registers; a root is adopted first.
     // The reason on failure, which leaves obj unregistered.
-    pcstr register_row(CALifeSimulator* a, CSE_ALifeDynamicObject* obj, bool root);
-    void refresh_from_rows(CALifeSimulator* a, CSE_ALifeDynamicObject* rec,
+    pcstr register_row(CALifeSimulator* alife, CSE_ALifeDynamicObject* obj, bool root);
+    void refresh_from_rows(CALifeSimulator* alife, CSE_ALifeDynamicObject* rec,
                            const xr_vector<XrrHostRow>& rows, bool alive);
 
     void defer_weapon_change(u16 id, u8 slot, pcstr section);

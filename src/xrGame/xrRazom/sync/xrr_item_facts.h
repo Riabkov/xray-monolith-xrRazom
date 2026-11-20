@@ -43,7 +43,7 @@ struct XrrItemPlacement
     u32     lvid  { 0 };
     u16     gvid  { 0 };
 
-    void write(XrrWriter& w) const;
+    void write(XrrWriter& writer) const;
     void read(XrrReader& rd);          // the caller checks rd.good()
 };
 
@@ -74,29 +74,29 @@ struct XrrDeferred
     u32 deadline;   // Device.dwFrame
 };
 
-template <class T, class Apply>
-void xrr_drain_deferred(xr_vector<T>& q, const char* what, Apply apply)
+template <class Entry, class Apply>
+void xrr_drain_deferred(xr_vector<Entry>& queue, const char* what, Apply apply)
 {
     const u32 now = Device.dwFrame;
-    auto w = q.begin();
-    for (auto r = q.begin(); r != q.end(); ++r)
+    auto write_pos = queue.begin();
+    for (auto read_pos = queue.begin(); read_pos != queue.end(); ++read_pos)
     {
-        const bool last = now >= r->deadline;
-        if (now > r->queued)
+        const bool last = now >= read_pos->deadline;
+        if (now > read_pos->queued)
         {
-            if (apply(*r, last)) continue;
+            if (apply(*read_pos, last)) continue;
             // apply may have moved the deadline.
-            if (now >= r->deadline)
+            if (now >= read_pos->deadline)
             {
                 Msg("![xrRazom] %s: id=%u dropped after %u frames",
-                    what, u32(r->id), now - r->queued);
+                    what, u32(read_pos->id), now - read_pos->queued);
                 continue;
             }
         }
-        if (w != r) *w = std::move(*r);
-        ++w;
+        if (write_pos != read_pos) *write_pos = std::move(*read_pos);
+        ++write_pos;
     }
-    q.erase(w, q.end());
+    queue.erase(write_pos, queue.end());
 }
 
 // Routine verdicts are capped, never silent.

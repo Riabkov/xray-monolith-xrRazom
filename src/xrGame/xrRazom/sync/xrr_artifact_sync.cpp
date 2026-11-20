@@ -106,8 +106,8 @@ void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
 
     const u32 now = Device.dwTimeGlobal;
 
-    XrrWriter w;
-    w.w_u8(0);          // count — patched below
+    XrrWriter writer;
+    writer.w_u8(0);          // count — patched below
     u8 count = 0;
 
     xr_vector<u16> to_erase;
@@ -126,23 +126,23 @@ void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
         const u16 vertex = af->GetPatrolVertexId();
         if (vertex == u16(-1)) continue;
 
-        const Fvector& p = af->Position();
+        const Fvector& pos = af->Position();
 
         // Vertex too: the peer runs its own FollowByPath and must hear a re-bind
         // even before the artefact has moved.
         ArtSentState& sent = s_host_level->art_sent[id];
         if (sent.last_ms != 0
-            && sent.pos.distance_to_sqr(p) < ART_SENT_DELTA_SQ
+            && sent.pos.distance_to_sqr(pos) < ART_SENT_DELTA_SQ
             && sent.vertex == vertex
             && now - sent.last_ms < ART_KEEPALIVE_MS)
             continue;
-        sent.pos     = p;
+        sent.pos     = pos;
         sent.vertex  = vertex;
         sent.last_ms = now;
 
-        w.w_u16(id);
-        w.w_vec3(p);
-        w.w_u16(vertex);
+        writer.w_u16(id);
+        writer.w_vec3(pos);
+        writer.w_u16(vertex);
 
         ++count;
         if (count == 255) break;
@@ -156,8 +156,8 @@ void xrr_artifact_pos_host_tick(XrrHost& host, u32 dt_ms)
 
     if (count == 0) return;
 
-    w.buf[0] = count;
-    host.net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, w.buf);
+    writer.buf[0] = count;
+    host.net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_POS, writer.buf);
 }
 
 static bool is_artifact_id(u32 id)
@@ -210,10 +210,10 @@ void xrr_handle_artifact_pos(XrrReader& rd)
 
         if (vertex_changed || dist_sq > SNAP_THRESHOLD * SNAP_THRESHOLD)
         {
-            Fmatrix m;
-            m.identity();
-            m.translate_over(Fvector().set(tx, ty, tz));
-            af->ForceTransform(m);
+            Fmatrix xform;
+            xform.identity();
+            xform.translate_over(Fvector().set(tx, ty, tz));
+            af->ForceTransform(xform);
             continue;
         }
 
@@ -235,13 +235,13 @@ void xrr_on_artifact_revealed(u16 id)
 
     if (xrr_is_remote_reveal(id)) return;
 
-    XrrWriter w;
-    w.w_u32(id);
+    XrrWriter writer;
+    writer.w_u32(id);
 
     if (host)
-        host->net.send_rpc_all(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+        host->net.send_rpc_all(XrrMsgType::ARTIFACT_REVEAL, writer.buf);
     else
-        peer->net.send_to_host_reliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::ARTIFACT_REVEAL, writer.buf);
 }
 
 static void reveal_local_artifact(u16 id)
@@ -255,29 +255,29 @@ static void reveal_local_artifact(u16 id)
     af->SwitchVisibility(true);
 }
 
-void xrr_handle_artifact_reveal_up(XrrUp& c)
+void xrr_handle_artifact_reveal_up(XrrUp& up)
 {
     if (!g_pGameLevel) return;
 
-    const u32 id32 = c.rd.r_u32();
+    const u32 id32 = up.rd.r_u32();
     const u16 id = static_cast<u16>(id32);
 
     mark_remote_reveal(id);
 
     // The mark keeps the host's own reveal hook quiet, so the other peers hear of a
     // peer's reveal only from here.
-    XrrWriter w;
-    w.w_u32(id32);
-    c.host.net.send_rpc_all_except(c.conn, XrrMsgType::ARTIFACT_REVEAL, w.buf);
+    XrrWriter writer;
+    writer.w_u32(id32);
+    up.host.net.send_rpc_all_except(up.conn, XrrMsgType::ARTIFACT_REVEAL, writer.buf);
 
     reveal_local_artifact(id);
 }
 
-void xrr_handle_artifact_reveal_down(XrrDown& c)
+void xrr_handle_artifact_reveal_down(XrrDown& down)
 {
     if (!g_pGameLevel) return;
 
-    const u32 id32 = c.rd.r_u32();
+    const u32 id32 = down.rd.r_u32();
 
     if (!is_artifact_id(id32)) return;
     const u16 id = static_cast<u16>(id32);
@@ -299,13 +299,13 @@ void xrr_reveal_keepalive(u16 id)
     if (now - s_level->last_reveal_ping < REVEAL_PING_MS) return;
     s_level->last_reveal_ping = now;
 
-    XrrWriter w;
-    w.w_u32(id);
+    XrrWriter writer;
+    writer.w_u32(id);
 
     if (host)
-        host->net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+        host->net.send_rpc_all_unreliable(XrrMsgType::ARTIFACT_REVEAL, writer.buf);
     else
-        peer->net.send_to_host_unreliable(XrrMsgType::ARTIFACT_REVEAL, w.buf);
+        peer->net.send_to_host_unreliable(XrrMsgType::ARTIFACT_REVEAL, writer.buf);
 }
 
 // Detector beep sync
@@ -321,13 +321,13 @@ void xrr_on_detector_beep()
     s_level->last_beep_send = now;
 
     // The receiver plays it at this sender's own proxy, not the first dummy.
-    XrrWriter w;
-    w.w_u64((host ? host->net : peer->net).get_my_snetid());
+    XrrWriter writer;
+    writer.w_u64((host ? host->net : peer->net).get_my_snetid());
 
     if (host)
-        host->net.send_rpc_all_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
+        host->net.send_rpc_all_unreliable(XrrMsgType::DETECTOR_BEEP, writer.buf);
     else
-        peer->net.send_to_host_unreliable(XrrMsgType::DETECTOR_BEEP, w.buf);
+        peer->net.send_to_host_unreliable(XrrMsgType::DETECTOR_BEEP, writer.buf);
 }
 
 static void play_beep_at_avatar(XrrNetManager& net, u64 sender_netid)
@@ -357,63 +357,63 @@ static void play_beep_at_avatar(XrrNetManager& net, u64 sender_netid)
         s_beep_snd.play_at_pos(nullptr, proxy_pos, 0);
 }
 
-void xrr_handle_detector_beep_up(XrrUp& c)
+void xrr_handle_detector_beep_up(XrrUp& up)
 {
     if (!g_pGameLevel) return;
 
-    const u64 sender_netid = c.rd.r_u64();
-    if (!c.rd.good()) return;
+    const u64 sender_netid = up.rd.r_u64();
+    if (!up.rd.good()) return;
 
     XrrWriter relay;
     relay.w_u64(sender_netid);
-    for (const auto& p : c.host.net.get_player_manager()->peers())
+    for (const auto& info : up.host.net.get_player_manager()->peers())
     {
-        if (p.netid == sender_netid) continue;
-        XrrRpcDispatcher::send_unreliable(p.conn, XrrMsgType::DETECTOR_BEEP, relay.buf);
+        if (info.netid == sender_netid) continue;
+        XrrRpcDispatcher::send_unreliable(info.conn, XrrMsgType::DETECTOR_BEEP, relay.buf);
     }
 
-    play_beep_at_avatar(c.host.net, sender_netid);
+    play_beep_at_avatar(up.host.net, sender_netid);
 }
 
-void xrr_handle_detector_beep_down(XrrDown& c)
+void xrr_handle_detector_beep_down(XrrDown& down)
 {
     if (!g_pGameLevel) return;
 
-    const u64 sender_netid = c.rd.r_u64();
-    if (!c.rd.good()) return;
+    const u64 sender_netid = down.rd.r_u64();
+    if (!down.rd.good()) return;
 
-    play_beep_at_avatar(c.peer.net, sender_netid);
+    play_beep_at_avatar(down.peer.net, sender_netid);
 }
 
-void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& w)
+void xrr_write_artifact_path_entry(lua_State* L, int& idx, XrrWriter& writer)
 {
     // The table is addressed absolutely so the path value can sit above it
     // until the write; a relative -1 would move under every push.
-    const int t = lua_gettop(L);
+    const int table = lua_gettop(L);
 
-    XrrArtifactPathWire e;
+    XrrArtifactPathWire entry;
 
-    lua_rawgeti(L, t, idx++);
-    e.host_id = static_cast<u32>(lua_tointeger(L, -1));
+    lua_rawgeti(L, table, idx++);
+    entry.host_id = static_cast<u32>(lua_tointeger(L, -1));
     lua_pop(L, 1);
 
-    lua_rawgeti(L, t, idx++);
+    lua_rawgeti(L, table, idx++);
     const char* path = lua_tostring(L, -1);
-    e.path = xrr_str_view(path);
+    entry.path = xrr_str_view(path);
 
-    lua_rawgeti(L, t, idx++);
-    e.waypoint = static_cast<u16>(lua_tointeger(L, -1));
+    lua_rawgeti(L, table, idx++);
+    entry.waypoint = static_cast<u16>(lua_tointeger(L, -1));
     lua_pop(L, 1);
 
-    lua_rawgeti(L, t, idx++);
-    e.force_xz = static_cast<float>(lua_tonumber(L, -1));
+    lua_rawgeti(L, table, idx++);
+    entry.force_xz = static_cast<float>(lua_tonumber(L, -1));
     lua_pop(L, 1);
 
-    lua_rawgeti(L, t, idx++);
-    e.force_y = static_cast<float>(lua_tonumber(L, -1));
+    lua_rawgeti(L, table, idx++);
+    entry.force_y = static_cast<float>(lua_tonumber(L, -1));
     lua_pop(L, 1);
 
-    e.write(w);
+    entry.write(writer);
     lua_pop(L, 1);   // the borrowed path
 }
 

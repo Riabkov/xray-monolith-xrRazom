@@ -13,12 +13,12 @@ struct XrrSectionPlacement
     u32        lvid   { 0 };
     u16        gvid   { 0 };
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_str(section);
-        w.w_vec3(pos);
-        w.w_u32(lvid);
-        w.w_u16(gvid);
+        writer.w_str(section);
+        writer.w_vec3(pos);
+        writer.w_u32(lvid);
+        writer.w_u16(gvid);
     }
 
     bool read(XrrReader& rd)

@@ -25,55 +25,55 @@
 #include "InventoryOwner.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 
-float xrr_spawn_body_yaw(CObject* o)
+float xrr_spawn_body_yaw(CObject* obj)
 {
     // A monster's XFORM is stale until its first UpdateCL rotate; m_body.current.yaw
     // is seeded from o_torso at spawn.
-    if (auto* mon = smart_cast<CCustomMonster*>(o))
+    if (auto* mon = smart_cast<CCustomMonster*>(obj))
         return mon->movement().m_body.current.yaw;
     // Actor / avatar / crow: o_Angle tracks o_torso, so the XFORM is right.
-    float h, p, b;
-    o->XFORM().getHPB(h, p, b);
-    return -h;   // getHPB heading = -rotateY angle
+    float heading, pitch, bank;
+    obj->XFORM().getHPB(heading, pitch, bank);
+    return -heading;   // getHPB heading = -rotateY angle
 }
 
-static void derive_stalker_initial_state(CAI_Stalker* s, bool pose_observable,
+static void derive_stalker_initial_state(CAI_Stalker* stalker, bool pose_observable,
                                          u8& body, u8& mental, u8& movement, u8& flags)
 {
     flags = 0;
-    if (auto* w = smart_cast<CWeapon*>(s->inventory().ActiveItem()))
+    if (auto* weapon = smart_cast<CWeapon*>(stalker->inventory().ActiveItem()))
     {
-        if (w->strapped_mode()) flags |= FLAG_STRAPPED;
-        if (w->IsWorking())     flags |= FLAG_FIRING;
+        if (weapon->strapped_mode()) flags |= FLAG_STRAPPED;
+        if (weapon->IsWorking())     flags |= FLAG_FIRING;
     }
 
     // Keep the record's neutral defaults: an unobserved manager still holds its ctor
     // Stand/Stand/DANGER, and under a script anim body_state() is not the visual.
-    if (!pose_observable || s->bfScriptAnimation())
+    if (!pose_observable || stalker->bfScriptAnimation())
         return;
 
-    body     = static_cast<u8>(s->movement().body_state());
-    mental   = static_cast<u8>(s->movement().mental_state());
-    movement = static_cast<u8>(s->movement().movement_type());
+    body     = static_cast<u8>(stalker->movement().body_state());
+    mental   = static_cast<u8>(stalker->movement().mental_state());
+    movement = static_cast<u8>(stalker->movement().movement_type());
 }
 
 // LL_MotionDefName_dbg is DEBUG-only; this is its reverse lookup over the cycle map
 // ID_Cycle_Safe resolved the motion from, so the peer resolves the same name back.
-static pcstr script_motion_name(IKinematicsAnimated* ka, const MotionID& m)
+static pcstr script_motion_name(IKinematicsAnimated* ka, const MotionID& motion)
 {
-    if (!m.valid() || m.slot >= ka->LL_MotionsSlotCount()) return nullptr;
+    if (!motion.valid() || motion.slot >= ka->LL_MotionsSlotCount()) return nullptr;
     // cycle() is a non-const read accessor; the slot itself is not const.
-    accel_map* cycles = const_cast<shared_motions&>(ka->LL_MotionsSlot(m.slot)).cycle();
+    accel_map* cycles = const_cast<shared_motions&>(ka->LL_MotionsSlot(motion.slot)).cycle();
     for (const auto& kv : *cycles)
-        if (kv.second == m.idx) return kv.first.c_str();
+        if (kv.second == motion.idx) return kv.first.c_str();
     return nullptr;
 }
 
-static void derive_stalker_script_anim(CAI_Stalker* s, xr_string& name, u8& flags)
+static void derive_stalker_script_anim(CAI_Stalker* stalker, xr_string& name, u8& flags)
 {
-    const auto& queue = s->animation().script_animations();
+    const auto& queue = stalker->animation().script_animations();
     if (queue.empty()) return;
-    auto* ka = smart_cast<IKinematicsAnimated*>(s->Visual());
+    auto* ka = smart_cast<IKinematicsAnimated*>(stalker->Visual());
     if (!ka) return;
 
     const CStalkerAnimationScript& front = queue.front();
@@ -87,10 +87,10 @@ static void derive_stalker_script_anim(CAI_Stalker* s, xr_string& name, u8& flag
           | (ka->LL_GetMotionDef(front.animation())->StopAtEnd() ? 0u : XRR_SCRIPT_ANIM_LOOPED);
 }
 
-static void derive_monster_initial_flags(CBaseMonster* m, u8& flags)
+static void derive_monster_initial_flags(CBaseMonster* monster, u8& flags)
 {
     flags = 0;
-    if (auto* bs = smart_cast<CAI_Bloodsucker*>(m))
+    if (auto* bs = smart_cast<CAI_Bloodsucker*>(monster))
     {
         auto vis = bs->get_visibility_state();
         if (vis == CAI_Bloodsucker::partial_visibility)
@@ -100,34 +100,34 @@ static void derive_monster_initial_flags(CBaseMonster* m, u8& flags)
     }
 }
 
-void xrr_fill_creature_record(PendingMirrorSpawn& e, CCustomMonster* mon, bool pose_observable)
+void xrr_fill_creature_record(PendingMirrorSpawn& entry, CCustomMonster* mon, bool pose_observable)
 {
     const u16 host_id = mon->ID();
-    e.host_id       = host_id;
-    e.section       = xrr_wire_str(mon->cNameSect().c_str());
-    e.pos           = mon->Position();
-    e.yaw           = xrr_spawn_body_yaw(mon);
+    entry.host_id       = host_id;
+    entry.section       = xrr_wire_str(mon->cNameSect().c_str());
+    entry.pos           = mon->Position();
+    entry.yaw           = xrr_spawn_body_yaw(mon);
     // At the net_Spawn seam CCustomMonster has not seeded m_body yet: take the yaw
     // it is about to seed, from the server entity.
     if (!pose_observable)
         if (const CALifeSimulator* alife = ai().get_alife())
             if (auto* cr = smart_cast<CSE_ALifeCreatureAbstract*>(alife->objects().object(host_id, true)))
-                e.yaw = -cr->o_torso.yaw;
-    e.gvid          = mon->ai_location().game_vertex_id();
-    e.lvid          = mon->ai_location().level_vertex_id();
-    e.alive         = mon->g_Alive() ? 1 : 0;
-    e.planner_state = XRR_PLANNER_NPC;
-    e.invulnerable  = mon->invulnerable() ? 1 : 0;
+                entry.yaw = -cr->o_torso.yaw;
+    entry.gvid          = mon->ai_location().game_vertex_id();
+    entry.lvid          = mon->ai_location().level_vertex_id();
+    entry.alive         = mon->g_Alive() ? 1 : 0;
+    entry.planner_state = XRR_PLANNER_NPC;
+    entry.invulnerable  = mon->invulnerable() ? 1 : 0;
 
     if (CAI_Stalker* st = smart_cast<CAI_Stalker*>(mon))
     {
         // Null while stowed (scripted idle/sit/talk): the mirror spawns weaponless too.
         if (PIItem item = st->inventory().ActiveItem())
-            e.weap_sec = xrr_wire_str(item->object().cNameSect().c_str());
-        e.weap_slot = static_cast<u8>(st->inventory().GetActiveSlot());
-        e.visual    = xrr_wire_str(mon->cNameVisual().c_str());
+            entry.weap_sec = xrr_wire_str(item->object().cNameSect().c_str());
+        entry.weap_slot = static_cast<u8>(st->inventory().GetActiveSlot());
+        entry.visual    = xrr_wire_str(mon->cNameVisual().c_str());
         // Live community, not the profile's: a story faction swap must reach the mirror.
-        e.community = xrr_wire_str(*st->CharacterInfo().Community().id());
+        entry.community = xrr_wire_str(*st->CharacterInfo().Community().id());
 
         if (const CALifeSimulator* alife = ai().get_alife())
         {
@@ -135,18 +135,18 @@ void xrr_fill_creature_record(PendingMirrorSpawn& e, CCustomMonster* mon, bool p
             // The raw name key, not the translated name: each peer translates it
             // in its own locale.
             if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
-                e.char_name = xrr_wire_str(trader->m_character_name_str.c_str());
+                entry.char_name = xrr_wire_str(trader->m_character_name_str.c_str());
         }
 
-        derive_stalker_initial_state(st, pose_observable, e.body_state,
-                                     e.mental_state, e.movement_type, e.flags);
+        derive_stalker_initial_state(st, pose_observable, entry.body_state,
+                                     entry.mental_state, entry.movement_type, entry.flags);
 
-        if (e.alive)
-            derive_stalker_script_anim(st, e.script_anim, e.script_anim_flags);
+        if (entry.alive)
+            derive_stalker_script_anim(st, entry.script_anim, entry.script_anim_flags);
     }
     else if (auto* bm = smart_cast<CBaseMonster*>(mon))
     {
-        derive_monster_initial_flags(bm, e.flags);
+        derive_monster_initial_flags(bm, entry.flags);
     }
 }
 
@@ -169,10 +169,10 @@ bool xrr_creature_rides_rows(const CSE_Abstract* se)
     return true;
 }
 
-void xrr_write_creature_online_entry(XrrWriter& w, CSE_ALifeDynamicObject* root, CCustomMonster* live)
+void xrr_write_creature_online_entry(XrrWriter& writer, CSE_ALifeDynamicObject* root, CCustomMonster* live)
 {
-    w.w_u8(XRR_ONLINE_ROWS);
-    xrr_write_creature_rows(w, root, /*refresh_children*/ live != nullptr);
+    writer.w_u8(XRR_ONLINE_ROWS);
+    xrr_write_creature_rows(writer, root, /*refresh_children*/ live != nullptr);
 
     PendingMirrorSpawn tail;
     if (live)
@@ -184,7 +184,7 @@ void xrr_write_creature_online_entry(XrrWriter& w, CSE_ALifeDynamicObject* root,
         if (auto* cr = smart_cast<CSE_ALifeCreatureAbstract*>(root))
             tail.yaw = -cr->o_torso.yaw;
     }
-    tail.write_tail(w);
+    tail.write_tail(writer);
 }
 
 void OnlineBulkAccumulator::begin(u64 target_netid)
@@ -214,10 +214,10 @@ void OnlineBulkAccumulator::flush_if_full()
     m_count = 0;
 }
 
-void OnlineBulkAccumulator::add_entity(const PendingMirrorSpawn& e)
+void OnlineBulkAccumulator::add_entity(const PendingMirrorSpawn& entry)
 {
     m_writer.w_u8(XRR_ONLINE_RECORD);
-    e.write(m_writer);
+    entry.write(m_writer);
     ++m_count;
     flush_if_full();
 }

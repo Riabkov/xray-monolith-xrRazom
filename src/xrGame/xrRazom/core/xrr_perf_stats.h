@@ -64,40 +64,40 @@ struct XrrPerfStats
 
 inline XrrPerfStats& xrr_stats()
 {
-    static XrrPerfStats s;
-    return s;
+    static XrrPerfStats stats;
+    return stats;
 }
 
 inline void xrr_stats_maybe_log(u32 now_ms)
 {
-    XrrPerfStats& s = xrr_stats();
-    if (now_ms < s.next_log_ms) return;
-    const bool first = (s.next_log_ms == 0);
-    s.next_log_ms = now_ms + 10000;
+    XrrPerfStats& stats = xrr_stats();
+    if (now_ms < stats.next_log_ms) return;
+    const bool first = (stats.next_log_ms == 0);
+    stats.next_log_ms = now_ms + 10000;
     if (first) return;  // skip the partial first window
     Msg("[xrr-stats] crow=%u(core=%u wedge=%u scope=%u dummy=%u) van=%u crowpk=%u/%u sched=%u "
         "bcast=%u/%u/%u scan_us=%u extract_us=%u/%u late=%.2f/%.2f bulk_max=%u "
         "phys_scan=%u/%u corpse_scan=%u/%u disp=%u/%u eq_polls=%u "
         "mirrors=%u/%u mir_off=%u mir_on=%u mir_j=%u underrun=%u",
-        s.crow_forced, s.crow_core, s.crow_wedge, s.crow_scope, s.crow_dummy,
-        s.crow_vanilla, s.crow_peak, s.crow_wedge_peak, s.sched_bubble_hits,
-        s.bcast_npc, s.bcast_eligible, s.bcast_emitted, s.bcast_scan_us,
-        s.bcast_extract_ticks ? s.bcast_extract_us_sum / s.bcast_extract_ticks : 0u,
-        s.bcast_extract_us_max,
-        s.bcast_late_n ? double(s.bcast_late_sum / float(s.bcast_late_n)) : 0.0,
-        double(s.bcast_late_max), s.bcast_bytes_max,
-        s.phys_scan_visited, s.phys_scan_added,
-        s.corpse_scan_visited, s.corpse_scan_added,
-        s.dispatch_msgs, s.dispatch_deferred, s.equipped_polls,
-        s.mirrors_live, s.mirrors_online, s.mir_off, s.mir_on, s.mir_j_ms, s.mir_underruns);
-    s.mir_off = s.mir_on = s.mir_underruns = 0;
-    s.sched_bubble_hits = 0;
-    s.crow_peak = s.crow_wedge_peak = 0;
-    s.bcast_extract_us_sum = s.bcast_extract_us_max = s.bcast_extract_ticks = 0;
-    s.bcast_late_sum = s.bcast_late_max = 0.f;
-    s.bcast_late_n = s.bcast_bytes_max = 0;
-    s.phys_scan_visited = s.phys_scan_added = 0;
-    s.corpse_scan_visited = s.corpse_scan_added = 0;
-    s.dispatch_msgs = s.dispatch_deferred = 0;
-    s.equipped_polls = 0;
+        stats.crow_forced, stats.crow_core, stats.crow_wedge, stats.crow_scope, stats.crow_dummy,
+        stats.crow_vanilla, stats.crow_peak, stats.crow_wedge_peak, stats.sched_bubble_hits,
+        stats.bcast_npc, stats.bcast_eligible, stats.bcast_emitted, stats.bcast_scan_us,
+        stats.bcast_extract_ticks ? stats.bcast_extract_us_sum / stats.bcast_extract_ticks : 0u,
+        stats.bcast_extract_us_max,
+        stats.bcast_late_n ? double(stats.bcast_late_sum / float(stats.bcast_late_n)) : 0.0,
+        double(stats.bcast_late_max), stats.bcast_bytes_max,
+        stats.phys_scan_visited, stats.phys_scan_added,
+        stats.corpse_scan_visited, stats.corpse_scan_added,
+        stats.dispatch_msgs, stats.dispatch_deferred, stats.equipped_polls,
+        stats.mirrors_live, stats.mirrors_online, stats.mir_off, stats.mir_on, stats.mir_j_ms, stats.mir_underruns);
+    stats.mir_off = stats.mir_on = stats.mir_underruns = 0;
+    stats.sched_bubble_hits = 0;
+    stats.crow_peak = stats.crow_wedge_peak = 0;
+    stats.bcast_extract_us_sum = stats.bcast_extract_us_max = stats.bcast_extract_ticks = 0;
+    stats.bcast_late_sum = stats.bcast_late_max = 0.f;
+    stats.bcast_late_n = stats.bcast_bytes_max = 0;
+    stats.phys_scan_visited = stats.phys_scan_added = 0;
+    stats.corpse_scan_visited = stats.corpse_scan_added = 0;
+    stats.dispatch_msgs = stats.dispatch_deferred = 0;
+    stats.equipped_polls = 0;
 }

@@ -26,31 +26,31 @@
 // mirror predicates built on them. Mirrors are gated by the peer-world flag and
 // their class, never by Local()/Remote(), which gate dormant vanilla MP paths.
 
-void PendingMirrorSpawn::write(XrrWriter& w) const
+void PendingMirrorSpawn::write(XrrWriter& writer) const
 {
-    w.w_u32(host_id);
-    w.w_str(section.c_str());
-    w.w_vec3(pos);
-    w.w_f32(yaw);
-    w.w_u16(gvid);
-    w.w_u32(lvid);
-    w.w_u8(alive);
-    w.w_str(weap_sec.c_str());
-    w.w_u8(weap_slot);
-    w.w_str(visual.c_str());
-    w.w_str(char_name.c_str());
-    w.w_u8(body_state);
-    w.w_u8(mental_state);
-    w.w_u8(movement_type);
-    w.w_u8(flags);
-    w.w_u8(planner_state);
-    w.w_u8(invulnerable);
-    w.w_u64(owner_netid);
-    w.w_str(community.c_str());
+    writer.w_u32(host_id);
+    writer.w_str(section.c_str());
+    writer.w_vec3(pos);
+    writer.w_f32(yaw);
+    writer.w_u16(gvid);
+    writer.w_u32(lvid);
+    writer.w_u8(alive);
+    writer.w_str(weap_sec.c_str());
+    writer.w_u8(weap_slot);
+    writer.w_str(visual.c_str());
+    writer.w_str(char_name.c_str());
+    writer.w_u8(body_state);
+    writer.w_u8(mental_state);
+    writer.w_u8(movement_type);
+    writer.w_u8(flags);
+    writer.w_u8(planner_state);
+    writer.w_u8(invulnerable);
+    writer.w_u64(owner_netid);
+    writer.w_str(community.c_str());
     // Live host state derived from the id, so no sender can ship a stale default.
-    w.w_u8(xrr_npc_flags_get(static_cast<u16>(host_id)));
-    w.w_str(script_anim.c_str());
-    w.w_u8(script_anim_flags);
+    writer.w_u8(xrr_npc_flags_get(static_cast<u16>(host_id)));
+    writer.w_str(script_anim.c_str());
+    writer.w_u8(script_anim_flags);
 }
 
 // Field for field against write().
@@ -81,19 +81,19 @@ bool PendingMirrorSpawn::read(XrrReader& rd)
     return rd.good();
 }
 
-void PendingMirrorSpawn::write_tail(XrrWriter& w) const
+void PendingMirrorSpawn::write_tail(XrrWriter& writer) const
 {
-    w.w_f32(yaw);
-    w.w_u8(weap_slot);
-    w.w_str(weap_sec.c_str());
-    w.w_u8(body_state);
-    w.w_u8(mental_state);
-    w.w_u8(movement_type);
-    w.w_u8(flags);
-    w.w_u8(invulnerable);
-    w.w_u8(xrr_npc_flags_get(static_cast<u16>(host_id)));
-    w.w_str(script_anim.c_str());
-    w.w_u8(script_anim_flags);
+    writer.w_f32(yaw);
+    writer.w_u8(weap_slot);
+    writer.w_str(weap_sec.c_str());
+    writer.w_u8(body_state);
+    writer.w_u8(mental_state);
+    writer.w_u8(movement_type);
+    writer.w_u8(flags);
+    writer.w_u8(invulnerable);
+    writer.w_u8(xrr_npc_flags_get(static_cast<u16>(host_id)));
+    writer.w_str(script_anim.c_str());
+    writer.w_u8(script_anim_flags);
 }
 
 bool PendingMirrorSpawn::read_tail(XrrReader& rd)
@@ -115,8 +115,8 @@ bool PendingMirrorSpawn::read_tail(XrrReader& rd)
 CObject* MirrorRegistry::resolve_obj(u16 id) const
 {
     if (!g_pGameLevel) return nullptr;
-    CObject* o = Level().Objects.net_Find(id);
-    return xrr_is_remote_authored_or_corpse(o) ? o : nullptr;
+    CObject* obj = Level().Objects.net_Find(id);
+    return xrr_is_remote_authored_or_corpse(obj) ? obj : nullptr;
 }
 
 void MirrorRegistry::remove(u16 id)
@@ -173,18 +173,18 @@ void MirrorRegistry::forget_attachments(u16 id)
 
 void MirrorRegistry::sample_stats() const
 {
-    XrrPerfStats& s = xrr_stats();
-    s.mirrors_online = 0;
-    s.mirrors_live   = 0;
+    XrrPerfStats& stats = xrr_stats();
+    stats.mirrors_online = 0;
+    stats.mirrors_live   = 0;
     if (!g_pGameLevel) return;
-    const u32 n = Level().Objects.o_count();
-    for (u32 i = 0; i < n; ++i)
+    const u32 count = Level().Objects.o_count();
+    for (u32 i = 0; i < count; ++i)
     {
-        CObject* o = Level().Objects.o_get_by_iterator(i);
-        if (!xrr_is_npc_mirror(o)) continue;
-        ++s.mirrors_online;
-        if (xrr_peer_world_live(o->cast_entity()))
-            ++s.mirrors_live;
+        CObject* obj = Level().Objects.o_get_by_iterator(i);
+        if (!xrr_is_npc_mirror(obj)) continue;
+        ++stats.mirrors_online;
+        if (xrr_peer_world_live(obj->cast_entity()))
+            ++stats.mirrors_live;
     }
 }
 
@@ -291,8 +291,8 @@ XrrHostDeathScope::~XrrHostDeathScope()
 
 u16 xrr_create_task_shadow(pcstr section, const Fvector& pos, u32 lvid, u16 gvid)
 {
-    CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
-    if (!a || !section || !section[0]) return u16(-1);
+    CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife || !section || !section[0]) return u16(-1);
     // Disarmed on every exit: left armed, the next host creature to register
     // would be taken for a shadow.
     struct Armed
@@ -300,7 +300,7 @@ u16 xrr_create_task_shadow(pcstr section, const Fvector& pos, u32 lvid, u16 gvid
         Armed()  { s_shadow_create_armed = true; }
         ~Armed() { s_shadow_create_armed = false; }
     } armed;
-    CSE_Abstract* se = a->spawn_item(section, pos, lvid, gvid, u16(-1));
+    CSE_Abstract* se = alife->spawn_item(section, pos, lvid, gvid, u16(-1));
     return se ? se->ID : u16(-1);
 }
 
@@ -324,18 +324,18 @@ void xrr_task_shadow_forget(u16 id)
     s_task_shadows.erase(id);
 }
 
-bool xrr_peer_world_live(const CEntity* e)
+bool xrr_peer_world_live(const CEntity* entity)
 {
-    return s_peer_world && e && e->g_Alive() && s_host_death_id != e->ID();
+    return s_peer_world && entity && entity->g_Alive() && s_host_death_id != entity->ID();
 }
 
 // The object side of xrr_creature_is_mirrored: the peer creates no creature of
 // these classes itself.
-bool xrr_is_npc_mirror(const CObject* o)
+bool xrr_is_npc_mirror(const CObject* obj)
 {
-    if (!s_peer_world || !o) return false;
-    if (o->CLS_ID == CLSID_AI_CROW) return true;
-    CGameObject* go = const_cast<CObject*>(o)->cast_game_object();
+    if (!s_peer_world || !obj) return false;
+    if (obj->CLS_ID == CLSID_AI_CROW) return true;
+    CGameObject* go = const_cast<CObject*>(obj)->cast_game_object();
     return go && go->cast_custom_monster();
 }
 
@@ -359,22 +359,22 @@ bool xrr_live_host_creature_at(u16 id)
 {
     CSE_Abstract* se = xrr_server_entity(id);
     if (!xrr_is_host_creature_se(se)) return false;
-    if (CObject* o = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr)
-        return xrr_peer_world_live(o->cast_entity());
+    if (CObject* obj = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr)
+        return xrr_peer_world_live(obj->cast_entity());
     const auto* cr = smart_cast<const CSE_ALifeCreatureAbstract*>(se);
     return cr && cr->g_Alive();
 }
 
-bool xrr_is_remote_authored(const CObject* o)
+bool xrr_is_remote_authored(const CObject* obj)
 {
-    if (!o) return false;
-    if (o->CLS_ID == CLSID_XRR_PEER_AVATAR) return true;
-    return xrr_is_npc_mirror(o) && xrr_peer_world_live(const_cast<CObject*>(o)->cast_entity());
+    if (!obj) return false;
+    if (obj->CLS_ID == CLSID_XRR_PEER_AVATAR) return true;
+    return xrr_is_npc_mirror(obj) && xrr_peer_world_live(const_cast<CObject*>(obj)->cast_entity());
 }
 
-bool xrr_is_remote_authored_or_corpse(const CObject* o)
+bool xrr_is_remote_authored_or_corpse(const CObject* obj)
 {
-    return o && (o->CLS_ID == CLSID_XRR_PEER_AVATAR || xrr_is_npc_mirror(o));
+    return obj && (obj->CLS_ID == CLSID_XRR_PEER_AVATAR || xrr_is_npc_mirror(obj));
 }
 
 bool xrr_is_remote_authored_or_corpse_se(const CSE_Abstract* se)
@@ -384,8 +384,8 @@ bool xrr_is_remote_authored_or_corpse_se(const CSE_Abstract* se)
 
 bool xrr_is_remote_authored_or_corpse_at(u16 id)
 {
-    if (CObject* o = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr)
-        return xrr_is_remote_authored_or_corpse(o);
+    if (CObject* obj = g_pGameLevel ? Level().Objects.net_Find(id) : nullptr)
+        return xrr_is_remote_authored_or_corpse(obj);
     return xrr_is_remote_authored_or_corpse_se(xrr_server_entity(id));
 }
 

@@ -24,15 +24,15 @@ bool xrr_is_player_dummy(u16 id);
 // past the session's end, so nothing un-gates a mirror its driver left.
 bool xrr_peer_world();
 
-// Peer world, and e alive outside a host-driven Die(). For creature-class code,
+// Peer world, and entity alive outside a host-driven Die(). For creature-class code,
 // whose class already says "the host's".
 class CEntity;
-bool xrr_peer_world_live(const CEntity* e);
+bool xrr_peer_world_live(const CEntity* entity);
 
 // The host's creature on a peer, by class: CCustomMonster or CAI_Crow, alive or
 // dead. Must stay equal to xrr_creature_is_mirrored.
 class CObject;
-bool xrr_is_npc_mirror(const CObject* o);
+bool xrr_is_npc_mirror(const CObject* obj);
 
 // The record of a creature the host mirrors: not an actor, an a-life phantom or
 // a peer task shadow.
@@ -42,9 +42,9 @@ bool xrr_is_host_creature_se(const CSE_Abstract* se);
 // A live mirror NPC or an avatar: its hits, throws, shots and condition are
 // authored on another machine. The avatar term is the class, so it holds until
 // the object is destroyed, past the session's end.
-bool xrr_is_remote_authored(const CObject* o);
+bool xrr_is_remote_authored(const CObject* obj);
 // Also a dead mirror.
-bool xrr_is_remote_authored_or_corpse(const CObject* o);
+bool xrr_is_remote_authored_or_corpse(const CObject* obj);
 bool xrr_is_remote_authored_or_corpse_se(const CSE_Abstract* se);
 // By id: the object when online, else its server entity.
 bool xrr_is_remote_authored_or_corpse_at(u16 id);
@@ -56,14 +56,14 @@ void xrr_on_avatar_footstep(CGameObject* avatar, pcstr material, float power);
 // xrr_is_remote_authored_or_corpse plus a rate-limited log line for the refused write.
 bool xrr_script_health_write_refused(u16 id);
 
-// In a session: o's server entity is gone, or names another section. A destroy
+// In a session: obj's server entity is gone, or names another section. A destroy
 // releases the server half inline and the CObject outlives it until the destroy
 // pass, so id-keyed script mdata reads nil in that window.
-bool xrr_server_entity_lost(const CObject* o);
+bool xrr_server_entity_lost(const CObject* obj);
 
 // Every CActor but the local player's: avatars, live or leaving.
 class CActor;
-bool xrr_is_remote_actor(const CActor* a);
+bool xrr_is_remote_actor(const CActor* actor);
 
 // A slung weapon stays the avatar's active item, so ActiveItem() alone misreports it.
 bool xrr_avatar_weapon_in_hands(const CActor* avatar);
@@ -325,7 +325,7 @@ void xrr_on_weapon_shot(CGameObject* parent);
 
 // Local player's own active item only, after the caller's allowlist gate. The
 // sender's own OnStateSwitch still runs from vanilla's self-echo.
-void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
+void xrr_send_local_weapon_state_edge(u8 state, u8 sub_state, u8 ammo_type,
                                       u8 ammo_elapsed, u8 set_next);
 
 // CWeapon::SwitchState after SetNextState: relays the local player's edges it allows.
@@ -659,8 +659,8 @@ bool xrr_is_host_session();
 // Map marks (CMapMarkManager). A session peer forwards its edits to the host and
 // changes nothing locally (true = forwarded); a session host broadcasts what it applied.
 struct SMapMark;
-bool xrr_map_mark_forward(const SMapMark& m, bool remove);
-void xrr_on_map_mark_applied(const SMapMark& m, bool removed);
+bool xrr_map_mark_forward(const SMapMark& mark, bool remove);
+void xrr_on_map_mark_applied(const SMapMark& mark, bool removed);
 
 // 0xffff = none leased; fall through to the vanilla mint.
 u16 xrr_lease_draw();
@@ -841,7 +841,7 @@ float xrr_wounded_move_scale();
 bool xrr_wounded_rescue_locks_input(CActor* actor);
 
 // The local actor or an avatar is downed: the AI's counterpart of a wounded stalker.
-bool xrr_is_player_downed(const CEntityAlive* e);
+bool xrr_is_player_downed(const CEntityAlive* entity);
 
 // Call last in cam_Update's HUD-FOV block; returns fov unchanged outside a hold.
 float xrr_wounded_rescue_hud_fov(CActor* actor, float fov);
