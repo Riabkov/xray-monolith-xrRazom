@@ -106,6 +106,8 @@ public:
 	virtual void activate_physic_shell();
 	// xrRazom: launches a relayed grenade on a peer
 	void peer_activate_throw(const Fvector& pos, const Fvector& vel, u16 initiator_id);
+	// xrRazom: the actor-throw relay reads the throw parameters and the fake missile.
+	friend bool xrr_missile_relay_actor_throw(CMissile* missile);
 	virtual void setup_physic_shell();
 	virtual void create_physic_shell();
 	IC void set_destroy_time(u32 delta_destroy_time) { m_dwDestroyTime = delta_destroy_time + Device.dwTimeGlobal; }

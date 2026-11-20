@@ -146,6 +146,10 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
                                    float ox, float oy, float oz,
                                    float vx, float vy, float vz);
 
+// CMissile::Throw by the actor: relays it; true when the caller returns (a peer's fake is destroyed).
+class CMissile;
+bool xrr_missile_relay_actor_throw(CMissile* missile);
+
 void xrr_on_missile_destroy(u16 id);
 
 void xrr_on_vampire_start(u16 target_id, u16 source_id);

@@ -6,6 +6,8 @@
 #include "../core/xrr_engine_bridge.h"
 #include "Level.h"
 #include "ai/stalker/ai_stalker.h"
+#include "Missile.h"
+#include "CharacterPhysicsSupport.h"
 
 // Grenade throw send. An NPC throw goes host -> peers; a player throw goes
 // peer -> host -> every peer, thrower included. The wire carries the host's
@@ -38,6 +40,41 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
         // not launched; the host mints the real missile and relays its id back.
         peer->net.send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
     }
+}
+
+// xrRazom: actor throw — the origin/velocity below repeat what
+// activate_physic_shell computes, so every machine flies the same arc.
+bool xrr_missile_relay_actor_throw(CMissile* missile)
+{
+    Fvector vel;
+    vel.set(missile->m_throw_direction);
+    vel.normalize_safe();
+    vel.mul(missile->m_fake_missile->m_fThrowForce);
+    if (CEntityAlive* ea = smart_cast<CEntityAlive*>(missile->H_Root()))
+    {
+        if (ea->character_physics_support())
+        {
+            Fvector parent_vel;
+            ea->character_physics_support()->movement()->GetCharacterVelocity(parent_vel);
+            vel.add(parent_vel);
+        }
+    }
+    const Fvector& origin = missile->m_throw_matrix.c;
+    const u32 grenade_id = missile->m_fake_missile ? u32(missile->m_fake_missile->ID()) : 0;
+    xrr_send_player_grenade_throw(missile->cNameSect().c_str(), grenade_id,
+        origin.x, origin.y, origin.z,
+        vel.x, vel.y, vel.z);
+
+    // xrRazom: the host mints the real missile off this message, so a peer destroys its fake.
+    // Not nulled: CGrenade::Throw dereferences it after this returns, and the round-tripped
+    // GE_OWNERSHIP_REJECT nulls it as in a vanilla throw.
+    if (missile->m_fake_missile && xrr_is_peer_session())
+    {
+        missile->m_fake_missile->DestroyObject();
+        missile->m_fThrowForce = missile->m_fMinForce;
+        return true;
+    }
+    return false;
 }
 
 void xrr_send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section)

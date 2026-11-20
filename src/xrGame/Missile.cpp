@@ -615,39 +615,10 @@ void CMissile::Throw()
 	else
 		m_fake_missile->m_fThrowForce = inventory_owner->missile_throw_force();
 
-	// xrRazom: actor throw — the origin/velocity below repeat what
-	// activate_physic_shell computes, so every machine flies the same arc.
-	if (parent_is_actor)
-	{
-		Fvector vel;
-		vel.set(m_throw_direction);
-		vel.normalize_safe();
-		vel.mul(m_fake_missile->m_fThrowForce);
-		if (CEntityAlive* ea = smart_cast<CEntityAlive*>(H_Root()))
-		{
-			if (ea->character_physics_support())
-			{
-				Fvector parent_vel;
-				ea->character_physics_support()->movement()->GetCharacterVelocity(parent_vel);
-				vel.add(parent_vel);
-			}
-		}
-		const Fvector& origin = m_throw_matrix.c;
-		const u32 grenade_id = m_fake_missile ? u32(m_fake_missile->ID()) : 0;
-		xrr_send_player_grenade_throw(cNameSect().c_str(), grenade_id,
-			origin.x, origin.y, origin.z,
-			vel.x, vel.y, vel.z);
-
-		// xrRazom: the host mints the real missile off this message, so a peer destroys its fake.
-		// Not nulled: CGrenade::Throw dereferences it after this returns, and the round-tripped
-		// GE_OWNERSHIP_REJECT nulls it as in a vanilla throw.
-		if (m_fake_missile && xrr_is_peer_session())
-		{
-			m_fake_missile->DestroyObject();
-			m_fThrowForce = m_fMinForce;
-			return;
-		}
-	}
+	// xrRazom: the actor's throw is relayed with the arc every machine flies;
+	// true when a peer destroyed its fake and the throw ends here.
+	if (parent_is_actor && xrr_missile_relay_actor_throw(this))
+		return;
 
 	m_fThrowForce = m_fMinForce;
 
