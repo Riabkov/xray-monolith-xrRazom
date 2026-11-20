@@ -93,11 +93,12 @@ include it, never a header.
 Every injection point is a free function declared in the bridge: predicates such as `xrr_is_host_session()`, `xrr_is_peer_session()`,
 `xrr_peer_world()`, `xrr_peer_world_live(entity)`, `xrr_is_npc_mirror(obj)`, `xrr_is_host_creature_se(se)`,
 `xrr_is_remote_authored(obj)`, `xrr_is_player_dummy(id)`, and event hooks such as
-`xrr_on_object_net_spawn`, `xrr_on_entity_die`, `xrr_on_mirror_hit`. The bridge declares what engine files
-call, plus the few an engine file defines and the halves kept beside an engine-called partner; a function used only inside xrRazom is declared in
-its module's header. A co-op branch in an engine file is a call and a few lines; anything longer goes
-behind a bridge function. When the lifted block reads protected or private members, the function is a
-`friend` of the class, as `xrr_heli_mirror_update_cl` is of `CHelicopter` (`helicopter.h`).
+`xrr_on_object_net_spawn`, `xrr_on_entity_die`, `xrr_on_mirror_hit`. The bridge declares what engine
+files call, plus the few an engine file defines and the halves kept beside an engine-called partner; a
+function used only inside xrRazom is declared in its module's header. A co-op branch in an engine file is
+a call and a few lines; anything longer goes behind a bridge function. When the lifted block reads
+protected or private members, the function is a `friend` of the class, as `xrr_heli_mirror_update_cl` is
+of `CHelicopter` (`helicopter.h`) †.
 
 **Detecting mirrors and avatars.** Never with `Local()` / `Remote()`, and never by clearing the bit.
 - Every object on every xrRazom machine is `Local()`, because each machine runs its own server, so the
