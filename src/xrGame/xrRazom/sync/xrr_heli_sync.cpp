@@ -13,6 +13,8 @@
 #include "GameObject.h"
 #include "Hit.h"
 #include "helicopter.h"
+#include "../../xrphysics/PhysicsShell.h"
+#include "../Include/xrRender/Kinematics.h"
 #include <cstring>
 
 static constexpr u32 EMIT_PERIOD_MS  = 55;   // ~18 Hz host broadcast
@@ -152,6 +154,51 @@ void xrr_on_heli_explode(CHelicopter* heli)
     w.w_u16(static_cast<u16>(heli->ID()));
     w.w_u8(HELI_EVT_EXPLODE);
     host->net.send_rpc_all(XrrMsgType::HELI_LIFECYCLE, w.buf);
+}
+
+void xrr_heli_mirror_update_cl(CHelicopter* heli)
+{
+    const u8 evt = xrr_heli_consume_lifecycle(heli->ID());
+    if (evt == 2 /*explode*/)
+    {
+        heli->m_mirror_explode = true;
+        heli->ExplodeHelicopter();
+        heli->m_mirror_explode = false;
+        return;   // object is transitioning to wreckage — stop touching it
+    }
+    if (evt == 1 /*death*/)
+        heli->MirrorVisualDeath();
+
+    Fmatrix xform;
+    bool has_enemy = false, flaming = false;
+    Fvector enemy_pos;
+    if (xrr_heli_get_mirror_state(heli->ID(), xform, has_enemy, enemy_pos, flaming))
+        heli->XFORM().set(xform);
+    if (heli->PPhysicsShell())
+        heli->PPhysicsShell()->SetTransform(heli->XFORM(), mh_unspecified);
+
+    // Combat: run the heli's real weapons at the host's target for the visuals;
+    // like an NPC mirror's, they deal no damage. UpdateWeapons also turns the
+    // barrel toward the target.
+    if (heli->state() != CHelicopter::eDead)
+    {
+        if (has_enemy) { heli->m_enemy.type = eEnemyPoint; heli->m_enemy.destEnemyPos = enemy_pos; }
+        else           { heli->m_enemy.type = eEnemyNone; }
+        heli->UpdateWeapons();
+    }
+
+    // Damage smoke/flame: host streams m_flame_started (health < flame_start_health);
+    // the mirror has no brain to trigger it, so start it here once.
+    if (flaming && !heli->m_flame_started)
+        heli->StartFlame();
+
+    if (heli->m_engineSound._feedback())
+        heli->m_engineSound.set_position(heli->XFORM().c);
+    if (heli->m_brokenSound._feedback())
+        heli->m_brokenSound.set_position(heli->XFORM().c);
+    heli->UpdateHeliParticles();
+    if (IKinematics* kinematics = smart_cast<IKinematics*>(heli->Visual()))
+        kinematics->CalculateBones();
 }
 
 // Network

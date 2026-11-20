@@ -221,6 +221,8 @@ public:
 	// xrRazom: peer-side visual-only death (hide bones, broken sound, stop engine)
 	// without enabling the physics shell — the transform stays host-driven.
 	void MirrorVisualDeath();
+	// xrRazom: the peer's mirror update reaches m_enemy, the sounds and StartFlame.
+	friend void xrr_heli_mirror_update_cl(CHelicopter* heli);
 
 protected:
 	SHeliEnemy m_enemy;

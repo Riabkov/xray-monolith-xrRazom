@@ -387,6 +387,9 @@ void xrr_on_heli_spawn(CHelicopter* heli);
 
 void xrr_on_heli_destroy(u16 id);
 
+// CHelicopter::UpdateCL on a peer, in place of the heli's own simulation.
+void xrr_heli_mirror_update_cl(CHelicopter* heli);
+
 // False until a snapshot has arrived; the caller then keeps the last XFORM.
 bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
                                bool& out_has_enemy, Fvector& out_enemy_pos,
