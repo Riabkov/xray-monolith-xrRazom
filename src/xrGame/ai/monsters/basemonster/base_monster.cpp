@@ -370,19 +370,7 @@ void CBaseMonster::UpdateCL()
 	// (stale on mirrors since AI is suppressed). Re-snap from NET_Last so the
 	// mirror faces the direction received from the host.
 	if (xrr_peer_world() && g_Alive() && !NET.empty())
-	{
-		Fvector saved_pos = Position();
-		if (!animation_movement_controlled() && m_update_rotation_on_frame)
-		{
-			XFORM().rotateY(NET_Last.o_model);
-			Fmatrix M;
-			M.setHPB(0.f, -NET_Last.o_torso.pitch, 0.f);
-			XFORM().mulB_43(M);
-		}
-		XFORM().translate_over(saved_pos);
-
-		xrr_mirror_follow_capsule(this);
-	}
+		xrr_mirror_monster_resnap(this);
 
 	m_pPhysics_support->in_UpdateCL();
 }

@@ -141,6 +141,9 @@ class CControlAnimationBase;
 class CBaseMonster;
 void xrr_mirror_turn_animation(CControlAnimationBase* control, CBaseMonster* monster);
 
+// CBaseMonster::UpdateCL, live mirror: XFORM back onto NET_Last's heading, then the capsule.
+void xrr_mirror_monster_resnap(CBaseMonster* monster);
+
 // Live stalker mirror, from CAI_Stalker::UpdateCL: once before inherited::UpdateCL (gait
 // stop, rotation flag) and once after it (wire angles, aim target, XFORM onto NET_Last).
 class CAI_Stalker;

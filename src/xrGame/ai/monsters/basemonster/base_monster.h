@@ -471,6 +471,8 @@ public:
 	u8   xrr_turn_sync;
 	// Mirror-side: the host's current enemy as an AI_AIM_TARGET id; GetCurrentEnemy resolves it.
 	u16  xrr_enemy_host_id;
+	// xrRazom: reads the protected CCustomMonster::m_update_rotation_on_frame.
+	friend void xrr_mirror_monster_resnap(CBaseMonster* monster);
 
 protected:
 	CControl_Manager* m_control_manager;

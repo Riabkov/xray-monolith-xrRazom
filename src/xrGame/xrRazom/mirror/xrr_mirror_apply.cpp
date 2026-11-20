@@ -218,6 +218,21 @@ void xrr_mirror_follow_capsule(CCustomMonster* mon)
     mc->SetPosition(mon->Position());
 }
 
+void xrr_mirror_monster_resnap(CBaseMonster* monster)
+{
+    Fvector saved_pos = monster->Position();
+    if (!monster->animation_movement_controlled() && monster->m_update_rotation_on_frame)
+    {
+        monster->XFORM().rotateY(monster->NET_Last.o_model);
+        Fmatrix torso_pitch;
+        torso_pitch.setHPB(0.f, -monster->NET_Last.o_torso.pitch, 0.f);
+        monster->XFORM().mulB_43(torso_pitch);
+    }
+    monster->XFORM().translate_over(saved_pos);
+
+    xrr_mirror_follow_capsule(monster);
+}
+
 void xrr_mirror_turn_animation(CControlAnimationBase* control, CBaseMonster* monster)
 {
     const u8 cur_ts = monster->xrr_turn_sync;
