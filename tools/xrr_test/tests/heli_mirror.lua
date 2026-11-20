@@ -50,9 +50,9 @@ local function heli_of(id)
 end
 
 local function parse_pos(value)
-    local seq, x, y, z = value:match("^(%d+)|([-%d.]+),([-%d.]+),([-%d.]+)$")
+    local seq, pos_x, pos_y, pos_z = value:match("^(%d+)|([-%d.]+),([-%d.]+),([-%d.]+)$")
     if not seq then return nil end
-    return tonumber(seq), vector():set(tonumber(x), tonumber(y), tonumber(z))
+    return tonumber(seq), vector():set(tonumber(pos_x), tonumber(pos_y), tonumber(pos_z))
 end
 
 local function gone_or_dead(id)
