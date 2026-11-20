@@ -78,14 +78,14 @@ namespace
         return 0;
     }
 
-    int tier_from_quality(float q)
+    int tier_from_quality(float quality)
     {
         // -1 until measured.
-        if (q < 0.0f)     return 0;
-        if (q < QUAL_T4)  return 4;
-        if (q < QUAL_T3)  return 3;
-        if (q < QUAL_T2)  return 2;
-        if (q < QUAL_T1)  return 1;
+        if (quality < 0.0f)     return 0;
+        if (quality < QUAL_T4)  return 4;
+        if (quality < QUAL_T3)  return 3;
+        if (quality < QUAL_T2)  return 2;
+        if (quality < QUAL_T1)  return 1;
         return 0;
     }
 

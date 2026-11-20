@@ -68,7 +68,7 @@ struct XrrHostTransition
     void note_redirect(u64 netid);
     void clear_redirects(u64 netid);
 
-    void queue_save_load_notify(XrrPendingSaveLoadNotify&& n);
+    void queue_save_load_notify(XrrPendingSaveLoadNotify&& notify);
     void clear_save_load_notify() { m_save_load_notify.clear(); }
 
     // Takes the whole queue, so a failure part-way leaves nothing to replay.

@@ -40,12 +40,12 @@ namespace
 
         static const u64 k_id_mask = 0x0000FFFFFFFFFFFFull;
 
-        FILE* f = fopen(path, "rb");
-        if (f)
+        FILE* file = fopen(path, "rb");
+        if (file)
         {
             u64 id = 0;
-            fread(&id, sizeof(id), 1, f);
-            fclose(f);
+            fread(&id, sizeof(id), 1, file);
+            fclose(file);
             if (id != 0 && id <= k_id_mask) return id;
         }
 
@@ -53,11 +53,11 @@ namespace
         std::mt19937_64    gen(rd());
         u64 id = (gen() & k_id_mask) | 1ull;
 
-        f = fopen(path, "wb");
-        if (f)
+        file = fopen(path, "wb");
+        if (file)
         {
-            fwrite(&id, sizeof(id), 1, f);
-            fclose(f);
+            fwrite(&id, sizeof(id), 1, file);
+            fclose(file);
         }
         return id;
     }
@@ -71,9 +71,9 @@ namespace
         }
     }
 
-    pcstr steam_init_result_name(ESteamAPIInitResult r)
+    pcstr steam_init_result_name(ESteamAPIInitResult result)
     {
-        switch (r)
+        switch (result)
         {
             case k_ESteamAPIInitResult_OK:              return "OK";
             case k_ESteamAPIInitResult_FailedGeneric:   return "FailedGeneric";
@@ -89,15 +89,15 @@ namespace
         string_path path{};
         xr_strconcat(path, dir, "\\steam_appid.txt");
 
-        FILE* f = fopen(path, "rb");
-        if (!f)
+        FILE* file = fopen(path, "rb");
+        if (!file)
         {
             xr_strcpy(out, "MISSING");
             return;
         }
         out[0] = 0;
-        fgets(out, sizeof(out), f);
-        fclose(f);
+        fgets(out, sizeof(out), file);
+        fclose(file);
         out[strcspn(out, " \t\r\n")] = 0;
         if (!out[0]) xr_strcpy(out, "(empty)");
     }
@@ -133,8 +133,8 @@ namespace
                 PROF_EVENT("xrr::net_callbacks");
                 if (g_mode == xrr::transport::Mode::Steam)
                     SteamAPI_RunCallbacks();
-                else if (auto* s = SteamNetworkingSockets_LibV12())
-                    s->RunCallbacks();   // standalone GNS has no SteamAPI pipe
+                else if (auto* sockets = SteamNetworkingSockets_LibV12())
+                    sockets->RunCallbacks();   // standalone GNS has no SteamAPI pipe
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
@@ -214,9 +214,9 @@ u64 self_id()
 {
     if (g_mode == Mode::Steam)
     {
-        if (auto* u = ::SteamUser())
+        if (auto* user = ::SteamUser())
         {
-            u64 id = u->GetSteamID().ConvertToUint64();
+            u64 id = user->GetSteamID().ConvertToUint64();
             if (id != 0) return id;
         }
     }
@@ -233,7 +233,7 @@ pcstr nickname()
 {
     if (g_mode == Mode::Steam)
     {
-        if (auto* f = ::SteamFriends()) return f->GetPersonaName();
+        if (auto* friends = ::SteamFriends()) return friends->GetPersonaName();
     }
     return "Player";
 }
@@ -276,26 +276,26 @@ ISteamNetworkingMessages* messages()
 namespace
 {
     // -1 = not reported, by a Steam client that predates the knob.
-    int netsim_read_i32(ISteamNetworkingUtils* u, ESteamNetworkingConfigValue v)
+    int netsim_read_i32(ISteamNetworkingUtils* utils, ESteamNetworkingConfigValue config)
     {
         int32 out = 0; size_t cb = sizeof(out);
-        const auto r = u->GetConfigValue(v, k_ESteamNetworkingConfig_Global, 0, nullptr, &out, &cb);
-        return (r == k_ESteamNetworkingGetConfigValue_OK
-             || r == k_ESteamNetworkingGetConfigValue_OKInherited) ? int(out) : -1;
+        const auto result = utils->GetConfigValue(config, k_ESteamNetworkingConfig_Global, 0, nullptr, &out, &cb);
+        return (result == k_ESteamNetworkingGetConfigValue_OK
+             || result == k_ESteamNetworkingGetConfigValue_OKInherited) ? int(out) : -1;
     }
-    float netsim_read_float(ISteamNetworkingUtils* u, ESteamNetworkingConfigValue v)
+    float netsim_read_float(ISteamNetworkingUtils* utils, ESteamNetworkingConfigValue config)
     {
         float out = 0.f; size_t cb = sizeof(out);
-        const auto r = u->GetConfigValue(v, k_ESteamNetworkingConfig_Global, 0, nullptr, &out, &cb);
-        return (r == k_ESteamNetworkingGetConfigValue_OK
-             || r == k_ESteamNetworkingGetConfigValue_OKInherited) ? out : -1.f;
+        const auto result = utils->GetConfigValue(config, k_ESteamNetworkingConfig_Global, 0, nullptr, &out, &cb);
+        return (result == k_ESteamNetworkingGetConfigValue_OK
+             || result == k_ESteamNetworkingGetConfigValue_OKInherited) ? out : -1.f;
     }
 }
 
 void xrr_net_sim_cmd(const char* args)
 {
-    ISteamNetworkingUtils* u = xrr::transport::utils();
-    if (!u)
+    ISteamNetworkingUtils* utils = xrr::transport::utils();
+    if (!utils)
     {
         Msg("![xrRazom][netsim] transport not initialized yet");
         return;
@@ -318,23 +318,23 @@ void xrr_net_sim_cmd(const char* args)
         clamp(rtime,   0, 10000);
 
         bool ok = true;
-        ok &= u->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Send, lag);
-        ok &= u->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Recv, lag);
-        ok &= u->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Send, loss);
-        ok &= u->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Recv, loss);
-        ok &= u->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketReorder_Send, reorder);
-        ok &= u->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketReorder_Recv, reorder);
-        ok &= u->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketReorder_Time, rtime);
+        ok &= utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Send, lag);
+        ok &= utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Recv, lag);
+        ok &= utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Send, loss);
+        ok &= utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Recv, loss);
+        ok &= utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketReorder_Send, reorder);
+        ok &= utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketReorder_Recv, reorder);
+        ok &= utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketReorder_Time, rtime);
         if (!ok)
             Msg("![xrRazom][netsim] transport rejected one or more values (older Steam client?)");
     }
 
     // Read back, never echoed: in Steam mode the installed client may silently
     // ignore a knob.
-    const int   lag_ms  = netsim_read_i32(u, k_ESteamNetworkingConfig_FakePacketLag_Send);
-    const float loss_p  = netsim_read_float(u, k_ESteamNetworkingConfig_FakePacketLoss_Send);
-    const float reo_p   = netsim_read_float(u, k_ESteamNetworkingConfig_FakePacketReorder_Send);
-    const int   reo_ms  = netsim_read_i32(u, k_ESteamNetworkingConfig_FakePacketReorder_Time);
+    const int   lag_ms  = netsim_read_i32(utils, k_ESteamNetworkingConfig_FakePacketLag_Send);
+    const float loss_p  = netsim_read_float(utils, k_ESteamNetworkingConfig_FakePacketLoss_Send);
+    const float reo_p   = netsim_read_float(utils, k_ESteamNetworkingConfig_FakePacketReorder_Send);
+    const int   reo_ms  = netsim_read_i32(utils,k_ESteamNetworkingConfig_FakePacketReorder_Time);
     Msg("[xrRazom][netsim] applied: lag=%d ms each way (RTT +%d ms), loss=%.1f%%, reorder=%.1f%% (+%d ms) — this process only (-1 = not reported)",
         lag_ms, lag_ms >= 0 ? lag_ms * 2 : -1, loss_p, reo_p, reo_ms);
 }

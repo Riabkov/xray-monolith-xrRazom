@@ -9,9 +9,9 @@ struct XrrReader;
 // open/snapshot, NPC lock and NPC flags.
 
 // false = the message is not ours.
-bool xrr_dispatch_npc_trade_up  (XrrMsgType type, XrrUp& c);
-bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& c);
+bool xrr_dispatch_npc_trade_up  (XrrMsgType type, XrrUp& up);
+bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& down);
 
 // ITEM_INTENT sub-ops, by op byte.
-void xrr_handle_container_intent(u8 op, XrrUp& c);
-void xrr_handle_trader_intent(u8 op, XrrUp& c);
+void xrr_handle_container_intent(u8 op, XrrUp& up);
+void xrr_handle_trader_intent(u8 op, XrrUp& up);

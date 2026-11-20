@@ -88,11 +88,11 @@ bool is_local(pcstr name)
     // Vanilla reserves the ui_ prefix for transient window state.
     if (name[0] == 'u' && name[1] == 'i' && name[2] == '_') return true;
 
-    for (const char* n : kLocalInfoPortions)
-        if (0 == xr_strcmp(n, name)) return true;
+    for (const char* local : kLocalInfoPortions)
+        if (0 == xr_strcmp(local, name)) return true;
 
-    for (const auto& n : extras())
-        if (n == name) return true;
+    for (const auto& extra : extras())
+        if (extra == name) return true;
 
     return false;
 }

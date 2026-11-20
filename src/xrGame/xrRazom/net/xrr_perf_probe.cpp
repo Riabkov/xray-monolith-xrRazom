@@ -27,15 +27,15 @@ struct Acc
     double sum = 0.0;
     float  mn  = 0.f;
     float  mx  = 0.f;
-    u32    n   = 0;
-    void add(float v)
+    u32    count   = 0;
+    void add(float value)
     {
-        if (n == 0) { mn = mx = v; }
-        else { if (v < mn) mn = v; if (v > mx) mx = v; }
-        sum += v;
-        ++n;
+        if (count == 0) { mn = mx = value; }
+        else { if (value < mn) mn = value; if (value > mx) mx = value; }
+        sum += value;
+        ++count;
     }
-    float mean() const { return n ? float(sum / n) : 0.f; }
+    float mean() const { return count ? float(sum / count) : 0.f; }
 };
 
 struct ProbeState
@@ -72,76 +72,76 @@ struct ProbeState
 
 ProbeState g_probe;
 
-u32 hist_percentile(const u32* h, u32 total, float pct)
+u32 hist_percentile(const u32* hist, u32 total, float pct)
 {
     if (total == 0) return 0;
     const u32 target = u32(pct * float(total));
     u32 cum = 0;
-    for (u32 b = 0; b < HIST_N; ++b)
+    for (u32 bucket = 0; bucket < HIST_N; ++bucket)
     {
-        cum += h[b];
-        if (cum > target) return b;
+        cum += hist[bucket];
+        if (cum > target) return bucket;
     }
     return HIST_N - 1;
 }
 
 void window_reset(u32 now_ms)
 {
-    ProbeState& s = g_probe;
-    memset(s.hist, 0, sizeof(s.hist));
-    s.win_count = 0;
-    s.win_sum = 0;
-    s.win_min = 0;
-    s.win_max = 0;
-    s.win_stutters = 0;
-    s.win_start_ms = now_ms;
-    s.rsstat_frames = 0;
-    s.ai_ms = s.ai_cnt = s.eng = s.ucl = s.shed = s.rend = Acc{};
-    for (int z = 0; z < XPZ_COUNT; ++z) s.zone[z] = Acc{};
-    s.zone_frames = 0;
+    ProbeState& probe = g_probe;
+    memset(probe.hist, 0, sizeof(probe.hist));
+    probe.win_count = 0;
+    probe.win_sum = 0;
+    probe.win_min = 0;
+    probe.win_max = 0;
+    probe.win_stutters = 0;
+    probe.win_start_ms = now_ms;
+    probe.rsstat_frames = 0;
+    probe.ai_ms = probe.ai_cnt = probe.eng = probe.ucl = probe.shed = probe.rend = Acc{};
+    for (int zone = 0; zone < XPZ_COUNT; ++zone) probe.zone[zone] = Acc{};
+    probe.zone_frames = 0;
 }
 
 void emit_window_report()
 {
-    ProbeState& s = g_probe;
-    const u32   med  = hist_percentile(s.hist, s.win_count, 0.50f);
-    const u32   p99  = hist_percentile(s.hist, s.win_count, 0.99f);
-    const float mean = s.win_count ? float(double(s.win_sum) / s.win_count) : 0.f;
+    ProbeState& probe = g_probe;
+    const u32   med  = hist_percentile(probe.hist, probe.win_count, 0.50f);
+    const u32   p99  = hist_percentile(probe.hist, probe.win_count, 0.99f);
+    const float mean = probe.win_count ? float(double(probe.win_sum) / probe.win_count) : 0.f;
     const float low1 = p99 ? (1000.f / float(p99)) : 0.f;
 
     char zbuf[512];
     xr_sprintf(zbuf, "xrr: disp=%.2f/%.2f drain=%.2f/%.2f poll=%.2f/%.2f crow=%.2f/%.2f "
                      "bcast=%.2f/%.2f psync=%.2f/%.2f squad=%.2f/%.2f",
-               s.zone[XPZ_DISPATCH].mean(),  s.zone[XPZ_DISPATCH].mx,
-               s.zone[XPZ_DRAINS].mean(),    s.zone[XPZ_DRAINS].mx,
-               s.zone[XPZ_POLLS].mean(),     s.zone[XPZ_POLLS].mx,
-               s.zone[XPZ_CROW].mean(),      s.zone[XPZ_CROW].mx,
-               s.zone[XPZ_BROADCAST].mean(), s.zone[XPZ_BROADCAST].mx,
-               s.zone[XPZ_PLAYER_SYNC].mean(), s.zone[XPZ_PLAYER_SYNC].mx,
-               s.zone[XPZ_SQUAD].mean(),     s.zone[XPZ_SQUAD].mx);
+               probe.zone[XPZ_DISPATCH].mean(),  probe.zone[XPZ_DISPATCH].mx,
+               probe.zone[XPZ_DRAINS].mean(),    probe.zone[XPZ_DRAINS].mx,
+               probe.zone[XPZ_POLLS].mean(),     probe.zone[XPZ_POLLS].mx,
+               probe.zone[XPZ_CROW].mean(),      probe.zone[XPZ_CROW].mx,
+               probe.zone[XPZ_BROADCAST].mean(), probe.zone[XPZ_BROADCAST].mx,
+               probe.zone[XPZ_PLAYER_SYNC].mean(), probe.zone[XPZ_PLAYER_SYNC].mx,
+               probe.zone[XPZ_SQUAD].mean(),     probe.zone[XPZ_SQUAD].mx);
 
     // CStatTimer.result is a max-hold envelope, so the phase timers report
     // min/max (typical/peak); aiThink's avg is the co-op-vs-solo think cost.
-    if (s.rsstat_frames > 0)
+    if (probe.rsstat_frames > 0)
         Msg("[xrr-frame] win=%uf dt: min=%u mean=%.1f median=%u p99=%u max=%u 1%%low=%.0ffps stutters=%u | %s | "
             "rs_stats(%uf): aiThink=%.1f/%.1fms(n~%.0f) engineTOTAL=%.1f/%.1f updateCL=%.1f/%.1f "
             "sheduler=%.1f/%.1f render=%.1f/%.1f",
-            s.win_count, s.win_min, mean, med, p99, s.win_max, low1, s.win_stutters, zbuf,
-            s.rsstat_frames,
-            s.ai_ms.mean(), s.ai_ms.mx, s.ai_cnt.mean(),
-            s.eng.mn, s.eng.mx, s.ucl.mn, s.ucl.mx, s.shed.mn, s.shed.mx, s.rend.mn, s.rend.mx);
+            probe.win_count, probe.win_min, mean, med, p99, probe.win_max, low1, probe.win_stutters, zbuf,
+            probe.rsstat_frames,
+            probe.ai_ms.mean(), probe.ai_ms.mx, probe.ai_cnt.mean(),
+            probe.eng.mn, probe.eng.mx, probe.ucl.mn, probe.ucl.mx, probe.shed.mn, probe.shed.mx, probe.rend.mn, probe.rend.mx);
     else
         Msg("[xrr-frame] win=%uf dt: min=%u mean=%.1f median=%u p99=%u max=%u 1%%low=%.0ffps stutters=%u | %s | rs_stats off",
-            s.win_count, s.win_min, mean, med, p99, s.win_max, low1, s.win_stutters, zbuf);
+            probe.win_count, probe.win_min, mean, med, p99, probe.win_max, low1, probe.win_stutters, zbuf);
 }
 } // namespace
 
 void xrr_probe_note_inbound(u32 total, const char* top_desc, u32 deferred)
 {
-    ProbeState& s = g_probe;
-    s.inb_total    = total;
-    s.inb_deferred = deferred;
-    xr_sprintf(s.inb_desc, "%s", top_desc ? top_desc : "");
+    ProbeState& probe = g_probe;
+    probe.inb_total    = total;
+    probe.inb_deferred = deferred;
+    xr_sprintf(probe.inb_desc, "%s", top_desc ? top_desc : "");
 }
 
 void xrr_probe_zone_begin(int zone)
@@ -160,22 +160,22 @@ void xrr_probe_frame()
 {
     if (!g_xrr_perf_probe) return;
 
-    ProbeState& s = g_probe;
+    ProbeState& probe = g_probe;
     const u32 frame = Device.dwFrame;
-    if (frame == s.last_frame) return;
+    if (frame == probe.last_frame) return;
 
     // Cleared before the suppression returns below, so a load frame's phase
     // work never carries into the window.
     float zone_ms[XPZ_COUNT];
-    for (int z = 0; z < XPZ_COUNT; ++z)
+    for (int zone = 0; zone < XPZ_COUNT; ++zone)
     {
-        zone_ms[z] = float(double(s.zone_accum[z]) * 1000.0 / double(CPU::qpc_freq));
-        s.zone_accum[z] = 0;
+        zone_ms[zone] = float(double(probe.zone_accum[zone]) * 1000.0 / double(CPU::qpc_freq));
+        probe.zone_accum[zone] = 0;
     }
 
     const u32  dt       = Device.dwTimeDelta;    // raw ms; fTimeDelta is smoothed and hides spikes
-    const u32  gap      = frame - s.last_frame;
-    const bool first    = (s.last_frame == 0);
+    const u32  gap      = frame - probe.last_frame;
+    const bool first    = (probe.last_frame == 0);
     const bool paused   = Device.Paused();
     const bool constfps = psDeviceFlags.test(rsConstantFPS);   // dt forced to 33, not a real frame
     // update() is skipped on paused frames while dwFrame advances, so a gap > 1
@@ -183,61 +183,61 @@ void xrr_probe_frame()
     const bool gap_skip = first || (gap > 1);
     const bool load_frame = (dt > LOAD_FRAME_MS);
 
-    s.last_frame = frame;
+    probe.last_frame = frame;
 
     if (paused || constfps)
     {
-        s.prev_dt = dt;
+        probe.prev_dt = dt;
         return;
     }
 
     if (gap_skip || load_frame)
     {
-        if (load_frame && (Device.dwTimeGlobal - s.last_stutter_log_ms >= STUTTER_GAP_MS))
+        if (load_frame && (Device.dwTimeGlobal - probe.last_stutter_log_ms >= STUTTER_GAP_MS))
         {
-            s.last_stutter_log_ms = Device.dwTimeGlobal;
+            probe.last_stutter_log_ms = Device.dwTimeGlobal;
             Msg("[xrr-stutter] dt=%ums LOAD/STALL (window reset) | rpc-in=%u(%s) deferred=%u",
-                dt, s.inb_total, s.inb_desc, s.inb_deferred);
+                dt, probe.inb_total, probe.inb_desc, probe.inb_deferred);
         }
-        s.prev_dt = dt;   // so the next frame's jump test can't fire off the gap
+        probe.prev_dt = dt;   // so the next frame's jump test can't fire off the gap
         window_reset(Device.dwTimeGlobal);
-        s.win_started = false;
+        probe.win_started = false;
         return;
     }
 
-    if (!s.win_started) { s.win_start_ms = Device.dwTimeGlobal; s.win_started = true; }
+    if (!probe.win_started) { probe.win_start_ms = Device.dwTimeGlobal; probe.win_started = true; }
 
-    s.hist[dt < HIST_N ? dt : HIST_N - 1]++;
-    if (s.win_count == 0) { s.win_min = s.win_max = dt; }
-    else { if (dt < s.win_min) s.win_min = dt; if (dt > s.win_max) s.win_max = dt; }
-    ++s.win_count;
-    s.win_sum += dt;
+    probe.hist[dt < HIST_N ? dt : HIST_N - 1]++;
+    if (probe.win_count == 0) { probe.win_min = probe.win_max = dt; }
+    else { if (dt < probe.win_min) probe.win_min = dt; if (dt > probe.win_max) probe.win_max = dt; }
+    ++probe.win_count;
+    probe.win_sum += dt;
 
-    if (++s.frames_since_recalc >= BASE_RECALC_F && s.win_count >= BASE_MIN_N)
+    if (++probe.frames_since_recalc >= BASE_RECALC_F && probe.win_count >= BASE_MIN_N)
     {
-        s.base_median = hist_percentile(s.hist, s.win_count, 0.50f);
-        s.frames_since_recalc = 0;
+        probe.base_median = hist_percentile(probe.hist, probe.win_count, 0.50f);
+        probe.frames_since_recalc = 0;
     }
 
-    const bool warm    = (s.base_median > 0);
+    const bool warm    = (probe.base_median > 0);
     const u32  abs_thr = (g_xrr_perf_stutter_ms > 0) ? u32(g_xrr_perf_stutter_ms) : 0;
-    const u32  rel_thr = warm ? u32(REL_MULT * float(s.base_median)) : 0;
+    const u32  rel_thr = warm ? u32(REL_MULT * float(probe.base_median)) : 0;
     const u32  thr     = abs_thr > rel_thr ? abs_thr : rel_thr;
 
     const bool spike_abs  = (thr > 0) && (dt > thr);
-    const bool spike_jump = warm && (dt > s.prev_dt) && ((dt - s.prev_dt) > JUMP_MS);
+    const bool spike_jump = warm && (dt > probe.prev_dt) && ((dt - probe.prev_dt) > JUMP_MS);
     const bool spike      = spike_abs || spike_jump;
 
     if (spike)
     {
-        ++s.win_stutters;
+        ++probe.win_stutters;
         const u32 now = Device.dwTimeGlobal;
-        if (now - s.last_stutter_log_ms >= STUTTER_GAP_MS)   // rate-limit the log, not the count
+        if (now - probe.last_stutter_log_ms >= STUTTER_GAP_MS)   // rate-limit the log, not the count
         {
-            s.last_stutter_log_ms = now;
-            const u32 med  = hist_percentile(s.hist, s.win_count, 0.50f);
-            const u32 p99  = hist_percentile(s.hist, s.win_count, 0.99f);
-            const int jump = int(dt) - int(s.prev_dt);
+            probe.last_stutter_log_ms = now;
+            const u32 med  = hist_percentile(probe.hist, probe.win_count, 0.50f);
+            const u32 p99  = hist_percentile(probe.hist, probe.win_count, 0.99f);
+            const int jump = int(dt) - int(probe.prev_dt);
 
             // CStatTimer reads 0 unless rs_stats is on.
             if (psDeviceFlags.test(rsStatistic) && Device.Statistic)
@@ -245,13 +245,13 @@ void xrr_probe_frame()
                 const CStats& st = *Device.Statistic;
                 Msg("[xrr-stutter] dt=%ums (median %u, p99 %u) jump=%+d | rpc-in=%u(%s) deferred=%u "
                     "[aiThink=%.1f render=%.1f]",
-                    dt, med, p99, jump, s.inb_total, s.inb_desc, s.inb_deferred,
+                    dt, med, p99, jump, probe.inb_total, probe.inb_desc, probe.inb_deferred,
                     st.AI_Think.result, st.RenderTOTAL.result);
             }
             else
             {
                 Msg("[xrr-stutter] dt=%ums (median %u, p99 %u) jump=%+d | rpc-in=%u(%s) deferred=%u",
-                    dt, med, p99, jump, s.inb_total, s.inb_desc, s.inb_deferred);
+                    dt, med, p99, jump, probe.inb_total, probe.inb_desc, probe.inb_deferred);
             }
         }
     }
@@ -262,22 +262,22 @@ void xrr_probe_frame()
     if (psDeviceFlags.test(rsStatistic) && Device.Statistic)
     {
         const CStats& st = *Device.Statistic;
-        ++s.rsstat_frames;
+        ++probe.rsstat_frames;
         const float fresh = float(dt) + FRESH_MARGIN;
-        if (st.AI_Think.result     <= fresh) { s.ai_ms.add(st.AI_Think.result);
-                                               s.ai_cnt.add(float(st.AI_Think.count)); }
-        if (st.EngineTOTAL.result  <= fresh)   s.eng.add(st.EngineTOTAL.result);
-        if (st.UpdateClient.result <= fresh)   s.ucl.add(st.UpdateClient.result);
-        if (st.Sheduler.result     <= fresh)   s.shed.add(st.Sheduler.result);
-        if (st.RenderTOTAL.result  <= fresh)   s.rend.add(st.RenderTOTAL.result);
+        if (st.AI_Think.result     <= fresh) { probe.ai_ms.add(st.AI_Think.result);
+                                               probe.ai_cnt.add(float(st.AI_Think.count)); }
+        if (st.EngineTOTAL.result  <= fresh)   probe.eng.add(st.EngineTOTAL.result);
+        if (st.UpdateClient.result <= fresh)   probe.ucl.add(st.UpdateClient.result);
+        if (st.Sheduler.result     <= fresh)   probe.shed.add(st.Sheduler.result);
+        if (st.RenderTOTAL.result  <= fresh)   probe.rend.add(st.RenderTOTAL.result);
     }
-    for (int z = 0; z < XPZ_COUNT; ++z) s.zone[z].add(zone_ms[z]);
-    ++s.zone_frames;
+    for (int zone = 0; zone < XPZ_COUNT; ++zone) probe.zone[zone].add(zone_ms[zone]);
+    ++probe.zone_frames;
 
-    s.prev_dt = dt;
+    probe.prev_dt = dt;
 
     const u32 now = Device.dwTimeGlobal;
-    if (now - s.win_start_ms >= WINDOW_MS && s.win_count > 0)
+    if (now - probe.win_start_ms >= WINDOW_MS && probe.win_count > 0)
     {
         emit_window_report();
         window_reset(now);

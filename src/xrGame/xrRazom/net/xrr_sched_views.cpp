@@ -23,8 +23,8 @@ float xrr_nearest_peer_dist_sq(const Fvector& pos)
     float best = pv[0].pos.distance_to_sqr(pos);
     for (size_t i = 1; i < pv.size(); ++i)
     {
-        const float d = pv[i].pos.distance_to_sqr(pos);
-        if (d < best) best = d;
+        const float dist_sq = pv[i].pos.distance_to_sqr(pos);
+        if (dist_sq < best) best = dist_sq;
     }
     return best;
 }
@@ -35,15 +35,15 @@ u32 xrr_peer_anchors(XrrPeerAnchor* out, u32 max_count)
     if (!host) return 0;
 
     const xr_vector<XrrNetManager::PeerView>& pv = host->net.sched_peer_views();
-    u32 n = 0;
-    for (size_t i = 0; i < pv.size() && n < max_count; ++i)
+    u32 count = 0;
+    for (size_t i = 0; i < pv.size() && count < max_count; ++i)
     {
-        out[n].pos    = pv[i].pos;
-        out[n].fwd    = pv[i].fwd;
-        out[n].scoped = pv[i].scoped;
-        ++n;
+        out[count].pos    = pv[i].pos;
+        out[count].fwd    = pv[i].fwd;
+        out[count].scoped = pv[i].scoped;
+        ++count;
     }
-    return n;
+    return count;
 }
 
 float xrr_nearest_actor_distance(const Fvector& obj_pos, float host_actor_dist)
@@ -71,22 +71,22 @@ static const float XRR_PEER_SCOPE_CROW_COS2      = 0.933f;   // cos(15 deg)^2 â†
 
 enum class CrowVerdict : u8 { None, Core, Wedge, Scope };
 
-static CrowVerdict crow_classify(const Fvector& pos, const XrrNetManager::PeerView& v)
+static CrowVerdict crow_classify(const Fvector& pos, const XrrNetManager::PeerView& view)
 {
     Fvector to;
-    to.sub(pos, v.pos);
+    to.sub(pos, view.pos);
     const float d_sq = to.square_magnitude();
     if (d_sq < XRR_PEER_CROW_CORE_SQ) return CrowVerdict::Core;
 
     const bool within_normal = (d_sq <= XRR_PEER_CROW_RADIUS_SQ);
-    const bool within_scope  = (v.scoped && d_sq <= XRR_PEER_SCOPE_CROW_RADIUS_SQ);
+    const bool within_scope  = (view.scoped && d_sq <= XRR_PEER_SCOPE_CROW_RADIUS_SQ);
     if (!within_normal && !within_scope) return CrowVerdict::None;
 
-    if (v.fwd.x == 0.f && v.fwd.z == 0.f)
+    if (view.fwd.x == 0.f && view.fwd.z == 0.f)
         return (d_sq <= XRR_PEER_CROW_SPHERE_RADIUS_SQ) ? CrowVerdict::Wedge : CrowVerdict::None;
 
     // fwd is unit-length in XZ, so dot == horiz_dist * cos(angle): compare squared.
-    const float dot = to.x * v.fwd.x + to.z * v.fwd.z;
+    const float dot = to.x * view.fwd.x + to.z * view.fwd.z;
     if (dot <= 0.f) return CrowVerdict::None;
     const float horiz_sq = to.x * to.x + to.z * to.z;
 

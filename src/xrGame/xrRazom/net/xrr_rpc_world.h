@@ -9,8 +9,8 @@ class  XrrNetManager;
 // The shared world's messages: interactables, emissions, clock, weather, HUD.
 
 // false = the message is not ours.
-bool xrr_dispatch_world_up  (XrrMsgType type, XrrUp& c);
-bool xrr_dispatch_world_down(XrrMsgType type, XrrDown& c);
+bool xrr_dispatch_world_up  (XrrMsgType type, XrrUp& up);
+bool xrr_dispatch_world_down(XrrMsgType type, XrrDown& down);
 
 // Host news stays on the host unless raised under a share scope or from a declared
 // shared origin; a suppress scope keeps it local regardless. Both nest.
@@ -65,7 +65,7 @@ void xrr_world_play_sound_at(pcstr file_name, const Fvector& pos, u16 anchor_id)
 // Emissions, anomalies, the pulse
 
 void xrr_world_send_emission_psy(XrrNetManager* mgr, bool is_psy, bool active,
-                                 u32 y, u32 mo, u32 d, u32 h, u32 mi, u32 s, u32 delta,
+                                 u32 year, u32 month, u32 day, u32 hour, u32 minute, u32 second, u32 delta,
                                  u32 ay, u32 amo, u32 ad, u32 ah, u32 ami, u32 as);
 
 void xrr_world_send_anomaly_zones_sync();

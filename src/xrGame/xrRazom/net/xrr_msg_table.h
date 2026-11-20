@@ -7,7 +7,7 @@
 
 // IntelliSense parses this file standalone, where XRR_MSG is undefined.
 #if defined(__INTELLISENSE__) && !defined(XRR_MSG)
-#define XRR_MSG(name, jf, dir, s)
+#define XRR_MSG(name, jf, dir, short_name)
 #endif
 
 // Session & lifecycle

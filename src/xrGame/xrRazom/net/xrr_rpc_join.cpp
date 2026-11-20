@@ -79,32 +79,32 @@ void XrrWorldEntry::reset()
 void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
 {
     if (next == m_phase) return;
-    using P = XrrEntryPhase;
+    using Phase = XrrEntryPhase;
     static constexpr pcstr names[] = { "Idle", "Booting", "Superseded", "Resetting", "Hold",
                                        "HoldJoined", "HoldBulk", "Live", "LiveUnjoined" };
-    static constexpr struct { P from, to; } legal_edges[] = {
-        { P::Idle,         P::Booting      }, { P::Idle,       P::Superseded   },
-        { P::Idle,         P::LiveUnjoined },
-        { P::Booting,      P::Hold         }, { P::Booting,    P::Superseded   },
-        { P::Booting,      P::Resetting    }, { P::Booting,    P::Idle         },
-        { P::Superseded,   P::Idle         }, { P::Superseded, P::LiveUnjoined },
-        { P::Resetting,    P::LiveUnjoined }, { P::Resetting,  P::Idle         },
-        { P::Hold,         P::HoldJoined   }, { P::Hold,       P::Booting      },
-        { P::Hold,         P::LiveUnjoined }, { P::Hold,       P::Idle         },
-        { P::HoldJoined,   P::HoldBulk     }, { P::HoldJoined, P::LiveUnjoined },
-        { P::HoldJoined,   P::Idle         },
-        { P::HoldBulk,     P::Live         }, { P::HoldBulk,   P::LiveUnjoined },
-        { P::HoldBulk,     P::Idle         },
-        { P::Live,         P::LiveUnjoined }, { P::Live,       P::Idle         },
-        { P::LiveUnjoined, P::Booting      }, { P::LiveUnjoined, P::Live       },
-        { P::LiveUnjoined, P::Resetting    }, { P::LiveUnjoined, P::Idle       },
+    static constexpr struct { Phase from, to; } legal_edges[] = {
+        { Phase::Idle,         Phase::Booting      }, { Phase::Idle,       Phase::Superseded   },
+        { Phase::Idle,         Phase::LiveUnjoined },
+        { Phase::Booting,      Phase::Hold         }, { Phase::Booting,    Phase::Superseded   },
+        { Phase::Booting,      Phase::Resetting    }, { Phase::Booting,    Phase::Idle         },
+        { Phase::Superseded,   Phase::Idle         }, { Phase::Superseded, Phase::LiveUnjoined },
+        { Phase::Resetting,    Phase::LiveUnjoined }, { Phase::Resetting,  Phase::Idle         },
+        { Phase::Hold,         Phase::HoldJoined   }, { Phase::Hold,       Phase::Booting      },
+        { Phase::Hold,         Phase::LiveUnjoined }, { Phase::Hold,       Phase::Idle         },
+        { Phase::HoldJoined,   Phase::HoldBulk     }, { Phase::HoldJoined, Phase::LiveUnjoined },
+        { Phase::HoldJoined,   Phase::Idle         },
+        { Phase::HoldBulk,     Phase::Live         }, { Phase::HoldBulk,   Phase::LiveUnjoined },
+        { Phase::HoldBulk,     Phase::Idle         },
+        { Phase::Live,         Phase::LiveUnjoined }, { Phase::Live,       Phase::Idle         },
+        { Phase::LiveUnjoined, Phase::Booting      }, { Phase::LiveUnjoined, Phase::Live       },
+        { Phase::LiveUnjoined, Phase::Resetting    }, { Phase::LiveUnjoined, Phase::Idle       },
     };
     bool legal = false;
-    for (const auto& e : legal_edges)
-        legal |= e.from == m_phase && e.to == next;
+    for (const auto& edge : legal_edges)
+        legal |= edge.from == m_phase && edge.to == next;
     static constexpr pcstr shape_names[] = { "Fresh", "ChangeLevel", "Rejoin" };
     string64 to;
-    if (next == P::Booting)
+    if (next == Phase::Booting)
         xr_sprintf(to, "Booting/%s%s", shape_names[(u8)m_boot_shape],
                    m_pending_auto_rejoin ? ", rejoin queued" : "");
     else
@@ -161,9 +161,9 @@ static bool xrr_peer_suppress_condlist_info()
     lua_State* L = ai().script_engine().lua();
     if (!L) return false;
     lua_getglobal(L, "xrr_suppress_condlist_info_sync");
-    const bool v = lua_toboolean(L, -1) != 0;
+    const bool suppressed = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
-    return v;
+    return suppressed;
 }
 
 // Permanent tracing: a give/disable applied with the talk window open rebuilds
@@ -196,37 +196,37 @@ static void xrr_infoportion_diag_event(pcstr name, bool inbound, bool is_disable
 
     const u32 now  = Device.dwTimeGlobal;
     const bool talk = infop_talk_menu_shown();
-    InfoPDiagRec& r = s_records[shared_str(name)];
+    InfoPDiagRec& record = s_records[shared_str(name)];
 
-    if (now - r.win_start > 10000)
+    if (now - record.win_start > 10000)
     {
-        if (r.win_events > r.win_logged)
+        if (record.win_events > record.win_logged)
             Msg("[xrRazom] InfoP %s: +%u more in last 10s (log rate-limited)",
-                name, u32(r.win_events - r.win_logged));
-        r.win_start  = now;
-        r.win_events = 0;
-        r.win_logged = 0;
+                name, u32(record.win_events - record.win_logged));
+        record.win_start  = now;
+        record.win_events = 0;
+        record.win_logged = 0;
     }
-    ++r.win_events;
-    if (r.win_logged < (talk ? u16(10) : u16(3)))
+    ++record.win_events;
+    if (record.win_logged < (talk ? u16(10) : u16(3)))
     {
-        ++r.win_logged;
+        ++record.win_logged;
         Msg("[xrRazom] InfoP %s %c%s%s", inbound ? "recv" : "send",
             is_disable ? '-' : '+', name, talk ? " [talk-open]" : "");
     }
 
-    if (now - r.osc_start > 5000)
+    if (now - record.osc_start > 5000)
     {
-        r.osc_start  = now;
-        r.osc_events = 0;
+        record.osc_start  = now;
+        record.osc_events = 0;
     }
-    ++r.osc_events;
-    if (r.osc_events >= 4 && now >= r.osc_mute_until)
+    ++record.osc_events;
+    if (record.osc_events >= 4 && now >= record.osc_mute_until)
     {
         Msg("! [xrRazom] INFO-PORTION OSCILLATION: %s - %u events in 5s; "
             "dialog-click-breaking churn, candidate for BlockInfoPortion or state alignment",
-            name, u32(r.osc_events));
-        r.osc_mute_until = now + 60000;
+            name, u32(record.osc_events));
+        record.osc_mute_until = now + 60000;
     }
 }
 
@@ -242,10 +242,10 @@ static void send_info_portion(XrrNetManager* mgr, pcstr name,
     if (!mgr->is_host() && xrr_peer_suppress_condlist_info()) return;
     if (originator == k_HSteamNetConnection_Invalid)
         xrr_infoportion_diag_event(name, /*inbound=*/false, /*is_disable=*/false);
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_str(name);
-    mgr->route_any_to_any(XrrMsgType::JOIN_INFO_PORTIONS, w.buf, originator,
+    XrrWriter writer;
+    writer.w_u16(1);
+    writer.w_str(name);
+    mgr->route_any_to_any(XrrMsgType::JOIN_INFO_PORTIONS, writer.buf, originator,
                           /*include_joining=*/true);
 }
 
@@ -258,10 +258,10 @@ static void send_info_portion_disabled(XrrNetManager* mgr, pcstr name,
     if (!mgr->is_host() && xrr_peer_suppress_condlist_info()) return;
     if (originator == k_HSteamNetConnection_Invalid)
         xrr_infoportion_diag_event(name, /*inbound=*/false, /*is_disable=*/true);
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_str(name);
-    mgr->route_any_to_any(XrrMsgType::INFO_PORTION_DISABLE, w.buf, originator,
+    XrrWriter writer;
+    writer.w_u16(1);
+    writer.w_str(name);
+    mgr->route_any_to_any(XrrMsgType::INFO_PORTION_DISABLE, writer.buf, originator,
                           /*include_joining=*/true);
 }
 
@@ -332,62 +332,62 @@ handle_info_portion_payload(XrrReader& rd, lua_State* L,
 }
 
 // Runs after the apply scope has ended: the senders are muted inside it.
-static void host_rebroadcast_info_portions(XrrUp& c, const xr_vector<XrrStrView>& names,
+static void host_rebroadcast_info_portions(XrrUp& up, const xr_vector<XrrStrView>& names,
                                            bool is_disable)
 {
-    for (const auto& n : names)
+    for (const auto& name : names)
     {
         char buf[256];
-        xrr_copy_strview(buf, n);
+        xrr_copy_strview(buf, name);
         if (is_disable)
-            send_info_portion_disabled(&c.host.net, buf, c.conn);
+            send_info_portion_disabled(&up.host.net, buf, up.conn);
         else
-            send_info_portion(&c.host.net, buf, c.conn);
+            send_info_portion(&up.host.net, buf, up.conn);
     }
 }
 
-static void handle_join_info_portions(XrrUp& c)
+static void handle_join_info_portions(XrrUp& up)
 {
     xr_vector<XrrStrView> names;
-    const auto r = handle_info_portion_payload(c.rd, c.L, "give_info_portion",
+    const auto result = handle_info_portion_payload(up.rd, up.L, "give_info_portion",
                                                /*is_disable=*/false, names);
-    host_rebroadcast_info_portions(c, names, /*is_disable=*/false);
-    if (r.second > 1)
-        Msg("[xrRazom] JoinInfoPortions: applied %u/%u", r.first, r.second);
+    host_rebroadcast_info_portions(up, names, /*is_disable=*/false);
+    if (result.second > 1)
+        Msg("[xrRazom] JoinInfoPortions: applied %u/%u", result.first, result.second);
 }
 
-static void handle_join_info_portions(XrrDown& c)
+static void handle_join_info_portions(XrrDown& down)
 {
     xr_vector<XrrStrView> names;
-    const auto r = handle_info_portion_payload(c.rd, c.L, "give_info_portion",
+    const auto result = handle_info_portion_payload(down.rd, down.L, "give_info_portion",
                                                /*is_disable=*/false, names);
-    if (r.second > 1)
-        Msg("[xrRazom] JoinInfoPortions: applied %u/%u", r.first, r.second);
+    if (result.second > 1)
+        Msg("[xrRazom] JoinInfoPortions: applied %u/%u", result.first, result.second);
 }
 
-static void handle_info_portion_disabled(XrrUp& c)
+static void handle_info_portion_disabled(XrrUp& up)
 {
     xr_vector<XrrStrView> names;
-    const auto r = handle_info_portion_payload(c.rd, c.L, "disable_info_portion",
+    const auto result = handle_info_portion_payload(up.rd, up.L, "disable_info_portion",
                                                /*is_disable=*/true, names);
-    host_rebroadcast_info_portions(c, names, /*is_disable=*/true);
-    if (r.second > 1)
-        Msg("[xrRazom] InfoPortionDisable: applied %u/%u", r.first, r.second);
+    host_rebroadcast_info_portions(up, names, /*is_disable=*/true);
+    if (result.second > 1)
+        Msg("[xrRazom] InfoPortionDisable: applied %u/%u", result.first, result.second);
 }
 
-static void handle_info_portion_disabled(XrrDown& c)
+static void handle_info_portion_disabled(XrrDown& down)
 {
     xr_vector<XrrStrView> names;
-    const auto r = handle_info_portion_payload(c.rd, c.L, "disable_info_portion",
+    const auto result = handle_info_portion_payload(down.rd, down.L, "disable_info_portion",
                                                /*is_disable=*/true, names);
-    if (r.second > 1)
-        Msg("[xrRazom] InfoPortionDisable: applied %u/%u", r.first, r.second);
+    if (result.second > 1)
+        Msg("[xrRazom] InfoPortionDisable: applied %u/%u", result.first, result.second);
 }
 
-static void handle_join_actor_pstor(XrrDown& c)
+static void handle_join_actor_pstor(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     const u16 count = rd.r_u16();
     u16 applied = 0;
     for (u16 i = 0; i < count && rd.good(); ++i)
@@ -464,10 +464,10 @@ static bool lua_change_level(lua_State* L, float x, float y, float z, float yaw,
 // Join message handlers
 
 // Stashes everything CLevel::xrr_net_start_world consumes.
-static void handle_world_create(XrrDown& c)
+static void handle_world_create(XrrDown& down)
 {
-    XrrNetManager* const mgr = &c.peer.net;
-    XrrReader& rd = c.rd;
+    XrrNetManager* const mgr = &down.peer.net;
+    XrrReader& rd = down.rd;
 
     // With no build in flight, a stash left behind would be swept into the next world.
     if (!xrr_world_entry().booting())
@@ -543,12 +543,12 @@ static void handle_world_create(XrrDown& c)
             it.read_entry(rd);
             inv.push_back(std::move(it));
         }
-        XrrStrView a = rd.r_str();
-        XrrStrView w = rd.r_str();
-        const xr_string armor_sec(a.ptr, a.len), weapon_sec(w.ptr, w.len);
+        XrrStrView armor = rd.r_str();
+        XrrStrView weapon = rd.r_str();
+        const xr_string armor_sec(armor.ptr, armor.len), weapon_sec(weapon.ptr, weapon.len);
         const u8 equip_slot = rd.r_u8();
-        XrrStrView h = rd.r_str();
-        const xr_string helmet_sec(h.ptr, h.len);
+        XrrStrView helmet = rd.r_str();
+        const xr_string helmet_sec(helmet.ptr, helmet.len);
 
         xr_string pending_qs[4];
         for (int i = 0; i < 4; ++i)
@@ -578,11 +578,11 @@ static void handle_world_create(XrrDown& c)
     xrr_world_entry().clear_await_bundle();
 }
 
-static void handle_load_level(XrrDown& c)
+static void handle_load_level(XrrDown& down)
 {
-    XrrNetManager* const mgr = &c.peer.net;
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    XrrNetManager* const mgr = &down.peer.net;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
 
     XrrStrView level_name = rd.r_str();
     u32        lvid       = rd.r_u32();
@@ -725,10 +725,10 @@ static void write_game_mode_config(lua_State* L, u8 flags)
     Msg("[xrRazom] SHOW_START | wrote game_mode_flags=0x%02X to axr_main.config", flags);
 }
 
-static void handle_show_start(XrrDown& c)
+static void handle_show_start(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     XrrStrView level_name = rd.r_str();
     u32        lvid       = rd.r_u32();
     u32        gvid       = rd.r_u32();
@@ -743,7 +743,7 @@ static void handle_show_start(XrrDown& c)
         (int)level_name.len, level_name.ptr, lvid, gvid, game_flags, eco_tier);
 
     xr_string level_str(level_name.ptr, level_name.len);
-    c.peer.net.pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, 0.f);
+    down.peer.net.pending_join().set(level_str.c_str(), lvid, gvid, x, y, z, 0.f);
     xrr_world_entry().set_join_health(1.f);
     // Before try_show_faction_ui: the loadout dialog reads it while constructing.
     xrr_world_entry().set_host_eco_tier(eco_tier);
@@ -755,33 +755,33 @@ static void handle_show_start(XrrDown& c)
 void xrr_join_send_character_select(XrrNetManager* mgr, pcstr faction, u32 money,
                                     const xr_vector<PeerInventoryItem>& items)
 {
-    XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
-    w.w_str(faction ? faction : "stalker");
-    w.w_u32(money);
-    w.w_u16(static_cast<u16>(items.size()));
+    XrrWriter writer;
+    writer.w_u64(mgr->get_my_snetid());
+    writer.w_str(faction ? faction : "stalker");
+    writer.w_u32(money);
+    writer.w_u16(static_cast<u16>(items.size()));
     for (const auto& it : items)
     {
-        w.w_str(it.section.c_str());
-        w.w_u16(it.count);
+        writer.w_str(it.section.c_str());
+        writer.w_u16(it.count);
     }
-    mgr->send_to_host_reliable(XrrMsgType::PEER_CHARACTER_SELECT, w.buf);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_CHARACTER_SELECT, writer.buf);
     Msg("[xrRazom] Sent PEER_CHARACTER_SELECT: faction=%s money=%u items=%u",
         faction ? faction : "stalker", money, (u32)items.size());
 }
 
 // Replies with LOAD_LEVEL, the reconnect path: the peer runs no vanilla new-game
 // character setup.
-static void handle_peer_character_select(XrrUp& c)
+static void handle_peer_character_select(XrrUp& up)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = up.L;
+    XrrReader& rd = up.rd;
     u64        snetid  = rd.r_u64();
     XrrStrView faction = rd.r_str();
     u32        money   = rd.r_u32();
     u16        count   = rd.r_u16();
 
-    XrrNetManager* const mgr = &c.host.net;
+    XrrNetManager* const mgr = &up.host.net;
 
     CActor* host_actor = Actor();
     if (!g_pGameLevel || !host_actor)
@@ -877,10 +877,10 @@ static void fire_peer_new_character(XrrHost& host, lua_State* L, u64 netid)
         Msg("![xrRazom] xrr_host_on_peer_new_character missing/failed for '%s'", nick.c_str());
 }
 
-static void handle_join_task_bulk(XrrDown& c)
+static void handle_join_task_bulk(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     u16 count = rd.r_u16();
     for (u16 i = 0; i < count; ++i)
     {
@@ -903,9 +903,9 @@ static void handle_join_task_bulk(XrrDown& c)
     }
 }
 
-static void handle_join_map_spots(XrrDown& c)
+static void handle_join_map_spots(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     u16 count = rd.r_u16();
     Msg("[xrRazom][PDA] JOIN_MAP_SPOTS recv: count=%u", count);
     char spot_buf[128];
@@ -918,7 +918,7 @@ static void handle_join_map_spots(XrrDown& c)
         const xr_string hint = XrrNewsI18n::rebuild(hint_parts);  // this locale
         xrr_copy_strview(spot_buf, spot_type);
         if (XrrPdaSync::is_sterrain_spot(spot_buf))
-            XrrPdaSync::recv_join_sterrain(c.peer.net,spot_buf, server_id, hint.c_str());
+            XrrPdaSync::recv_join_sterrain(down.peer.net,spot_buf, server_id, hint.c_str());
         else if (XrrPdaSync::is_role_spot(spot_buf))
             XrrPdaSync::recv_join_role_marker(spot_buf, server_id);
         else
@@ -926,9 +926,9 @@ static void handle_join_map_spots(XrrDown& c)
     }
 }
 
-static void handle_join_stash_spots(XrrDown& c)
+static void handle_join_stash_spots(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     u16 count = rd.r_u16();
     Msg("[xrRazom][PDA] JOIN_STASH_SPOTS recv: count=%u", count);
     char spot_buf[128], sec_buf[128];
@@ -954,37 +954,37 @@ void xrr_join_resync_difficulty()
     lua_State* const L = host->net.lua_state();
     if (!L) return;
     XrrPlayerManager* players = host->net.get_player_manager();
-    for (const auto& p : players->peers())
-        if (players->is_ready(p.netid))
-            XrrJoinSync::difficulty(p.conn, p.netid, L);
+    for (const auto& info : players->peers())
+        if (players->is_ready(info.netid))
+            XrrJoinSync::difficulty(info.conn, info.netid, L);
 }
 
-static void handle_join_difficulty(XrrDown& c)
+static void handle_join_difficulty(XrrDown& down)
 {
-    pstor_read_value(c.rd, c.L);  // diff_game table
-    pstor_read_value(c.rd, c.L);  // diff_eco table
-    pstor_read_value(c.rd, c.L);  // trader_buy_condition_override (number or nil)
-    xrr_lua_call_safe(c.L, "OnJoinDifficulty", 3);
+    pstor_read_value(down.rd, down.L);  // diff_game table
+    pstor_read_value(down.rd, down.L);  // diff_eco table
+    pstor_read_value(down.rd, down.L);  // trader_buy_condition_override (number or nil)
+    xrr_lua_call_safe(down.L, "OnJoinDifficulty", 3);
 }
 
-static void handle_join_interactables(XrrDown& c)
+static void handle_join_interactables(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     u16 count = rd.r_u16();
     for (u16 i = 0; i < count; ++i)
     {
         u16  obj_id = rd.r_u16();
-        u8   t      = rd.r_u8();
+        u8   kind   = rd.r_u8();
         bool on     = rd.r_bool();
         if (!rd.good()) break;
-        if (t == 0) xrr_world_apply_campfire(obj_id, on);
+        if (kind == 0) xrr_world_apply_campfire(obj_id, on);
     }
 }
 
-static void handle_client_ready(XrrUp& c)
+static void handle_client_ready(XrrUp& up)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = up.L;
+    XrrReader& rd = up.rd;
     u64        snetid  = rd.r_u64();
     XrrStrView visual  = rd.r_str();
     XrrStrView faction = rd.r_str();
@@ -998,9 +998,9 @@ static void handle_client_ready(XrrUp& c)
     s32        reputation = rd.r_s32();
     s32        rank       = rd.r_s32();
 
-    if (!xrr_sent_by(c, snetid, "CLIENT_READY")) return;
+    if (!xrr_sent_by(up, snetid, "CLIENT_READY")) return;
 
-    XrrNetManager* const mgr = &c.host.net;
+    XrrNetManager* const mgr = &up.host.net;
 
     // Checked here, not via sync_join_all: the lease grant below must never
     // re-fire for a duplicate.
@@ -1145,33 +1145,33 @@ static void handle_client_ready(XrrUp& c)
 }
 
 // Ends Phase A and marks the join complete; it is itself held behind the peer's first update.
-static void handle_join_pre_complete(XrrDown& c)
+static void handle_join_pre_complete(XrrDown& down)
 {
     Msg("[xrRazom] JOIN_PRE_COMPLETE received  game_loaded=%d  level=%s",
-        (int)c.peer.net.is_game_loaded(),
+        (int)down.peer.net.is_game_loaded(),
         g_pGameLevel ? Level().name().c_str() : "none");
     XrrWorldEntry& entry = xrr_world_entry();
     if (!entry.joined())
         entry.enter(entry.behind_load_screen() ? XrrEntryPhase::HoldJoined : XrrEntryPhase::Live,
                     "JOIN_PRE_COMPLETE");
-    xrr_lua_call_safe(c.L, "OnJoinPreComplete", 0);
+    xrr_lua_call_safe(down.L, "OnJoinPreComplete", 0);
 }
 
 // With a drained mirror-spawn queue, releases the load-screen hold.
-static void handle_join_bulk_complete(XrrDown& c)
+static void handle_join_bulk_complete(XrrDown& down)
 {
     XrrWorldEntry& entry = xrr_world_entry();
     Msg("[xrRazom] JOIN_BULK_COMPLETE received  pending_world_sync=%d  has_pending_spawns=%d",
         (int)entry.behind_load_screen(),
-        (int)c.peer.net.mirrors().has_pending_spawns());
+        (int)down.peer.net.mirrors().has_pending_spawns());
     // Outside a boot (a refused ChangeLevel, a SESSION_RESET) it is a stale one, ignored.
     if (!entry.bulk_landed() && (entry.behind_load_screen() || entry.booting()))
         entry.enter(XrrEntryPhase::HoldBulk, "JOIN_BULK_COMPLETE");
 }
 
-static void handle_join_torrid_zones(XrrDown& c)
+static void handle_join_torrid_zones(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     if (!g_pGameLevel) return;
 
     // The host's phases are as of its send; this is the arrival on the
@@ -1185,7 +1185,7 @@ static void handle_join_torrid_zones(XrrDown& c)
     for (u16 i = 0; i < count; ++i)
     {
         const u16 object_id = rd.r_u16();
-        const float t       = rd.r_f32();
+        const float host_phase  = rd.r_f32();
         const u8 flags      = rd.r_u8();
         if (!rd.good()) break;
 
@@ -1204,16 +1204,16 @@ static void handle_join_torrid_zones(XrrDown& c)
         // dispatch that fell on.
         const u32 anim_time = tz->animator_time() ? tz->animator_time() : Device.dwTimeGlobal;
         const s32 shift_ms  = s32(anim_time - recv_time);
-        const float local_t = XrrJoinSync::torrid_phase_shifted(anim, t, shift_ms);
+        const float local_t = XrrJoinSync::torrid_phase_shifted(anim, host_phase, shift_ms);
 
         anim->Seek(local_t);
         anim->Update(0.f);
         tz->XFORM().set(anim->XFORM());
         ++applied;
 
-        const SAnimParams& p = anim->anim_param();
+        const SAnimParams& params = anim->anim_param();
         Msg("[xrRazom] JOIN_TORRID_ZONES: id=%u host %.2fs %+d ms -> %.2fs of a %.2fs loop",
-            u32(object_id), t, shift_ms, local_t, p.max_t - p.min_t);
+            u32(object_id), host_phase, shift_ms, local_t, params.max_t - params.min_t);
     }
 
     Msg("[xrRazom] JOIN_TORRID_ZONES: %u/%u applied (%u ms since arrival)",
@@ -1222,9 +1222,9 @@ static void handle_join_torrid_zones(XrrDown& c)
 
 void xrr_join_notify_transition_pending(XrrNetManager* mgr, HSteamNetConnection originator)
 {
-    XrrWriter w;
-    w.w_u8(XRR_TRANSITION_NOTICE_PENDING);
-    mgr->route_any_to_any(XrrMsgType::TRANSITION_PENDING, w.buf, originator);
+    XrrWriter writer;
+    writer.w_u8(XRR_TRANSITION_NOTICE_PENDING);
+    mgr->route_any_to_any(XrrMsgType::TRANSITION_PENDING, writer.buf, originator);
     // So on_host_level_change does not announce this transition a second time.
     xrr_host_transition().mark_notice_sent();
 }
@@ -1232,108 +1232,108 @@ void xrr_join_notify_transition_pending(XrrNetManager* mgr, HSteamNetConnection 
 // No latch to touch: the abort that follows clears it.
 void xrr_join_notify_transition_cancel(XrrNetManager* mgr)
 {
-    XrrWriter w;
-    w.w_u8(XRR_TRANSITION_NOTICE_CANCEL);
-    mgr->route_any_to_any(XrrMsgType::TRANSITION_PENDING, w.buf, k_HSteamNetConnection_Invalid);
+    XrrWriter writer;
+    writer.w_u8(XRR_TRANSITION_NOTICE_CANCEL);
+    mgr->route_any_to_any(XrrMsgType::TRANSITION_PENDING, writer.buf, k_HSteamNetConnection_Invalid);
 }
 
-static void handle_peer_live(XrrUp& c)
+static void handle_peer_live(XrrUp& up)
 {
-    c.host.net.get_player_manager()->mark_live(c.sender);
+    up.host.net.get_player_manager()->mark_live(up.sender);
     Msg("[xrRazom] HOST: peer %llu is live — transitions and save loads no longer wait on it",
-        c.sender);
-    fire_peer_new_character(c.host, c.L, c.sender);
-    xrr_level_music_send_current(&c.host.net, c.conn);
+        up.sender);
+    fire_peer_new_character(up.host, up.L, up.sender);
+    xrr_level_music_send_current(&up.host.net, up.conn);
 }
 
-static void handle_peer_level_request(XrrUp& c)
+static void handle_peer_level_request(XrrUp& up)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = up.rd;
     u16     gvid = rd.r_u16();
     u32     lvid = rd.r_u32();
     const Fvector pos    = rd.r_vec3();
     const Fvector angles = rd.r_vec3();
     if (!rd.good()) return;
-    if (xrr_level_handle_peer_request(c.host, gvid, lvid, pos, angles, c.sender))
+    if (xrr_level_handle_peer_request(up.host, gvid, lvid, pos, angles, up.sender))
     {
         // Not to the requester: its LOAD_LEVEL is already out, so the
         // notice would land after its reload and leave a stuck fade.
-        xrr_join_notify_transition_pending(&c.host.net, c.conn);
-        xrr_lua_call_safe(c.L, "OnTransitionPending", 0);
+        xrr_join_notify_transition_pending(&up.host.net, up.conn);
+        xrr_lua_call_safe(up.L, "OnTransitionPending", 0);
     }
 }
 
 // A cancel only travels host -> peer, so the host takes only PENDING.
-static void handle_transition_pending(XrrUp& c)
+static void handle_transition_pending(XrrUp& up)
 {
-    const u8 notice = c.rd.r_u8();
-    if (!c.rd.good()) return;
+    const u8 notice = up.rd.r_u8();
+    if (!up.rd.good()) return;
     if (notice == XRR_TRANSITION_NOTICE_CANCEL)
     {
         Msg("![xrRazom][RPC] %s sub %u has no case on the %s — dropped",
             "TRANSITION_PENDING", (u32)notice, "host");
         return;
     }
-    xrr_join_notify_transition_pending(&c.host.net, c.conn);
-    xrr_lua_call_safe(c.L, "OnTransitionPending", 0);
+    xrr_join_notify_transition_pending(&up.host.net, up.conn);
+    xrr_lua_call_safe(up.L, "OnTransitionPending", 0);
 }
 
-static void handle_transition_pending(XrrDown& c)
+static void handle_transition_pending(XrrDown& down)
 {
-    const u8 notice = c.rd.r_u8();
-    if (!c.rd.good()) return;
+    const u8 notice = down.rd.r_u8();
+    if (!down.rd.good()) return;
     if (notice == XRR_TRANSITION_NOTICE_CANCEL)
-        xrr_lua_call_safe(c.L, "OnTransitionCancel", 0);
+        xrr_lua_call_safe(down.L, "OnTransitionCancel", 0);
     else
-        xrr_lua_call_safe(c.L, "OnTransitionPending", 0);
+        xrr_lua_call_safe(down.L, "OnTransitionPending", 0);
 }
 
-bool xrr_dispatch_join_up(XrrMsgType type, XrrUp& c)
+bool xrr_dispatch_join_up(XrrMsgType type, XrrUp& up)
 {
     switch (type)
     {
-    case XrrMsgType::PEER_CHARACTER_SELECT: handle_peer_character_select(c); return true;
-    case XrrMsgType::JOIN_INFO_PORTIONS:    handle_join_info_portions(c); return true;
-    case XrrMsgType::INFO_PORTION_DISABLE:  handle_info_portion_disabled(c); return true;
-    case XrrMsgType::CLIENT_READY:          handle_client_ready(c); return true;
-    case XrrMsgType::PEER_LIVE:             handle_peer_live(c); return true;
-    case XrrMsgType::PEER_LEVEL_REQUEST:    handle_peer_level_request(c); return true;
-    case XrrMsgType::TRANSITION_PENDING:    handle_transition_pending(c); return true;
+    case XrrMsgType::PEER_CHARACTER_SELECT: handle_peer_character_select(up); return true;
+    case XrrMsgType::JOIN_INFO_PORTIONS:    handle_join_info_portions(up); return true;
+    case XrrMsgType::INFO_PORTION_DISABLE:  handle_info_portion_disabled(up); return true;
+    case XrrMsgType::CLIENT_READY:          handle_client_ready(up); return true;
+    case XrrMsgType::PEER_LIVE:             handle_peer_live(up); return true;
+    case XrrMsgType::PEER_LEVEL_REQUEST:    handle_peer_level_request(up); return true;
+    case XrrMsgType::TRANSITION_PENDING:    handle_transition_pending(up); return true;
     default: return false;
     }
 }
 
-bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& c)
+bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& down)
 {
     switch (type)
     {
     case XrrMsgType::LOAD_LEVEL:
         // Last own-pstor flush before the transition tears the VM down.
-        xrr_peer_pstor_on_level_change(c.peer, c.L);
-        handle_load_level(c);
+        xrr_peer_pstor_on_level_change(down.peer, down.L);
+        handle_load_level(down);
         return true;
-    case XrrMsgType::SHOW_START:             handle_show_start(c); return true;
-    case XrrMsgType::JOIN_TASK_BULK:         handle_join_task_bulk(c); return true;
-    case XrrMsgType::JOIN_MAP_SPOTS:         handle_join_map_spots(c); return true;
-    case XrrMsgType::JOIN_SQUAD_REGISTRY:    XrrSquadSync::recv_join_chunk(c.rd); return true;
+    case XrrMsgType::SHOW_START:             handle_show_start(down); return true;
+    case XrrMsgType::JOIN_TASK_BULK:         handle_join_task_bulk(down); return true;
+    case XrrMsgType::JOIN_MAP_SPOTS:         handle_join_map_spots(down); return true;
+    case XrrMsgType::JOIN_SQUAD_REGISTRY:    XrrSquadSync::recv_join_chunk(down.rd); return true;
     case XrrMsgType::WORLD_ROWS:
-        xrr::worldrows::peer_handle(c.rd, GetTickCount() - xrr_msg_queue_wait_ms());
+        xrr::worldrows::peer_handle(down.rd, GetTickCount() - xrr_msg_queue_wait_ms());
         return true;
-    case XrrMsgType::JOIN_STASH_SPOTS:       handle_join_stash_spots(c); return true;
-    case XrrMsgType::JOIN_DIFFICULTY:        handle_join_difficulty(c); return true;
-    case XrrMsgType::JOIN_INTERACTABLES:     handle_join_interactables(c); return true;
-    case XrrMsgType::JOIN_INFO_PORTIONS:     handle_join_info_portions(c); return true;
-    case XrrMsgType::INFO_PORTION_DISABLE:   handle_info_portion_disabled(c); return true;
-    case XrrMsgType::JOIN_ACTOR_PSTOR:       handle_join_actor_pstor(c); return true;
-    case XrrMsgType::WORLD_CREATE:           handle_world_create(c); return true;
-    case XrrMsgType::JOIN_PRE_COMPLETE:      handle_join_pre_complete(c); return true;
-    case XrrMsgType::JOIN_BULK_COMPLETE:     handle_join_bulk_complete(c); return true;
-    case XrrMsgType::JOIN_DESTROYED_OBJECTS: xrr_handle_join_destroyed_objects(c.rd); return true;
-    case XrrMsgType::TRANSITION_PENDING:     handle_transition_pending(c); return true;
-    case XrrMsgType::JOIN_TORRID_ZONES:      handle_join_torrid_zones(c); return true;
-    case XrrMsgType::JOIN_ACHIEVEMENTS:      XrrAchievementSync::handle_join_bulk(c.rd, c.L); return true;
-    case XrrMsgType::JOIN_ROUTES:            XrrRouteSync::handle_join_bulk(c.rd, c.L); return true;
-    case XrrMsgType::JOIN_ENCYCLOPEDIA:      XrrEncyclopediaSync::handle_join_bulk(c.rd, c.L); return true;
+    case XrrMsgType::JOIN_STASH_SPOTS:       handle_join_stash_spots(down); return true;
+    case XrrMsgType::JOIN_DIFFICULTY:        handle_join_difficulty(down); return true;
+    case XrrMsgType::JOIN_INTERACTABLES:     handle_join_interactables(down); return true;
+    case XrrMsgType::JOIN_INFO_PORTIONS:     handle_join_info_portions(down); return true;
+    case XrrMsgType::INFO_PORTION_DISABLE:   handle_info_portion_disabled(down); return true;
+    case XrrMsgType::JOIN_ACTOR_PSTOR:       handle_join_actor_pstor(down); return true;
+    case XrrMsgType::WORLD_CREATE:           handle_world_create(down); return true;
+    case XrrMsgType::JOIN_PRE_COMPLETE:      handle_join_pre_complete(down); return true;
+    case XrrMsgType::JOIN_BULK_COMPLETE:     handle_join_bulk_complete(down); return true;
+    case XrrMsgType::JOIN_DESTROYED_OBJECTS: xrr_handle_join_destroyed_objects(down.rd); return true;
+    case XrrMsgType::TRANSITION_PENDING:     handle_transition_pending(down); return true;
+    case XrrMsgType::JOIN_TORRID_ZONES:      handle_join_torrid_zones(down); return true;
+    case XrrMsgType::JOIN_ACHIEVEMENTS:      XrrAchievementSync::handle_join_bulk(down.rd, down.L); return true;
+    case XrrMsgType::JOIN_ROUTES:            XrrRouteSync::handle_join_bulk(down.rd, down.L); return true;
+    case XrrMsgType::JOIN_ENCYCLOPEDIA:      XrrEncyclopediaSync::handle_join_bulk(down.rd, down.L); return true;
     default: return false;
     }
 }

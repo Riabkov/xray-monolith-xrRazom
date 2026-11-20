@@ -19,14 +19,14 @@
 #include "script_engine.h"
 #include <iterator>
 
-void xrr_lua_push_section_placement(lua_State* L, const XrrSectionPlacement& m)
+void xrr_lua_push_section_placement(lua_State* L, const XrrSectionPlacement& placement)
 {
-    lua_pushlstring(L, m.section.ptr, m.section.len);
-    lua_pushnumber(L, m.pos.x);
-    lua_pushnumber(L, m.pos.y);
-    lua_pushnumber(L, m.pos.z);
-    lua_pushnumber(L, m.lvid);
-    lua_pushnumber(L, m.gvid);
+    lua_pushlstring(L, placement.section.ptr, placement.section.len);
+    lua_pushnumber(L, placement.pos.x);
+    lua_pushnumber(L, placement.pos.y);
+    lua_pushnumber(L, placement.pos.z);
+    lua_pushnumber(L, placement.lvid);
+    lua_pushnumber(L, placement.gvid);
 }
 
 // Must land before OnPlayerTask runs give_task, so the task's title/descr
@@ -48,21 +48,21 @@ static void apply_task_pstor_family(lua_State* L, const XrrStrView& task_id, Xrr
 
 // Dynamic tasks keep generated params in the actor pstor, written by on_init and
 // the offer setup (the fetch item), neither of which the peer's give_task runs.
-static void write_task_pstor_family(XrrWriter& w, pcstr task_id)
+static void write_task_pstor_family(XrrWriter& writer, pcstr task_id)
 {
     lua_State* L = task_id ? ai().script_engine().lua() : nullptr;
     if (!L || !xrr_lua_collect_table(L, "xrr_get_actor_pstor", nullptr))
     {
-        w.w_u8(0);
+        writer.w_u8(0);
         return;
     }
-    w.w_u8(static_cast<u8>(std::size(XrrPstorEssentials::TASK_KEY_SUFFIXES)));
+    writer.w_u8(static_cast<u8>(std::size(XrrPstorEssentials::TASK_KEY_SUFFIXES)));
     for (pcstr suffix : XrrPstorEssentials::TASK_KEY_SUFFIXES)
     {
         const xr_string key = xr_string(task_id) + suffix;
-        w.w_str(suffix);
+        writer.w_str(suffix);
         lua_getfield(L, -1, key.c_str());
-        pstor_write_value(w, L, -1, 3);
+        pstor_write_value(writer, L, -1, 3);
         lua_pop(L, 1);
     }
     lua_pop(L, 1);              // pstor table
@@ -74,26 +74,26 @@ void xrr_pda_send_task_update(XrrNetManager* mgr, pcstr task, u32 giver_id, u16 
     if (XrrJoinSync::xrr_task_is_local(task)) return;
 
     const u32 anchor = XrrJoinSync::resolve_task_marker_anchor(target_id);
-    XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
-    w.w_str(task);
-    w.w_u32(giver_id);
-    w.w_u16(stage);
-    w.w_u8(0);  // state=0 means "in progress / newly acquired"
-    w.w_u32(anchor);  // 0 = no target
-    XrrJoinSync::task_shadow_of(anchor).write(w);
+    XrrWriter writer;
+    writer.w_u64(mgr->get_my_snetid());
+    writer.w_str(task);
+    writer.w_u32(giver_id);
+    writer.w_u16(stage);
+    writer.w_u8(0);  // state=0 means "in progress / newly acquired"
+    writer.w_u32(anchor);  // 0 = no target
+    XrrJoinSync::task_shadow_of(anchor).write(writer);
     // The host's resolved text: the peer's own functors would read its
     // machine-local state, wrong or nil. "" = the host had none either.
-    w.w_str(title ? title : "");
-    w.w_str(descr ? descr : "");
-    write_task_pstor_family(w, task);
-    mgr->send_rpc_all(XrrMsgType::TASK_UPDATE, w.buf);
+    writer.w_str(title ? title : "");
+    writer.w_str(descr ? descr : "");
+    write_task_pstor_family(writer, task);
+    mgr->send_rpc_all(XrrMsgType::TASK_UPDATE, writer.buf);
 }
 
-static void handle_task_update(XrrDown& c)
+static void handle_task_update(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     u64        netid       = rd.r_u64();
     XrrStrView task_id     = rd.r_str();
     u32        giver_id    = rd.r_u32();
@@ -122,22 +122,22 @@ static void handle_task_update(XrrDown& c)
 void xrr_pda_send_task_enemy_spot(XrrNetManager* mgr, pcstr task_id, bool show,
                                   u32 squad_srv_id)
 {
-    XrrWriter w;
-    w.w_u8(show ? 1 : 0);
-    w.w_str(task_id ? task_id : "");
+    XrrWriter writer;
+    writer.w_u8(show ? 1 : 0);
+    writer.w_str(task_id ? task_id : "");
     if (show)
     {
         const u32 anchor = XrrJoinSync::resolve_task_marker_anchor(squad_srv_id);
-        w.w_u32(anchor);
-        XrrJoinSync::task_shadow_of(anchor).write(w);
+        writer.w_u32(anchor);
+        XrrJoinSync::task_shadow_of(anchor).write(writer);
     }
-    mgr->send_rpc_all(XrrMsgType::TASK_ENEMY_SPOT, w.buf);
+    mgr->send_rpc_all(XrrMsgType::TASK_ENEMY_SPOT, writer.buf);
 }
 
-static void handle_task_enemy_spot(XrrDown& c)
+static void handle_task_enemy_spot(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     u8         show    = rd.r_u8();
     XrrStrView task_id = rd.r_str();
 
@@ -163,11 +163,11 @@ static void handle_task_enemy_spot(XrrDown& c)
 void xrr_pda_send_forced_task_state(XrrNetManager* mgr, pcstr task_id, u8 state)
 {
     if (XrrJoinSync::xrr_task_is_local(task_id)) return;
-    XrrWriter w;
-    w.w_u64(mgr->get_my_snetid());
-    w.w_str(task_id);
-    w.w_u8(state);
-    mgr->send_up_or_fanout(XrrMsgType::FORCED_TASK, w.buf);
+    XrrWriter writer;
+    writer.w_u64(mgr->get_my_snetid());
+    writer.w_str(task_id);
+    writer.w_u8(state);
+    mgr->send_up_or_fanout(XrrMsgType::FORCED_TASK, writer.buf);
 }
 
 static void handle_forced_task(lua_State* L, XrrReader& rd)
@@ -209,27 +209,27 @@ struct StashRemoveDelta
     char item[128];
 };
 
-static void read_stash_remove(XrrReader& rd, StashRemoveDelta& d)
+static void read_stash_remove(XrrReader& rd, StashRemoveDelta& delta)
 {
-    d.srv_id                = rd.r_u32();
+    delta.srv_id                = rd.r_u32();
     XrrStrView spot         = rd.r_str();
     XrrStrView item_section = rd.r_str();
     Msg("[xrRazom][PDA] MAP_SPOT_DELTA STASH_REMOVE srv=%u spot=%.*s item=%.*s",
-        d.srv_id, (int)spot.len, spot.ptr, (int)item_section.len, item_section.ptr);
-    xrr_copy_strview(d.spot, spot);
-    xrr_copy_strview(d.item, item_section);
+        delta.srv_id, (int)spot.len, spot.ptr, (int)item_section.len, item_section.ptr);
+    xrr_copy_strview(delta.spot, spot);
+    xrr_copy_strview(delta.item, item_section);
 }
 
-static void handle_map_spot_delta(XrrUp& c)
+static void handle_map_spot_delta(XrrUp& up)
 {
-    u8 action = c.rd.r_u8();
+    u8 action = up.rd.r_u8();
     switch (action)
     {
     case MAP_SPOT_STASH_REMOVE:
     {
-        StashRemoveDelta d;
-        read_stash_remove(c.rd, d);
-        XrrPdaSync::host_peer_emptied_stash(c.host, d.srv_id, d.spot, c.sender);
+        StashRemoveDelta delta;
+        read_stash_remove(up.rd, delta);
+        XrrPdaSync::host_peer_emptied_stash(up.host, delta.srv_id, delta.spot, up.sender);
         break;
     }
     default:
@@ -238,9 +238,9 @@ static void handle_map_spot_delta(XrrUp& c)
     }
 }
 
-static void handle_map_spot_delta(XrrDown& c)
+static void handle_map_spot_delta(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     u8 action = rd.r_u8();
     switch (action)
     {
@@ -274,7 +274,7 @@ static void handle_map_spot_delta(XrrDown& c)
         Msg("[xrRazom][PDA] MAP_SPOT_DELTA STERRAIN_ADD srv=%u spot=%.*s", srv_id, (int)spot.len, spot.ptr);
         char spot_buf[128];
         xrr_copy_strview(spot_buf, spot);
-        XrrPdaSync::recv_delta_sterrain_add(c.peer.net,srv_id, spot_buf, hint.c_str());
+        XrrPdaSync::recv_delta_sterrain_add(down.peer.net,srv_id, spot_buf, hint.c_str());
         break;
     }
     case MAP_SPOT_STERRAIN_REMOVE:
@@ -308,9 +308,9 @@ static void handle_map_spot_delta(XrrDown& c)
     }
     case MAP_SPOT_STASH_REMOVE:
     {
-        StashRemoveDelta d;
-        read_stash_remove(rd, d);
-        XrrPdaSync::recv_delta_stash_remove(d.srv_id, d.spot, d.item);
+        StashRemoveDelta delta;
+        read_stash_remove(rd, delta);
+        XrrPdaSync::recv_delta_stash_remove(delta.srv_id, delta.spot, delta.item);
         break;
     }
     case MAP_SPOT_HINT:
@@ -332,10 +332,10 @@ static void handle_map_spot_delta(XrrDown& c)
     }
 }
 
-static void handle_peer_stash_deploy(XrrUp& c)
+static void handle_peer_stash_deploy(XrrUp& up)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = up.L;
+    XrrReader& rd = up.rd;
     XrrSectionPlacement place;
     place.read(rd);
     XrrStrView hint         = rd.r_str();
@@ -355,19 +355,19 @@ static void handle_peer_stash_deploy(XrrUp& c)
 
 void xrr_pda_send_quest_list_request(XrrNetManager* mgr, u32 npc_host_id)
 {
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    mgr->send_to_host_reliable(XrrMsgType::QUEST_LIST_REQUEST, w.buf);
+    XrrWriter writer;
+    writer.w_u32(npc_host_id);
+    mgr->send_to_host_reliable(XrrMsgType::QUEST_LIST_REQUEST, writer.buf);
 }
 
 void xrr_pda_send_quest_list_response(XrrNetManager* mgr, HSteamNetConnection conn,
                                       u32 npc_host_id, const char* blob, size_t blob_len)
 {
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    mgr->send_rpc_to_conn(conn, XrrMsgType::QUEST_LIST_RESPONSE, w.buf);
+    XrrWriter writer;
+    writer.w_u32(npc_host_id);
+    const auto* bytes = reinterpret_cast<const u8*>(blob);
+    writer.buf.insert(writer.buf.end(), bytes, bytes + blob_len);
+    mgr->send_rpc_to_conn(conn, XrrMsgType::QUEST_LIST_RESPONSE, writer.buf);
 }
 
 void xrr_pda_send_quest_accept(XrrNetManager* mgr, pcstr task_id, u32 npc_host_id,
@@ -375,47 +375,47 @@ void xrr_pda_send_quest_accept(XrrNetManager* mgr, pcstr task_id, u32 npc_host_i
 {
     // Pseudo-ids (__barrier_*, __companion_*) are never in the registry and pass.
     if (XrrJoinSync::xrr_task_is_local(task_id)) return;
-    XrrWriter w;
-    w.w_str(task_id);
-    w.w_u32(npc_host_id);
+    XrrWriter writer;
+    writer.w_str(task_id);
+    writer.w_u32(npc_host_id);
     // The host adopts the peer-chosen fetch item so the shared journal agrees.
-    w.w_str(fetch_sec ? fetch_sec : "");
-    w.w_u32(fetch_count);
-    mgr->send_to_host_reliable(XrrMsgType::QUEST_ACCEPT, w.buf);
+    writer.w_str(fetch_sec ? fetch_sec : "");
+    writer.w_u32(fetch_count);
+    mgr->send_to_host_reliable(XrrMsgType::QUEST_ACCEPT, writer.buf);
 }
 
 void xrr_pda_send_quest_skip(XrrNetManager* mgr, u32 npc_host_id)
 {
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    mgr->send_to_host_reliable(XrrMsgType::QUEST_SKIP, w.buf);
+    XrrWriter writer;
+    writer.w_u32(npc_host_id);
+    mgr->send_to_host_reliable(XrrMsgType::QUEST_SKIP, writer.buf);
 }
 
 void xrr_pda_send_quest_reward(XrrNetManager* mgr, pcstr task_id, s32 money,
                                pcstr items_blob)
 {
     if (XrrJoinSync::xrr_task_is_local(task_id)) return;
-    XrrWriter w;
-    w.w_str(task_id);
-    w.w_s32(money);
-    w.w_str(items_blob);
-    mgr->send_rpc_all(XrrMsgType::QUEST_REWARD, w.buf);
+    XrrWriter writer;
+    writer.w_str(task_id);
+    writer.w_s32(money);
+    writer.w_str(items_blob);
+    mgr->send_rpc_all(XrrMsgType::QUEST_REWARD, writer.buf);
 }
 
-static void handle_quest_list_request(XrrUp& c)
+static void handle_quest_list_request(XrrUp& up)
 {
-    lua_State* L = c.L;
-    u32 npc_host_id = c.rd.r_u32();
+    lua_State* L = up.L;
+    u32 npc_host_id = up.rd.r_u32();
     Msg("[xrRazom][Quest] QUEST_LIST_REQUEST npc=%u", npc_host_id);
-    lua_pushnumber(L, static_cast<lua_Number>(c.conn));
+    lua_pushnumber(L, static_cast<lua_Number>(up.conn));
     lua_pushnumber(L, npc_host_id);
     xrr_lua_call_safe(L, "OnQuestListRequest", 2);
 }
 
-static void handle_quest_list_response(XrrDown& c)
+static void handle_quest_list_response(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     u32 npc_host_id = rd.r_u32();
     size_t blob_len = rd.end - rd.cursor;
     const char* blob = reinterpret_cast<const char*>(rd.cursor);
@@ -429,10 +429,10 @@ static void handle_quest_list_response(XrrDown& c)
     xrr_lua_call_safe(L, "OnQuestListResponse", 2);
 }
 
-static void handle_quest_accept(XrrUp& c)
+static void handle_quest_accept(XrrUp& up)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = up.L;
+    XrrReader& rd = up.rd;
     XrrStrView task_id     = rd.r_str();
     u32        npc_host_id  = rd.r_u32();
     XrrStrView fetch_sec    = rd.r_str();   // "" for non-fetch tasks
@@ -440,7 +440,7 @@ static void handle_quest_accept(XrrUp& c)
     Msg("[xrRazom][Quest] QUEST_ACCEPT task=%.*s npc=%u fetch=%.*s x%u",
         (int)task_id.len, task_id.ptr, npc_host_id,
         (int)fetch_sec.len, fetch_sec.ptr, fetch_count);
-    lua_pushnumber(L, static_cast<lua_Number>(c.conn));
+    lua_pushnumber(L, static_cast<lua_Number>(up.conn));
     lua_pushlstring(L, task_id.ptr, task_id.len);
     lua_pushnumber(L, npc_host_id);
     lua_pushlstring(L, fetch_sec.ptr, fetch_sec.len);
@@ -448,20 +448,20 @@ static void handle_quest_accept(XrrUp& c)
     xrr_lua_call_safe(L, "OnQuestAccept", 5);
 }
 
-static void handle_quest_skip(XrrUp& c)
+static void handle_quest_skip(XrrUp& up)
 {
-    lua_State* L = c.L;
-    u32 npc_host_id = c.rd.r_u32();
+    lua_State* L = up.L;
+    u32 npc_host_id = up.rd.r_u32();
     Msg("[xrRazom][Quest] QUEST_SKIP npc=%u", npc_host_id);
-    lua_pushnumber(L, static_cast<lua_Number>(c.conn));
+    lua_pushnumber(L, static_cast<lua_Number>(up.conn));
     lua_pushnumber(L, npc_host_id);
     xrr_lua_call_safe(L, "OnQuestSkip", 2);
 }
 
-static void handle_quest_reward(XrrDown& c)
+static void handle_quest_reward(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     XrrStrView task_id    = rd.r_str();
     s32        money      = rd.r_s32();
     XrrStrView items_blob = rd.r_str();
@@ -480,21 +480,21 @@ static void handle_quest_reward(XrrDown& c)
 void xrr_pda_send_stat_increment(XrrNetManager* mgr, u64 target_netid, pcstr key,
                                  u8 count, s16 rank_delta, s16 rep_delta)
 {
-    XrrWriter w;
-    w.w_str(key);
-    w.w_u8(count);
-    w.w_i16(rank_delta);
-    w.w_i16(rep_delta);
+    XrrWriter writer;
+    writer.w_str(key);
+    writer.w_u8(count);
+    writer.w_i16(rank_delta);
+    writer.w_i16(rep_delta);
     if (target_netid == 0)
-        mgr->send_rpc_all(XrrMsgType::STAT_INCREMENT, w.buf);
+        mgr->send_rpc_all(XrrMsgType::STAT_INCREMENT, writer.buf);
     else
-        mgr->send_rpc_to(target_netid, XrrMsgType::STAT_INCREMENT, w.buf);
+        mgr->send_rpc_to(target_netid, XrrMsgType::STAT_INCREMENT, writer.buf);
 }
 
-static void handle_stat_increment(XrrDown& c)
+static void handle_stat_increment(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     XrrStrView key = rd.r_str();
     u8  count      = rd.r_u8();
     s16 rank_delta = rd.r_i16();
@@ -508,50 +508,50 @@ static void handle_stat_increment(XrrDown& c)
 
 void xrr_pda_send_ranking_request(XrrNetManager* mgr, u32 actor_rank)
 {
-    XrrWriter w;
-    w.w_u32(actor_rank);
-    mgr->send_to_host_reliable(XrrMsgType::RANKING_REQUEST, w.buf);
+    XrrWriter writer;
+    writer.w_u32(actor_rank);
+    mgr->send_to_host_reliable(XrrMsgType::RANKING_REQUEST, writer.buf);
 }
 
 void xrr_pda_send_ranking_response(XrrNetManager* mgr, HSteamNetConnection conn,
                                    const char* blob, size_t blob_len)
 {
-    XrrWriter w;
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    mgr->send_rpc_to_conn(conn, XrrMsgType::RANKING_RESPONSE, w.buf);
+    XrrWriter writer;
+    const auto* bytes = reinterpret_cast<const u8*>(blob);
+    writer.buf.insert(writer.buf.end(), bytes, bytes + blob_len);
+    mgr->send_rpc_to_conn(conn, XrrMsgType::RANKING_RESPONSE, writer.buf);
 }
 
 void xrr_pda_send_stash_reveal(XrrNetManager* mgr, u32 box_id, pcstr spot_type, pcstr hint)
 {
-    XrrWriter w;
-    w.w_u32(box_id);
-    w.w_str(spot_type ? spot_type : "");
-    w.w_str(hint ? hint : "");
-    mgr->send_to_host_reliable(XrrMsgType::PDA_STASH_REVEAL, w.buf);
+    XrrWriter writer;
+    writer.w_u32(box_id);
+    writer.w_str(spot_type ? spot_type : "");
+    writer.w_str(hint ? hint : "");
+    mgr->send_to_host_reliable(XrrMsgType::PDA_STASH_REVEAL, writer.buf);
 }
 
 void xrr_pda_send_rf_bind(XrrNetManager* mgr, const char* blob, size_t blob_len)
 {
-    XrrWriter w;
-    const auto* b = reinterpret_cast<const u8*>(blob);
-    w.buf.insert(w.buf.end(), b, b + blob_len);
-    mgr->send_rpc_all(XrrMsgType::RF_BIND, w.buf);
+    XrrWriter writer;
+    const auto* bytes = reinterpret_cast<const u8*>(blob);
+    writer.buf.insert(writer.buf.end(), bytes, bytes + blob_len);
+    mgr->send_rpc_all(XrrMsgType::RF_BIND, writer.buf);
 }
 
-static void handle_ranking_request(XrrUp& c)
+static void handle_ranking_request(XrrUp& up)
 {
-    lua_State* L = c.L;
-    u32 actor_rank = c.rd.r_u32();
-    lua_pushnumber(L, static_cast<lua_Number>(c.conn));
+    lua_State* L = up.L;
+    u32 actor_rank = up.rd.r_u32();
+    lua_pushnumber(L, static_cast<lua_Number>(up.conn));
     lua_pushnumber(L, actor_rank);
     xrr_lua_call_safe(L, "OnRankingRequest", 2);
 }
 
-static void handle_ranking_response(XrrDown& c)
+static void handle_ranking_response(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     size_t blob_len = rd.end - rd.cursor;
     const char* blob = reinterpret_cast<const char*>(rd.cursor);
     rd.cursor = rd.end;
@@ -559,10 +559,10 @@ static void handle_ranking_response(XrrDown& c)
     xrr_lua_call_safe(L, "OnRankingResponse", 1);
 }
 
-static void handle_pda_stash_reveal(XrrUp& c)
+static void handle_pda_stash_reveal(XrrUp& up)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = up.L;
+    XrrReader& rd = up.rd;
     u32        box_id    = rd.r_u32();
     XrrStrView spot_type = rd.r_str();
     XrrStrView hint      = rd.r_str();
@@ -574,10 +574,10 @@ static void handle_pda_stash_reveal(XrrUp& c)
     xrr_lua_call_safe(L, "OnPdaStashReveal", 3);
 }
 
-static void handle_rf_bind(XrrDown& c)
+static void handle_rf_bind(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     size_t blob_len = rd.end - rd.cursor;
     const char* blob = reinterpret_cast<const char*>(rd.cursor);
     rd.cursor = rd.end;
@@ -585,38 +585,38 @@ static void handle_rf_bind(XrrDown& c)
     xrr_lua_call_safe(L, "OnRfBind", 1);
 }
 
-bool xrr_dispatch_pda_up(XrrMsgType type, XrrUp& c)
+bool xrr_dispatch_pda_up(XrrMsgType type, XrrUp& up)
 {
     switch (type)
     {
-    case XrrMsgType::FORCED_TASK:          handle_forced_task(c.L, c.rd); return true;
-    case XrrMsgType::MAP_SPOT_DELTA:       handle_map_spot_delta(c); return true;
-    case XrrMsgType::MAP_MARK:             xrr_map_mark_receive(c); return true;
-    case XrrMsgType::PEER_STASH_DEPLOY:    handle_peer_stash_deploy(c); return true;
-    case XrrMsgType::QUEST_LIST_REQUEST:   handle_quest_list_request(c); return true;
-    case XrrMsgType::QUEST_ACCEPT:         handle_quest_accept(c); return true;
-    case XrrMsgType::QUEST_SKIP:           handle_quest_skip(c); return true;
-    case XrrMsgType::RANKING_REQUEST:      handle_ranking_request(c); return true;
-    case XrrMsgType::PDA_STASH_REVEAL:     handle_pda_stash_reveal(c); return true;
+    case XrrMsgType::FORCED_TASK:          handle_forced_task(up.L, up.rd); return true;
+    case XrrMsgType::MAP_SPOT_DELTA:       handle_map_spot_delta(up); return true;
+    case XrrMsgType::MAP_MARK:             xrr_map_mark_receive(up); return true;
+    case XrrMsgType::PEER_STASH_DEPLOY:    handle_peer_stash_deploy(up); return true;
+    case XrrMsgType::QUEST_LIST_REQUEST:   handle_quest_list_request(up); return true;
+    case XrrMsgType::QUEST_ACCEPT:         handle_quest_accept(up); return true;
+    case XrrMsgType::QUEST_SKIP:           handle_quest_skip(up); return true;
+    case XrrMsgType::RANKING_REQUEST:      handle_ranking_request(up); return true;
+    case XrrMsgType::PDA_STASH_REVEAL:     handle_pda_stash_reveal(up); return true;
     default: return false;
     }
 }
 
-bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& c)
+bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& down)
 {
     switch (type)
     {
-    case XrrMsgType::TASK_UPDATE:          handle_task_update(c); return true;
-    case XrrMsgType::TASK_ENEMY_SPOT:      handle_task_enemy_spot(c); return true;
-    case XrrMsgType::FORCED_TASK:          handle_forced_task(c.L, c.rd); return true;
-    case XrrMsgType::MAP_SPOT_DELTA:       handle_map_spot_delta(c); return true;
-    case XrrMsgType::SQUAD_REGISTRY:       XrrSquadSync::recv_delta(c.rd); return true;
-    case XrrMsgType::MAP_MARK:             xrr_map_mark_receive(c); return true;
-    case XrrMsgType::QUEST_LIST_RESPONSE:  handle_quest_list_response(c); return true;
-    case XrrMsgType::QUEST_REWARD:         handle_quest_reward(c); return true;
-    case XrrMsgType::STAT_INCREMENT:       handle_stat_increment(c); return true;
-    case XrrMsgType::RANKING_RESPONSE:     handle_ranking_response(c); return true;
-    case XrrMsgType::RF_BIND:              handle_rf_bind(c); return true;
+    case XrrMsgType::TASK_UPDATE:          handle_task_update(down); return true;
+    case XrrMsgType::TASK_ENEMY_SPOT:      handle_task_enemy_spot(down); return true;
+    case XrrMsgType::FORCED_TASK:          handle_forced_task(down.L, down.rd); return true;
+    case XrrMsgType::MAP_SPOT_DELTA:       handle_map_spot_delta(down); return true;
+    case XrrMsgType::SQUAD_REGISTRY:       XrrSquadSync::recv_delta(down.rd); return true;
+    case XrrMsgType::MAP_MARK:             xrr_map_mark_receive(down); return true;
+    case XrrMsgType::QUEST_LIST_RESPONSE:  handle_quest_list_response(down); return true;
+    case XrrMsgType::QUEST_REWARD:         handle_quest_reward(down); return true;
+    case XrrMsgType::STAT_INCREMENT:       handle_stat_increment(down); return true;
+    case XrrMsgType::RANKING_RESPONSE:     handle_ranking_response(down); return true;
+    case XrrMsgType::RF_BIND:              handle_rf_bind(down); return true;
     default: return false;
     }
 }

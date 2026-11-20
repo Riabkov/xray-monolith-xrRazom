@@ -9,7 +9,7 @@ struct lua_State;
 // Values follow table row order: an in-build contract, never persisted or seen by Lua.
 enum class XrrMsgType : u8
 {
-#define XRR_MSG(name, jf, dir, s) name,
+#define XRR_MSG(name, jf, dir, short_name) name,
 #include "xrr_msg_table.h"
 #undef XRR_MSG
 };

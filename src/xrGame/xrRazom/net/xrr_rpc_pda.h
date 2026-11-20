@@ -11,8 +11,8 @@ class  XrrNetManager;
 // and ranking, the PDA info blob, PDA-revealed stashes and the RF frequency table.
 
 // false = the message is not ours.
-bool xrr_dispatch_pda_up  (XrrMsgType type, XrrUp& c);
-bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& c);
+bool xrr_dispatch_pda_up  (XrrMsgType type, XrrUp& up);
+bool xrr_dispatch_pda_down(XrrMsgType type, XrrDown& down);
 
 // Task journal
 
@@ -28,7 +28,7 @@ void xrr_pda_send_task_enemy_spot(XrrNetManager* mgr, pcstr task_id, bool show,
 void xrr_pda_send_forced_task_state(XrrNetManager* mgr, pcstr task_id, u8 state);
 
 // Pushes the six values in wire order.
-void xrr_lua_push_section_placement(lua_State* L, const XrrSectionPlacement& m);
+void xrr_lua_push_section_placement(lua_State* L, const XrrSectionPlacement& placement);
 
 // NPC quest handshake
 

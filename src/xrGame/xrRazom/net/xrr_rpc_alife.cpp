@@ -29,9 +29,9 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 
-void xrr_handle_peer_npc_hit(XrrUp& c);
-void xrr_handle_peer_actor_hit_up(XrrUp& c);
-void xrr_handle_peer_actor_hit_down(XrrDown& c);
+void xrr_handle_peer_npc_hit(XrrUp& up);
+void xrr_handle_peer_actor_hit_up(XrrUp& up);
+void xrr_handle_peer_actor_hit_down(XrrDown& down);
 
 // Also the invalidation edge for every deferred structure keyed on this id: it
 // rides the reliable stream ahead of any re-mint of the id.
@@ -135,25 +135,25 @@ static bool read_online_entry(XrrNetManager& net, XrrReader& rd)
     return true;
 }
 
-static void handle_online_bulk(XrrDown& c)
+static void handle_online_bulk(XrrDown& down)
 {
-    u16 count           = c.rd.r_u16();
-    u64 bulk_sender     = c.rd.r_u64();
+    u16 count           = down.rd.r_u16();
+    u64 bulk_sender     = down.rd.r_u64();
 
-    c.peer.net.online_bulk().set_inbound_source_netid(bulk_sender);
+    down.peer.net.online_bulk().set_inbound_source_netid(bulk_sender);
     // Reads past the end return zero, so a truncated bulk would enqueue blank
     // entries into the queue that holds the join load screen up.
-    for (u16 i = 0; i < count && c.rd.good(); ++i)
-        if (!read_online_entry(c.peer.net, c.rd))
+    for (u16 i = 0; i < count && down.rd.good(); ++i)
+        if (!read_online_entry(down.peer.net, down.rd))
         {
             Msg("![xrRazom] AlifeOnlineBulk: entry %u of %u unreadable — rest dropped", u32(i), u32(count));
             break;
         }
 }
 
-static void handle_npc_died(XrrDown& c)
+static void handle_npc_died(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     const u32 host_id   = rd.r_u32();
     const u16 killer_id = rd.r_u16();   // u16(-1) when the host had none
     const Fvector pos = rd.r_vec3();    // where it fell, for an offline mirror
@@ -165,11 +165,11 @@ static void handle_npc_died(XrrDown& c)
 
     if (!xrr_is_host_creature_se(xrr_server_entity(id)))
     {
-        c.peer.net.mirrors().queued_spawn_died(host_id);
+        down.peer.net.mirrors().queued_spawn_died(host_id);
         return;
     }
 
-    c.peer.net.mirrors().on_mirror_died(id);
+    down.peer.net.mirrors().on_mirror_died(id);
 
     CObject* obj = Level().Objects.net_Find(id);
     // m_bOnline, not net_Find: a CObject offlined this frame still resolves,
@@ -192,7 +192,7 @@ static void handle_npc_died(XrrDown& c)
             // 0 = host avatar not registered yet; decoding it would name
             // this peer's own actor.
             const u16 host_avatar =
-                static_cast<u16>(xrr_proxy_host_avatar_host_id(&c.peer.net));
+                static_cast<u16>(xrr_proxy_host_avatar_host_id(&down.peer.net));
             if (host_avatar)
                 killer = Level().Objects.net_Find(host_avatar);
         }
@@ -224,7 +224,7 @@ static void handle_npc_died(XrrDown& c)
         // Zero health so the mirror onlines dead; an offline one also moves to
         // where it fell. Not a mid-spawn one: teleport_object would offline an
         // entity whose CObject is still in the net queue.
-        c.peer.net.mirrors().mark_pending_setup_dead(id);
+        down.peer.net.mirrors().mark_pending_setup_dead(id);
         if (const CALifeSimulator* ca = ai().get_alife())
         {
             CSE_Abstract* se = ca->objects().object(id, true);
@@ -235,7 +235,7 @@ static void handle_npc_died(XrrDown& c)
             {
                 const_cast<CALifeSimulator*>(ca)->teleport_object(id, gvid, lvid, pos);
                 // A queued online would teleport it back to where it was alive.
-                c.peer.net.mirrors().queued_spawn_moved(host_id, pos, lvid, gvid);
+                down.peer.net.mirrors().queued_spawn_moved(host_id, pos, lvid, gvid);
             }
             if (cr)
                 cr->set_health(0.f);
@@ -244,24 +244,24 @@ static void handle_npc_died(XrrDown& c)
 }
 
 // Also an NPC_EDGE_BATCH entry.
-void xrr_handle_npc_weapon_change(XrrDown& c)
+void xrr_handle_npc_weapon_change(XrrDown& down)
 {
-    u16        npc_id = c.rd.r_u16();
-    XrrStrView sec    = c.rd.r_str();
-    u8         slot   = c.rd.r_u8();
+    u16        npc_id = down.rd.r_u16();
+    XrrStrView sec    = down.rd.r_str();
+    u8         slot   = down.rd.r_u8();
     xr_string sec_str(sec.ptr, sec.len);
-    c.peer.net.mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
+    down.peer.net.mirrors().apply_weapon_change(npc_id, slot, sec_str.c_str());
 }
 
-static void handle_grenade_throw(XrrDown& c)
+static void handle_grenade_throw(XrrDown& down)
 {
-    u16        thrower_id      = c.rd.r_u16();
-    u32        host_grenade_id = c.rd.r_u32();
-    XrrStrView section         = c.rd.r_str();
-    const Fvector origin   = c.rd.r_vec3();
-    const Fvector velocity = c.rd.r_vec3();
+    u16        thrower_id      = down.rd.r_u16();
+    u32        host_grenade_id = down.rd.r_u32();
+    XrrStrView section         = down.rd.r_str();
+    const Fvector origin   = down.rd.r_vec3();
+    const Fvector velocity = down.rd.r_vec3();
 
-    CAI_Stalker* st = smart_cast<CAI_Stalker*>(c.peer.net.mirrors().resolve_obj(thrower_id));
+    CAI_Stalker* st = smart_cast<CAI_Stalker*>(down.peer.net.mirrors().resolve_obj(thrower_id));
     if (!st)
     {
         Msg("![xrRazom] GRENADE_THROW: no stalker mirror for thrower id=%u", thrower_id);
@@ -271,22 +271,22 @@ static void handle_grenade_throw(XrrDown& c)
     char sec_buf[128];
     xrr_copy_strview(sec_buf, section);
 
-    PendingPeerGrenade e;
-    e.section         = sec_buf;
-    e.pos             = origin;
-    e.vel             = velocity;
-    e.lvid            = st->ai_location().level_vertex_id();
-    e.gvid            = st->ai_location().game_vertex_id();
-    e.entity_id       = 0;
-    e.initiator_id    = st->ID();
-    e.host_grenade_id = host_grenade_id;
-    c.peer.net.mirrors().enqueue_grenade(std::move(e));
+    PendingPeerGrenade grenade;
+    grenade.section         = sec_buf;
+    grenade.pos             = origin;
+    grenade.vel             = velocity;
+    grenade.lvid            = st->ai_location().level_vertex_id();
+    grenade.gvid            = st->ai_location().game_vertex_id();
+    grenade.entity_id       = 0;
+    grenade.initiator_id    = st->ID();
+    grenade.host_grenade_id = host_grenade_id;
+    down.peer.net.mirrors().enqueue_grenade(std::move(grenade));
 }
 
-static void host_npc_killed(XrrUp& c)
+static void host_npc_killed(XrrUp& up)
 {
-    u64 sender_netid = c.rd.r_u64();
-    u16 npc_id       = c.rd.r_u16();
+    u64 sender_netid = up.rd.r_u64();
+    u16 npc_id       = up.rd.r_u16();
 
     // id 0 is the host's own actor, never peer-killable.
     if (!g_pGameLevel || npc_id == 0) return;
@@ -304,37 +304,37 @@ static void host_npc_killed(XrrUp& c)
     // The peer's proxy as killer, for the faction goodwill cascade. With no
     // avatar the victim is its own killer, so nobody is penalised.
     CObject* killer_obj = nullptr;
-    const u16 killer_id = c.host.net.dummies().avatar_id(sender_netid);
+    const u16 killer_id = up.host.net.dummies().avatar_id(sender_netid);
     if (killer_id != u16(-1))
         killer_obj = Level().Objects.net_Find(killer_id);
 
     victim->Die(killer_obj ? killer_obj : victim);
 }
 
-static void handle_artifact_paths(XrrDown& c)
+static void handle_artifact_paths(XrrDown& down)
 {
-    lua_State* L = c.L;
-    const u16 count = c.rd.r_u16();
+    lua_State* L = down.L;
+    const u16 count = down.rd.r_u16();
     for (u16 i = 0; i < count; ++i)
     {
-        XrrArtifactPathWire e;
-        if (!e.read(c.rd)) break;   // truncated packet
+        XrrArtifactPathWire entry;
+        if (!entry.read(down.rd)) break;   // truncated packet
 
-        if (e.host_id > 0xFFFF) continue;
-        const u16 id = static_cast<u16>(e.host_id);
+        if (entry.host_id > 0xFFFF) continue;
+        const u16 id = static_cast<u16>(entry.host_id);
         if (!g_pGameLevel || !Level().Objects.net_Find(id)) continue;
 
         char path_buf[256];
-        xrr_copy_strview(path_buf, e.path);
+        xrr_copy_strview(path_buf, entry.path);
 
         lua_getglobal(L, "OnArtifactPath");
         if (lua_isfunction(L, -1))
         {
             lua_pushnumber(L, id);
             lua_pushstring(L, path_buf);
-            lua_pushnumber(L, e.waypoint);
-            lua_pushnumber(L, e.force_xz);
-            lua_pushnumber(L, e.force_y);
+            lua_pushnumber(L, entry.waypoint);
+            lua_pushnumber(L, entry.force_xz);
+            lua_pushnumber(L, entry.force_y);
             xrr_lua_pcall(L, 5, 0, "OnArtifactPath");
         }
         else
@@ -342,97 +342,97 @@ static void handle_artifact_paths(XrrDown& c)
     }
 }
 
-bool xrr_dispatch_alife_up(XrrMsgType type, XrrUp& c)
+bool xrr_dispatch_alife_up(XrrMsgType type, XrrUp& up)
 {
     switch (type)
     {
     case XrrMsgType::PEER_NPC_KILLED:
-        host_npc_killed(c);
+        host_npc_killed(up);
         return true;
     case XrrMsgType::PEER_NPC_HIT:
-        xrr_handle_peer_npc_hit(c);
+        xrr_handle_peer_npc_hit(up);
         return true;
     case XrrMsgType::PEER_ACTOR_HIT:
-        xrr_handle_peer_actor_hit_up(c);
+        xrr_handle_peer_actor_hit_up(up);
         return true;
     case XrrMsgType::ARTIFACT_REVEAL:
-        xrr_handle_artifact_reveal_up(c);
+        xrr_handle_artifact_reveal_up(up);
         return true;
     case XrrMsgType::DETECTOR_BEEP:
-        xrr_handle_detector_beep_up(c);
+        xrr_handle_detector_beep_up(up);
         return true;
     default:
         return false;
     }
 }
 
-bool xrr_dispatch_alife_down(XrrMsgType type, XrrDown& c)
+bool xrr_dispatch_alife_down(XrrMsgType type, XrrDown& down)
 {
     switch (type)
     {
     case XrrMsgType::ALIFE_ONLINE_BULK:
-        handle_online_bulk(c);
+        handle_online_bulk(down);
         return true;
     case XrrMsgType::ALIFE_ENTITY_ONLINE:
-        if (!read_online_entry(c.peer.net, c.rd))
+        if (!read_online_entry(down.peer.net, down.rd))
             Msg("![xrRazom] AlifeEntityOnline: entry unreadable — dropped");
         return true;
     case XrrMsgType::ENTITY_RELEASED:
-        xrr_teardown_mirror(c.peer.net, c.rd.r_u32());
+        xrr_teardown_mirror(down.peer.net, down.rd.r_u32());
         return true;
     case XrrMsgType::ENTITY_OFFLINE:
-        xrr_offline_mirror(c.peer.net, c.rd.r_u32());
+        xrr_offline_mirror(down.peer.net, down.rd.r_u32());
         return true;
     case XrrMsgType::NPC_DIED:
-        handle_npc_died(c);
+        handle_npc_died(down);
         return true;
     case XrrMsgType::ALIFE_NPC_WEAPON_CHANGE:
-        xrr_handle_npc_weapon_change(c);
+        xrr_handle_npc_weapon_change(down);
         return true;
     case XrrMsgType::GRENADE_THROW:
-        handle_grenade_throw(c);
+        handle_grenade_throw(down);
         return true;
     case XrrMsgType::PEER_ACTOR_HIT:
-        xrr_handle_peer_actor_hit_down(c);
+        xrr_handle_peer_actor_hit_down(down);
         return true;
     case XrrMsgType::ALIFE_NPC_STATE_BULK:
-        xrr_apply_npc_state_bulk(c);
+        xrr_apply_npc_state_bulk(down);
         return true;
     case XrrMsgType::ALIFE_NPC_SCRIPT_ANIM:
-        xrr_apply_npc_script_anim(c);
+        xrr_apply_npc_script_anim(down);
         return true;
     case XrrMsgType::NPC_SHOTS:
-        xrr_apply_npc_shots(c);
+        xrr_apply_npc_shots(down);
         return true;
     case XrrMsgType::ITEM_SPAWN:
-        xrr_handle_item_spawn(c.rd);
+        xrr_handle_item_spawn(down.rd);
         return true;
     case XrrMsgType::ITEM_MOVE:
-        xrr_handle_item_move(c.rd);
+        xrr_handle_item_move(down.rd);
         return true;
     case XrrMsgType::ITEM_REMOVE:
-        xrr_handle_item_remove(c);
+        xrr_handle_item_remove(down);
         return true;
     case XrrMsgType::ITEM_STATE:
-        xrr_handle_item_state(c.rd);
+        xrr_handle_item_state(down.rd);
         return true;
     case XrrMsgType::WORLD_OBJECT_SPAWN:
-        xrr_handle_world_object_spawn(c.rd);
+        xrr_handle_world_object_spawn(down.rd);
         return true;
     case XrrMsgType::WORLD_OBJECT_REMOVE:
-        xrr_handle_world_object_remove(c.rd);
+        xrr_handle_world_object_remove(down.rd);
         return true;
     case XrrMsgType::JOIN_ARTIFACT_PATHS:
-        handle_artifact_paths(c);
+        handle_artifact_paths(down);
         return true;
     case XrrMsgType::ARTIFACT_POS:
-        xrr_handle_artifact_pos(c.rd);
+        xrr_handle_artifact_pos(down.rd);
         return true;
     case XrrMsgType::ARTIFACT_REVEAL:
-        xrr_handle_artifact_reveal_down(c);
+        xrr_handle_artifact_reveal_down(down);
         return true;
     case XrrMsgType::DETECTOR_BEEP:
-        xrr_handle_detector_beep_down(c);
+        xrr_handle_detector_beep_down(down);
         return true;
     default:
         return false;

@@ -28,9 +28,9 @@ pcstr xrr_mod_version()
     return XRR_MOD_VERSION;
 }
 
-static u32 xrr_crc_str(pcstr s, u32 crc)
+static u32 xrr_crc_str(pcstr text, u32 crc)
 {
-    return s ? crc32(s, (u32)xr_strlen(s), crc) : crc;
+    return text ? crc32(text, (u32)xr_strlen(text), crc) : crc;
 }
 
 static u32 xrr_crc_section(const CInifile::Sect& sect, u32 crc)
@@ -100,10 +100,10 @@ static u32 xrr_local_config_fingerprint()
         crc = xrr_crc_ini(*pSettings, crc);
 
     // The same per-file CRC the manifest carries, so a diff names the file.
-    for (const XrrCfgFileEntry& e : xrr_rewrite_files_manifest())
+    for (const XrrCfgFileEntry& entry : xrr_rewrite_files_manifest())
     {
-        crc = xrr_crc_str(e.name.c_str(), crc);
-        crc = crc32(&e.crc, sizeof(e.crc), crc);
+        crc = xrr_crc_str(entry.name.c_str(), crc);
+        crc = crc32(&entry.crc, sizeof(entry.crc), crc);
     }
 
     s_fp   = crc;
@@ -137,18 +137,18 @@ static const xr_vector<XrrCfgFileEntry>& xrr_local_config_manifest()
 
     // The differ merges on name order.
     std::sort(s_manifest.begin(), s_manifest.end(),
-              [](const XrrCfgFileEntry& a, const XrrCfgFileEntry& b) { return a.name < b.name; });
+              [](const XrrCfgFileEntry& first, const XrrCfgFileEntry& second) { return first.name < second.name; });
     return s_manifest;
 }
 
-static void xrr_write_config_manifest(XrrWriter& w)
+static void xrr_write_config_manifest(XrrWriter& writer)
 {
     const auto& man = xrr_local_config_manifest();
-    w.w_u32(static_cast<u32>(man.size()));
-    for (const auto& e : man)
+    writer.w_u32(static_cast<u32>(man.size()));
+    for (const auto& entry : man)
     {
-        w.w_str(e.name.c_str());
-        w.w_u32(e.crc);
+        writer.w_str(entry.name.c_str());
+        writer.w_u32(entry.crc);
     }
 }
 
@@ -170,7 +170,7 @@ static bool xrr_read_config_manifest(XrrReader& rd, xr_vector<XrrCfgFileEntry>& 
     }
     // The differ needs sorted input; the wire order is untrusted.
     std::sort(out.begin(), out.end(),
-              [](const XrrCfgFileEntry& a, const XrrCfgFileEntry& b) { return a.name < b.name; });
+              [](const XrrCfgFileEntry& first, const XrrCfgFileEntry& second) { return first.name < second.name; });
     return true;
 }
 
@@ -185,8 +185,8 @@ struct XrrCfgFileWhere
 
 static XrrCfgFileWhere xrr_cfg_file_where(const xr_string& key)
 {
-    XrrCfgFileWhere w;
-    w.size = 0;
+    XrrCfgFileWhere where;
+    where.size = 0;
 
     bool loaded = false;
     if (pSettings)
@@ -196,8 +196,8 @@ static XrrCfgFileWhere xrr_cfg_file_where(const xr_string& key)
         if (it != files.end())
         {
             loaded = true;
-            w.size = it->second.size;
-            w.path = it->second.path.c_str();
+            where.size = it->second.size;
+            where.path = it->second.path.c_str();
         }
     }
     if (!loaded)
@@ -205,23 +205,23 @@ static XrrCfgFileWhere xrr_cfg_file_where(const xr_string& key)
         // A rewrite file: its key is the $game_config$-relative path.
         string_path path;
         FS.update_path(path, "$game_config$", key.c_str());
-        w.path = path;
+        where.path = path;
     }
 
     // exist() does not fold case the way r_open() does; unfolded, an archived file reads as loose.
     string_path lower;
-    xr_strcpy(lower, sizeof(lower), w.path.c_str());
+    xr_strcpy(lower, sizeof(lower), where.path.c_str());
     xr_strlwr(lower);
-    const CLocatorAPI::file* f = FS.exist(lower);
-    if (f && !loaded)
-        w.size = f->size_real;
-    if (f && f->vfs != u32(-1) && f->vfs < FS.m_archives.size())
+    const CLocatorAPI::file* file = FS.exist(lower);
+    if (file && !loaded)
+        where.size = file->size_real;
+    if (file && file->vfs != u32(-1) && file->vfs < FS.m_archives.size())
     {
-        w.archive = " [";
-        w.archive += FS.m_archives[f->vfs].path.c_str();
-        w.archive += "]";
+        where.archive = " [";
+        where.archive += FS.m_archives[file->vfs].path.c_str();
+        where.archive += "]";
     }
-    return w;
+    return where;
 }
 
 static void xrr_log_config_manifest_diff(const xr_vector<XrrCfgFileEntry>& remote,
@@ -232,32 +232,32 @@ static void xrr_log_config_manifest_diff(const xr_vector<XrrCfgFileEntry>& remot
     u32 n_differ = 0, n_missing = 0, n_extra = 0, lines = 0;
     constexpr u32 MAX_LINES = 60;  // two unrelated modpacks would flood the log
 
-    size_t i = 0, j = 0;
-    while (i < local.size() || j < remote.size())
+    size_t i = 0, remote_index = 0;
+    while (i < local.size() || remote_index < remote.size())
     {
         int cmp;
         if (i >= local.size())
             cmp = 1;
-        else if (j >= remote.size())
+        else if (remote_index >= remote.size())
             cmp = -1;
         else
-            cmp = local[i].name.compare(remote[j].name);
+            cmp = local[i].name.compare(remote[remote_index].name);
 
         if (cmp == 0)
         {
-            if (local[i].crc != remote[j].crc)
+            if (local[i].crc != remote[remote_index].crc)
             {
                 ++n_differ;
                 if (lines < MAX_LINES)
                 {
                     ++lines;
-                    const XrrCfgFileWhere w = xrr_cfg_file_where(local[i].name);
+                    const XrrCfgFileWhere where = xrr_cfg_file_where(local[i].name);
                     Msg("![xrRazom] cfg-diff: DIFFERS   %s  here %08x %u B, %s %08x — %s%s",
-                        local[i].name.c_str(), local[i].crc, w.size,
-                        remote_label, remote[j].crc, w.path.c_str(), w.archive.c_str());
+                        local[i].name.c_str(), local[i].crc, where.size,
+                        remote_label, remote[remote_index].crc, where.path.c_str(), where.archive.c_str());
                 }
             }
-            ++i; ++j;
+            ++i; ++remote_index;
         }
         else if (cmp < 0)
         {
@@ -265,10 +265,10 @@ static void xrr_log_config_manifest_diff(const xr_vector<XrrCfgFileEntry>& remot
             if (lines < MAX_LINES)
             {
                 ++lines;
-                const XrrCfgFileWhere w = xrr_cfg_file_where(local[i].name);
+                const XrrCfgFileWhere where = xrr_cfg_file_where(local[i].name);
                 Msg("![xrRazom] cfg-diff: ONLY HERE %s  here %08x %u B (the %s doesn't have it) — %s%s",
-                    local[i].name.c_str(), local[i].crc, w.size,
-                    remote_label, w.path.c_str(), w.archive.c_str());
+                    local[i].name.c_str(), local[i].crc, where.size,
+                    remote_label, where.path.c_str(), where.archive.c_str());
             }
             ++i;
         }
@@ -279,9 +279,9 @@ static void xrr_log_config_manifest_diff(const xr_vector<XrrCfgFileEntry>& remot
             {
                 ++lines;
                 Msg("![xrRazom] cfg-diff: NOT HERE  %s  %s %08x (the %s has it, this install doesn't)",
-                    remote[j].name.c_str(), remote_label, remote[j].crc, remote_label);
+                    remote[remote_index].name.c_str(), remote_label, remote[remote_index].crc, remote_label);
             }
-            ++j;
+            ++remote_index;
         }
     }
 
@@ -312,16 +312,16 @@ static u32 xrr_spawn_assembly_crc(u32 crc)
     {
         FS_FileSet files;
         FS.file_list(files, "$game_spawn$", FS_ListFiles, mask);
-        for (const auto& f : files)
+        for (const auto& entry : files)
         {
-            if (!xr_strcmp(f.name.c_str(), "all.spawn"))
+            if (!xr_strcmp(entry.name.c_str(), "all.spawn"))
                 continue;
-            IReader* r = FS.r_open("$game_spawn$", f.name.c_str());
-            if (!r)
+            IReader* file = FS.r_open("$game_spawn$", entry.name.c_str());
+            if (!file)
                 continue;
-            crc = xrr_crc_str(f.name.c_str(), crc);
-            crc = crc32(r->pointer(), r->length(), crc);
-            FS.r_close(r);
+            crc = xrr_crc_str(entry.name.c_str(), crc);
+            crc = crc32(file->pointer(), file->length(), crc);
+            FS.r_close(file);
         }
     }
 
@@ -375,14 +375,14 @@ static u32 xrr_local_spawn_fingerprint()
         constexpr u32 HEADER_BYTES = 4 + 16 + 16 + 4 + 4;
         if (chunk->length() >= (int)HEADER_BYTES)
         {
-            const u8* p = static_cast<const u8*>(chunk->pointer());
-            const u32 base = crc32(p, HEADER_BYTES, 0);
+            const u8* header = static_cast<const u8*>(chunk->pointer());
+            const u32 base = crc32(header, HEADER_BYTES, 0);
             s_fp = xrr_spawn_assembly_crc(base);
 
             u32 version = 0, count = 0, levels = 0;
-            std::memcpy(&version, p,      sizeof(version));
-            std::memcpy(&count,   p + 36, sizeof(count));
-            std::memcpy(&levels,  p + 40, sizeof(levels));
+            std::memcpy(&version, header,      sizeof(version));
+            std::memcpy(&count,   header + 36, sizeof(count));
+            std::memcpy(&levels,  header + 40, sizeof(levels));
             Msg("[xrRazom] spawn fingerprint: %08x (all.spawn %08x: version %u, %u spawn points, %u levels)",
                 s_fp, base, version, count, levels);
         }
@@ -401,18 +401,18 @@ static u32 xrr_local_spawn_fingerprint()
 
 void xrr_send_hello(HSteamNetConnection conn, u64 snetid, pcstr nickname)
 {
-    XrrWriter w;
-    w.w_u8(XRR_PROTOCOL_VERSION);
-    w.w_str(XRR_MOD_VERSION);
-    w.w_u32(0);             // capabilities (reserved)
-    w.w_u64(snetid);
-    w.w_str(nickname);
-    w.w_u32(xrr_local_config_fingerprint());
-    w.w_u32(xrr_msg_table_fingerprint());
-    w.w_u32(XrrPstorEssentials::sections_crc());  // task ltx is outside pSettings
-    w.w_u32(xrr_local_spawn_fingerprint());
-    xrr_write_config_manifest(w);  // ~tens of KB
-    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::HELLO, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_PROTOCOL_VERSION);
+    writer.w_str(XRR_MOD_VERSION);
+    writer.w_u32(0);             // capabilities (reserved)
+    writer.w_u64(snetid);
+    writer.w_str(nickname);
+    writer.w_u32(xrr_local_config_fingerprint());
+    writer.w_u32(xrr_msg_table_fingerprint());
+    writer.w_u32(XrrPstorEssentials::sections_crc());  // task ltx is outside pSettings
+    writer.w_u32(xrr_local_spawn_fingerprint());
+    xrr_write_config_manifest(writer);  // ~tens of KB
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::HELLO, writer.buf);
 }
 
 void xrr_handshake_log_identity()
@@ -516,10 +516,10 @@ void xrr_on_hello_received(lua_State* L, HSteamNetConnection conn,
                 cfg_hash, xrr_local_config_fingerprint());
         xrr_log_config_manifest_diff(peer_manifest, "peer");
 
-        XrrWriter w;
-        w.w_u8(waived ? 1 : 0);
-        xrr_write_config_manifest(w);
-        XrrRpcDispatcher::send_reliable(conn, XrrMsgType::HELLO_MODS_DIFF, w.buf);
+        XrrWriter writer;
+        writer.w_u8(waived ? 1 : 0);
+        xrr_write_config_manifest(writer);
+        XrrRpcDispatcher::send_reliable(conn, XrrMsgType::HELLO_MODS_DIFF, writer.buf);
         if (!waived)
         {
             // Linger so the diff flushes before the connection dies.
@@ -563,9 +563,9 @@ void xrr_on_hello_received(lua_State* L, HSteamNetConnection conn,
         return;
     }
 
-    for (const auto& p : players.peers())
+    for (const auto& info : players.peers())
     {
-        if (p.netid == peer_id)
+        if (info.netid == peer_id)
         {
             Msg("[xrRazom] HELLO from already-known peer %llu (%s) — ignored", peer_id, nick_str.c_str());
             return;
@@ -592,9 +592,9 @@ void xrr_on_hello_received(lua_State* L, HSteamNetConnection conn,
         SteamNetworkingSockets()->CloseConnection(conn, 0, "ui_xrr_nickname_taken", false);
         return;
     }
-    for (const auto& p : players.peers())
+    for (const auto& info : players.peers())
     {
-        if (_stricmp(p.nickname.c_str(), nick_str.c_str()) == 0)
+        if (_stricmp(info.nickname.c_str(), nick_str.c_str()) == 0)
         {
             Msg("[xrRazom] HELLO rejected: nickname '%s' already taken", nick_str.c_str());
             mgr.queue_join_notice(notice_nick, "reject", "ui_xrr_nickname_taken");

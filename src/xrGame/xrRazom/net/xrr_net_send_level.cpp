@@ -65,10 +65,10 @@ bool xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
     // Ahead of WORLD_CREATE on the same reliable stream. A transition skips it:
     // the peer's autosave already holds its world.
     if (with_cut)
-        for (const auto& p : mgr->get_player_manager()->peers())
-            if (p.netid == peer_netid)
+        for (const auto& info : mgr->get_player_manager()->peers())
+            if (info.netid == peer_netid)
             {
-                if (!xrr_world_rows_send(p.conn, peer_netid))
+                if (!xrr_world_rows_send(info.conn, peer_netid))
                 {
                     xrr_world_rows_cut_done();
                     return false;
@@ -91,59 +91,59 @@ bool xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
 
     // The head: the peer's build needs the lease and the clock before its first row.
     // The clock is not on LOAD_LEVEL: a DETACH's comes from the discarded world.
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(lease_ids.size()));
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(lease_ids.size()));
     for (u16 id : lease_ids)
-        w.w_u16(id);
+        writer.w_u16(id);
     {
         const CALifeSimulator* alife = ai().get_alife();
-        w.w_u64(xrr_game_time_now_ms());
-        w.w_f32(alife ? alife->time_manager().time_factor() : 1.f);
+        writer.w_u64(xrr_game_time_now_ms());
+        writer.w_f32(alife ? alife->time_manager().time_factor() : 1.f);
     }
 
-    w.w_str(faction ? faction : "");
+    writer.w_str(faction ? faction : "");
 
     // Not floored: zero is the death mark, so a dead peer does not resurrect by
     // rejoining.
-    w.w_f32(health);
+    writer.w_f32(health);
 
-    w.w_u8(xrr_world_modes_read(ai().script_engine().lua()));
+    writer.w_u8(xrr_world_modes_read(ai().script_engine().lua()));
 
     // Sent even when empty: its delivery lets the peer's m_data sweep arm.
     {
         XrrWriter body;
         if (pd) xrr_peer_mdata_assemble(*pd, body);
-        w.w_u32(static_cast<u32>(body.buf.size()));
-        w.buf.insert(w.buf.end(), body.buf.begin(), body.buf.end());
-        w.w_u64(pd ? pd->mdata_at : 0);
+        writer.w_u32(static_cast<u32>(body.buf.size()));
+        writer.buf.insert(writer.buf.end(), body.buf.begin(), body.buf.end());
+        writer.w_u64(pd ? pd->mdata_at : 0);
     }
 
     if (inv_count)
     {
-        w.w_u32(pd->money);
-        w.w_u16(static_cast<u16>(pd->inventory.size()));
+        writer.w_u32(pd->money);
+        writer.w_u16(static_cast<u16>(pd->inventory.size()));
         for (const auto& kv : pd->inventory)
         {
-            kv.second.write_entry(w);
+            kv.second.write_entry(writer);
         }
 
-        w.w_str(pd->armor_section.c_str());
-        w.w_str(pd->weapon_section.c_str());
-        w.w_u8(pd->active_slot);
-        w.w_str(pd->helmet_section.c_str());
+        writer.w_str(pd->armor_section.c_str());
+        writer.w_str(pd->weapon_section.c_str());
+        writer.w_u8(pd->active_slot);
+        writer.w_str(pd->helmet_section.c_str());
 
         for (int i = 0; i < 4; ++i)
-            w.w_str(pd->quick_slots[i].c_str());
-        w.w_u8(pd->lights);
+            writer.w_str(pd->quick_slots[i].c_str());
+        writer.w_u8(pd->lights);
     }
 
-    mgr->send_rpc_to(peer_netid, XrrMsgType::WORLD_CREATE, w.buf);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::WORLD_CREATE, writer.buf);
 
     // Same reliable stream, so the peer has the snapshot before it boots.
-    for (const auto& p : mgr->get_player_manager()->peers())
-        if (p.netid == peer_netid)
+    for (const auto& info : mgr->get_player_manager()->peers())
+        if (info.netid == peer_netid)
         {
-            xrr_send_actor_snapshot(p.conn, peer_netid, ai().script_engine().lua());
+            xrr_send_actor_snapshot(info.conn, peer_netid, ai().script_engine().lua());
             break;
         }
 
@@ -166,14 +166,14 @@ bool xrr_level_send_world_create(XrrNetManager* mgr, u64 peer_netid, pcstr level
 bool xrr_read_world_create_head(XrrReader& rd, xr_vector<u16>& lease, u64& host_ms, float& tf)
 {
     lease.clear();
-    const u16 n = rd.r_u16();
-    if (!rd.ok || u32(n) * 2 > u32(rd.end - rd.cursor))
+    const u16 count = rd.r_u16();
+    if (!rd.ok || u32(count) * 2 > u32(rd.end - rd.cursor))
     {
         rd.ok = false;
         return false;
     }
-    lease.resize(n);
-    for (u16 i = 0; i < n; ++i)
+    lease.resize(count);
+    for (u16 i = 0; i < count; ++i)
         lease[i] = rd.r_u16();
     host_ms = rd.r_u64();
     tf      = rd.r_f32();
@@ -184,16 +184,16 @@ void xrr_level_send_show_start(XrrNetManager* mgr, u64 peer_netid, pcstr level_n
                                u32 lvid, u32 gvid,
                                float x, float y, float z, u8 game_mode_flags, u8 eco_tier)
 {
-    XrrWriter w;
-    w.w_str(level_name);
-    w.w_u32(lvid);
-    w.w_u32(gvid);
-    w.w_f32(x);
-    w.w_f32(y);
-    w.w_f32(z);
-    w.w_u8(game_mode_flags);
-    w.w_u8(eco_tier);
-    mgr->send_rpc_to(peer_netid, XrrMsgType::SHOW_START, w.buf);
+    XrrWriter writer;
+    writer.w_str(level_name);
+    writer.w_u32(lvid);
+    writer.w_u32(gvid);
+    writer.w_f32(x);
+    writer.w_f32(y);
+    writer.w_f32(z);
+    writer.w_u8(game_mode_flags);
+    writer.w_u8(eco_tier);
+    mgr->send_rpc_to(peer_netid, XrrMsgType::SHOW_START, writer.buf);
     Msg("[xrRazom] Sent SHOW_START to peer %llu: level=%s game_mode_flags=0x%02X eco_tier=%u",
         peer_netid, level_name, game_mode_flags, eco_tier);
 }
@@ -216,18 +216,18 @@ void XrrNetManager::send_client_ready(pcstr visual, pcstr faction,
 
     CInventoryOwner* inv_owner = smart_cast<CInventoryOwner*>(actor);
 
-    XrrWriter w;
-    w.w_u64(get_my_snetid());
-    w.w_str(visual  ? visual  : "");
-    w.w_str(faction ? faction : "");
-    w.w_f32(x); w.w_f32(y); w.w_f32(z);
-    w.w_u32(lvid);
-    w.w_u32(gvid);
-    w.w_str(weapon_section.c_str());
-    w.w_u8(active_slot);
-    w.w_s32(inv_owner ? inv_owner->Reputation() : 0);
-    w.w_s32(inv_owner ? inv_owner->Rank()       : 0);
-    send_to_host_reliable(XrrMsgType::CLIENT_READY, w.buf);
+    XrrWriter writer;
+    writer.w_u64(get_my_snetid());
+    writer.w_str(visual  ? visual  : "");
+    writer.w_str(faction ? faction : "");
+    writer.w_f32(x); writer.w_f32(y); writer.w_f32(z);
+    writer.w_u32(lvid);
+    writer.w_u32(gvid);
+    writer.w_str(weapon_section.c_str());
+    writer.w_u8(active_slot);
+    writer.w_s32(inv_owner ? inv_owner->Reputation() : 0);
+    writer.w_s32(inv_owner ? inv_owner->Rank()       : 0);
+    send_to_host_reliable(XrrMsgType::CLIENT_READY, writer.buf);
     Msg("[xrRazom] ClientReady sent: visual=%s faction=%s pos=(%.1f,%.1f,%.1f) lvid=%u gvid=%u weapon=%s slot=%u",
         visual, faction, x, y, z, lvid, gvid, weapon_section.c_str(), active_slot);
 }

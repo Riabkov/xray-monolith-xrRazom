@@ -11,9 +11,9 @@ void xrr_steam_init()
     // until the session machinery can connect.
     if (xrr::transport::has_friends() && Core.Params)
     {
-        if (const char* p = strstr(Core.Params, "+connect "))
+        if (const char* connect_arg = strstr(Core.Params, "+connect "))
         {
-            u64 id = strtoull(p + 9, nullptr, 10);
+            u64 id = strtoull(connect_arg + 9, nullptr, 10);
             if (id)
             {
                 Msg("[xrRazom] cold-start +connect detected, host steam64=%llu", id);

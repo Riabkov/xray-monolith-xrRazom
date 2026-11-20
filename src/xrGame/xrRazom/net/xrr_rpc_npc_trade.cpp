@@ -31,17 +31,17 @@
 
 // u16(-1) while the peer's avatar has not materialised: the possession change
 // then degrades to destroy / spawn.
-static u16 sender_avatar_id(const XrrUp& c)
+static u16 sender_avatar_id(const XrrUp& up)
 {
-    return c.host.net.dummies().avatar_id(c.sender);
+    return up.host.net.dummies().avatar_id(up.sender);
 }
 
-static void handle_container_open(XrrUp& c)
+static void handle_container_open(XrrUp& up)
 {
-    lua_State* L = c.L;
-    const HSteamNetConnection sender = c.conn;
-    const u8  kind = c.rd.r_u8();
-    const u32 id32 = c.rd.r_u32();
+    lua_State* L = up.L;
+    const HSteamNetConnection sender = up.conn;
+    const u8  kind = up.rd.r_u8();
+    const u32 id32 = up.rd.r_u32();
     const u16 id   = static_cast<u16>(id32);
 
     if (kind == static_cast<u8>(XrrSnapKind::Npc))
@@ -86,7 +86,7 @@ static void handle_container_open(XrrUp& c)
 
     // Box: the box-open callback runs host-side so mod loot generators spawn
     // where alife works. `who` = the peer's avatar, 0 if not materialised.
-    const u16 avatar = sender_avatar_id(c);
+    const u16 avatar = sender_avatar_id(up);
     lua_pushnumber(L, id);
     lua_pushnumber(L, avatar == u16(-1) ? 0 : avatar);
     if (!xrr_lua_call_safe(L, "xrr_host_dispatch_box_open", 2))
@@ -101,11 +101,11 @@ static void handle_container_open(XrrUp& c)
                                    /*poll=*/is_treasure || pending_new > 0, pending_new);
 }
 
-void xrr_handle_container_intent(u8 op, XrrUp& c)
+void xrr_handle_container_intent(u8 op, XrrUp& up)
 {
-    lua_State* L = c.L;
-    XrrReader& rd = c.rd;
-    const HSteamNetConnection sender = c.conn;
+    lua_State* L = up.L;
+    XrrReader& rd = up.rd;
+    const HSteamNetConnection sender = up.conn;
     const auto kind   = static_cast<XrrIntentContKind>(rd.r_u8());
     const u32 cont_id = rd.r_u32();
 
@@ -116,7 +116,7 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
         const u8 typ = rd.r_u8();
         XrrItemSnapshot snap;
         if (!snap.read(rd)) return;
-        xrr_host_container_detach_addon(c.host, L, sender, kind, static_cast<u16>(cont_id), typ, snap);
+        xrr_host_container_detach_addon(up.host, L, sender, kind, static_cast<u16>(cont_id), typ, snap);
         return;
     }
 
@@ -124,7 +124,7 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
     {
         XrrItemSnapshot snap;
         if (!snap.read(rd)) return;
-        xrr_host_container_unload(c.host, sender, kind, static_cast<u16>(cont_id), snap);
+        xrr_host_container_unload(up.host, sender, kind, static_cast<u16>(cont_id), snap);
         return;
     }
 
@@ -139,8 +139,8 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
         xrr_copy_strview(sec, sec_sv);
         xrr_copy_strview(tool, tool_sv);
 
-        xrr_host_container_disassemble(c.host, L, sender, kind, static_cast<u16>(cont_id),
-                                       item_id, sec, tool, sender_avatar_id(c));
+        xrr_host_container_disassemble(up.host, L, sender, kind, static_cast<u16>(cont_id),
+                                       item_id, sec, tool, sender_avatar_id(up));
         return;
     }
 
@@ -190,7 +190,7 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
     }
 
     // u16(-1) = avatar not materialised: a PUT degrades, a TAKE refuses.
-    const u16 taker_avatar_id = sender_avatar_id(c);
+    const u16 taker_avatar_id = sender_avatar_id(up);
 
     if (op == XRR_INTENT_TAKE)
     {
@@ -208,7 +208,7 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
         if (!rd.good() || items.empty()) return;
         // Its facts include the sender, whose ITEM_MOVE is its only confirmation;
         // a PUT's exclude it.
-        xrr_apply_container_take(c.host, static_cast<u16>(cont_id), items,
+        xrr_apply_container_take(up.host, static_cast<u16>(cont_id), items,
                                  taker_avatar_id, static_cast<u32>(sender));
         return;   // refresh scheduled inside the apply
     }
@@ -216,7 +216,7 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
     XrrItemSnapshot snap;
     if (!snap.read(rd)) return;
 
-    xrr_apply_container_put(c.host, static_cast<u16>(cont_id), snap,
+    xrr_apply_container_put(up.host, static_cast<u16>(cont_id), snap,
                             taker_avatar_id, static_cast<u32>(sender));
 
     xrr_schedule_container_refresh(static_cast<u16>(cont_id));
@@ -226,9 +226,9 @@ void xrr_handle_container_intent(u8 op, XrrUp& c)
 
 // Deliberately not IsTalkEnabled(): xr_meet drives it from the HOST actor's
 // proximity. The usability rule runs in Lua with the peer's proxy as the actor.
-static bool host_can_peer_interact(XrrUp& c, u32 npc_host_id, XrrLockPurpose purpose)
+static bool host_can_peer_interact(XrrUp& up, u32 npc_host_id, XrrLockPurpose purpose)
 {
-    lua_State* L = c.L;
+    lua_State* L = up.L;
     CObject* npc_obj = Level().Objects.net_Find(static_cast<u16>(npc_host_id));
     if (!npc_obj)
     {
@@ -244,7 +244,7 @@ static bool host_can_peer_interact(XrrUp& c, u32 npc_host_id, XrrLockPurpose pur
     }
 
     // Hostility is judged against the peer's proxy; with no proxy, allow.
-    const u16 proxy_hid = c.host.net.dummies().avatar_id(c.sender);
+    const u16 proxy_hid = up.host.net.dummies().avatar_id(up.sender);
     if (proxy_hid != u16(-1))
     {
         CObject*      proxy_obj = Level().Objects.net_Find(proxy_hid);
@@ -281,10 +281,10 @@ static bool host_can_peer_interact(XrrUp& c, u32 npc_host_id, XrrLockPurpose pur
 
 // The mirror runs no binder schemes, so pstor-based dialog preconditions are
 // blind on the peer; the grant carries the host's NPC pstor. u16 count + pairs.
-static void write_npc_pstor_blob(lua_State* L, u32 npc_host_id, XrrWriter& w)
+static void write_npc_pstor_blob(lua_State* L, u32 npc_host_id, XrrWriter& writer)
 {
-    const size_t count_off = w.buf.size();
-    w.w_u16(0);
+    const size_t count_off = writer.buf.size();
+    writer.w_u16(0);
     u16 count = 0;
 
     lua_getglobal(L, "xrr_get_npc_pstor");
@@ -305,8 +305,8 @@ static void write_npc_pstor_blob(lua_State* L, u32 npc_host_id, XrrWriter& w)
             if (!pstor_strip_key(key, klen) &&
                 vt != LUA_TFUNCTION && vt != LUA_TUSERDATA && vt != LUA_TTHREAD)
             {
-                pstor_write_lua_str(w, key, klen);
-                pstor_write_value(w, L, -1, 3);
+                pstor_write_lua_str(writer, key, klen);
+                pstor_write_value(writer, L, -1, 3);
                 ++count;
             }
         }
@@ -314,16 +314,16 @@ static void write_npc_pstor_blob(lua_State* L, u32 npc_host_id, XrrWriter& w)
     }
     lua_pop(L, 1);  // pstor table
 
-    pstor_patch_u16(w.buf, count_off, count);
+    pstor_patch_u16(writer.buf, count_off, count);
 }
 
 // xr_meet sets its meet_dialog pick only on the host NPC; a mirror's binder never
 // runs it. Empty = none.
-static void write_npc_start_dialog(u32 npc_host_id, XrrWriter& w)
+static void write_npc_start_dialog(u32 npc_host_id, XrrWriter& writer)
 {
     CObject* obj = Level().Objects.net_Find(static_cast<u16>(npc_host_id));
     auto* dm = smart_cast<CAI_PhraseDialogManager*>(obj);
-    w.w_str(dm ? dm->GetStartDialog().c_str() : nullptr);
+    writer.w_str(dm ? dm->GetStartDialog().c_str() : nullptr);
 }
 
 static void apply_npc_start_dialog(u16 npc_id, const XrrStrView& dialog)
@@ -337,18 +337,18 @@ static void apply_npc_start_dialog(u16 npc_id, const XrrStrView& dialog)
     Msg("[xrRazom] NPC_LOCK_RESULT: start dialog '%s' -> local_id=%u", id.size() ? id.c_str() : "<none>", npc_id);
 }
 
-static void host_npc_lock(XrrUp& c)
+static void host_npc_lock(XrrUp& up)
 {
-    lua_State* L = c.L;
-    const HSteamNetConnection sender = c.conn;
-    XrrNetManager& net = c.host.net;
-    u32 npc_host_id = c.rd.r_u16();
+    lua_State* L = up.L;
+    const HSteamNetConnection sender = up.conn;
+    XrrNetManager& net = up.host.net;
+    u32 npc_host_id = up.rd.r_u16();
 
     // Only the peer→host request carries the purpose byte.
-    const auto purpose = static_cast<XrrLockPurpose>(c.rd.r_u8());
+    const auto purpose = static_cast<XrrLockPurpose>(up.rd.r_u8());
 
     // The only gate on the peer talk path: ResumeTalkDialog checks nothing.
-    if (!host_can_peer_interact(c, npc_host_id, purpose))
+    if (!host_can_peer_interact(up, npc_host_id, purpose))
     {
         XrrWriter wr;
         wr.w_u32(npc_host_id);
@@ -358,7 +358,7 @@ static void host_npc_lock(XrrUp& c)
 
         // Vanilla's snd_on_use line for a non-talkable NPC, voiced to the proxy.
         // A trade request was no use-press, so it stays silent.
-        const u16 proxy_hid = net.dummies().avatar_id(c.sender);
+        const u16 proxy_hid = net.dummies().avatar_id(up.sender);
         if (proxy_hid != u16(-1) && purpose == XRR_LOCK_TALK)
         {
             lua_pushnumber(L, npc_host_id);
@@ -411,9 +411,9 @@ static void host_npc_lock(XrrUp& c)
     }
 }
 
-static void peer_npc_lock(XrrDown& c)
+static void peer_npc_lock(XrrDown& down)
 {
-    u32 npc_host_id = c.rd.r_u16();
+    u32 npc_host_id = down.rd.r_u16();
     const u16 npc_id = static_cast<u16>(npc_host_id);
 
     xrr_npc_busy_add(npc_id);
@@ -431,10 +431,10 @@ static void peer_npc_lock(XrrDown& c)
     }
 }
 
-static void handle_npc_lock_result(XrrDown& c)
+static void handle_npc_lock_result(XrrDown& down)
 {
-    lua_State* L = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L = down.L;
+    XrrReader& rd = down.rd;
     u32 npc_host_id = rd.r_u32();
     u8  result      = rd.r_u8();
 
@@ -541,21 +541,21 @@ void xrr_host_force_unlock_npc(u32 npc_host_id)
     Msg("[xrRazom] xrr_host_force_unlock_npc: NPC %u unlocked after peer drop", npc_host_id);
 }
 
-static void host_npc_unlock(XrrUp& c)
+static void host_npc_unlock(XrrUp& up)
 {
-    u32 npc_host_id = c.rd.r_u32();
+    u32 npc_host_id = up.rd.r_u32();
 
     xrr_npc_lock_release(npc_host_id);
     xrr_enable_npc_talk(npc_host_id);
 
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    c.host.net.send_rpc_all_except(c.conn, XrrMsgType::NPC_UNLOCK, w.buf);
+    XrrWriter writer;
+    writer.w_u32(npc_host_id);
+    up.host.net.send_rpc_all_except(up.conn, XrrMsgType::NPC_UNLOCK, writer.buf);
 }
 
-static void peer_npc_unlock(XrrDown& c)
+static void peer_npc_unlock(XrrDown& down)
 {
-    u32 npc_host_id = c.rd.r_u32();
+    u32 npc_host_id = down.rd.r_u32();
 
     // Drop our own claim too, or xrr_talk_peer_request keeps refusing the NPC.
     xrr_enable_npc_talk(npc_host_id);
@@ -564,49 +564,49 @@ static void peer_npc_unlock(XrrDown& c)
 
 // Trader sync handlers
 
-void xrr_handle_trader_intent(u8 op, XrrUp& c)
+void xrr_handle_trader_intent(u8 op, XrrUp& up)
 {
-    u32 npc_host_id = c.rd.r_u32();
+    u32 npc_host_id = up.rd.r_u32();
     XrrItemSnapshot snap;
-    if (!snap.read(c.rd)) return;
+    if (!snap.read(up.rd)) return;
 
-    const u16 avatar = sender_avatar_id(c);
+    const u16 avatar = sender_avatar_id(up);
     if (op == XRR_INTENT_BUY)
-        xrr_host_process_buy(c.host, npc_host_id, snap, c.conn, avatar);
+        xrr_host_process_buy(up.host, npc_host_id, snap, up.conn, avatar);
     else
-        xrr_host_process_sell(c.host, npc_host_id, snap, c.conn, avatar);
+        xrr_host_process_sell(up.host, npc_host_id, snap, up.conn, avatar);
 }
 
-static void handle_npc_flags(XrrDown& c)
+static void handle_npc_flags(XrrDown& down)
 {
-    const u32 npc_host_id = c.rd.r_u32();
-    const u8  flags       = c.rd.r_u8();
+    const u32 npc_host_id = down.rd.r_u32();
+    const u8  flags       = down.rd.r_u8();
     xrr_npc_flags_apply(static_cast<u16>(npc_host_id), flags);
 }
 
 // Dispatcher
 
-bool xrr_dispatch_npc_trade_up(XrrMsgType type, XrrUp& c)
+bool xrr_dispatch_npc_trade_up(XrrMsgType type, XrrUp& up)
 {
     switch (type)
     {
-    case XrrMsgType::CONTAINER_OPEN:      handle_container_open(c); return true;
-    case XrrMsgType::NPC_LOCK:            host_npc_lock(c); return true;
-    case XrrMsgType::NPC_UNLOCK:          host_npc_unlock(c); return true;
+    case XrrMsgType::CONTAINER_OPEN:      handle_container_open(up); return true;
+    case XrrMsgType::NPC_LOCK:            host_npc_lock(up); return true;
+    case XrrMsgType::NPC_UNLOCK:          host_npc_unlock(up); return true;
     default: return false;
     }
 }
 
-bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& c)
+bool xrr_dispatch_npc_trade_down(XrrMsgType type, XrrDown& down)
 {
     switch (type)
     {
-    case XrrMsgType::CONTAINER_READY:     xrr_receive_container_ready(c); return true;
-    case XrrMsgType::NPC_LOCK:            peer_npc_lock(c); return true;
-    case XrrMsgType::NPC_LOCK_RESULT:     handle_npc_lock_result(c); return true;
-    case XrrMsgType::NPC_UNLOCK:          peer_npc_unlock(c); return true;
-    case XrrMsgType::NPC_FLAGS:           handle_npc_flags(c); return true;
-    case XrrMsgType::NPC_INFO_PORTION:    XrrNpcInfoSync::handle(c); return true;
+    case XrrMsgType::CONTAINER_READY:     xrr_receive_container_ready(down); return true;
+    case XrrMsgType::NPC_LOCK:            peer_npc_lock(down); return true;
+    case XrrMsgType::NPC_LOCK_RESULT:     handle_npc_lock_result(down); return true;
+    case XrrMsgType::NPC_UNLOCK:          peer_npc_unlock(down); return true;
+    case XrrMsgType::NPC_FLAGS:           handle_npc_flags(down); return true;
+    case XrrMsgType::NPC_INFO_PORTION:    XrrNpcInfoSync::handle(down); return true;
     default: return false;
     }
 }

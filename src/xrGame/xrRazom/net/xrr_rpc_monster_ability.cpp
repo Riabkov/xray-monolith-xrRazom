@@ -54,12 +54,12 @@ struct XrrMonsterAbilityWire
         return fx;
     }
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_u16(source);
-        w.w_u8(effect_type);
-        w.w_f32(param1);
-        w.w_vec3(dir);
+        writer.w_u16(source);
+        writer.w_u8(effect_type);
+        writer.w_f32(param1);
+        writer.w_vec3(dir);
     }
 
     bool read(XrrReader& rd)
@@ -79,10 +79,10 @@ static void send_effect_to_avatar(XrrNetManager& net, u32 proxy_host_id, u32 sou
     u64 peer_netid = net.dummies().peer_netid(proxy_host_id);
     if (peer_netid == 0) return;
 
-    XrrWriter w;
+    XrrWriter writer;
     XrrMonsterAbilityWire::from(source_host_id, effect_type,
-                                param1, dir_x, dir_y, dir_z).write(w);
-    net.send_rpc_to(peer_netid, XrrMsgType::MONSTER_ABILITY_EFFECT, w.buf);
+                                param1, dir_x, dir_y, dir_z).write(writer);
+    net.send_rpc_to(peer_netid, XrrMsgType::MONSTER_ABILITY_EFFECT, writer.buf);
 }
 
 void xrr_send_monster_ability_effect(u32 proxy_host_id,
@@ -100,10 +100,10 @@ void xrr_send_monster_ability_effect(u32 proxy_host_id,
 static void host_broadcast_effect(XrrHost& host, u32 source_host_id, u8 effect_type,
                                   float param1, float dir_x, float dir_y, float dir_z)
 {
-    XrrWriter w;
+    XrrWriter writer;
     XrrMonsterAbilityWire::from(source_host_id, effect_type,
-                                param1, dir_x, dir_y, dir_z).write(w);
-    host.net.send_rpc_all(XrrMsgType::MONSTER_ABILITY_EFFECT, w.buf);
+                                param1, dir_x, dir_y, dir_z).write(writer);
+    host.net.send_rpc_all(XrrMsgType::MONSTER_ABILITY_EFFECT, writer.buf);
 }
 
 void xrr_broadcast_monster_ability_effect(u32 source_host_id,
@@ -132,10 +132,10 @@ void xrr_on_pseudogiant_stomp(u16 gigant_id, const Fvector& pos,
         CObject* avatar = Level().Objects.net_Find(static_cast<u16>(proxy_id));
         if (!avatar) continue;
 
-        const float d = avatar->Position().distance_to(pos);
-        if (d >= dist_max && proxy_id != target_id) continue;
+        const float dist = avatar->Position().distance_to(pos);
+        if (dist >= dist_max && proxy_id != target_id) continue;
 
-        float hv = kick_damage - kick_damage * d / dist_max;
+        float hv = kick_damage - kick_damage * dist / dist_max;
         clamp(hv, 0.f, 1.f);
         send_effect_to_avatar(host->net, proxy_id, gigant_id, ME_STOMP_HIT, hv, 0.f, 0.f, 0.f);
     }
@@ -244,11 +244,11 @@ static void cleanup_psy_hit()
 
     Actor()->Cameras().RemoveCamEffector(eCEControllerPsyHit);
 
-    NET_Packet P;
-    Actor()->u_EventGen(P, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
-    P.w_u16(INV_STATE_BLOCK_ALL);
-    P.w_u8(u8(false));
-    Actor()->u_EventSend(P);
+    NET_Packet packet;
+    Actor()->u_EventGen(packet, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
+    packet.w_u16(INV_STATE_BLOCK_ALL);
+    packet.w_u8(u8(false));
+    Actor()->u_EventSend(packet);
 }
 
 static void cleanup_vampire()
@@ -263,26 +263,26 @@ static void cleanup_vampire()
 
     Actor()->Cameras().RemoveCamEffector(eCEVampire);
 
-    NET_Packet P;
-    Actor()->u_EventGen(P, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
-    P.w_u16(INV_STATE_BLOCK_ALL);
-    P.w_u8(u8(false));
-    Actor()->u_EventSend(P);
+    NET_Packet packet;
+    Actor()->u_EventGen(packet, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
+    packet.w_u16(INV_STATE_BLOCK_ALL);
+    packet.w_u8(u8(false));
+    Actor()->u_EventSend(packet);
 }
 
-void xrr_apply_monster_ability_effect(XrrDown& c)
+void xrr_apply_monster_ability_effect(XrrDown& down)
 {
     if (!Actor() || !Actor()->g_Alive()) return;
 
     XrrMonsterAbilityWire fx;
-    if (!fx.read(c.rd)) return;
+    if (!fx.read(down.rd)) return;
 
     switch (fx.effect_type)
     {
     case ME_GRAVI_WAVE:
     {
         // Broadcast at launch; the hit, if any, arrives as ME_GRAVI_HIT.
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         if (CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr)
             launch_gravi_wave(*burer, fx.dir);
         break;
@@ -300,11 +300,11 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     {
         s_psy_hit_active = true;
 
-        NET_Packet P;
-        Actor()->u_EventGen(P, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
-        P.w_u16(INV_STATE_BLOCK_ALL);
-        P.w_u8(u8(true));
-        Actor()->u_EventSend(P);
+        NET_Packet packet;
+        Actor()->u_EventGen(packet, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
+        packet.w_u16(INV_STATE_BLOCK_ALL);
+        packet.w_u8(u8(true));
+        Actor()->u_EventSend(packet);
 
         // dir carries the controller position.
         Fvector src_pos  = Actor()->cam_Active()->vPosition;
@@ -334,9 +334,9 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         Fvector impulse_dir;
         impulse_dir.sub(src_pos, tgt_pos);
         impulse_dir.normalize();
-        float h, p;
-        impulse_dir.getHP(h, p);
-        impulse_dir.setHP(h, p + PI_DIV_3);
+        float heading, pitch;
+        impulse_dir.getHP(heading, pitch);
+        impulse_dir.setHP(heading, pitch + PI_DIV_3);
         if (auto* phys = Actor()->character_physics_support())
             if (auto* mc = phys->movement())
                 mc->ApplyImpulse(impulse_dir, Actor()->GetMass() * 530.f);
@@ -360,16 +360,16 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     {
         s_vampire_active = true;
 
-        NET_Packet P;
-        Actor()->u_EventGen(P, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
-        P.w_u16(INV_STATE_BLOCK_ALL);
-        P.w_u8(u8(true));
-        Actor()->u_EventSend(P);
+        NET_Packet packet;
+        Actor()->u_EventGen(packet, GEG_PLAYER_WEAPON_HIDE_STATE, Actor()->ID());
+        packet.w_u16(INV_STATE_BLOCK_ALL);
+        packet.w_u8(u8(true));
+        Actor()->u_EventSend(packet);
 
         HUD().SetRenderable(false);
         Actor()->set_inventory_disabled(true);
 
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         CAI_Bloodsucker* bs = src ? smart_cast<CAI_Bloodsucker*>(src) : nullptr;
         if (bs)
         {
@@ -389,7 +389,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 
     case ME_GRAVI_PREPARE:
     {
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr;
         if (burer && burer->particle_gravi_prepare)
         {
@@ -403,7 +403,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 
     case ME_GRAVI_PREPARE_END:
     {
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         CBurer* burer = src ? smart_cast<CBurer*>(src) : nullptr;
         if (burer && burer->particle_gravi_prepare)
         {
@@ -416,15 +416,15 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     case ME_CONTROL_HIT:
     {
         // control_hit()'s local-actor FX, with params read off the local mirror.
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         CController* ctrl = src ? smart_cast<CController*>(src) : nullptr;
         if (!ctrl) break;
 
-        const SAttackEffector& e = ctrl->xrr_control_hit_effector();
+        const SAttackEffector& effector = ctrl->xrr_control_hit_effector();
         Actor()->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(
-            e.ce_time, e.ce_amplitude, e.ce_period_number, e.ce_power));
+            effector.ce_time, effector.ce_amplitude, effector.ce_period_number, effector.ce_power));
         Actor()->Cameras().AddPPEffector(xr_new<CMonsterEffector>(
-            e.ppi, e.time, e.time_attack, e.time_release));
+            effector.ppi, effector.time, effector.time_attack, effector.time_release));
 
         Fvector pos = Actor()->Position();
         pos.y += 1.5f;
@@ -452,7 +452,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     {
         // The mirror's own callback (CBurer::StaminaHit) judges the drop by this
         // actor's weapon and stamina, and the drop syncs like any other.
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         CBaseMonster* monster = src ? smart_cast<CBaseMonster*>(src) : nullptr;
         if (anti_aim_ability* anti_aim = monster ? monster->get_anti_aim() : nullptr)
             anti_aim->xrr_hit_local_actor();
@@ -461,7 +461,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
 
     case ME_STOMP_FX:
     {
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         if (CPseudoGigant* gigant = src ? smart_cast<CPseudoGigant*>(src) : nullptr)
             gigant->play_stomp_fx();
         break;
@@ -475,7 +475,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         float hv = fx.param1;
         clamp(hv, 0.f, 1.f);
 
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         if (CPseudoGigant* gigant = src ? smart_cast<CPseudoGigant*>(src) : nullptr)
         {
             gigant->stomp_player(actor, hv);
@@ -508,7 +508,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         LPCSTR fire_particle = nullptr;
         LPCSTR prep_particle = nullptr;
         u32 fire_duration = 6000;
-        if (CObject* src = c.peer.net.mirrors().resolve_obj(fx.source))
+        if (CObject* src = down.peer.net.mirrors().resolve_obj(fx.source))
         {
             LPCSTR sect = src->cNameSect().c_str();
             if (pSettings->line_exist(sect, "flame_particles_fire"))
@@ -551,7 +551,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
         // The host's spot, never the mirror's: an invisible poltergeist's
         // m_current_position differs from its streamed Position().
         Fvector pos = { fx.param1, fx.dir.x, fx.dir.y };
-        if (CObject* src = c.peer.net.mirrors().resolve_obj(fx.source))
+        if (CObject* src = down.peer.net.mirrors().resolve_obj(fx.source))
         {
             LPCSTR sect = src->cNameSect().c_str();
             if (pSettings->line_exist(sect, "Particles_Death"))
@@ -576,7 +576,7 @@ void xrr_apply_monster_ability_effect(XrrDown& c)
     case ME_POLTER_DETECT:
     {
         // The mirror never self-accumulates detection: it is AI-gated.
-        CObject* src = c.peer.net.mirrors().resolve_obj(fx.source);
+        CObject* src = down.peer.net.mirrors().resolve_obj(fx.source);
         if (CPoltergeist* polter = smart_cast<CPoltergeist*>(src))
             polter->xrr_set_detection_factor(fx.param1);
         break;
@@ -625,12 +625,12 @@ void xrr_tick_gravi_waves()
         }
     }
 
-    for (int j = static_cast<int>(timed_particles.size()) - 1; j >= 0; --j)
+    for (int particle_index = static_cast<int>(timed_particles.size()) - 1; particle_index >= 0; --particle_index)
     {
-        if (now >= timed_particles[j].destroy_time)
+        if (now >= timed_particles[particle_index].destroy_time)
         {
-            Particles::Details::Destroy(timed_particles[j].ps);
-            timed_particles.erase(timed_particles.begin() + j);
+            Particles::Details::Destroy(timed_particles[particle_index].ps);
+            timed_particles.erase(timed_particles.begin() + particle_index);
         }
     }
 }
@@ -644,8 +644,8 @@ void xrr_monster_ability_end_objects()
 
 void xrr_monster_ability_release_sounds()
 {
-    for (ref_sound* s : { &s_tube_start, &s_tube_pull, &s_tube_hit_left, &s_tube_hit_right })
-        if (s->_p) s->destroy();
+    for (ref_sound* sound : { &s_tube_start, &s_tube_pull, &s_tube_hit_left, &s_tube_hit_right })
+        if (sound->_p) sound->destroy();
 }
 
 void xrr_on_vampire_start(u16 target_id, u16 source_id)

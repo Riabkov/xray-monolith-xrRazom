@@ -11,13 +11,13 @@ XrrLink* XrrLink::s_instance = nullptr;
 
 // Transport init
 
-static void s_on_sdr_status_changed(SteamRelayNetworkStatus_t* s)
+static void s_on_sdr_status_changed(SteamRelayNetworkStatus_t* status)
 {
-    if (!s) return;
+    if (!status) return;
     static int s_last_avail = -1;
-    if (s->m_eAvail == s_last_avail) return;
-    s_last_avail = s->m_eAvail;
-    Msg("[xrRazom] SDR avail=%d (%s)", (int)s->m_eAvail, s->m_debugMsg);
+    if (status->m_eAvail == s_last_avail) return;
+    s_last_avail = status->m_eAvail;
+    Msg("[xrRazom] SDR avail=%d (%s)", (int)status->m_eAvail, status->m_debugMsg);
 }
 
 void XrrLink::init_gns()
@@ -87,9 +87,9 @@ struct XrrOverlayJoinListener
 };
 static XrrOverlayJoinListener s_overlay_join;
 
-void XrrOverlayJoinListener::on_join_requested(GameRichPresenceJoinRequested_t* p)
+void XrrOverlayJoinListener::on_join_requested(GameRichPresenceJoinRequested_t* request)
 {
-    const char* arg = p ? p->m_rgchConnect : nullptr;
+    const char* arg = request ? request->m_rgchConnect : nullptr;
     if (!arg || strncmp(arg, "+connect ", 9) != 0)
     {
         Msg("[xrRazom] on_join_requested: unrecognized connect string '%s'",
@@ -157,10 +157,10 @@ u64 XrrLink::self_id() const
 {
     if (!m_is_lan)
     {
-        auto* u = SteamUser();
-        if (u)
+        auto* user = SteamUser();
+        if (user)
         {
-            u64 id = u->GetSteamID().ConvertToUint64();
+            u64 id = user->GetSteamID().ConvertToUint64();
             if (id != 0) return id;
         }
     }
@@ -320,15 +320,15 @@ void XrrLink::drain_lost_connection(xr_vector<xr_vector<u8>>& out)
     for (;;)
     {
         SteamNetworkingMessage_t* msgs[16];
-        const int n = SteamNetworkingSockets()->ReceiveMessagesOnConnection(conn, msgs, 16);
-        if (n <= 0) break;
-        for (int i = 0; i < n; ++i)
+        const int count = SteamNetworkingSockets()->ReceiveMessagesOnConnection(conn, msgs, 16);
+        if (count <= 0) break;
+        for (int i = 0; i < count; ++i)
         {
             if (msgs[i]->m_cbSize > 0)
             {
-                const auto* p = static_cast<const u8*>(msgs[i]->m_pData);
+                const auto* data = static_cast<const u8*>(msgs[i]->m_pData);
                 out.emplace_back();
-                out.back().assign(p, p + msgs[i]->m_cbSize);
+                out.back().assign(data, data + msgs[i]->m_cbSize);
             }
             msgs[i]->Release();
         }
