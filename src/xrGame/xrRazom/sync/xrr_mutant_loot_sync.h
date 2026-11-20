@@ -18,5 +18,5 @@ void xrr_mutant_loot_send_close(u16 corpse_id, bool more_loot);
 void xrr_mutant_loot_send_looted_edge(u16 host_corpse_id, bool looted);
 
 // Inbound: REQUEST and CLOSE on the host, STATE and LOOTED on a peer.
-void xrr_handle_mutant_loot(XrrUp& c);
-void xrr_handle_mutant_loot(XrrDown& c);
+void xrr_handle_mutant_loot(XrrUp& up);
+void xrr_handle_mutant_loot(XrrDown& down);

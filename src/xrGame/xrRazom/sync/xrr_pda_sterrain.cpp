@@ -104,8 +104,8 @@ namespace
 bool is_sterrain_spot(pcstr spot_type)
 {
     if (!spot_type) return false;
-    for (const char* s : STERRAIN_SPOTS)
-        if (std::strcmp(s, spot_type) == 0) return true;
+    for (const char* spot : STERRAIN_SPOTS)
+        if (std::strcmp(spot, spot_type) == 0) return true;
     return spot_registered_as(spot_type, SpotFamily::Object);
 }
 
@@ -124,7 +124,7 @@ void recv_join_sterrain(XrrNetManager& net, pcstr spot_type, u32 srv_id, pcstr h
     apply_add_local(net, static_cast<u16>(srv_id), spot_type, hint);
 }
 
-void append_sterrain_to_join_bulk(JoinBulkChunker& c)
+void append_sterrain_to_join_bulk(JoinBulkChunker& chunker)
 {
     if (!xrr_host()) return;
     for (const auto& kv : s_host_world->known)
@@ -132,10 +132,10 @@ void append_sterrain_to_join_bulk(JoinBulkChunker& c)
         const u16 id = kv.first;
         for (const auto& spot : kv.second)
         {
-            c.next_entry();
-            c.writer.w_str(spot.first.c_str());
-            c.writer.w_u32(static_cast<u32>(id));
-            XrrNewsI18n::write_parts(c.writer, spot.second.parts);
+            chunker.next_entry();
+            chunker.writer.w_str(spot.first.c_str());
+            chunker.writer.w_u32(static_cast<u32>(id));
+            XrrNewsI18n::write_parts(chunker.writer, spot.second.parts);
         }
     }
 }

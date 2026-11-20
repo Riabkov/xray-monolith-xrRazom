@@ -17,51 +17,51 @@ namespace
     struct RowHeader { string128 section; u16 id = u16(-1); u16 parent = u16(-1); };
 
     // Spawn_Read rewinds the spawn packet itself; the header is read only to look.
-    bool load_row(const XrrHostRow& r, NET_Packet& spawn, NET_Packet& update, RowHeader& h)
+    bool load_row(const XrrHostRow& row, NET_Packet& spawn, NET_Packet& update, RowHeader& header)
     {
-        if (!r.spawn.len || r.spawn.len > sizeof(spawn.B.data) || r.update.len > sizeof(update.B.data))
+        if (!row.spawn.len || row.spawn.len > sizeof(spawn.B.data) || row.update.len > sizeof(update.B.data))
             return false;
-        spawn.B.count = r.spawn.len;
-        std::memcpy(spawn.B.data, r.spawn.ptr, r.spawn.len);
-        update.B.count = r.update.len;
-        std::memcpy(update.B.data, r.update.ptr, r.update.len);
+        spawn.B.count = row.spawn.len;
+        std::memcpy(spawn.B.data, row.spawn.ptr, row.spawn.len);
+        update.B.count = row.update.len;
+        std::memcpy(update.B.data, row.update.ptr, row.update.len);
 
         u16 type;
         spawn.r_begin(type);
         if (type != M_SPAWN) return false;
-        spawn.r_stringZ(h.section);
+        spawn.r_stringZ(header.section);
         string256 name_replace;
         spawn.r_stringZ(name_replace);
-        u8 b;
-        spawn.r_u8(b);
-        spawn.r_u8(b);
-        Fvector v;
-        spawn.r_vec3(v);
-        spawn.r_vec3(v);
+        u8 ignored_byte;
+        spawn.r_u8(ignored_byte);
+        spawn.r_u8(ignored_byte);
+        Fvector ignored_vec;
+        spawn.r_vec3(ignored_vec);
+        spawn.r_vec3(ignored_vec);
         u16 respawn;
         spawn.r_u16(respawn);
-        spawn.r_u16(h.id);
-        spawn.r_u16(h.parent);
+        spawn.r_u16(header.id);
+        spawn.r_u16(header.parent);
 
         update.r_begin(type);
         return type == M_UPDATE;
     }
 }
 
-bool xrr_host_row_read(XrrReader& rd, XrrHostRow& r)
+bool xrr_host_row_read(XrrReader& rd, XrrHostRow& row)
 {
-    r.id     = rd.r_u16();
-    r.spawn  = rd.r_str_raw(rd.r_u16());
-    r.update = rd.r_str_raw(rd.r_u16());
-    return xrr_read_se_blob_field(rd, r.blob) && rd.good();
+    row.id     = rd.r_u16();
+    row.spawn  = rd.r_str_raw(rd.r_u16());
+    row.update = rd.r_str_raw(rd.r_u16());
+    return xrr_read_se_blob_field(rd, row.blob) && rd.good();
 }
 
-CSE_ALifeDynamicObject* xrr_host_row_create(const XrrHostRow& r)
+CSE_ALifeDynamicObject* xrr_host_row_create(const XrrHostRow& row)
 {
     NET_Packet spawn, update;
-    RowHeader h;
-    if (!load_row(r, spawn, update, h)) return nullptr;
-    CSE_Abstract* se = F_entity_Create(h.section);
+    RowHeader header;
+    if (!load_row(row, spawn, update, header)) return nullptr;
+    CSE_Abstract* se = F_entity_Create(header.section);
     auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(se);
     if (!dyn)
     {
@@ -73,12 +73,12 @@ CSE_ALifeDynamicObject* xrr_host_row_create(const XrrHostRow& r)
     return dyn;
 }
 
-bool xrr_host_row_read_in_place(const XrrHostRow& r, CSE_ALifeDynamicObject* se)
+bool xrr_host_row_read_in_place(const XrrHostRow& row, CSE_ALifeDynamicObject* se)
 {
     NET_Packet spawn, update;
-    RowHeader h;
-    if (!load_row(r, spawn, update, h) || xr_strcmp(h.section, se->s_name.c_str())
-        || h.id != se->ID || h.parent != se->ID_Parent)
+    RowHeader header;
+    if (!load_row(row, spawn, update, header) || xr_strcmp(header.section, se->s_name.c_str())
+        || header.id != se->ID || header.parent != se->ID_Parent)
         return false;
     const ALife::_STORY_ID story = se->m_story_id;
     const GameGraph::_GRAPH_ID graph = se->m_tGraphID;
@@ -109,7 +109,7 @@ bool xrr_host_row_claim_waits(pcstr why)
     return why == CLAIM_WAITS;
 }
 
-pcstr xrr_host_row_claim_id(CALifeSimulator* a, CSE_ALifeDynamicObject* obj, bool spawns_online)
+pcstr xrr_host_row_claim_id(CALifeSimulator* alife, CSE_ALifeDynamicObject* obj, bool spawns_online)
 {
     const u16 id = static_cast<u16>(obj->ID);
     switch (xrr_claim_host_id(id, obj->s_name.c_str(), "host row", spawns_online))
@@ -119,7 +119,7 @@ pcstr xrr_host_row_claim_id(CALifeSimulator* a, CSE_ALifeDynamicObject* obj, boo
     case XrrIdClaim::Claimed: break;
     }
 
-    const CALifeSimulator* ca = a;
+    const CALifeSimulator* ca = alife;
     if (obj->m_story_id != INVALID_STORY_ID && ca->story_objects().object(obj->m_story_id, true))
     {
         Msg("![xrRazom][rows] row id=%u sec=%s: story id %u already held here — registered without it",
@@ -129,9 +129,9 @@ pcstr xrr_host_row_claim_id(CALifeSimulator* a, CSE_ALifeDynamicObject* obj, boo
     return nullptr;
 }
 
-void xrr_host_row_register(CALifeSimulator* a, CSE_ALifeDynamicObject* obj)
+void xrr_host_row_register(CALifeSimulator* alife, CSE_ALifeDynamicObject* obj)
 {
     Level().Server->PerformIDgen(static_cast<u16>(obj->ID));
-    a->register_object(obj, true);
+    alife->register_object(obj, true);
     obj->m_bALifeControl = true;
 }

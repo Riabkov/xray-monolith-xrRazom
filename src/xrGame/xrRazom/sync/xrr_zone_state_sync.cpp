@@ -32,11 +32,11 @@ XrrPerObjects<PeerZoneStateObjectsState> s_peer_objects;
 // same state is harmless: Enable/Disable check IsEnabled().
 void apply_state(CCustomZone* zone, u8 state)
 {
-    NET_Packet P;
-    P.write_start();
-    P.read_start();
-    P.w_u8(state);
-    zone->OnEvent(P, GE_ZONE_STATE_CHANGE);
+    NET_Packet packet;
+    packet.write_start();
+    packet.read_start();
+    packet.w_u8(state);
+    zone->OnEvent(packet, GE_ZONE_STATE_CHANGE);
 }
 
 }   // namespace
@@ -121,10 +121,10 @@ void xrr_on_zone_state_switch(CGameObject* zone, u8 old_state, u8 new_state)
     if (!host)                         return;
     if (!host->net.has_active_peers()) return;
 
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_u16(zone->ID());
-    w.w_u8(new_state);
-    w.w_u32(XrrZoneStateSync::section_crc(zone->cNameSect().c_str()));
-    host->net.send_rpc_all(XrrMsgType::ZONE_STATE, w.buf);
+    XrrWriter writer;
+    writer.w_u16(1);
+    writer.w_u16(zone->ID());
+    writer.w_u8(new_state);
+    writer.w_u32(XrrZoneStateSync::section_crc(zone->cNameSect().c_str()));
+    host->net.send_rpc_all(XrrMsgType::ZONE_STATE, writer.buf);
 }

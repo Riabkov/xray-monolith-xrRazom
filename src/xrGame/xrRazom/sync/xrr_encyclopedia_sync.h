@@ -20,8 +20,8 @@ namespace XrrEncyclopediaSync
 
     // Calls _G.OnEncyclopediaUnlocked(section) per entry; the host re-broadcasts
     // each to every peer except the sender.
-    void handle_unlocked(XrrUp& c);
-    void handle_unlocked(XrrDown& c);
+    void handle_unlocked(XrrUp& up);
+    void handle_unlocked(XrrDown& down);
 
     // No reflexive guard needed: the Lua apply calls the saved original
     // unlock fn, so it never re-enters this outbound path.

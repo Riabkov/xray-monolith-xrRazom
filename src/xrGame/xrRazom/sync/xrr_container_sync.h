@@ -47,7 +47,7 @@ constexpr u8 XRR_READY_NONEMPTY = 0x02;  // Box: the host's box held an item at 
 
 void xrr_send_container_ready(HSteamNetConnection peer_conn, XrrSnapKind kind, u16 id);
 
-void xrr_receive_container_ready(XrrDown& c);
+void xrr_receive_container_ready(XrrDown& down);
 
 // Deferred box / corpse reply (host-side): waits for the open's creations to go
 // out. poll (treasure): also for the box to grow past pending_new's baseline.

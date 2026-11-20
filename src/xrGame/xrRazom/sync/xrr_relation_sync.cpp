@@ -67,12 +67,12 @@ void xrr_snapshot_proxy_relations(u16 proxy_id, PeerPlayerData& pd)
     }
 
     // 2. Personal goodwill FROM NPCs toward the proxy.
-    const u32 n = Level().Objects.o_count();
-    for (u32 i = 0; i < n; ++i)
+    const u32 count = Level().Objects.o_count();
+    for (u32 i = 0; i < count; ++i)
     {
-        CObject* o = Level().Objects.o_get_by_iterator(i);
-        if (!o) continue;
-        CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
+        CObject* obj = Level().Objects.o_get_by_iterator(i);
+        if (!obj) continue;
+        CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
         if (!st || st->ID() == proxy_id) continue;
 
         const RELATION_DATA* rel =
@@ -172,8 +172,8 @@ void xrr_debug_goodwill_write(u16 from, u16 to, int goodwill, const char* src)
     bool neg_to_actor = false;
     if (!to_dummy && goodwill < 0)
     {
-        CActor* a = Actor();
-        neg_to_actor = a && a->ID() == to;
+        CActor* actor = Actor();
+        neg_to_actor = actor && actor->ID() == to;
     }
     if (!to_dummy && !neg_to_actor) return;
 
@@ -273,9 +273,9 @@ static bool in_condlist_replay()
     lua_State* L = ai().script_engine().lua();
     if (!L) return false;
     lua_getglobal(L, "xrr_in_condlist_effects");
-    const bool v = lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1);
+    const bool value = lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1);
     lua_pop(L, 1);
-    return v;
+    return value;
 }
 
 static void log_lua_traceback()
@@ -286,11 +286,11 @@ static void log_lua_traceback()
 
     luaL_traceback(L, L, nullptr, 0);
     // One Msg per line: Msg formats into a 2 KB buffer, a deep stack overflows it.
-    for (const char* p = lua_tostring(L, -1); p && *p; )
+    for (const char* cursor = lua_tostring(L, -1); cursor && *cursor; )
     {
-        const char* nl = strchr(p, '\n');
-        Msg("[xrRazom][goodwill]   %.*s", nl ? (int)(nl - p) : (int)xr_strlen(p), p);
-        p = nl ? nl + 1 : nullptr;
+        const char* nl = strchr(cursor, '\n');
+        Msg("[xrRazom][goodwill]   %.*s", nl ? (int)(nl - cursor) : (int)xr_strlen(cursor), cursor);
+        cursor = nl ? nl + 1 : nullptr;
     }
     lua_pop(L, 1);
 }
@@ -357,13 +357,13 @@ void xrr_on_community_goodwill_written(int community, u16 to, int value, bool is
 }
 
 // Shared goes onto the host actor, whose hook re-shares it to every peer, sender included.
-void xrr_handle_peer_goodwill(XrrUp& c)
+void xrr_handle_peer_goodwill(XrrUp& up)
 {
     if (!g_pGameLevel) return;
 
-    XrrHost& host = c.host;
-    XrrReader& rd = c.rd;
-    const u64 netid = c.sender;
+    XrrHost& host = up.host;
+    XrrReader& rd = up.rd;
+    const u64 netid = up.sender;
     const xr_string nick = host.net.get_player_manager()->peer_nickname(netid);
     CActor* actor = Actor();
 
@@ -449,28 +449,28 @@ static void host_send_relation_sync(XrrHost& host, u16 proxy_id)
     // a stale local entry is overwritten. There is no communities-only clear.
     const int n_comm = CHARACTER_COMMUNITY::GetMaxIndex() + 1;
 
-    XrrWriter w;
-    w.w_u8(static_cast<u8>(n_comm));
+    XrrWriter writer;
+    writer.w_u8(static_cast<u8>(n_comm));
     for (int i = 0; i < n_comm; ++i)
     {
-        w.w_u8(static_cast<u8>(i));
-        w.w_s32(RELATION_REGISTRY().GetCommunityGoodwill(i, proxy_id));
+        writer.w_u8(static_cast<u8>(i));
+        writer.w_s32(RELATION_REGISTRY().GetCommunityGoodwill(i, proxy_id));
     }
 
     // Community goodwill is sympathy-gated to 0 and mirrors never run the hit
     // cascade, so personal goodwill is the only way aggro reaches the peer.
     u16 pers_count = 0;
-    const size_t pers_pos = w.buf.size();
-    w.w_u16(0); // placeholder
+    const size_t pers_pos = writer.buf.size();
+    writer.w_u16(0); // placeholder
 
     if (g_pGameLevel)
     {
-        const u32 n = Level().Objects.o_count();
-        for (u32 i = 0; i < n && pers_count < 128; ++i)
+        const u32 count = Level().Objects.o_count();
+        for (u32 i = 0; i < count && pers_count < 128; ++i)
         {
-            CObject* o = Level().Objects.o_get_by_iterator(i);
-            if (!o) continue;
-            CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
+            CObject* obj = Level().Objects.o_get_by_iterator(i);
+            if (!obj) continue;
+            CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
             if (!st || st->ID() == proxy_id) continue;
 
             // Effective goodwill (GetGoodwill), not the raw map entry, so the
@@ -478,14 +478,14 @@ static void host_send_relation_sync(XrrHost& host, u16 proxy_id)
             const CHARACTER_GOODWILL gw = RELATION_REGISTRY().GetGoodwill(st->ID(), proxy_id);
             if (gw == 0) continue;
 
-            w.w_u16(st->ID());
-            w.w_s32(gw);
+            writer.w_u16(st->ID());
+            writer.w_s32(gw);
             ++pers_count;
         }
     }
-    memcpy(&w.buf[pers_pos], &pers_count, sizeof(u16));
+    memcpy(&writer.buf[pers_pos], &pers_count, sizeof(u16));
 
-    host.net.send_rpc_to(peer_netid, XrrMsgType::RELATION_SYNC, w.buf);
+    host.net.send_rpc_to(peer_netid, XrrMsgType::RELATION_SYNC, writer.buf);
 }
 
 void xrr_send_relation_sync(u16 proxy_id)
@@ -579,12 +579,12 @@ static void host_send_npc_goodwill_on_online(XrrHost& host, u16 npc_id)
         const CHARACTER_GOODWILL gw =
             RELATION_REGISTRY().GetGoodwill(npc_id, proxy_id);
 
-        XrrWriter w;
-        w.w_u8(0);      // no community entries
-        w.w_u16(1);     // one personal entry
-        w.w_u16(npc_id);
-        w.w_s32(gw);
-        host.net.send_rpc_to(peer.netid, XrrMsgType::RELATION_SYNC, w.buf);
+        XrrWriter writer;
+        writer.w_u8(0);      // no community entries
+        writer.w_u16(1);     // one personal entry
+        writer.w_u16(npc_id);
+        writer.w_s32(gw);
+        host.net.send_rpc_to(peer.netid, XrrMsgType::RELATION_SYNC, writer.buf);
     }
 }
 
@@ -601,17 +601,17 @@ void xrr_send_community_relations_snapshot(u64 peer_netid)
     XrrHost* host = xrr_host();
     if (!host) return;
 
-    const int n = CHARACTER_COMMUNITY::GetMaxIndex() + 1;
-    if (n <= 0 || n > 255) return;
+    const int count = CHARACTER_COMMUNITY::GetMaxIndex() + 1;
+    if (count <= 0 || count > 255) return;
 
-    XrrWriter w;
-    w.w_u8(0);   // sub-action: full snapshot
-    w.w_u8(static_cast<u8>(n));
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            w.w_s32(RELATION_REGISTRY().GetCommunityRelation(i, j));
-    host->net.send_rpc_to(peer_netid, XrrMsgType::COMMUNITY_RELATIONS, w.buf);
-    Msg("[xrRazom] community-relations snapshot: %d communities -> peer %llu", n, peer_netid);
+    XrrWriter writer;
+    writer.w_u8(0);   // sub-action: full snapshot
+    writer.w_u8(static_cast<u8>(count));
+    for (int i = 0; i < count; ++i)
+        for (int to_index = 0; to_index < count; ++to_index)
+            writer.w_s32(RELATION_REGISTRY().GetCommunityRelation(i, to_index));
+    host->net.send_rpc_to(peer_netid, XrrMsgType::COMMUNITY_RELATIONS, writer.buf);
+    Msg("[xrRazom] community-relations snapshot: %d communities -> peer %llu", count, peer_netid);
 }
 
 // The peer applying an inbound sync also lands here (its apply calls
@@ -624,16 +624,16 @@ void xrr_on_community_relation_set(int from, int to, int goodwill)
     // Called BEFORE the write — GetCommunityRelation still returns the old value,
     // so the no-op dedup works. Bounds first: this hook reads the table, and a
     // bad index must fail in the vanilla writer, not here.
-    const int n = CHARACTER_COMMUNITY::GetMaxIndex() + 1;
-    if (from < 0 || from >= n || to < 0 || to >= n) return;
+    const int count = CHARACTER_COMMUNITY::GetMaxIndex() + 1;
+    if (from < 0 || from >= count || to < 0 || to >= count) return;
     if (RELATION_REGISTRY().GetCommunityRelation(from, to) == goodwill) return;
 
-    XrrWriter w;
-    w.w_u8(1);   // sub-action: single delta
-    w.w_u8(static_cast<u8>(from));
-    w.w_u8(static_cast<u8>(to));
-    w.w_s32(goodwill);
-    host->net.send_rpc_all(XrrMsgType::COMMUNITY_RELATIONS, w.buf);
+    XrrWriter writer;
+    writer.w_u8(1);   // sub-action: single delta
+    writer.w_u8(static_cast<u8>(from));
+    writer.w_u8(static_cast<u8>(to));
+    writer.w_s32(goodwill);
+    host->net.send_rpc_all(XrrMsgType::COMMUNITY_RELATIONS, writer.buf);
     Msg("[xrRazom] community-relation delta: %d -> %d gw=%d", from, to, goodwill);
 }
 
@@ -648,13 +648,13 @@ void xrr_handle_community_relations(XrrReader& rd)
         const int n_wire = rd.r_u8();
         u32 applied = 0;
         for (int i = 0; i < n_wire && rd.good(); ++i)
-            for (int j = 0; j < n_wire; ++j)
+            for (int to_index = 0; to_index < n_wire; ++to_index)
             {
-                const s32 v = rd.r_s32();
-                if (i < n_local && j < n_local
-                    && RELATION_REGISTRY().GetCommunityRelation(i, j) != v)
+                const s32 value = rd.r_s32();
+                if (i < n_local && to_index < n_local
+                    && RELATION_REGISTRY().GetCommunityRelation(i, to_index) != value)
                 {
-                    RELATION_REGISTRY().SetCommunityRelation(i, j, v);
+                    RELATION_REGISTRY().SetCommunityRelation(i, to_index, value);
                     ++applied;
                 }
             }
@@ -665,9 +665,9 @@ void xrr_handle_community_relations(XrrReader& rd)
     {
         const u8  from = rd.r_u8();
         const u8  to   = rd.r_u8();
-        const s32 v    = rd.r_s32();
+        const s32 value    = rd.r_s32();
         if (from < n_local && to < n_local)
-            RELATION_REGISTRY().SetCommunityRelation(from, to, v);
+            RELATION_REGISTRY().SetCommunityRelation(from, to, value);
     }
 }
 
@@ -681,10 +681,10 @@ void xrr_on_npc_community_change(u16 npc_id, pcstr bare_community)
     if (!g_pGameLevel) return;
     if (!smart_cast<CAI_Stalker*>(Level().Objects.net_Find(npc_id))) return;  // excludes the actor too
 
-    XrrWriter w;
-    w.w_u16(npc_id);
-    w.w_str(bare_community);
-    host->net.send_rpc_all(XrrMsgType::NPC_COMMUNITY_CHANGE, w.buf);
+    XrrWriter writer;
+    writer.w_u16(npc_id);
+    writer.w_str(bare_community);
+    host->net.send_rpc_all(XrrMsgType::NPC_COMMUNITY_CHANGE, writer.buf);
     Msg("[xrRazom] npc community change: id=%u -> %s", npc_id, bare_community);
 
     // The scripts that swap a community pair it with set_relation toward the
@@ -732,9 +732,9 @@ void xrr_handle_npc_community_change(XrrReader& rd)
     Msg("[xrRazom] npc community change applied: id=%u -> %s", npc_id, bare.c_str());
 }
 
-void xrr_handle_relation_sync(XrrDown& c)
+void xrr_handle_relation_sync(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     u8 comm_count = rd.r_u8();
 
     CActor* actor = Actor();
@@ -760,29 +760,29 @@ void xrr_handle_relation_sync(XrrDown& c)
     {
         u16 npc_id = rd.r_u16();
         s32 gw     = rd.r_s32();
-        c.peer.net.mirrors().set_actor_goodwill(npc_id, gw);
+        down.peer.net.mirrors().set_actor_goodwill(npc_id, gw);
     }
 }
 
-static bool community_relation(pcstr a, pcstr b, CHARACTER_GOODWILL& out)
+static bool community_relation(pcstr first, pcstr second, CHARACTER_GOODWILL& out)
 {
-    if (!a || !a[0] || !b || !b[0]) return false;
-    if (std::strcmp(a, "none") == 0 || std::strcmp(b, "none") == 0) return false;
-    CHARACTER_COMMUNITY ca; ca.set(a);
-    CHARACTER_COMMUNITY cb; cb.set(b);
+    if (!first || !first[0] || !second || !second[0]) return false;
+    if (std::strcmp(first, "none") == 0 || std::strcmp(second, "none") == 0) return false;
+    CHARACTER_COMMUNITY ca; ca.set(first);
+    CHARACTER_COMMUNITY cb; cb.set(second);
     if (ca.index() < 0 || cb.index() < 0) return false;
     out = RELATION_REGISTRY().GetCommunityRelation(ca.index(), cb.index());
     return true;
 }
 
-bool xrr_factions_enemies(pcstr a, pcstr b)
+bool xrr_factions_enemies(pcstr first, pcstr second)
 {
     CHARACTER_GOODWILL rel;
-    return community_relation(a, b, rel) && rel <= XRR_FACTION_ENEMIES;
+    return community_relation(first, second, rel) && rel <= XRR_FACTION_ENEMIES;
 }
 
-bool xrr_factions_friends(pcstr a, pcstr b)
+bool xrr_factions_friends(pcstr first, pcstr second)
 {
     CHARACTER_GOODWILL rel;
-    return community_relation(a, b, rel) && rel >= XRR_FACTION_FRIENDS;
+    return community_relation(first, second, rel) && rel >= XRR_FACTION_FRIENDS;
 }

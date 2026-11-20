@@ -44,9 +44,9 @@ u8 xrr_world_modes_read(lua_State* L)
 {
     u8 modes = 0;
     if (!L) return modes;
-    for (const WorldMode& m : WORLD_MODES)
-        if (m.predicate && call_predicate(L, m.predicate))
-            modes |= m.bit;
+    for (const WorldMode& mode : WORLD_MODES)
+        if (mode.predicate && call_predicate(L, mode.predicate))
+            modes |= mode.bit;
     return modes;
 }
 
@@ -55,11 +55,11 @@ void xrr_world_modes_apply(lua_State* L, u8 modes)
     if (!L) return;
     if (xrr_mdata_push_state(L))
     {
-        for (const WorldMode& m : WORLD_MODES)
+        for (const WorldMode& mode : WORLD_MODES)
         {
-            if (modes & m.bit) lua_pushboolean(L, 1);
+            if (modes & mode.bit) lua_pushboolean(L, 1);
             else               lua_pushnil(L);
-            lua_setfield(L, -2, m.state_key);
+            lua_setfield(L, -2, mode.state_key);
         }
         lua_pop(L, 1);
     }

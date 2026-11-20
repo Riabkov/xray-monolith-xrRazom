@@ -14,7 +14,7 @@ void xrr_heli_host_tick(XrrHost& host, u32 dt_ms);
 
 void xrr_handle_heli_state(XrrReader& rd);
 void xrr_handle_heli_lifecycle(XrrReader& rd);
-void xrr_handle_peer_heli_hit(XrrUp& c);
+void xrr_handle_peer_heli_hit(XrrUp& up);
 
 // Peer: the heli's id was released; its streamed state must not reach a recycled id.
 void xrr_heli_forget(u16 id);

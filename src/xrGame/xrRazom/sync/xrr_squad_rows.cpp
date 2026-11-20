@@ -47,11 +47,11 @@ namespace
         return host ? &host->net : nullptr;
     }
 
-    void write_entry(XrrWriter& w, Squad* squad)
+    void write_entry(XrrWriter& writer, Squad* squad)
     {
-        w.w_u8(XRR_ONLINE_SQUAD);
-        xrr_write_row_entry(w, squad);
-        w.w_u8(squad->m_bOnline ? 1 : 0);
+        writer.w_u8(XRR_ONLINE_SQUAD);
+        xrr_write_row_entry(writer, squad);
+        writer.w_u8(squad->m_bOnline ? 1 : 0);
     }
 
     // Peer
@@ -74,14 +74,14 @@ namespace
 
     Squad* held_host_squad(u16 id)
     {
-        Squad* s = group_at(id);
-        return xrr_is_host_squad_se(s) ? s : nullptr;
+        Squad* squad = group_at(id);
+        return xrr_is_host_squad_se(squad) ? squad : nullptr;
     }
 
-    xr_vector<u16> listed(const Squad* s)
+    xr_vector<u16> listed(const Squad* squad)
     {
         xr_vector<u16> ids;
-        for (const auto& kv : s->squad_members())
+        for (const auto& kv : squad->squad_members())
             ids.push_back(kv.first);
         return ids;
     }
@@ -90,10 +90,10 @@ namespace
     {
         const auto it = s_wanted.find(squad_id);
         if (it == s_wanted.end()) return;
-        for (const u16 m : it->second)
+        for (const u16 member : it->second)
         {
-            const auto o = s_owner.find(m);
-            if (o != s_owner.end() && o->second == squad_id) s_owner.erase(o);
+            const auto owner = s_owner.find(member);
+            if (owner != s_owner.end() && owner->second == squad_id) s_owner.erase(owner);
         }
         s_wanted.erase(it);
     }
@@ -108,104 +108,104 @@ namespace
     void set_wanted(u16 squad_id, const xr_vector<u16>& ids)
     {
         drop_wanted(squad_id);
-        for (const u16 m : ids)
+        for (const u16 member : ids)
         {
-            const auto o = s_owner.find(m);
-            if (o != s_owner.end() && o->second != squad_id) unlist(o->second, m);
-            s_owner[m] = squad_id;
+            const auto owner = s_owner.find(member);
+            if (owner != s_owner.end() && owner->second != squad_id) unlist(owner->second, member);
+            s_owner[member] = squad_id;
         }
         s_wanted[squad_id] = ids;
     }
 
     // register_member's first-member copy, without graph().update: the squad stays
     // out of the graph and level registries.
-    void follow_commander(Squad* s)
+    void follow_commander(Squad* squad)
     {
-        const u16 cid = s->commander_id();
-        const CSE_ALifeDynamicObject* c = cid != u16(-1) ? ai().alife().objects().object(cid, true) : nullptr;
-        if (!c) return;
-        s->o_Position = c->o_Position;
-        s->m_tNodeID  = c->m_tNodeID;
-        s->m_tGraphID = c->m_tGraphID;
+        const u16 cid = squad->commander_id();
+        const CSE_ALifeDynamicObject* commander = cid != u16(-1) ? ai().alife().objects().object(cid, true) : nullptr;
+        if (!commander) return;
+        squad->o_Position = commander->o_Position;
+        squad->m_tNodeID  = commander->m_tNodeID;
+        squad->m_tGraphID = commander->m_tGraphID;
     }
 
-    void pin(Squad* s)
+    void pin(Squad* squad)
     {
-        s->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
-        s->can_switch_online(false);
-        s->can_switch_offline(false);
-        s->m_story_id = INVALID_STORY_ID;
+        squad->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
+        squad->can_switch_online(false);
+        squad->can_switch_offline(false);
+        squad->m_story_id = INVALID_STORY_ID;
     }
 
     // STATE_Read's null members must never reach the destructor.
-    void discard(Squad* s)
+    void discard(Squad* squad)
     {
-        s->xrr_peer_unlink_members();
-        xrr_host_row_discard(s);
+        squad->xrr_peer_unlink_members();
+        xrr_host_row_discard(squad);
     }
 
     void park(u16 id, const u8* raw, size_t len, u32 since_ms)
     {
-        Parked& p = s_parked[id];
-        p.entry.assign(raw, raw + len);
-        p.since_ms = since_ms;
+        Parked& parked = s_parked[id];
+        parked.entry.assign(raw, raw + len);
+        parked.since_ms = since_ms;
     }
 
     // Unlinked first: STATE_Read re-inserts every listed id with a null pointer, and
     // the insert overwrites a linked one. False leaves it unlinked, to be replaced.
-    bool refresh(Squad* s, const XrrHostRow& row, bool online)
+    bool refresh(Squad* squad, const XrrHostRow& row, bool online)
     {
-        s->xrr_peer_unlink_members();
-        if (!xrr_host_row_read_in_place(row, s))
+        squad->xrr_peer_unlink_members();
+        if (!xrr_host_row_read_in_place(row, squad))
             return false;
-        const xr_vector<u16> ids = listed(s);
+        const xr_vector<u16> ids = listed(squad);
         set_wanted(row.id, ids);
-        const u32 n = s->xrr_peer_link_members(ids);
-        pin(s);
-        follow_commander(s);
-        s->m_bOnline = online;
+        const u32 count = squad->xrr_peer_link_members(ids);
+        pin(squad);
+        follow_commander(squad);
+        squad->m_bOnline = online;
         Msg("[xrRazom][rows] squad refreshed: id=%u sec=%s %s, %u of %u linked",
-            u32(row.id), s->s_name.c_str(), online ? "online" : "offline", n, u32(ids.size()));
+            u32(row.id), squad->s_name.c_str(), online ? "online" : "offline", count, u32(ids.size()));
         return true;
     }
 
-    void create(CALifeSimulator* a, Squad* s, bool online, const u8* raw, size_t raw_len, u32 since_ms)
+    void create(CALifeSimulator* alife, Squad* squad, bool online, const u8* raw, size_t raw_len, u32 since_ms)
     {
-        const u16 id = static_cast<u16>(s->ID);
-        pin(s);
+        const u16 id = static_cast<u16>(squad->ID);
+        pin(squad);
         // The claim runs before the link: releasing a squatter runs Lua while members
         // would name an unregistered squad.
-        if (pcstr why = xrr_host_row_claim_id(a, s))
+        if (pcstr why = xrr_host_row_claim_id(alife, squad))
         {
-            discard(s);
+            discard(squad);
             if (xrr_host_row_claim_waits(why))
                 park(id, raw, raw_len, since_ms);
             else
                 Msg("![xrRazom][rows] squad row id=%u not registered — %s", u32(id), why);
             return;
         }
-        const xr_vector<u16> ids = listed(s);
-        const u32 n = s->xrr_peer_link_members(ids);
-        if (!n)
+        const xr_vector<u16> ids = listed(squad);
+        const u32 count = squad->xrr_peer_link_members(ids);
+        if (!count)
         {
-            discard(s);
+            discard(squad);
             return;
         }
         // Nothing runs between the link and groups().add inside register_object.
-        xrr_host_row_register(a, s);
-        follow_commander(s);
-        s->m_bOnline = online;
+        xrr_host_row_register(alife, squad);
+        follow_commander(squad);
+        squad->m_bOnline = online;
         set_wanted(id, ids);
         Msg("[xrRazom][rows] squad created: id=%u sec=%s %s, %u of %u linked",
-            u32(id), s->s_name.c_str(), online ? "online" : "offline", n, u32(ids.size()));
+            u32(id), squad->s_name.c_str(), online ? "online" : "offline", count, u32(ids.size()));
     }
 
     void apply(const XrrHostRow& row, bool online, const u8* raw, size_t raw_len, u32 since_ms)
     {
-        CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
+        CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
         // With no level registry graph().add would park the squad in m_temp, and from
         // there it would enter the level registry.
-        if (!a || !g_pGameLevel || !a->graph().level_exists())
+        if (!alife || !g_pGameLevel || !alife->graph().level_exists())
         {
             Msg("![xrRazom][rows] squad row id=%u arrived with no level — dropped", u32(row.id));
             return;
@@ -231,7 +231,7 @@ namespace
                 u32(row.id), fresh->s_name.c_str(), held->s_name.c_str());
             xrr_release_entity(row.id);
         }
-        create(a, fresh, online, raw, raw_len, since_ms);
+        create(alife, fresh, online, raw, raw_len, since_ms);
     }
 }
 
@@ -266,11 +266,11 @@ void xrr::squadrows::host_flush(XrrHost& host)
                 continue;   // no peer holds a member of a squad never sent online
             s_held.insert(id);
         }
-        XrrWriter w;
-        write_entry(w, squad);
-        host.net.send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
+        XrrWriter writer;
+        write_entry(writer, squad);
+        host.net.send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, writer.buf);
         Msg("[xrRazom][rows] squad sent: id=%u sec=%s %s, %u members, %u B", u32(id),
-            squad->s_name.c_str(), online ? "online" : "offline", squad->npc_count(), u32(w.buf.size()));
+            squad->s_name.c_str(), online ? "online" : "offline", squad->npc_count(), u32(writer.buf.size()));
     }
 }
 
@@ -278,22 +278,22 @@ u32 xrr::squadrows::host_add_join_bulk(OnlineBulkAccumulator& bulk)
 {
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return 0;
-    u32 n = 0;
+    u32 count = 0;
     for (const auto& kv : alife->groups().objects())
     {
         Squad* squad = kv.second;
         if (!squad->m_bOnline) continue;
-        XrrWriter w;
-        write_entry(w, squad);
-        bulk.add_entry(w);
+        XrrWriter writer;
+        write_entry(writer, squad);
+        bulk.add_entry(writer);
         {
             std::lock_guard<std::mutex> lk(s_lock);
             s_sent_online.insert(kv.first);
             s_held.insert(kv.first);
         }
-        ++n;
+        ++count;
     }
-    return n;
+    return count;
 }
 
 bool xrr::squadrows::host_held(u16 id)
@@ -323,16 +323,16 @@ bool xrr::squadrows::peer_apply(XrrReader& rd)
 
 void xrr::squadrows::peer_member_registered(u16 id)
 {
-    const auto o = s_owner.find(id);
-    if (o == s_owner.end()) return;
-    const u16 squad_id = o->second;
-    Squad* s = held_host_squad(squad_id);
-    const auto w = s_wanted.find(squad_id);
-    if (!s || w == s_wanted.end()) return;
-    const u32 n = s->xrr_peer_link_members(w->second);
-    follow_commander(s);
-    Msg("[xrRazom][rows] squad %u: late member %u linked, %u of %u", u32(squad_id), u32(id), n,
-        u32(w->second.size()));
+    const auto owner = s_owner.find(id);
+    if (owner == s_owner.end()) return;
+    const u16 squad_id = owner->second;
+    Squad* squad = held_host_squad(squad_id);
+    const auto wanted = s_wanted.find(squad_id);
+    if (!squad || wanted == s_wanted.end()) return;
+    const u32 count = squad->xrr_peer_link_members(wanted->second);
+    follow_commander(squad);
+    Msg("[xrRazom][rows] squad %u: late member %u linked, %u of %u", u32(squad_id), u32(id), count,
+        u32(wanted->second.size()));
 }
 
 void xrr::squadrows::peer_tick()
@@ -343,12 +343,12 @@ void xrr::squadrows::peer_tick()
     const u32 now = Device.dwTimeGlobal;
     for (const auto& kv : parked)
     {
-        const Parked& p = kv.second;
-        XrrReader rd(p.entry.data(), p.entry.size());
+        const Parked& parked_entry = kv.second;
+        XrrReader rd(parked_entry.entry.data(), parked_entry.entry.size());
         XrrHostRow row;
         if (!xrr_host_row_read(rd, row)) continue;
         const bool online = rd.r_u8() != 0;
-        apply(row, online, p.entry.data(), p.entry.size(), p.since_ms);
+        apply(row, online, parked_entry.entry.data(), parked_entry.entry.size(), parked_entry.since_ms);
 
         const auto again = s_parked.find(kv.first);
         if (again != s_parked.end() && now - again->second.since_ms > PARK_ESCAPE_MS)
@@ -364,10 +364,10 @@ void xrr::squadrows::peer_forget(u16 id)
 {
     s_parked.erase(id);
     drop_wanted(id);
-    const auto o = s_owner.find(id);
-    if (o == s_owner.end()) return;
-    unlist(o->second, id);
-    s_owner.erase(o);
+    const auto owner = s_owner.find(id);
+    if (owner == s_owner.end()) return;
+    unlist(owner->second, id);
+    s_owner.erase(owner);
 }
 
 void xrr::squadrows::host_clear()

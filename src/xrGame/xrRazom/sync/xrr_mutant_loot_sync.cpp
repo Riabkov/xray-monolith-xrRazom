@@ -22,10 +22,10 @@ bool xrr_mutant_loot_send_request(u16 corpse_id)
     XrrPeer* peer = xrr_peer();
     if (!peer) return false;
     if (!xrr_host_creature_at(corpse_id)) return false;
-    XrrWriter w;
-    w.w_u8(XRR_MLOOT_REQUEST);
-    w.w_u16(corpse_id);
-    peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_MLOOT_REQUEST);
+    writer.w_u16(corpse_id);
+    peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, writer.buf);
     return true;
 }
 
@@ -37,40 +37,40 @@ void xrr_mutant_loot_send_close(u16 corpse_id, bool more_loot)
     lua_State* L = ai().script_engine().lua();
     if (!L) return;
 
-    XrrWriter w;
-    w.w_u8(XRR_MLOOT_CLOSE);
-    w.w_u16(corpse_id);
-    w.w_u8(more_loot ? 1 : 0);
+    XrrWriter writer;
+    writer.w_u8(XRR_MLOOT_CLOSE);
+    writer.w_u16(corpse_id);
+    writer.w_u8(more_loot ? 1 : 0);
 
     lua_getglobal(L, "xrr_get_mutant_close_table");
     if (lua_isfunction(L, -1) && lua_pcall(L, 0, 1, 0) == 0)
     {
-        pstor_write_value(w, L, -1, 3);
+        pstor_write_value(writer, L, -1, 3);
         lua_pop(L, 1);
     }
     else
     {
         lua_pop(L, 1);          // non-function or pcall error string
-        w.w_u8(PSTOR_NIL);
+        writer.w_u8(PSTOR_NIL);
     }
-    peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::MUTANT_LOOT, writer.buf);
 }
 
 void xrr_mutant_loot_send_looted_edge(u16 host_corpse_id, bool looted)
 {
     XrrHost* host = xrr_host();
     if (!host) return;
-    XrrWriter w;
-    w.w_u8(XRR_MLOOT_LOOTED);
-    w.w_u16(host_corpse_id);
-    w.w_u8(looted ? 1 : 0);
-    host->net.send_rpc_all(XrrMsgType::MUTANT_LOOT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_MLOOT_LOOTED);
+    writer.w_u16(host_corpse_id);
+    writer.w_u8(looted ? 1 : 0);
+    host->net.send_rpc_all(XrrMsgType::MUTANT_LOOT, writer.buf);
 }
 
-void xrr_handle_mutant_loot(XrrUp& c)
+void xrr_handle_mutant_loot(XrrUp& up)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = up.L;
+    XrrReader& rd = up.rd;
     const u8 sub = rd.r_u8();
 
     switch (sub)
@@ -78,7 +78,7 @@ void xrr_handle_mutant_loot(XrrUp& c)
     case XRR_MLOOT_REQUEST:   // take lock + roll, reply STATE to sender
     {
         const u16 host_id = rd.r_u16();
-        const u64 netid   = c.sender;
+        const u64 netid   = up.sender;
 
         lua_getglobal(L, "OnMutantLootRequest");
         if (!lua_isfunction(L, -1)) { lua_pop(L, 1); return; }
@@ -92,21 +92,21 @@ void xrr_handle_mutant_loot(XrrUp& c)
         }
         // stack: verdict (number), loot table (or nil)
         const u8 verdict = static_cast<u8>(lua_tonumber(L, -2));
-        XrrWriter w;
-        w.w_u8(XRR_MLOOT_STATE);
-        w.w_u16(host_id);
-        w.w_u8(verdict);
+        XrrWriter writer;
+        writer.w_u8(XRR_MLOOT_STATE);
+        writer.w_u16(host_id);
+        writer.w_u8(verdict);
         if (verdict == 0)
-            pstor_write_value(w, L, -1, 3);
+            pstor_write_value(writer, L, -1, 3);
         lua_pop(L, 2);
-        c.host.net.send_rpc_to_conn(c.conn, XrrMsgType::MUTANT_LOOT, w.buf);
+        up.host.net.send_rpc_to_conn(up.conn, XrrMsgType::MUTANT_LOOT, writer.buf);
         return;
     }
     case XRR_MLOOT_CLOSE:     // write remaining table back, release lock
     {
         const u16 host_id = rd.r_u16();
         const u8  more    = rd.r_u8();
-        const u64 netid   = c.sender;
+        const u64 netid   = up.sender;
         lua_pushnumber(L, host_id);
         lua_pushboolean(L, more != 0);
         pstor_read_value(rd, L);   // remaining loot table (or nil)
@@ -120,10 +120,10 @@ void xrr_handle_mutant_loot(XrrUp& c)
     }
 }
 
-void xrr_handle_mutant_loot(XrrDown& c)
+void xrr_handle_mutant_loot(XrrDown& down)
 {
-    lua_State* L  = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L  = down.L;
+    XrrReader& rd = down.rd;
     const u8 sub = rd.r_u8();
 
     switch (sub)

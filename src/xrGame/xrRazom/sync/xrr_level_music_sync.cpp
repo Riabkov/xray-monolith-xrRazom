@@ -19,10 +19,10 @@ static bool playing_track(string_path& file, u32& elapsed_ms, u32& serial)
 
 static XrrWriter track_payload(pcstr file, u32 elapsed_ms)
 {
-    XrrWriter w;
-    w.w_str(file);
-    w.w_u32(elapsed_ms);
-    return w;
+    XrrWriter writer;
+    writer.w_str(file);
+    writer.w_u32(elapsed_ms);
+    return writer;
 }
 
 void xrr_level_music_host_tick(XrrHost& host)
@@ -44,9 +44,9 @@ void xrr_level_music_send_current(XrrNetManager* mgr, HSteamNetConnection conn)
     Msg("[xrRazom][music] host: '%s' +%ums -> conn %u", file, elapsed_ms, conn);
 }
 
-void xrr_handle_level_music(XrrDown& c)
+void xrr_handle_level_music(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     const XrrStrView name = rd.r_str();
     const u32 elapsed_ms  = rd.r_u32();
     if (!rd.ok || !name.len || name.len >= sizeof(string_path))
@@ -57,7 +57,7 @@ void xrr_handle_level_music(XrrDown& c)
 
     // Before PEER_LIVE a broadcast may have waited out the load, so its offset is
     // stale; the host answers PEER_LIVE with the current track.
-    if (!c.peer.net.peer_live_sent() || !g_pGameLevel)
+    if (!down.peer.net.peer_live_sent() || !g_pGameLevel)
     {
         Msg("[xrRazom][music] peer: '%.*s' before PEER_LIVE — dropped", int(name.len), name.ptr);
         return;

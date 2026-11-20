@@ -44,9 +44,9 @@ struct XrrItemSnapshot
     // baking the zeros above.
     bool                 section_defaults { false };
 
-    void write(XrrWriter& w) const;
+    void write(XrrWriter& writer) const;
 
-    bool read(XrrReader& r);
+    bool read(XrrReader& rd);
 
     // An empty snapshot for nullptr. The blob costs a Lua pcall; pass false when it
     // will not be sent or applied.

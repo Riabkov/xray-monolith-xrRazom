@@ -53,8 +53,8 @@ static bool gather_players(XrrNetManager* mgr, xr_vector<Fvector>& out)
     out.clear();
     out.push_back(actor->Position());
     for (u32 hid : mgr->dummies().ids())
-        if (CObject* d = Level().Objects.net_Find(static_cast<u16>(hid)))
-            out.push_back(d->Position());
+        if (CObject* avatar = Level().Objects.net_Find(static_cast<u16>(hid)))
+            out.push_back(avatar->Position());
     return true;
 }
 
@@ -64,13 +64,13 @@ static xr_vector<u16>         s_tick_to_erase;
 static xr_vector<SPHNetState> s_tick_states;
 static XrrWriter              s_tick_writer;
 
-static float nearest_player_sq(const Fvector& p, const xr_vector<Fvector>& players)
+static float nearest_player_sq(const Fvector& pos, const xr_vector<Fvector>& players)
 {
     float best = FLT_MAX;
     for (const Fvector& pp : players)
     {
-        const float d = pp.distance_to_sqr(p);
-        if (d < best) best = d;
+        const float dist = pp.distance_to_sqr(pos);
+        if (dist < best) best = dist;
     }
     return best;
 }
@@ -130,19 +130,19 @@ void XrrCorpseBroadcast::scan_for_corpses(XrrNetManager* mgr)
     if (!gather_players(mgr, players)) return;
 
     CObjectList& list = Level().Objects;
-    const u32 n = list.o_count();
-    if (n == 0) return;
+    const u32 count = list.o_count();
+    if (count == 0) return;
 
     // A full pass spans <24 emit ticks; an object shifted by list churn mid-pass
     // is caught on the next pass.
-    u32 chunk = n / 24 + 1;
+    u32 chunk = count / 24 + 1;
     if (chunk < 64) chunk = 64;
-    if (chunk > n)  chunk = n;
+    if (chunk > count)  chunk = count;
     xrr_stats().corpse_scan_visited += chunk;
 
-    for (u32 c = 0; c < chunk; ++c)
+    for (u32 step = 0; step < chunk; ++step)
     {
-        if (m_scan_cursor >= n) m_scan_cursor = 0;
+        if (m_scan_cursor >= count) m_scan_cursor = 0;
         CObject* obj = list.o_get_by_iterator(m_scan_cursor++);
         if (!obj) continue;
         const u16 id = static_cast<u16>(obj->ID());
@@ -184,11 +184,11 @@ void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 
     const u32 now = Device.dwTimeGlobal;
 
-    XrrWriter& w = s_tick_writer;
-    w.buf.clear();
-    w.w_u32(now);
-    size_t count_off = w.buf.size();
-    w.w_u16(0);
+    XrrWriter& writer = s_tick_writer;
+    writer.buf.clear();
+    writer.w_u32(now);
+    size_t count_off = writer.buf.size();
+    writer.w_u16(0);
     u16 count = 0;
 
     xr_vector<u16>& to_erase = s_tick_to_erase;
@@ -199,7 +199,7 @@ void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
     for (auto& kv : m_corpses)
     {
         const u16 host_id = kv.first;
-        CorpseEntry& e = kv.second;
+        CorpseEntry& entry = kv.second;
 
         CPhysicsShell* shell = nullptr;
         CPhysicsShellHolder* psh = nullptr;
@@ -214,7 +214,7 @@ void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
         }
 
         // A body under a sleeping shell is not simulated, so nothing can change.
-        if (e.settled_sent && !e.awake_prev && !shell->isEnabled())
+        if (entry.settled_sent && !entry.awake_prev && !shell->isEnabled())
             continue;
 
         const u16 ne = psh->PHGetSyncItemsNumber();
@@ -226,9 +226,9 @@ void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
         for (u16 i = 0; i < ne; ++i)
         {
             SPHNetState st;
-            if (CPHSynchronize* s = psh->PHGetSyncItem(i))
+            if (CPHSynchronize* sync_item = psh->PHGetSyncItem(i))
             {
-                s->get_State(st);
+                sync_item->get_State(st);
                 if (st.enabled) awake = true;
             }
             states.push_back(st);
@@ -239,57 +239,57 @@ void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 
         if (awake)
         {
-            e.awake_prev   = true;
-            e.settled_sent = false;
-            emit = e.last_emit_ms == 0 || e.last_sent.size() != ne;
+            entry.awake_prev   = true;
+            entry.settled_sent = false;
+            emit = entry.last_emit_ms == 0 || entry.last_sent.size() != ne;
             for (u16 i = 0; i < ne && !emit; ++i)
-                emit = pose_moved(e.last_sent[i], states[i]);
+                emit = pose_moved(entry.last_sent[i], states[i]);
             if (emit)
             {
-                e.last_sent.resize(ne);
+                entry.last_sent.resize(ne);
                 for (u16 i = 0; i < ne; ++i)
                 {
-                    e.last_sent[i].pos  = states[i].position;
-                    e.last_sent[i].quat = states[i].quaternion;
+                    entry.last_sent[i].pos  = states[i].position;
+                    entry.last_sent[i].quat = states[i].quaternion;
                 }
             }
         }
         else
         {
             // Settling edge: one final frame, then dormant.
-            if (e.awake_prev && !e.settled_sent)
+            if (entry.awake_prev && !entry.settled_sent)
             {
                 emit = true;
                 settled_flag   = true;
-                e.settled_sent = true;
+                entry.settled_sent = true;
             }
-            e.awake_prev = false;
+            entry.awake_prev = false;
         }
 
         if (!emit) continue;
 
         const size_t entry_bytes = 4 + static_cast<size_t>(ne) * 16;
-        if (count > 0 && w.buf.size() + entry_bytes > XRR_BULK_CHUNK_BYTES)
+        if (count > 0 && writer.buf.size() + entry_bytes > XRR_BULK_CHUNK_BYTES)
         {
-            memcpy(w.buf.data() + count_off, &count, 2);
-            host.net.send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, w.buf);
-            w.buf.clear();
-            w.w_u32(now);
-            count_off = w.buf.size();
-            w.w_u16(0);
+            memcpy(writer.buf.data() + count_off, &count, 2);
+            host.net.send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, writer.buf);
+            writer.buf.clear();
+            writer.w_u32(now);
+            count_off = writer.buf.size();
+            writer.w_u16(0);
             count = 0;
         }
 
-        w.w_u16(host_id);
-        w.w_u8(settled_flag ? CORPSE_FLAG_SETTLED : 0u);
-        w.w_u8(static_cast<u8>(ne));
+        writer.w_u16(host_id);
+        writer.w_u8(settled_flag ? CORPSE_FLAG_SETTLED : 0u);
+        writer.w_u8(static_cast<u8>(ne));
         for (const SPHNetState& st : states)
         {
-            w.w_vec3(st.position);
-            w.w_quat_q8(st.quaternion);
+            writer.w_vec3(st.position);
+            writer.w_quat_q8(st.quaternion);
         }
         ++count;
-        e.last_emit_ms = now;
+        entry.last_emit_ms = now;
     }
 
     for (u16 id : to_erase)
@@ -297,8 +297,8 @@ void XrrCorpseBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
 
     if (count > 0)
     {
-        memcpy(w.buf.data() + count_off, &count, 2);
-        host.net.send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, w.buf);
+        memcpy(writer.buf.data() + count_off, &count, 2);
+        host.net.send_rpc_all_unreliable(XrrMsgType::CORPSE_POSE, writer.buf);
     }
 }
 
@@ -325,16 +325,16 @@ static CEntityAlive* mirror_corpse_at(XrrNetManager* mgr, u16 id, u16 ne, CPhysi
 }
 
 static void apply_corpse_pose(CPhysicsShellHolder* psh, CPhysicsShell* shell,
-                              const CorpseSnap& a, const CorpseSnap& b, float t)
+                              const CorpseSnap& from, const CorpseSnap& to, float fraction)
 {
-    const u16 ne = static_cast<u16>(a.elems.size());
+    const u16 ne = static_cast<u16>(from.elems.size());
     for (u16 i = 0; i < ne; ++i)
     {
-        CPHSynchronize* s = psh->PHGetSyncItem(i);
-        if (!s) continue;
+        CPHSynchronize* sync_item = psh->PHGetSyncItem(i);
+        if (!sync_item) continue;
         SPHNetState st;
-        st.position.lerp(a.elems[i].pos, b.elems[i].pos, t);
-        st.quaternion.slerp(a.elems[i].quat, b.elems[i].quat, t);
+        st.position.lerp(from.elems[i].pos, to.elems[i].pos, fraction);
+        st.quaternion.slerp(from.elems[i].quat, to.elems[i].quat, fraction);
         st.previous_position   = st.position;
         st.previous_quaternion = st.quaternion;
         st.linear_vel.set(0.f, 0.f, 0.f);
@@ -342,7 +342,7 @@ static void apply_corpse_pose(CPhysicsShellHolder* psh, CPhysicsShell* shell,
         st.force.set(0.f, 0.f, 0.f);
         st.torque.set(0.f, 0.f, 0.f);
         st.enabled = false;   // disables the body: no local ODE fights the playback
-        s->set_State(st);
+        sync_item->set_State(st);
     }
 
     if (shell->isFullActive())
@@ -352,21 +352,21 @@ static void apply_corpse_pose(CPhysicsShellHolder* psh, CPhysicsShell* shell,
 void XrrCorpseBroadcast::push_pose(u16 id, u32 host_ms, bool settled, u16 ne,
                                    const Fvector* pos, const Fquaternion* quat)
 {
-    CorpseStream& s = m_streams[id];
-    if (s.count > 0)
+    CorpseStream& stream = m_streams[id];
+    if (stream.count > 0)
     {
-        if (s.snaps[0].elems.size() != ne)
-            s = CorpseStream{};
-        else if (xrr_ms_diff(host_ms, s.snaps[s.count - 1].host_ms) <= 0)
+        if (stream.snaps[0].elems.size() != ne)
+            stream = CorpseStream{};
+        else if (xrr_ms_diff(host_ms, stream.snaps[stream.count - 1].host_ms) <= 0)
             return;   // duplicate or reordered
     }
 
-    if (s.count == CorpseStream::RING)
-        std::rotate(s.snaps, s.snaps + 1, s.snaps + CorpseStream::RING);
+    if (stream.count == CorpseStream::RING)
+        std::rotate(stream.snaps, stream.snaps + 1, stream.snaps + CorpseStream::RING);
     else
-        ++s.count;
+        ++stream.count;
 
-    CorpseSnap& snap = s.snaps[s.count - 1];
+    CorpseSnap& snap = stream.snaps[stream.count - 1];
     snap.host_ms = host_ms;
     snap.settled = settled;
     snap.elems.resize(ne);
@@ -375,7 +375,7 @@ void XrrCorpseBroadcast::push_pose(u16 id, u32 host_ms, bool settled, u16 ne,
         snap.elems[i].pos  = pos[i];
         snap.elems[i].quat = quat[i];
     }
-    s.last_arrival_ms = Device.dwTimeGlobal;
+    stream.last_arrival_ms = Device.dwTimeGlobal;
 }
 
 void XrrCorpseBroadcast::on_peer_tick(XrrPeer& peer)
@@ -387,12 +387,12 @@ void XrrCorpseBroadcast::on_peer_tick(XrrPeer& peer)
 
     for (auto it = m_streams.begin(); it != m_streams.end(); )
     {
-        CorpseStream& s = it->second;
-        const CorpseSnap& newest = s.snaps[s.count - 1];
+        CorpseStream& stream = it->second;
+        const CorpseSnap& newest = stream.snaps[stream.count - 1];
 
         // Before the resolve: an unapplicable id may be a recycled live mirror,
         // whose later corpse must not blend out of this one's pose.
-        if (now - s.last_arrival_ms > STREAM_STALE_MS)
+        if (now - stream.last_arrival_ms > STREAM_STALE_MS)
         {
             it = m_streams.erase(it);
             continue;
@@ -409,32 +409,32 @@ void XrrCorpseBroadcast::on_peer_tick(XrrPeer& peer)
             continue;
         }
 
-        const XrrBracket br = xrr_bracket_playback(render_ms, s.count,
-            [&s](u8 i) { return s.snaps[i].host_ms; });
-        const CorpseSnap& a = s.snaps[br.from];
+        const XrrBracket br = xrr_bracket_playback(render_ms, stream.count,
+            [&stream](u8 index) { return stream.snaps[index].host_ms; });
+        const CorpseSnap& snap = stream.snaps[br.from];
 
         if (!br.hold())
         {
-            apply_corpse_pose(psh, shell, a, s.snaps[br.to], br.fraction);
-            s.holding = false;
+            apply_corpse_pose(psh, shell, snap, stream.snaps[br.to], br.fraction);
+            stream.holding = false;
         }
-        else if (!s.holding || s.hold_ms != a.host_ms)
+        else if (!stream.holding || stream.hold_ms != snap.host_ms)
         {
-            apply_corpse_pose(psh, shell, a, a, 0.f);
-            s.holding = true;
-            s.hold_ms = a.host_ms;
+            apply_corpse_pose(psh, shell, snap, snap, 0.f);
+            stream.holding = true;
+            stream.hold_ms = snap.host_ms;
         }
 
-        if (&a == &newest && newest.settled) it = m_streams.erase(it);
+        if (&snap == &newest && newest.settled) it = m_streams.erase(it);
         else                                 ++it;
     }
 }
 
-void xrr_handle_corpse_pose(XrrDown& d)
+void xrr_handle_corpse_pose(XrrDown& down)
 {
     if (!g_pGameLevel) return;
-    XrrNetManager* mgr = &d.peer.net;
-    XrrReader& rd = d.rd;
+    XrrNetManager* mgr = &down.peer.net;
+    XrrReader& rd = down.rd;
 
     const u32 server_ms = rd.r_u32();
     const u16 count = rd.r_u16();
@@ -443,7 +443,7 @@ void xrr_handle_corpse_pose(XrrDown& d)
     XrrCorpseBroadcast& cb = mgr->corpse_broadcast();
     xrr_host_clock().observe(server_ms);
 
-    for (u16 c = 0; c < count; ++c)
+    for (u16 entry_index = 0; entry_index < count; ++entry_index)
     {
         const u16 corpse_id = rd.r_u16();
         const u8  flags     = rd.r_u8();
@@ -487,12 +487,12 @@ struct XrrCorpseDragWire
     u8  action { 0 };
     u16 element{ 0 };
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_u64(sender);
-        w.w_u16(corpse);
-        w.w_u8(action);
-        w.w_u16(element);
+        writer.w_u64(sender);
+        writer.w_u16(corpse);
+        writer.w_u8(action);
+        writer.w_u16(element);
     }
 
     bool read(XrrReader& rd)
@@ -507,15 +507,15 @@ struct XrrCorpseDragWire
 
 static void send_corpse_drag(XrrPeer& peer, u16 corpse_id, u8 action, u16 element)
 {
-    XrrCorpseDragWire d;
-    d.sender  = peer.net.get_my_snetid();
-    d.corpse  = corpse_id;
-    d.action  = action;
-    d.element = element;
+    XrrCorpseDragWire drag;
+    drag.sender  = peer.net.get_my_snetid();
+    drag.corpse  = corpse_id;
+    drag.action  = action;
+    drag.element = element;
 
-    XrrWriter w;
-    d.write(w);
-    peer.net.send_to_host_reliable(XrrMsgType::CORPSE_DRAG, w.buf);
+    XrrWriter writer;
+    drag.write(writer);
+    peer.net.send_to_host_reliable(XrrMsgType::CORPSE_DRAG, writer.buf);
 }
 
 bool xrr_corpse_drag_capture(CPhysicsShellHolder* obj, u16 element)
@@ -548,14 +548,14 @@ bool xrr_corpse_drag_release()
     return true;
 }
 
-void xrr_handle_corpse_drag(XrrUp& c)
+void xrr_handle_corpse_drag(XrrUp& up)
 {
-    XrrCorpseDragWire d;
-    if (!d.read(c.rd)) return;
+    XrrCorpseDragWire drag;
+    if (!drag.read(up.rd)) return;
 
     if (!g_pGameLevel) return;
 
-    const u16 proxy_hid = c.host.net.dummies().avatar_id(d.sender);
+    const u16 proxy_hid = up.host.net.dummies().avatar_id(drag.sender);
     if (proxy_hid == u16(-1)) return;
     CEntityAlive* proxy = smart_cast<CEntityAlive*>(Level().Objects.net_Find(proxy_hid));
     if (!proxy) return;
@@ -563,19 +563,19 @@ void xrr_handle_corpse_drag(XrrUp& c)
     CPHMovementControl* mc = cps ? cps->movement() : nullptr;
     if (!mc || !mc->CharacterExist()) return;
 
-    if (d.action == 0)
+    if (drag.action == 0)
     {
         if (mc->PHCapture())
             mc->PHReleaseObject();
         return;
     }
 
-    CEntityAlive* corpse = smart_cast<CEntityAlive*>(Level().Objects.net_Find(d.corpse));
+    CEntityAlive* corpse = smart_cast<CEntityAlive*>(Level().Objects.net_Find(drag.corpse));
     if (!corpse || corpse->g_Alive()) return;
     CPhysicsShellHolder* cpsh = corpse->cast_physics_shell_holder();
     if (!cpsh || !cpsh->PPhysicsShell() || !cpsh->PPhysicsShell()->isActive()) return;
 
     if (mc->PHCapture())
         mc->PHReleaseObject();
-    mc->PHCaptureObject(cpsh, d.element);
+    mc->PHCaptureObject(cpsh, drag.element);
 }

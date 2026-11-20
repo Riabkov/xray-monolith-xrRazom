@@ -294,11 +294,11 @@ static bool cse_child_of(u16 item_id, u16 cont_id)
 
 // CONTAINER_READY (peer-side)
 
-void xrr_receive_container_ready(XrrDown& c)
+void xrr_receive_container_ready(XrrDown& down)
 {
     if (!g_pGameLevel) return;
-    lua_State* L = c.L;
-    XrrReader& rd = c.rd;
+    lua_State* L = down.L;
+    XrrReader& rd = down.rd;
 
     const u8  kind_b = rd.r_u8();
     const u8  flags  = rd.r_u8();
@@ -479,10 +479,10 @@ static void peer_request_container_contents(XrrPeer& peer, u16 id, u8 kind)
         return;
     }
 
-    XrrWriter w;
-    w.w_u8(kind);
-    w.w_u32(id);
-    peer.net.send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, w.buf);
+    XrrWriter writer;
+    writer.w_u8(kind);
+    writer.w_u32(id);
+    peer.net.send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, writer.buf);
 
     // At request time too: one open can arrive through both StartCarBody and
     // xrr_on_object_use.
@@ -552,11 +552,11 @@ static void host_send_container_ready(XrrHost& host, HSteamNetConnection peer_co
                                       XrrSnapKind kind, u16 id)
 {
     CObject* obj = Level().Objects.net_Find(id);
-    XrrWriter w;
-    w.w_u8(static_cast<u8>(kind));
-    const size_t flags_pos = w.buf.size();
-    w.w_u8(0);
-    w.w_u32(id);
+    XrrWriter writer;
+    writer.w_u8(static_cast<u8>(kind));
+    const size_t flags_pos = writer.buf.size();
+    writer.w_u8(0);
+    writer.w_u32(id);
 
     // Parts are minted only for the peer's look, here: the open's own items are
     // online by now and their condition has settled. Each mint voices its SE_DATA.
@@ -603,12 +603,12 @@ static void host_send_container_ready(XrrHost& host, HSteamNetConnection peer_co
             xrr_mint_parts_on_look(item->object().ID());
             ++items;
         }
-        w.w_u32(static_cast<u32>(owner->get_money()));
+        writer.w_u32(static_cast<u32>(owner->get_money()));
         if (kind == XrrSnapKind::Npc)
-            w.w_str(trader_cfg_of(host, id).c_str());
+            writer.w_str(trader_cfg_of(host, id).c_str());
     }
-    w.buf[flags_pos] = flags;
-    host.net.send_rpc_to_conn(peer_conn, XrrMsgType::CONTAINER_READY, w.buf);
+    writer.buf[flags_pos] = flags;
+    host.net.send_rpc_to_conn(peer_conn, XrrMsgType::CONTAINER_READY, writer.buf);
 
     Msg("[xrRazom] send_container_ready: id=%u kind=%u flags=0x%02X items=%u",
         id, static_cast<u8>(kind), flags, items);

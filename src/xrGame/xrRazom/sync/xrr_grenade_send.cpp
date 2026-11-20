@@ -23,15 +23,15 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
     if (!host && !peer) return;
     if (!section || !section[0]) return;
 
-    XrrWriter w;
-    w.w_u64(host ? host->net.get_my_snetid() : peer->net.get_my_snetid());
-    w.w_u32(grenade_id);
-    w.w_str(section);
-    w.w_f32(ox); w.w_f32(oy); w.w_f32(oz);
-    w.w_f32(vx); w.w_f32(vy); w.w_f32(vz);
+    XrrWriter writer;
+    writer.w_u64(host ? host->net.get_my_snetid() : peer->net.get_my_snetid());
+    writer.w_u32(grenade_id);
+    writer.w_str(section);
+    writer.w_f32(ox); writer.w_f32(oy); writer.w_f32(oz);
+    writer.w_f32(vx); writer.w_f32(vy); writer.w_f32(vz);
     if (host)
     {
-        host->net.send_rpc_all(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
+        host->net.send_rpc_all(XrrMsgType::PLAYER_GRENADE_THROW, writer.buf);
         if (grenade_id != 0)
             host->net.phys_broadcast().mark_interesting(u16(grenade_id));
     }
@@ -39,7 +39,7 @@ void xrr_send_player_grenade_throw(pcstr section, u32 grenade_id,
     {
         // grenade_id is vestigial here: the peer's in-hand grenade is destroyed,
         // not launched; the host mints the real missile and relays its id back.
-        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_GRENADE_THROW, writer.buf);
     }
 }
 
@@ -88,13 +88,13 @@ void xrr_send_grenade_throw(u32 thrower_id, u32 grenade_id, pcstr section)
     const Fvector origin = st->computed_throw_position();
     const Fvector vel    = st->throw_velocity();
 
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(thrower_id));
-    w.w_u32(grenade_id);
-    w.w_str(section);
-    w.w_vec3(origin);
-    w.w_vec3(vel);
-    host->net.send_rpc_all(XrrMsgType::GRENADE_THROW, w.buf);
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(thrower_id));
+    writer.w_u32(grenade_id);
+    writer.w_str(section);
+    writer.w_vec3(origin);
+    writer.w_vec3(vel);
+    host->net.send_rpc_all(XrrMsgType::GRENADE_THROW, writer.buf);
 
     // The 1 Hz proximity scan would miss most of a ~3.5 s flight.
     if (grenade_id != 0)

@@ -10,7 +10,7 @@ class  CGameObject;
 
 void xrr_handle_item_spawn(XrrReader& rd);
 void xrr_handle_item_move(XrrReader& rd);
-void xrr_handle_item_remove(XrrDown& c);
+void xrr_handle_item_remove(XrrDown& down);
 void xrr_handle_item_state(XrrReader& rd);
 
 // ITEM_MOVE's apply, for a host-stated move that comes inside another message

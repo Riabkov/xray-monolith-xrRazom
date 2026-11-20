@@ -50,86 +50,86 @@ void xrr_apply_mirror_item_attached(CInventoryItem* itm, bool attached)
         owner->detach(itm);
 }
 
-void XrrItemSnapshot::write(XrrWriter& w) const
+void XrrItemSnapshot::write(XrrWriter& writer) const
 {
-    w.w_u16(item_id);
-    w.w_str(section.c_str());
-    w.w_f32(condition);
-    w.w_u16(ammo_count);
-    w.w_u16(ammo_elapsed);
-    w.w_u8(ammo_type);
-    w.w_u8(remaining_uses);
-    w.w_u8(addon_state);
-    w.w_u8(scope_index);
-    w.w_u8(gl_grenades);
-    w.w_u8(fire_mode);
-    w.w_u8(gl_mode);
-    w.w_u8(attached ? 1u : 0u);
+    writer.w_u16(item_id);
+    writer.w_str(section.c_str());
+    writer.w_f32(condition);
+    writer.w_u16(ammo_count);
+    writer.w_u16(ammo_elapsed);
+    writer.w_u8(ammo_type);
+    writer.w_u8(remaining_uses);
+    writer.w_u8(addon_state);
+    writer.w_u8(scope_index);
+    writer.w_u8(gl_grenades);
+    writer.w_u8(fire_mode);
+    writer.w_u8(gl_mode);
+    writer.w_u8(attached ? 1u : 0u);
     const u8 upg_count = upgrades.size() < 255
         ? static_cast<u8>(upgrades.size())
         : u8(255);
-    w.w_u8(upg_count);
+    writer.w_u8(upg_count);
     for (u8 i = 0; i < upg_count; ++i)
-        w.w_str(upgrades[i].c_str());
+        writer.w_str(upgrades[i].c_str());
 
-    xrr_write_se_blob_field(w, se_data_blob);
+    xrr_write_se_blob_field(writer, se_data_blob);
 }
 
-bool XrrItemSnapshot::read(XrrReader& r)
+bool XrrItemSnapshot::read(XrrReader& rd)
 {
-    item_id = r.r_u16();
-    XrrStrView sec = r.r_str();
-    if (!r.good()) return false;
+    item_id = rd.r_u16();
+    XrrStrView sec = rd.r_str();
+    if (!rd.good()) return false;
     section.assign(sec.ptr, sec.len);
 
-    condition      = r.r_f32();
-    ammo_count     = r.r_u16();
-    ammo_elapsed   = r.r_u16();
-    ammo_type      = r.r_u8();
-    remaining_uses = r.r_u8();
-    addon_state    = r.r_u8();
-    scope_index    = r.r_u8();
-    gl_grenades    = r.r_u8();
-    fire_mode      = r.r_u8();
-    gl_mode        = r.r_u8();
-    attached       = r.r_u8() != 0;
-    const u8 upg_count = r.r_u8();
-    if (!r.good()) return false;
+    condition      = rd.r_f32();
+    ammo_count     = rd.r_u16();
+    ammo_elapsed   = rd.r_u16();
+    ammo_type      = rd.r_u8();
+    remaining_uses = rd.r_u8();
+    addon_state    = rd.r_u8();
+    scope_index    = rd.r_u8();
+    gl_grenades    = rd.r_u8();
+    fire_mode      = rd.r_u8();
+    gl_mode        = rd.r_u8();
+    attached       = rd.r_u8() != 0;
+    const u8 upg_count = rd.r_u8();
+    if (!rd.good()) return false;
 
     upgrades.clear();
     upgrades.reserve(upg_count);
     for (u8 i = 0; i < upg_count; ++i)
     {
-        XrrStrView upg = r.r_str();
-        if (!r.good()) return false;
+        XrrStrView upg = rd.r_str();
+        if (!rd.good()) return false;
         upgrades.emplace_back(upg.ptr, upg.len);
     }
 
-    if (!xrr_read_se_blob_field(r, se_data_blob)) return false;
+    if (!xrr_read_se_blob_field(rd, se_data_blob)) return false;
     return true;
 }
 
 XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm, bool with_se_data)
 {
-    XrrItemSnapshot s;
-    if (!itm) return s;
+    XrrItemSnapshot snapshot;
+    if (!itm) return snapshot;
 
     CGameObject& go = itm->object();
-    s.section   = go.cNameSect().c_str();
-    s.condition = itm->GetCondition();
+    snapshot.section   = go.cNameSect().c_str();
+    snapshot.condition = itm->GetCondition();
 
-    s.item_id = static_cast<u16>(go.ID());
+    snapshot.item_id = static_cast<u16>(go.ID());
 
     if (CWeaponAmmo* ammo = smart_cast<CWeaponAmmo*>(&go))
-        s.ammo_count = ammo->m_boxCurr;
+        snapshot.ammo_count = ammo->m_boxCurr;
 
     if (CWeaponMagazined* mag = smart_cast<CWeaponMagazined*>(&go))
     {
-        s.ammo_elapsed = static_cast<u16>(mag->GetAmmoElapsed());
-        s.ammo_type    = mag->GetAmmoType();
+        snapshot.ammo_elapsed = static_cast<u16>(mag->GetAmmoElapsed());
+        snapshot.ammo_type    = mag->GetAmmoType();
         // Never initialised on a weapon without fire_modes.
         if (mag->HasFireModes())
-            s.fire_mode = static_cast<u8>(mag->GetFireModeIndex());
+            snapshot.fire_mode = static_cast<u8>(mag->GetFireModeIndex());
     }
 
     // PerformSwitchGL swaps the primary and GL magazines in grenade mode, so the read
@@ -138,33 +138,33 @@ XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm, bool with_se_dat
     {
         u16 prim_count; u8 prim_type, gl_count, gl_type;
         glw->GetCanonicalMagazines(prim_count, prim_type, gl_count, gl_type);
-        s.ammo_elapsed = prim_count;
-        s.ammo_type    = prim_type;
-        s.gl_grenades  = static_cast<u8>(((gl_type & 0x3) << 6) | (gl_count & 0x3F));
-        s.gl_mode      = glw->GetGrenadeLauncherMode() ? 1 : 0;
+        snapshot.ammo_elapsed = prim_count;
+        snapshot.ammo_type    = prim_type;
+        snapshot.gl_grenades  = static_cast<u8>(((gl_type & 0x3) << 6) | (gl_count & 0x3F));
+        snapshot.gl_mode      = glw->GetGrenadeLauncherMode() ? 1 : 0;
     }
 
     if (CEatableItem* eat = itm->cast_eatable_item())
-        s.remaining_uses = eat->GetRemainingUses();
+        snapshot.remaining_uses = eat->GetRemainingUses();
 
     if (CWeapon* wpn = smart_cast<CWeapon*>(&go))
     {
-        s.addon_state = wpn->GetAddonsState();
-        s.scope_index = wpn->m_cur_scope;
+        snapshot.addon_state = wpn->GetAddonsState();
+        snapshot.scope_index = wpn->m_cur_scope;
     }
 
     const CInventoryItem::Upgrades_type& upgs = itm->upgardes();
-    s.upgrades.reserve(upgs.size());
+    snapshot.upgrades.reserve(upgs.size());
     for (size_t i = 0; i < upgs.size(); ++i)
-        s.upgrades.emplace_back(upgs[i].c_str());
+        snapshot.upgrades.emplace_back(upgs[i].c_str());
 
     if (const CAttachmentOwner* owner = smart_cast<const CAttachmentOwner*>(go.H_Parent()))
-        s.attached = owner->attached(itm);
+        snapshot.attached = owner->attached(itm);
 
     if (with_se_data)
-        s.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(go.ID()));
+        snapshot.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(go.ID()));
 
-    return s;
+    return snapshot;
 }
 
 void XrrItemSnapshot::apply_to(CInventoryItem* itm) const
@@ -287,8 +287,8 @@ void XrrItemSnapshot::apply_to(CInventoryItem* itm) const
             const CInventoryItem::Upgrades_type& cur = itm->upgardes();
             ii->m_upgrades.clear();
             ii->m_upgrades.reserve(cur.size());
-            for (const shared_str& u : cur)
-                ii->m_upgrades.push_back(u);
+            for (const shared_str& upgrade : cur)
+                ii->m_upgrades.push_back(upgrade);
         }
     }
 
@@ -338,27 +338,27 @@ PeerInventoryItem xrr_peer_item_from_snapshot(u32 peer_item_id,
 
 // PeerInventoryItem wire form: writer and reader adjacent, to be read as a diff.
 
-void PeerInventoryItem::write_entry(XrrWriter& w) const
+void PeerInventoryItem::write_entry(XrrWriter& writer) const
 {
-    w.w_u32(peer_item_id);
-    w.w_str(section.c_str());
-    w.w_u16(count);
-    w.w_f32(condition);
-    w.w_u16(ammo_elapsed);
-    w.w_u8(ammo_type);
-    w.w_u8(gl_grenades);
-    w.w_u8(fire_mode);
-    w.w_u8(gl_mode);
-    w.w_u8(addon_state);
-    w.w_u8(scope_index);
-    w.w_u8(slot);
-    w.w_u8(place);
-    w.w_u8(remaining_uses);
+    writer.w_u32(peer_item_id);
+    writer.w_str(section.c_str());
+    writer.w_u16(count);
+    writer.w_f32(condition);
+    writer.w_u16(ammo_elapsed);
+    writer.w_u8(ammo_type);
+    writer.w_u8(gl_grenades);
+    writer.w_u8(fire_mode);
+    writer.w_u8(gl_mode);
+    writer.w_u8(addon_state);
+    writer.w_u8(scope_index);
+    writer.w_u8(slot);
+    writer.w_u8(place);
+    writer.w_u8(remaining_uses);
     const u8 upg_count = upgrades.size() < 255 ? static_cast<u8>(upgrades.size()) : u8(255);
-    w.w_u8(upg_count);
+    writer.w_u8(upg_count);
     for (u8 i = 0; i < upg_count; ++i)
-        w.w_str(upgrades[i].c_str());
-    xrr_write_se_blob_field(w, se_data_blob);
+        writer.w_str(upgrades[i].c_str());
+    xrr_write_se_blob_field(writer, se_data_blob);
 }
 
 bool PeerInventoryItem::read_entry(XrrReader& rd)
@@ -402,8 +402,8 @@ void XrrItemSnapshot::bake_into_cse(CSE_Abstract* se) const
         // Baked so net_Spawn_install_upgrades and an early save both keep them.
         ii->m_upgrades.clear();
         ii->m_upgrades.reserve(upgrades.size());
-        for (const xr_string& u : upgrades)
-            ii->m_upgrades.push_back(shared_str(u.c_str()));
+        for (const xr_string& upgrade : upgrades)
+            ii->m_upgrades.push_back(shared_str(upgrade.c_str()));
     }
     if (CSE_ALifeItemAmmo* ammo = se->cast_item_ammo())
         ammo->a_elapsed = static_cast<u16>(ammo_count);

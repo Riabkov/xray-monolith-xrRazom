@@ -158,9 +158,9 @@ static bool companion_item_hook(pcstr fn, u16 npc_id, u16 item_id, bool to_npc)
     lua_pushnumber(L, item_id);
     lua_pushboolean(L, to_npc);
     if (!xrr_lua_pcall(L, 3, 1, fn)) return true;
-    const bool r = lua_toboolean(L, -1) != 0;
+    const bool allowed = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
-    return r;
+    return allowed;
 }
 
 // Host: process peer buy
@@ -287,21 +287,21 @@ static void peer_request_trader_stock(XrrPeer& peer, u16 npc_id)
 {
     Msg("[xrRazom] request_trader_stock: id=%u", u32(npc_id));
 
-    XrrWriter w;
-    w.w_u8(static_cast<u8>(XrrSnapKind::Npc));
+    XrrWriter writer;
+    writer.w_u8(static_cast<u8>(XrrSnapKind::Npc));
     // The caller's id, not the pending lock's: a lock can be re-pointed mid-request.
-    w.w_u32(npc_id);
-    peer.net.send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, w.buf);
+    writer.w_u32(npc_id);
+    peer.net.send_to_host_reliable(XrrMsgType::CONTAINER_OPEN, writer.buf);
 }
 
 static void peer_send_trade_intent(XrrPeer& peer, u8 intent, u32 npc_host_id,
                                    const XrrItemSnapshot& snap)
 {
-    XrrWriter w;
-    w.w_u8(intent);
-    w.w_u32(npc_host_id);
-    snap.write(w);
-    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(intent);
+    writer.w_u32(npc_host_id);
+    snap.write(writer);
+    peer.net.send_to_host_reliable(XrrMsgType::ITEM_INTENT, writer.buf);
 }
 
 void xrr_send_trader_buy(u32 npc_host_id, const XrrItemSnapshot& snap)

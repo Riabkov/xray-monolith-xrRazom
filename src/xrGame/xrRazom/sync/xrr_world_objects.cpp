@@ -65,7 +65,7 @@ static XrrPerLevel<PeerWorldObjectsLevelState> s_peer_level;
 
 // Helpers
 
-static void write_object_fields(XrrWriter& w, CSE_Abstract* se)
+static void write_object_fields(XrrWriter& writer, CSE_Abstract* se)
 {
     CSE_ALifeDynamicObjectVisual* dyn = smart_cast<CSE_ALifeDynamicObjectVisual*>(se);
     const Fvector pos = se->o_Position;
@@ -101,15 +101,15 @@ static void write_object_fields(XrrWriter& w, CSE_Abstract* se)
         }
     }
 
-    w.w_u32(static_cast<u32>(se->ID));
-    w.w_str(se->s_name.c_str());
+    writer.w_u32(static_cast<u32>(se->ID));
+    writer.w_str(se->s_name.c_str());
     CSE_Visual* vis = smart_cast<CSE_Visual*>(se);
     pcstr visual = vis ? vis->get_visual() : "";
-    w.w_str(visual ? visual : "");
-    w.w_vec3(live_pos);
-    w.w_quat(quat);
-    w.w_u32(lvid);
-    w.w_u16(gvid);
+    writer.w_str(visual ? visual : "");
+    writer.w_vec3(live_pos);
+    writer.w_quat(quat);
+    writer.w_u32(lvid);
+    writer.w_u16(gvid);
 
     // A live split copy: this seam runs before its UnsplitSingle, so the source's
     // front parked shell is still this copy's part.
@@ -122,15 +122,15 @@ static void write_object_fields(XrrWriter& w, CSE_Abstract* se)
         CPHSkeleton* src = g_pGameLevel ? smart_cast<CPHSkeleton*>(Level().Objects.net_Find(source_id)) : nullptr;
         if (src) split_bone = src->xrr_pending_split_bone();
     }
-    w.w_u16(source_id);
-    w.w_u16(split_bone);
+    writer.w_u16(source_id);
+    writer.w_u16(split_bone);
 }
 
 static void broadcast_world_object_spawn(XrrHost& host, CSE_Abstract* se)
 {
-    XrrWriter w;
-    write_object_fields(w, se);
-    host.net.send_rpc_world(XrrMsgType::WORLD_OBJECT_SPAWN, w.buf);
+    XrrWriter writer;
+    write_object_fields(writer, se);
+    host.net.send_rpc_world(XrrMsgType::WORLD_OBJECT_SPAWN, writer.buf);
 
     // Debris is born moving, so it could escape the 1 Hz proximity scan and
     // leave the peer's mirror frozen at its spawn pose.
@@ -145,13 +145,13 @@ static void broadcast_world_object_remove(XrrHost& host, u16 object_id, XrrReach
         if (CSE_Abstract* se = alife->objects().object(object_id, true))
             section = se->s_name.c_str();
 
-    XrrWriter w;
-    w.w_u32(static_cast<u32>(object_id));
-    w.w_str(section);
+    XrrWriter writer;
+    writer.w_u32(static_cast<u32>(object_id));
+    writer.w_str(section);
     if (reach == XrrReach::World)
-        host.net.send_rpc_world(XrrMsgType::WORLD_OBJECT_REMOVE, w.buf);
+        host.net.send_rpc_world(XrrMsgType::WORLD_OBJECT_REMOVE, writer.buf);
     else
-        host.net.send_rpc_all(XrrMsgType::WORLD_OBJECT_REMOVE, w.buf);
+        host.net.send_rpc_all(XrrMsgType::WORLD_OBJECT_REMOVE, writer.buf);
 }
 
 static void release_local_object(u16 id)
@@ -213,8 +213,8 @@ static void spawn_world_object(u32 host_id, const char* section, const char* vis
 
     if (visual && visual[0])
     {
-        if (CSE_Visual* v = smart_cast<CSE_Visual*>(se))
-            v->set_visual(visual);
+        if (CSE_Visual* se_visual = smart_cast<CSE_Visual*>(se))
+            se_visual->set_visual(visual);
     }
 
     if (split_copy)

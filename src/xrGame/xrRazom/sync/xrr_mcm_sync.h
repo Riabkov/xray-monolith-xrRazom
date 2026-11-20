@@ -10,9 +10,9 @@ struct lua_State;
 namespace XrrMcmSync
 {
     // Host: upsert and mark pending for flush(). Safe with no session.
-    void set_bool  (pcstr path, bool   v);
-    void set_number(pcstr path, double v);
-    void set_string(pcstr path, pcstr  v);
+    void set_bool  (pcstr path, bool   value);
+    void set_number(pcstr path, double value);
+    void set_string(pcstr path, pcstr  value);
 
     // Host: this key is no longer authored — the peer reverts to its own value.
     void remove(pcstr path);

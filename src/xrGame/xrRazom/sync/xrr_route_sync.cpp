@@ -25,40 +25,40 @@ void emit_join_bulk(HSteamNetConnection conn, u64 netid, lua_State* L)
     lua_pop(L, 1);
 
     lua_getfield(L, -1, "routes");                 // stack: result, routes
-    const int n = lua_istable(L, -1) ? static_cast<int>(lua_objlen(L, -1)) : 0;
+    const int count = lua_istable(L, -1) ? static_cast<int>(lua_objlen(L, -1)) : 0;
 
-    if (!opened && n <= 0) { lua_pop(L, 2); return; }  // nothing to send
+    if (!opened && count <= 0) { lua_pop(L, 2); return; }  // nothing to send
 
-    XrrWriter w;
-    w.w_bool(opened);
-    w.w_u16(static_cast<u16>(n));
-    for (int i = 1; i <= n; ++i)
+    XrrWriter writer;
+    writer.w_bool(opened);
+    writer.w_u16(static_cast<u16>(count));
+    for (int i = 1; i <= count; ++i)
     {
         lua_rawgeti(L, -1, i);                     // stack: result, routes, pair
         if (lua_istable(L, -1))
         {
-            for (int k = 1; k <= 2; ++k)
+            for (int pair_index = 1; pair_index <= 2; ++pair_index)
             {
-                lua_rawgeti(L, -1, k);             // pair[k]
+                lua_rawgeti(L, -1, pair_index);             // pair[pair_index]
                 size_t len = 0;
-                const char* s = lua_tolstring(L, -1, &len);
+                const char* text = lua_tolstring(L, -1, &len);
                 const u16 wlen = static_cast<u16>(len);
-                w.w_u16(wlen);
-                if (wlen) w.w_raw(s, wlen);
+                writer.w_u16(wlen);
+                if (wlen) writer.w_raw(text, wlen);
                 lua_pop(L, 1);
             }
         }
         else
         {
-            w.w_u16(0); w.w_u16(0);                // malformed — keep count aligned
+            writer.w_u16(0); writer.w_u16(0);                // malformed — keep count aligned
         }
         lua_pop(L, 1);                             // pop pair
     }
     lua_pop(L, 2);                                 // pop routes + result table
 
-    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::JOIN_ROUTES, w.buf);
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::JOIN_ROUTES, writer.buf);
     Msg("[xrRazom] SyncJoinRoutes: opened=%d, %d route(s) -> peer %llu",
-        opened ? 1 : 0, n, netid);
+        opened ? 1 : 0, count, netid);
 }
 
 void handle_join_bulk(XrrReader& rd, lua_State* L)
@@ -70,11 +70,11 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
     lua_createtable(L, count, 0);                  // arg2: pairs array
     for (u16 i = 0; i < count && rd.good(); ++i)
     {
-        XrrStrView a = rd.r_str();
-        XrrStrView b = rd.r_str();
+        XrrStrView map1 = rd.r_str();
+        XrrStrView map2 = rd.r_str();
         lua_createtable(L, 2, 0);
-        lua_pushlstring(L, a.ptr, a.len); lua_rawseti(L, -2, 1);
-        lua_pushlstring(L, b.ptr, b.len); lua_rawseti(L, -2, 2);
+        lua_pushlstring(L, map1.ptr, map1.len); lua_rawseti(L, -2, 1);
+        lua_pushlstring(L, map2.ptr, map2.len); lua_rawseti(L, -2, 2);
         lua_rawseti(L, -2, i + 1);
     }
     // stack: opened, pairs — args for OnRouteBulk(opened, pairs)
@@ -89,16 +89,16 @@ void handle_join_bulk(XrrReader& rd, lua_State* L)
 void send_opened(XrrNetManager* mgr, pcstr map1, pcstr map2, bool no_msg, HSteamNetConnection originator)
 {
     if (!map1 || !*map1 || !map2 || !*map2) return;
-    XrrWriter w;
-    w.w_u16(1);          // count
-    w.w_str(map1);
-    w.w_str(map2);
-    w.w_bool(no_msg);
-    mgr->route_any_to_any(XrrMsgType::ROUTE_OPENED, w.buf, originator);
+    XrrWriter writer;
+    writer.w_u16(1);          // count
+    writer.w_str(map1);
+    writer.w_str(map2);
+    writer.w_bool(no_msg);
+    mgr->route_any_to_any(XrrMsgType::ROUTE_OPENED, writer.buf, originator);
 }
 
 // XrrStrView points into the inbound packet: valid for this frame only.
-struct OpenedPair { XrrStrView a, b; bool no_msg; };
+struct OpenedPair { XrrStrView first, second; bool no_msg; };
 
 static void apply_opened(XrrReader& rd, lua_State* L, u16 count, xr_vector<OpenedPair>& pairs)
 {
@@ -106,49 +106,49 @@ static void apply_opened(XrrReader& rd, lua_State* L, u16 count, xr_vector<Opene
 
     for (u16 i = 0; i < count && rd.good(); ++i)
     {
-        XrrStrView a = rd.r_str();
-        XrrStrView b = rd.r_str();
+        XrrStrView map1 = rd.r_str();
+        XrrStrView map2 = rd.r_str();
         const bool no_msg = rd.r_bool();
-        pairs.push_back({ a, b, no_msg });
+        pairs.push_back({ map1, map2, no_msg });
 
-        lua_pushlstring(L, a.ptr, a.len);
-        lua_pushlstring(L, b.ptr, b.len);
+        lua_pushlstring(L, map1.ptr, map1.len);
+        lua_pushlstring(L, map2.ptr, map2.len);
         lua_pushboolean(L, no_msg ? 1 : 0);
         if (!xrr_lua_call_safe(L, "OnRouteOpened", 3))
             Msg("![xrRazom] OnRouteOpened: Lua call failed (handler missing?)");
     }
 }
 
-void handle_opened(XrrUp& c)
+void handle_opened(XrrUp& up)
 {
-    const u16 count = c.rd.r_u16();
+    const u16 count = up.rd.r_u16();
     if (count == 0) return;
 
     xr_vector<OpenedPair> pairs;
-    apply_opened(c.rd, c.L, count, pairs);
+    apply_opened(up.rd, up.L, count, pairs);
 
     for (const auto& pr : pairs)
     {
-        char a[64], b[64];
-        xrr_copy_strview(a, pr.a);
-        xrr_copy_strview(b, pr.b);
-        send_opened(&c.host.net, a, b, pr.no_msg, c.conn);
+        char map1[64], map2[64];
+        xrr_copy_strview(map1, pr.first);
+        xrr_copy_strview(map2, pr.second);
+        send_opened(&up.host.net, map1, map2, pr.no_msg, up.conn);
     }
 
     Msg("[xrRazom] RouteOpened: applied %u route(s) (host=%d sender=%u)",
-        count, 1, static_cast<unsigned>(c.conn));
+        count, 1, static_cast<unsigned>(up.conn));
 }
 
-void handle_opened(XrrDown& c)
+void handle_opened(XrrDown& down)
 {
-    const u16 count = c.rd.r_u16();
+    const u16 count = down.rd.r_u16();
     if (count == 0) return;
 
     xr_vector<OpenedPair> pairs;
-    apply_opened(c.rd, c.L, count, pairs);
+    apply_opened(down.rd, down.L, count, pairs);
 
     Msg("[xrRazom] RouteOpened: applied %u route(s) (host=%d sender=%u)",
-        count, 0, static_cast<unsigned>(c.conn));
+        count, 0, static_cast<unsigned>(down.conn));
 }
 
 }  // namespace XrrRouteSync

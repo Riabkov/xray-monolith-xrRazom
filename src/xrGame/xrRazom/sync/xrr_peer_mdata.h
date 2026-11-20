@@ -54,7 +54,7 @@ bool xrr_peer_mdata_apply(lua_State* L, const xr_vector<u8>& blob, u64 at);
 void xrr_peer_mdata_fire_if_ready(XrrPeer& peer, lua_State* L);
 
 // Host: store one peer delta (PEER_PSTOR sub 0x02).
-void xrr_peer_mdata_handle(XrrUp& c);
+void xrr_peer_mdata_handle(XrrUp& up);
 
 // Host: concatenate a peer's stored keys into the WORLD_CREATE blob. An empty
 // map writes nothing — the peer's apply reads a zero-length blob as its first

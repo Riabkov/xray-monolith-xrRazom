@@ -32,13 +32,13 @@ struct ZoomTuning
 
 ZoomTuning read_tuning(pcstr sect)
 {
-    ZoomTuning t;
-    t.max_dist  = READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_max_dist", t.max_dist);
-    t.gap       = READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_gap", t.gap);
-    t.pitch_deg = READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_pitch", t.pitch_deg);
-    t.in_s  = _max(READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_in_time", t.in_s), EPS_L);
-    t.out_s = _max(READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_out_time", t.out_s), EPS_L);
-    return t;
+    ZoomTuning tuning;
+    tuning.max_dist  = READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_max_dist", tuning.max_dist);
+    tuning.gap       = READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_gap", tuning.gap);
+    tuning.pitch_deg = READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_pitch", tuning.pitch_deg);
+    tuning.in_s  = _max(READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_in_time", tuning.in_s), EPS_L);
+    tuning.out_s = _max(READ_IF_EXISTS(pSettings, r_float, sect, "rescue_zoom_out_time", tuning.out_s), EPS_L);
+    return tuning;
 }
 
 bool  s_active       = false;
@@ -58,7 +58,7 @@ float      s_hud_fov      = 0.f;  // 0 = the section sets none
 ref_sound s_snd;
 bool      s_snd_loaded = false;
 
-float smooth(float t) { return t * t * (3.f - 2.f * t); }
+float smooth(float fraction) { return fraction * fraction * (3.f - 2.f * fraction); }
 
 CCustomDevice* detector(CActor* actor)
 {
@@ -92,31 +92,31 @@ public:
         if (!s_active && s_phase <= 0.f) return FALSE;
 
         track_anchor();
-        const float k = smooth(s_phase);
+        const float ease = smooth(s_phase);
         Fvector to_anchor = Fvector().sub(s_anchor_world, info.p);
         const float dist = to_anchor.magnitude();
 
-        Fvector d = info.d;
-        Fvector n = info.n;
+        Fvector dir = info.d;
+        Fvector up_dir = info.n;
         if (dist > EPS_L)
         {
-            Fvector aim = Fvector().lerp(info.d, to_anchor.div(dist), k);
+            Fvector aim = Fvector().lerp(info.d, to_anchor.div(dist), ease);
             Fvector right = Fvector().crossproduct(info.n, aim);
             if (right.square_magnitude() > EPS)
             {
-                d = aim.normalize();
+                dir = aim.normalize();
                 info.r = right.normalize();
-                n.crossproduct(d, info.r);
+                up_dir.crossproduct(dir, info.r);
             }
         }
-        info.p.mad(d, clampr(dist - s_tune.gap, 0.f, s_tune.max_dist) * k);
+        info.p.mad(dir, clampr(dist - s_tune.gap, 0.f, s_tune.max_dist) * ease);
 
         // Pitch up about the camera's right axis.
-        const float a = deg2rad(s_tune.pitch_deg) * k;
-        const float c = _cos(a);
-        const float s = _sin(a);
-        info.d.mul(d, c).mad(n, s);
-        info.n.mul(n, c).mad(d, -s);
+        const float angle = deg2rad(s_tune.pitch_deg) * ease;
+        const float cos_angle = _cos(angle);
+        const float sin_angle = _sin(angle);
+        info.d.mul(dir, cos_angle).mad(up_dir, sin_angle);
+        info.n.mul(up_dir, cos_angle).mad(dir, -sin_angle);
         return TRUE;
     }
 };

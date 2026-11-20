@@ -30,7 +30,7 @@ namespace XrrJoinSync
     void telekinesis_objects(HSteamNetConnection conn, u64 netid);
     void torrid_zones       (HSteamNetConnection conn, u64 netid);
     // Loop phase t moved by shift_ms of real time, either sign, wrapped into the loop.
-    float torrid_phase_shifted(CObjectAnimator* anim, float t, s32 shift_ms);
+    float torrid_phase_shifted(CObjectAnimator* anim, float anim_time, s32 shift_ms);
     void zone_states        (HSteamNetConnection conn, u64 netid);
     void achievements       (HSteamNetConnection conn, u64 netid, lua_State* L);
     void routes             (HSteamNetConnection conn, u64 netid, lua_State* L);

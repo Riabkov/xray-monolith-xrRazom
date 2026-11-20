@@ -126,25 +126,25 @@ bool armed()
 }
 
 // Widen u8 codes to int at the call site: luabind pushes the type it is handed.
-template <class... A>
-void lua_notify(const char* fn, A... a)
+template <class... Args>
+void lua_notify(const char* fn, Args... args)
 {
-    ::luabind::functor<void> f;
-    if (ai().script_engine().functor(fn, f)) f(a...);
+    ::luabind::functor<void> callback;
+    if (ai().script_engine().functor(fn, callback)) callback(args...);
 }
 
 xr_string nick_of(XrrNetManager& net, u64 netid)
 {
     if (netid == net.get_my_snetid())
     {
-        pcstr n = net.get_nickname();
-        return n ? n : "";
+        pcstr name = net.get_nickname();
+        return name ? name : "";
     }
     const u16 avatar_id = net.dummies().avatar_id(netid);
     if (avatar_id != u16(-1) && g_pGameLevel)
         if (CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(avatar_id)))
-            if (LPCSTR n = io->Name())
-                return n;
+            if (LPCSTR name = io->Name())
+                return name;
     return "?";
 }
 
@@ -157,12 +157,12 @@ xr_vector<u8> own_edge(XrrNetManager& net, u8 sub, u8 code, u64 rescuer)
     if (!me) return {};
     if (sub == XRR_WND_ENTER) s_wounded_netids.insert(me);
     else                      s_wounded_netids.erase(me);
-    XrrWriter w;
-    w.w_u8(sub);
-    w.w_u64(me);
-    w.w_u8(code);
-    if (sub == XRR_WND_EXIT) w.w_u64(rescuer);
-    return w.buf;
+    XrrWriter writer;
+    writer.w_u8(sub);
+    writer.w_u64(me);
+    writer.w_u8(code);
+    if (sub == XRR_WND_EXIT) writer.w_u64(rescuer);
+    return writer.buf;
 }
 
 // Solo has no netid and no audience: no set entry, no edge.
@@ -182,12 +182,12 @@ void publish_own_edge(u8 sub, u8 code, u64 rescuer)
 
 xr_vector<u8> rescue_request_payload(XrrNetManager& net, u64 target, pcstr medkit_sect)
 {
-    XrrWriter w;
-    w.w_u8(XRR_WND_RESCUE_REQUEST);
-    w.w_u64(net.get_my_snetid());
-    w.w_u64(target);
-    w.w_str(medkit_sect);
-    return w.buf;
+    XrrWriter writer;
+    writer.w_u8(XRR_WND_RESCUE_REQUEST);
+    writer.w_u64(net.get_my_snetid());
+    writer.w_u64(target);
+    writer.w_str(medkit_sect);
+    return writer.buf;
 }
 
 void note_rescue_requested(u64 target, pcstr medkit_sect)
@@ -276,13 +276,13 @@ u8 owner_grants_rescue()
 
 xr_vector<u8> rescue_result_payload(XrrNetManager& net, u64 rescuer, u8 granted, pcstr medkit_sect)
 {
-    XrrWriter w;
-    w.w_u8(XRR_WND_RESCUE_RESULT);
-    w.w_u64(net.get_my_snetid());
-    w.w_u64(rescuer);
-    w.w_u8(granted);
-    w.w_str(medkit_sect);
-    return w.buf;
+    XrrWriter writer;
+    writer.w_u8(XRR_WND_RESCUE_RESULT);
+    writer.w_u64(net.get_my_snetid());
+    writer.w_u64(rescuer);
+    writer.w_u8(granted);
+    writer.w_str(medkit_sect);
+    return writer.buf;
 }
 
 // Runs once the answer is on the wire.
@@ -477,12 +477,12 @@ void stop_rescue_gesture(XrrNetManager& net)
 
 bool xrr_wounded_local() { return s_wounded; }
 
-bool xrr_is_player_downed(const CEntityAlive* e)
+bool xrr_is_player_downed(const CEntityAlive* entity)
 {
-    const CActor* a = smart_cast<const CActor*>(e);
-    if (!a) return false;
-    if (a == g_actor) return a->m_xrr_wounded;
-    const CXrrPeerAvatar* av = smart_cast<const CXrrPeerAvatar*>(a);
+    const CActor* actor = smart_cast<const CActor*>(entity);
+    if (!actor) return false;
+    if (actor == g_actor) return actor->m_xrr_wounded;
+    const CXrrPeerAvatar* av = smart_cast<const CXrrPeerAvatar*>(actor);
     return av && (av->xrr_wire_mstate() & XRR_MSTATE_WOUNDED) != 0;
 }
 
@@ -658,10 +658,10 @@ static void forward_to(XrrHost& host, u64 netid, const xr_vector<u8>& raw)
     host.net.send_rpc_to(netid, XrrMsgType::WOUNDED_STATE, payload);
 }
 
-void xrr_wounded_handle_msg(XrrUp& c)
+void xrr_wounded_handle_msg(XrrUp& up)
 {
-    XrrReader& rd = c.rd;
-    XrrNetManager& net = c.host.net;
+    XrrReader& rd = up.rd;
+    XrrNetManager& net = up.host.net;
 
     const u8 sub = rd.r_u8();
     if (!rd.good()) return;
@@ -672,7 +672,7 @@ void xrr_wounded_handle_msg(XrrUp& c)
         const u64 snetid = rd.r_u64();
         const u8  cause  = rd.r_u8();
         if (!rd.good()) return;
-        net.relay_raw_reliable_except(c.conn, c.raw);
+        net.relay_raw_reliable_except(up.conn, up.raw);
         news_remote_enter(net, snetid, cause);
         return;
     }
@@ -682,7 +682,7 @@ void xrr_wounded_handle_msg(XrrUp& c)
         const u8  reason  = rd.r_u8();
         const u64 rescuer = rd.r_u64();
         if (!rd.good()) return;
-        net.relay_raw_reliable_except(c.conn, c.raw);
+        net.relay_raw_reliable_except(up.conn, up.raw);
         news_remote_exit(net, snetid, reason, rescuer);
         return;
     }
@@ -691,10 +691,10 @@ void xrr_wounded_handle_msg(XrrUp& c)
         u64 rescuer, target;
         char sect[64];
         if (!read_rescue_request(rd, rescuer, target, sect)) return;
-        if (!xrr_sent_by(c, rescuer, "RESCUE_REQUEST")) return;
+        if (!xrr_sent_by(up, rescuer, "RESCUE_REQUEST")) return;
         if (target != net.get_my_snetid())
         {
-            forward_to(c.host, target, c.raw);
+            forward_to(up.host, target, up.raw);
             return;
         }
         const u8 granted = owner_grants_rescue();
@@ -709,10 +709,10 @@ void xrr_wounded_handle_msg(XrrUp& c)
         u8 granted;
         char sect[64];
         if (!read_rescue_result(rd, owner, rescuer, granted, sect)) return;
-        if (!xrr_sent_by(c, owner, "RESCUE_RESULT")) return;
+        if (!xrr_sent_by(up, owner, "RESCUE_RESULT")) return;
         if (rescuer != net.get_my_snetid())
         {
-            forward_to(c.host, rescuer, c.raw);
+            forward_to(up.host, rescuer, up.raw);
             return;
         }
         rescuer_handle_result(owner, granted);
@@ -723,10 +723,10 @@ void xrr_wounded_handle_msg(XrrUp& c)
     }
 }
 
-void xrr_wounded_handle_msg(XrrDown& c)
+void xrr_wounded_handle_msg(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
-    XrrNetManager& net = c.peer.net;
+    XrrReader& rd = down.rd;
+    XrrNetManager& net = down.peer.net;
 
     const u8 sub = rd.r_u8();
     if (!rd.good()) return;

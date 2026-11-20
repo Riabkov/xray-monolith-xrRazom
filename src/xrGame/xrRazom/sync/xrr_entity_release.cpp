@@ -41,9 +41,9 @@ namespace
 
     void rel_roll()
     {
-        const u32 f = Device.dwFrame;
-        if (s_rel_frame == f) return;
-        if (s_rel_frame + 1 == f)
+        const u32 frame = Device.dwFrame;
+        if (s_rel_frame == frame) return;
+        if (s_rel_frame + 1 == frame)
         {
             s_rel_prev.swap(s_rel_now);
             s_rel_now.clear();
@@ -53,7 +53,7 @@ namespace
             s_rel_prev.clear();           // a gap: nothing is in flight any more
             s_rel_now.clear();
         }
-        s_rel_frame = f;
+        s_rel_frame = frame;
     }
 }
 
@@ -120,23 +120,23 @@ bool xrr_peer_blocks_online(u16 id)
 
 // The server half first: a hash probe, where a-life is a tree lookup. An offline
 // switch leaves xrServer but keeps the a-life record, so that is no loss.
-bool xrr_server_entity_lost(const CObject* o)
+bool xrr_server_entity_lost(const CObject* obj)
 {
     if (!g_pGameLevel || !xrr_session_active()) return false;
-    const u16 id = o->ID();
+    const u16 id = obj->ID();
     const CSE_Abstract* se = Level().Server ? Level().Server->ID_to_entity(id) : nullptr;
     if (!se && ai().get_alife())
         se = ai().alife().objects().object(id, true);
     if (!se) return Level().Server || ai().get_alife();
-    return se->s_name != o->cNameSect();
+    return se->s_name != obj->cNameSect();
 }
 
 CObject* xrr_live_object(u16 id)
 {
     if (!g_pGameLevel) return nullptr;
-    CObject* o = Level().Objects.net_Find(id);
-    if (!o || o->getDestroy() || xrr_server_entity_lost(o)) return nullptr;
-    return o;
+    CObject* obj = Level().Objects.net_Find(id);
+    if (!obj || obj->getDestroy() || xrr_server_entity_lost(obj)) return nullptr;
+    return obj;
 }
 
 // Peer-side release/destroy ownership gate
@@ -150,11 +150,11 @@ namespace
 
     void blk_roll()
     {
-        const u32 f = Device.dwFrame;
-        if (s_blk_frame == f) return;
+        const u32 frame = Device.dwFrame;
+        if (s_blk_frame == frame) return;
         if (s_blk_count > BLK_NAMED)
             Msg("![xrRazom][release] ... %u further blocks that frame", s_blk_count - BLK_NAMED);
-        s_blk_frame = f;
+        s_blk_frame = frame;
         s_blk_count = 0;
     }
 
@@ -265,12 +265,12 @@ bool xrr_client_alife_create_blocked(const char* what)
 
 static void send_destroy_event(u16 id)
 {
-    NET_Packet P;
-    P.w_begin(M_EVENT);
-    P.w_u32(Level().timeServer());
-    P.w_u16(GE_DESTROY);
-    P.w_u16(id);
-    Level().Send(P, net_flags(TRUE, TRUE));
+    NET_Packet packet;
+    packet.w_begin(M_EVENT);
+    packet.w_u32(Level().timeServer());
+    packet.w_u16(GE_DESTROY);
+    packet.w_u16(id);
+    Level().Send(packet, net_flags(TRUE, TRUE));
 }
 
 void xrr_release_entity(u16 id)
@@ -357,13 +357,13 @@ void xrr_destroy_client_object(u16 id)
         CObject* parent = obj->H_Parent();
         if (parent)
         {
-            NET_Packet R;
-            R.w_begin(M_EVENT);
-            R.w_u32(Level().timeServer());
-            R.w_u16(GE_OWNERSHIP_REJECT);
-            R.w_u16(parent->ID());
-            R.w_u16(id);
-            Level().Send(R, net_flags(TRUE, TRUE));
+            NET_Packet packet;
+            packet.w_begin(M_EVENT);
+            packet.w_u32(Level().timeServer());
+            packet.w_u16(GE_OWNERSHIP_REJECT);
+            packet.w_u16(parent->ID());
+            packet.w_u16(id);
+            Level().Send(packet, net_flags(TRUE, TRUE));
         }
         send_destroy_event(id);
         return;
@@ -390,8 +390,8 @@ void xrr_destroy_client_object(u16 id)
     if (CInventoryOwner* owner = smart_cast<CInventoryOwner*>(obj))
     {
         const xr_vector<CAttachableItem*> attached = owner->attached_objects();
-        for (CAttachableItem* a : attached)
-            owner->detach(&a->item());
+        for (CAttachableItem* attachable : attached)
+            owner->detach(&attachable->item());
     }
 
     obj->setVisible(FALSE);

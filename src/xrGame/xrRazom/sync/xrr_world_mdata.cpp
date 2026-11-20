@@ -45,21 +45,21 @@ KeyRead encode_live_key(lua_State* L, const xr_string& key, xr_vector<u8>& out)
     const bool live = !lua_isnil(L, -1);
     if (live)
     {
-        XrrWriter w;
-        pstor_write_mdata_value(w, L, -1, VALUE_DEPTH);
-        out = std::move(w.buf);
+        XrrWriter writer;
+        pstor_write_mdata_value(writer, L, -1, VALUE_DEPTH);
+        out = std::move(writer.buf);
     }
     lua_pop(L, 2);
     return live ? KeyRead::Value : KeyRead::Absent;
 }
 
 // str key | u32 len | len bytes. Null `bytes` writes len == 0, which the peer nils.
-void frame_key(XrrWriter& w, const xr_string& key, const xr_vector<u8>* bytes)
+void frame_key(XrrWriter& writer, const xr_string& key, const xr_vector<u8>* bytes)
 {
-    w.w_str(key.c_str());
+    writer.w_str(key.c_str());
     const u32 len = bytes ? static_cast<u32>(bytes->size()) : 0;
-    w.w_u32(len);
-    if (len) w.buf.insert(w.buf.end(), bytes->begin(), bytes->end());
+    writer.w_u32(len);
+    if (len) writer.buf.insert(writer.buf.end(), bytes->begin(), bytes->end());
 }
 
 // Seeds the cache without sending, or the first rotation would broadcast every key.

@@ -52,20 +52,20 @@ extern bool g_xrr_trace_prop_sync;
 
 // A-Life entity mirroring: host -> peer broadcasts and the engine seams that fire them.
 
-static void send_entity_online(XrrHost& host, const PendingMirrorSpawn& e)
+static void send_entity_online(XrrHost& host, const PendingMirrorSpawn& entry)
 {
-    XrrWriter w;
-    w.w_u8(XRR_ONLINE_RECORD);
-    e.write(w);
-    host.net.send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_ONLINE_RECORD);
+    entry.write(writer);
+    host.net.send_rpc_all(XrrMsgType::ALIFE_ENTITY_ONLINE, writer.buf);
 }
 
 void xrr_alife_send_entity_released(XrrNetManager* mgr, u32 host_id)
 {
     xrr_npc_flags_forget(static_cast<u16>(host_id));
-    XrrWriter w;
-    w.w_u32(host_id);
-    mgr->send_rpc_all(XrrMsgType::ENTITY_RELEASED, w.buf);
+    XrrWriter writer;
+    writer.w_u32(host_id);
+    mgr->send_rpc_all(XrrMsgType::ENTITY_RELEASED, writer.buf);
 }
 
 void xrr_send_entity_released(u16 host_id)
@@ -79,13 +79,13 @@ void xrr_send_entity_released(u16 host_id)
 static void send_entity_offline(XrrHost& host, u32 host_id)
 {
     if (host.net.get_player_manager()->peers().empty()) return;
-    XrrWriter w;
-    w.w_u32(host_id);
+    XrrWriter writer;
+    writer.w_u32(host_id);
     // Bypasses the is_ready gate: a peer mid-rejoin may already hold this entity
     // from the (equally ungated) join snapshot.
-    for (const auto& p : host.net.get_player_manager()->peers())
-        if (!p.departing)
-            host.net.send_rpc_to_conn(p.conn, XrrMsgType::ENTITY_OFFLINE, w.buf);
+    for (const auto& info : host.net.get_player_manager()->peers())
+        if (!info.departing)
+            host.net.send_rpc_to_conn(info.conn, XrrMsgType::ENTITY_OFFLINE, writer.buf);
 }
 
 // id 0 names each machine's own actor, so the host actor travels as
@@ -104,13 +104,13 @@ static void send_npc_died(XrrHost& host, CGameObject* victim, u16 killer_id, u64
     const Fvector pos = victim->Position();
     auto build = [&](u16 kid)
     {
-        XrrWriter w;
-        w.w_u32(victim->ID());
-        w.w_u16(kid);
-        w.w_vec3(pos);
-        w.w_u32(victim->ai_location().level_vertex_id());
-        w.w_u16(victim->ai_location().game_vertex_id());
-        return w.buf;
+        XrrWriter writer;
+        writer.w_u32(victim->ID());
+        writer.w_u16(kid);
+        writer.w_vec3(pos);
+        writer.w_u32(victim->ai_location().level_vertex_id());
+        writer.w_u16(victim->ai_location().game_vertex_id());
+        return writer.buf;
     };
 
     if (!self_netid)
@@ -122,20 +122,20 @@ static void send_npc_died(XrrHost& host, CGameObject* victim, u16 killer_id, u64
     const xr_vector<u8> self_buf  = build(XRR_ITEM_DEST_SELF);
     const xr_vector<u8> other_buf = build(killer_id);
     auto* pm = host.net.get_player_manager();
-    for (const auto& p : pm->peers())
+    for (const auto& info : pm->peers())
     {
-        if (!pm->is_ready(p.netid)) continue;   // matches send_rpc_all's ready gate
-        host.net.send_rpc_to_conn(p.conn, XrrMsgType::NPC_DIED,
-                                  p.netid == self_netid ? self_buf : other_buf);
+        if (!pm->is_ready(info.netid)) continue;   // matches send_rpc_all's ready gate
+        host.net.send_rpc_to_conn(info.conn, XrrMsgType::NPC_DIED,
+                                  info.netid == self_netid ? self_buf : other_buf);
     }
 }
 
 static void send_peer_npc_killed(XrrPeer& peer, u16 npc_id)
 {
-    XrrWriter w;
-    w.w_u64(peer.net.get_my_snetid());
-    w.w_u16(npc_id);
-    peer.net.send_to_host_reliable(XrrMsgType::PEER_NPC_KILLED, w.buf);
+    XrrWriter writer;
+    writer.w_u64(peer.net.get_my_snetid());
+    writer.w_u16(npc_id);
+    peer.net.send_to_host_reliable(XrrMsgType::PEER_NPC_KILLED, writer.buf);
 }
 
 void xrr_alife_send_artifact_paths()
@@ -155,24 +155,24 @@ void xrr_alife_send_artifact_paths()
     const u16 count = static_cast<u16>(lua_tointeger(L, -1));
     lua_pop(L, 1);
 
-    XrrWriter w;
-    w.w_u16(count);
+    XrrWriter writer;
+    writer.w_u16(count);
 
     for (u16 i = 0; i < count; ++i)
-        xrr_write_artifact_path_entry(L, idx, w);
+        xrr_write_artifact_path_entry(L, idx, writer);
 
     lua_pop(L, 1);  // result table
 
-    host->net.send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, w.buf);
+    host->net.send_rpc_all(XrrMsgType::JOIN_ARTIFACT_PATHS, writer.buf);
 }
 
 void xrr_alife_send_npc_weapon_change(XrrHost& host, u32 host_id, pcstr section, u8 slot)
 {
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(host_id));
-    w.w_str(section);
-    w.w_u8(slot);
-    host.net.ai_broadcast().queue_edge(host, XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, w.buf);
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(host_id));
+    writer.w_str(section);
+    writer.w_u8(slot);
+    host.net.ai_broadcast().queue_edge(host, XrrMsgType::ALIFE_NPC_WEAPON_CHANGE, writer.buf);
 }
 
 // NPC script animation replication
@@ -187,18 +187,18 @@ void xrr_send_npc_script_anim(u16 npc_id, pcstr anim, u8 flags)
     {
         CObject* obj = Level().Objects.net_Find(npc_id);
         auto* ka = obj ? smart_cast<IKinematicsAnimated*>(obj->Visual()) : nullptr;
-        const MotionID m = ka ? ka->ID_Cycle_Safe(anim) : MotionID();
-        if (m.valid() && !ka->LL_GetMotionDef(m)->StopAtEnd())
+        const MotionID motion = ka ? ka->ID_Cycle_Safe(anim) : MotionID();
+        if (motion.valid() && !ka->LL_GetMotionDef(motion)->StopAtEnd())
             flags |= XRR_SCRIPT_ANIM_LOOPED;
     }
 
     u8 name_len = static_cast<u8>(std::min(std::strlen(anim), size_t(255)));
-    XrrWriter w;
-    w.w_u16(npc_id);
-    w.w_u8(flags);
-    w.w_u8(name_len);
-    w.w_raw(anim, name_len);
-    host->net.send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
+    XrrWriter writer;
+    writer.w_u16(npc_id);
+    writer.w_u8(flags);
+    writer.w_u8(name_len);
+    writer.w_raw(anim, name_len);
+    host->net.send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, writer.buf);
 }
 
 void xrr_send_npc_script_anim_clear(u16 npc_id)
@@ -206,11 +206,11 @@ void xrr_send_npc_script_anim_clear(u16 npc_id)
     XrrHost* host = xrr_host();
     if (!host) return;
 
-    XrrWriter w;
-    w.w_u16(npc_id);
-    w.w_u8(0xFFu);  // sentinel: clear all script animations
-    w.w_u8(0u);
-    host->net.send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, w.buf);
+    XrrWriter writer;
+    writer.w_u16(npc_id);
+    writer.w_u8(0xFFu);  // sentinel: clear all script animations
+    writer.w_u8(0u);
+    host->net.send_rpc_all(XrrMsgType::ALIFE_NPC_SCRIPT_ANIM, writer.buf);
 }
 
 // Every enable_attachable_item caller lands here: state_mgr props, sr_light's head
@@ -279,24 +279,24 @@ static void host_on_object_net_spawn(XrrHost& host, CGameObject* obj)
                         if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
                             char_name = trader->m_character_name_str.c_str();
                     }
-                    PendingMirrorSpawn e;
-                    e.host_id       = dummy_id;
-                    e.section       = xrr_wire_str(obj->cNameSect().c_str());
-                    e.pos           = obj->Position();
-                    e.yaw           = xrr_spawn_body_yaw(obj);
-                    e.gvid          = obj->ai_location().game_vertex_id();
-                    e.lvid          = obj->ai_location().level_vertex_id();
-                    e.alive         = 1;
-                    e.weap_sec      = xrr_wire_str(weapon_sec);
-                    e.weap_slot     = active_slot;
-                    e.visual        = xrr_wire_str(visual_name);
-                    e.char_name     = xrr_wire_str(char_name);
-                    e.body_state    = 1;
-                    e.mental_state  = 1;
-                    e.movement_type = 2;
-                    e.planner_state = XRR_PLANNER_PLAYER_DUMMY;
-                    e.owner_netid   = owner_netid;
-                    send_entity_online(host, e);
+                    PendingMirrorSpawn entry;
+                    entry.host_id       = dummy_id;
+                    entry.section       = xrr_wire_str(obj->cNameSect().c_str());
+                    entry.pos           = obj->Position();
+                    entry.yaw           = xrr_spawn_body_yaw(obj);
+                    entry.gvid          = obj->ai_location().game_vertex_id();
+                    entry.lvid          = obj->ai_location().level_vertex_id();
+                    entry.alive         = 1;
+                    entry.weap_sec      = xrr_wire_str(weapon_sec);
+                    entry.weap_slot     = active_slot;
+                    entry.visual        = xrr_wire_str(visual_name);
+                    entry.char_name     = xrr_wire_str(char_name);
+                    entry.body_state    = 1;
+                    entry.mental_state  = 1;
+                    entry.movement_type = 2;
+                    entry.planner_state = XRR_PLANNER_PLAYER_DUMMY;
+                    entry.owner_netid   = owner_netid;
+                    send_entity_online(host, entry);
                 }
             }
 
@@ -313,15 +313,15 @@ static void host_on_object_net_spawn(XrrHost& host, CGameObject* obj)
     // A crow is a CEntity, not a CCustomMonster, yet mirrors as an entity.
     if (CAI_Crow* crow = smart_cast<CAI_Crow*>(obj))
     {
-        PendingMirrorSpawn e;
-        e.host_id = obj->ID();
-        e.section = xrr_wire_str(obj->cNameSect().c_str());
-        e.pos     = obj->Position();
-        e.yaw     = xrr_spawn_body_yaw(obj);
-        e.gvid    = crow->ai_location().game_vertex_id();
-        e.lvid    = crow->ai_location().level_vertex_id();
-        e.alive   = crow->g_Alive() ? 1 : 0;
-        send_entity_online(host, e);
+        PendingMirrorSpawn entry;
+        entry.host_id = obj->ID();
+        entry.section = xrr_wire_str(obj->cNameSect().c_str());
+        entry.pos     = obj->Position();
+        entry.yaw     = xrr_spawn_body_yaw(obj);
+        entry.gvid    = crow->ai_location().game_vertex_id();
+        entry.lvid    = crow->ai_location().level_vertex_id();
+        entry.alive   = crow->g_Alive() ? 1 : 0;
+        send_entity_online(host, entry);
         return;
     }
 
@@ -342,10 +342,10 @@ static void host_on_object_net_spawn(XrrHost& host, CGameObject* obj)
     const CALifeSimulator* alife = ai().get_alife();
     if (!xrr_creature_rides_rows(alife ? alife->objects().object(host_id, true) : nullptr))
     {
-        PendingMirrorSpawn e;
+        PendingMirrorSpawn entry;
         // Derived-class spawn work and the script binder run after this seam: no pose yet.
-        xrr_fill_creature_record(e, mon, /*pose_observable=*/false);
-        send_entity_online(host, e);
+        xrr_fill_creature_record(entry, mon, /*pose_observable=*/false);
+        send_entity_online(host, entry);
     }
 
     // RELATION_SYNC covered only then-online stalkers.
@@ -406,32 +406,32 @@ void xrr_on_alife_npc_online(u16 id)
 
     auto* pm = host->net.get_player_manager();
     bool any_ready = false;
-    for (const auto& p : pm->peers())
-        if (pm->is_ready(p.netid)) { any_ready = true; break; }
+    for (const auto& info : pm->peers())
+        if (pm->is_ready(info.netid)) { any_ready = true; break; }
     if (!any_ready) return;
 
-    XrrWriter w;
-    xrr_write_creature_online_entry(w, root, nullptr);
-    if (w.buf.size() > XRR_ONLINE_ENTRY_MAX_BYTES)
+    XrrWriter writer;
+    xrr_write_creature_online_entry(writer, root, nullptr);
+    if (writer.buf.size() > XRR_ONLINE_ENTRY_MAX_BYTES)
     {
         Msg("![xrRazom][rows] creature online: id=%u sec=%s is %u B, over the message cap — not sent",
-            u32(id), root->s_name.c_str(), u32(w.buf.size()));
+            u32(id), root->s_name.c_str(), u32(writer.buf.size()));
         return;
     }
-    for (const auto& p : pm->peers())
-        if (pm->is_ready(p.netid))
-            host->net.send_rpc_to_conn(p.conn, XrrMsgType::ALIFE_ENTITY_ONLINE, w.buf);
-    Msg("[xrRazom][rows] creature online: id=%u sec=%s, %u B", u32(id), root->s_name.c_str(), u32(w.buf.size()));
+    for (const auto& info : pm->peers())
+        if (pm->is_ready(info.netid))
+            host->net.send_rpc_to_conn(info.conn, XrrMsgType::ALIFE_ENTITY_ONLINE, writer.buf);
+    Msg("[xrRazom][rows] creature online: id=%u sec=%s, %u B", u32(id), root->s_name.c_str(), u32(writer.buf.size()));
 }
 
 // A host mod sweep releases hundreds in one burst. Returns the slot's 1-based count
 // this second.
 struct ReleaseLogBudget { u32 second = 0, logged = 0; };
-static u32 release_log_tick(ReleaseLogBudget& b)
+static u32 release_log_tick(ReleaseLogBudget& budget)
 {
     const u32 second = Device.dwTimeGlobal / 1000;
-    if (second != b.second) { b.second = second; b.logged = 0; }
-    return ++b.logged;
+    if (second != budget.second) { budget.second = second; budget.logged = 0; }
+    return ++budget.logged;
 }
 static constexpr u32 RELEASE_LOGS_PER_SECOND = 16;
 
@@ -440,18 +440,18 @@ static void xrr_broadcast_static_released(XrrHost& host, u16 id, pcstr section)
 {
     if (!host.net.has_active_peers()) return;
 
-    XrrWriter w;
-    w.w_u16(1);
-    w.w_u16(id);
-    w.w_str(section);
+    XrrWriter writer;
+    writer.w_u16(1);
+    writer.w_u16(id);
+    writer.w_str(section);
     // A joiner's rows were cut before this release.
-    host.net.send_rpc_world(XrrMsgType::STATIC_RELEASED, w.buf);
+    host.net.send_rpc_world(XrrMsgType::STATIC_RELEASED, writer.buf);
 
     static ReleaseLogBudget s_budget;
-    const u32 n = release_log_tick(s_budget);
-    if (n <= RELEASE_LOGS_PER_SECOND)
+    const u32 count = release_log_tick(s_budget);
+    if (count <= RELEASE_LOGS_PER_SECOND)
         Msg("[xrRazom][idspace] STATIC_RELEASED: id=%u section=%s", u32(id), section);
-    else if (n == RELEASE_LOGS_PER_SECOND + 1)
+    else if (count == RELEASE_LOGS_PER_SECOND + 1)
         Msg("[xrRazom][idspace] STATIC_RELEASED: more this second, not logged");
 }
 
@@ -472,8 +472,8 @@ void xrr_peer_build_begin(xr_vector<ALife::_SPAWN_ID>& spawns)
     xr_vector<ALife::_SPAWN_ID> kept;
     for (ALife::_SPAWN_ID sid : spawns)
     {
-        const auto* v = graph.vertex(sid);
-        if (v && v->data()->object().cast_creature_abstract())
+        const auto* vertex = graph.vertex(sid);
+        if (vertex && vertex->data()->object().cast_creature_abstract())
             kept.push_back(sid);
     }
     Msg("[xrRazom][rows] peer build: %u of %u spawn points kept (creatures), the rest from rows",

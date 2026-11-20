@@ -127,10 +127,10 @@ static float dist_sq_to_nearest_player(const Fvector& pos,
                                         const xr_vector<Fvector>& players)
 {
     float best = FLT_MAX;
-    for (const Fvector& p : players)
+    for (const Fvector& player_pos : players)
     {
-        const float d = p.distance_to_sqr(pos);
-        if (d < best) best = d;
+        const float dist = player_pos.distance_to_sqr(pos);
+        if (dist < best) best = dist;
     }
     return best;
 }
@@ -168,13 +168,13 @@ static bool is_character_near(CObject* prop, float range,
     if (!prop) return false;
     const Fvector& prop_pos = prop->Position();
     const float range_sq = range * range;
-    for (const Fvector& p : players)
-        if (prop_pos.distance_to_sqr(p) < range_sq)
+    for (const Fvector& player_pos : players)
+        if (prop_pos.distance_to_sqr(player_pos) < range_sq)
             return true;
     return false;
 }
 
-static void write_phys_entry(XrrWriter& w, u16 object_id, const SPHNetState& st,
+static void write_phys_entry(XrrWriter& writer, u16 object_id, const SPHNetState& st,
                               bool is_settled)
 {
     u8 flags = 0;
@@ -185,22 +185,22 @@ static void write_phys_entry(XrrWriter& w, u16 object_id, const SPHNetState& st,
     if (has_av)                                             flags |= FLAG_HAS_ANGVEL;
     if (is_settled)                                         flags |= FLAG_SETTLED;
 
-    w.w_u16(object_id);
-    w.w_u8(flags);
-    w.w_vec3(st.position);
-    w.w_quat_q8(st.quaternion);
+    writer.w_u16(object_id);
+    writer.w_u8(flags);
+    writer.w_vec3(st.position);
+    writer.w_quat_q8(st.quaternion);
 
     if (has_lv)
     {
-        w.w_float_q16(st.linear_vel.x, VEL_Q16_MIN, VEL_Q16_MAX);
-        w.w_float_q16(st.linear_vel.y, VEL_Q16_MIN, VEL_Q16_MAX);
-        w.w_float_q16(st.linear_vel.z, VEL_Q16_MIN, VEL_Q16_MAX);
+        writer.w_float_q16(st.linear_vel.x, VEL_Q16_MIN, VEL_Q16_MAX);
+        writer.w_float_q16(st.linear_vel.y, VEL_Q16_MIN, VEL_Q16_MAX);
+        writer.w_float_q16(st.linear_vel.z, VEL_Q16_MIN, VEL_Q16_MAX);
     }
     if (has_av)
     {
-        w.w_float_q16(st.angular_vel.x, AVEL_Q16_MIN, AVEL_Q16_MAX);
-        w.w_float_q16(st.angular_vel.y, AVEL_Q16_MIN, AVEL_Q16_MAX);
-        w.w_float_q16(st.angular_vel.z, AVEL_Q16_MIN, AVEL_Q16_MAX);
+        writer.w_float_q16(st.angular_vel.x, AVEL_Q16_MIN, AVEL_Q16_MAX);
+        writer.w_float_q16(st.angular_vel.y, AVEL_Q16_MIN, AVEL_Q16_MAX);
+        writer.w_float_q16(st.angular_vel.z, AVEL_Q16_MIN, AVEL_Q16_MAX);
     }
 }
 
@@ -246,15 +246,15 @@ void XrrPhysBroadcast::mark_interesting(u16 object_id)
 
     if (m_tracked.count(object_id)) return;
 
-    PhysSyncEntry e{};
-    e.last_sent_frame  = 0;
-    e.last_sent_ms     = 0;
-    e.motion.last_moved_ms = Device.dwTimeGlobal;
-    e.last_sent_pos.set(0.f, 0.f, 0.f);
-    e.last_sent_qx = e.last_sent_qy = e.last_sent_qz = 0.f;
-    e.last_sent_qw = 1.f;
-    e.grace_expire  = 0;
-    m_tracked[object_id] = e;
+    PhysSyncEntry entry{};
+    entry.last_sent_frame  = 0;
+    entry.last_sent_ms     = 0;
+    entry.motion.last_moved_ms = Device.dwTimeGlobal;
+    entry.last_sent_pos.set(0.f, 0.f, 0.f);
+    entry.last_sent_qx = entry.last_sent_qy = entry.last_sent_qz = 0.f;
+    entry.last_sent_qw = 1.f;
+    entry.grace_expire  = 0;
+    m_tracked[object_id] = entry;
 }
 
 // Peer-side snapshot interpolation
@@ -272,82 +272,82 @@ static constexpr float DELAY_SLEW      = 0.1f;
 static constexpr u32   INTERVAL_SAMPLE_MAX_MS = 150;
 static_assert(XrrMotionGate::SLOW_PERIOD_MS < INTERVAL_SAMPLE_MAX_MS, "slow cadence must stay learnable");
 
-void XrrMotionGate::housekeep(u32 now, const Fvector& pos, const Fquaternion& q)
+void XrrMotionGate::housekeep(u32 now, const Fvector& pos, const Fquaternion& quat)
 {
     if (has_hk)
     {
-        float dot = hk_q.x * q.x + hk_q.y * q.y + hk_q.z * q.z + hk_q.w * q.w;
+        float dot = hk_q.x * quat.x + hk_q.y * quat.y + hk_q.z * quat.z + hk_q.w * quat.w;
         if (dot < 0.f) dot = -dot;
         if (hk_pos.distance_to_sqr(pos) > KIN_NOOP_POS_EPS_SQ || dot < KIN_NOOP_QUAT_DOT)
             last_moved_ms = now;
     }
     hk_pos = pos;
-    hk_q   = q;
+    hk_q   = quat;
     has_hk = true;
 }
 
-void xrr_kin_push(KinObjectState& s, u32 stamp, bool settled,
+void xrr_kin_push(KinObjectState& state, u32 stamp, bool settled,
                   const Fvector& pos, const Fquaternion& quat)
 {
-    if (s.count > 0)
+    if (state.count > 0)
     {
-        const KinSnap& newest = s.snaps[s.count - 1];
+        const KinSnap& newest = state.snaps[state.count - 1];
         const s32 gap = xrr_ms_diff(stamp, newest.host_ms);
         if (gap <= 0) return;   // duplicate or reordered
 
         if (!settled && !newest.settled && static_cast<u32>(gap) <= INTERVAL_SAMPLE_MAX_MS)
         {
             // Rises fast so a stretched cadence stops causing holds at once; falls slowly.
-            const float g = float(gap);
-            if (s.interval_ms == 0.f)    s.interval_ms = g;
-            else if (g > s.interval_ms)  s.interval_ms += (g - s.interval_ms) * 0.5f;
-            else                         s.interval_ms += (g - s.interval_ms) * 0.1f;
+            const float sample_ms = float(gap);
+            if (state.interval_ms == 0.f)    state.interval_ms = sample_ms;
+            else if (sample_ms > state.interval_ms)  state.interval_ms += (sample_ms - state.interval_ms) * 0.5f;
+            else                         state.interval_ms += (sample_ms - state.interval_ms) * 0.1f;
         }
     }
 
-    if (s.count == KinObjectState::RING)
-        std::rotate(s.snaps, s.snaps + 1, s.snaps + KinObjectState::RING);
+    if (state.count == KinObjectState::RING)
+        std::rotate(state.snaps, state.snaps + 1, state.snaps + KinObjectState::RING);
     else
-        ++s.count;
+        ++state.count;
 
-    KinSnap& snap = s.snaps[s.count - 1];
+    KinSnap& snap = state.snaps[state.count - 1];
     snap.host_ms = stamp;
     snap.pos     = pos;
     snap.quat    = quat;
     snap.settled = settled;
 }
 
-bool xrr_kin_sample(KinObjectState& s, u32 clock_now, u32 dt_ms,
+bool xrr_kin_sample(KinObjectState& state, u32 clock_now, u32 dt_ms,
                     Fvector& pos, Fquaternion& quat, Fvector& lin_vel)
 {
-    if (s.interval_ms > 0.f)
+    if (state.interval_ms > 0.f)
     {
-        const float target = std::clamp(s.interval_ms + DELAY_MARGIN_MS, DELAY_MIN_MS, DELAY_MAX_MS);
-        if (s.delay_ms == 0.f)
-            s.delay_ms = target;
+        const float target = std::clamp(state.interval_ms + DELAY_MARGIN_MS, DELAY_MIN_MS, DELAY_MAX_MS);
+        if (state.delay_ms == 0.f)
+            state.delay_ms = target;
         else
         {
             const float step = float(dt_ms) * DELAY_SLEW;
-            s.delay_ms += std::clamp(target - s.delay_ms, -step, step);
+            state.delay_ms += std::clamp(target - state.delay_ms, -step, step);
         }
     }
-    const float delay = s.delay_ms > 0.f ? s.delay_ms : DELAY_MIN_MS;
+    const float delay = state.delay_ms > 0.f ? state.delay_ms : DELAY_MIN_MS;
     const u32 render_ms = clock_now - static_cast<u32>(delay);
 
-    const XrrBracket br = xrr_bracket_playback(render_ms, s.count,
-        [&s](u8 i) { return s.snaps[i].host_ms; });
-    const KinSnap& a = s.snaps[br.from];
-    const KinSnap& b = s.snaps[br.to];
+    const XrrBracket br = xrr_bracket_playback(render_ms, state.count,
+        [&state](u8 index) { return state.snaps[index].host_ms; });
+    const KinSnap& from = state.snaps[br.from];
+    const KinSnap& to = state.snaps[br.to];
 
-    pos.lerp(a.pos, b.pos, br.fraction);
-    quat.slerp(a.quat, b.quat, br.fraction);
+    pos.lerp(from.pos, to.pos, br.fraction);
+    quat.slerp(from.quat, to.quat, br.fraction);
 
     lin_vel.set(0.f, 0.f, 0.f);
     const u8 seg_end = br.hold() ? br.from : br.to;
     if (seg_end > 0)
     {
-        const KinSnap& s0 = s.snaps[seg_end - 1];
-        const KinSnap& s1 = s.snaps[seg_end];
+        const KinSnap& s0 = state.snaps[seg_end - 1];
+        const KinSnap& s1 = state.snaps[seg_end];
         lin_vel.sub(s1.pos, s0.pos);
         lin_vel.div(float(xrr_ms_diff(s1.host_ms, s0.host_ms)) / 1000.f);
     }
@@ -356,7 +356,7 @@ bool xrr_kin_sample(KinObjectState& s, u32 clock_now, u32 dt_ms,
 
 KinObjectState& XrrPhysBroadcast::seed_kinematic(u16 id, CPhysicsShell* shell)
 {
-    KinObjectState& s = m_kin_snapshots[id];
+    KinObjectState& state = m_kin_snapshots[id];
 
     // Never override the body's mass or gravity: an artificial mass collapses the
     // contact-clamped velocity and the host body ramps into fracture damage.
@@ -364,7 +364,7 @@ KinObjectState& XrrPhysBroadcast::seed_kinematic(u16 id, CPhysicsShell* shell)
     {
         shell->Disable();  // no-op in this engine's ODE, kept to signal intent
     }
-    return s;
+    return state;
 }
 
 void XrrPhysBroadcast::push_kinematic_snapshot(u16 id, u32 host_ms, bool settled,
@@ -383,7 +383,7 @@ void XrrPhysBroadcast::apply_kinematic_interp(u32 dt_ms)
     for (auto it = m_kin_snapshots.begin(); it != m_kin_snapshots.end(); )
     {
         const u16 id = it->first;
-        KinObjectState& s = it->second;
+        KinObjectState& kin_state = it->second;
 
         // Failing now means picked up or despawned without the destroy hook; a
         // stale entry would flag the id's next object as peer-kinematic.
@@ -396,24 +396,24 @@ void XrrPhysBroadcast::apply_kinematic_interp(u32 dt_ms)
         }
         ++it;
 
-        if (s.count == 0 || !clock_valid) continue;
+        if (kin_state.count == 0 || !clock_valid) continue;
 
         Fvector pos, lin_vel;
         Fquaternion quat;
-        xrr_kin_sample(s, host_now, dt_ms, pos, quat, lin_vel);
+        xrr_kin_sample(kin_state, host_now, dt_ms, pos, quat, lin_vel);
 
         // Before the shell resolution below, so a settled prop costs only this compare.
         float dpos_sq = 0.f;
         float qdot    = 1.f;
-        if (s.has_applied)
+        if (kin_state.has_applied)
         {
-            dpos_sq = s.applied_pos.distance_to_sqr(pos);
-            qdot = s.applied_quat.x * quat.x + s.applied_quat.y * quat.y
-                 + s.applied_quat.z * quat.z + s.applied_quat.w * quat.w;
+            dpos_sq = kin_state.applied_pos.distance_to_sqr(pos);
+            qdot = kin_state.applied_quat.x * quat.x + kin_state.applied_quat.y * quat.y
+                 + kin_state.applied_quat.z * quat.z + kin_state.applied_quat.w * quat.w;
             if (qdot < 0.f) qdot = -qdot;
         }
         const bool within_eps =
-            s.has_applied && dpos_sq < KIN_NOOP_POS_EPS_SQ && qdot > KIN_NOOP_QUAT_DOT;
+            kin_state.has_applied && dpos_sq < KIN_NOOP_POS_EPS_SQ && qdot > KIN_NOOP_QUAT_DOT;
 
         if (within_eps)
             continue;
@@ -449,9 +449,9 @@ void XrrPhysBroadcast::apply_kinematic_interp(u32 dt_ms)
         shell->InterpolateGlobalTransform(&bone_xform);
         psh->XFORM().set(bone_xform);
 
-        s.applied_pos  = pos;
-        s.applied_quat = quat;
-        s.has_applied  = true;
+        kin_state.applied_pos  = pos;
+        kin_state.applied_quat = quat;
+        kin_state.has_applied  = true;
     }
 }
 
@@ -468,9 +468,9 @@ void XrrPhysBroadcast::drain_pending_explosions()
     if (!g_pGameLevel) { m_pending_explosions.clear(); return; }
 
     CObjectList& list = Level().Objects;
-    const u32 n = list.o_count();
+    const u32 count = list.o_count();
 
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < count; ++i)
     {
         CObject* obj = list.o_get_by_iterator(i);
         if (!obj) continue;
@@ -550,20 +550,20 @@ void XrrPhysBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
     // from list churn mid-pass is caught next pass.
     {
         CObjectList& list = Level().Objects;
-        const u32 n = list.o_count();
-        if (n > 0)
+        const u32 object_count = list.o_count();
+        if (object_count > 0)
         {
             const float scan_sq = SCAN_RANGE * SCAN_RANGE;
             const CALifeSimulator* alife = ai().get_alife();
 
-            u32 chunk = n / 48 + 1;          // full pass in <48 ticks (~0.8 s)
+            u32 chunk = object_count / 48 + 1;          // full pass in <48 ticks (~0.8 s)
             if (chunk < 64) chunk = 64;      // small levels: just finish fast
-            if (chunk > n)  chunk = n;
+            if (chunk > object_count)  chunk = object_count;
             xrr_stats().phys_scan_visited += chunk;
 
-            for (u32 c = 0; c < chunk; ++c)
+            for (u32 step = 0; step < chunk; ++step)
             {
-                if (m_scan_cursor >= n) m_scan_cursor = 0;
+                if (m_scan_cursor >= object_count) m_scan_cursor = 0;
                 CObject* obj = list.o_get_by_iterator(m_scan_cursor++);
                 if (!obj) continue;
                 const u16 id = static_cast<u16>(obj->ID());
@@ -741,55 +741,55 @@ void XrrPhysBroadcast::on_host_tick(XrrHost& host, u32 dt_ms)
     const u32 total = static_cast<u32>(eligible.size());
     if (m_cursor >= total) m_cursor = 0;
 
-    XrrWriter& w = s_tick_writer;
-    w.buf.clear();
-    w.w_u32(now);
-    size_t count_offset = w.buf.size();
-    w.w_u16(0);
+    XrrWriter& writer = s_tick_writer;
+    writer.buf.clear();
+    writer.w_u32(now);
+    size_t count_offset = writer.buf.size();
+    writer.w_u16(0);
     u16 count = 0;
     u32 emitted = 0;
 
     for (u32 idx = 0; idx < total && emitted < PHYS_AMORT_CAP; ++idx)
     {
         const u32 wrapped = (m_cursor + idx) % total;
-        Eligible& e = eligible[wrapped];
+        Eligible& candidate = eligible[wrapped];
 
-        if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 40)
+        if (writer.buf.size() > XRR_BULK_CHUNK_BYTES - 40)
         {
-            memcpy(w.buf.data() + count_offset, &count, 2);
-            host.net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
+            memcpy(writer.buf.data() + count_offset, &count, 2);
+            host.net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, writer.buf);
 
-            w.buf.clear();
-            w.w_u32(now);
+            writer.buf.clear();
+            writer.w_u32(now);
             count = 0;
-            count_offset = w.buf.size();
-            w.w_u16(0);
+            count_offset = writer.buf.size();
+            writer.w_u16(0);
         }
 
-        write_phys_entry(w, e.id, e.st, e.settled);
+        write_phys_entry(writer, candidate.id, candidate.st, candidate.settled);
         ++count;
         ++emitted;
 
         // Counted here, not in the filter: item retirement needs
         // SETTLED_ITEM_FINAL_EMITS writes the amort cap actually let through.
-        if (e.settled && e.entry->settled_emit_count < 255)
-            ++e.entry->settled_emit_count;
+        if (candidate.settled && candidate.entry->settled_emit_count < 255)
+            ++candidate.entry->settled_emit_count;
 
-        e.entry->last_sent_frame = m_tick;
-        e.entry->last_sent_ms    = now;
-        e.entry->last_sent_pos   = e.st.position;
-        e.entry->last_sent_qx    = e.st.quaternion.x;
-        e.entry->last_sent_qy    = e.st.quaternion.y;
-        e.entry->last_sent_qz    = e.st.quaternion.z;
-        e.entry->last_sent_qw    = e.st.quaternion.w;
+        candidate.entry->last_sent_frame = m_tick;
+        candidate.entry->last_sent_ms    = now;
+        candidate.entry->last_sent_pos   = candidate.st.position;
+        candidate.entry->last_sent_qx    = candidate.st.quaternion.x;
+        candidate.entry->last_sent_qy    = candidate.st.quaternion.y;
+        candidate.entry->last_sent_qz    = candidate.st.quaternion.z;
+        candidate.entry->last_sent_qw    = candidate.st.quaternion.w;
     }
 
     m_cursor = (m_cursor + emitted) % total;
 
     if (count > 0)
     {
-        memcpy(w.buf.data() + count_offset, &count, 2);
-        host.net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, w.buf);
+        memcpy(writer.buf.data() + count_offset, &count, 2);
+        host.net.send_rpc_all_unreliable(XrrMsgType::PHYS_STATE_BULK, writer.buf);
     }
 
     xrr_tele_host_tick(&host.net);
@@ -800,11 +800,11 @@ void XrrPhysBroadcast::on_peer_tick(u32 dt_ms)
     apply_kinematic_interp(dt_ms);
 }
 
-void xrr_handle_phys_state_bulk(XrrDown& c)
+void xrr_handle_phys_state_bulk(XrrDown& down)
 {
     if (!g_pGameLevel) return;
 
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     const u32 server_ms = rd.r_u32();
     const u16 count = rd.r_u16();
     if (!rd.good()) return;
@@ -832,7 +832,7 @@ void xrr_handle_phys_state_bulk(XrrDown& c)
             if (af->GetPatrolVertexId() != u16(-1))
                 af->FollowByPath("NULL", 0, Fvector().set(0.f, 0.f, 0.f));
 
-        c.peer.net.phys_broadcast().push_kinematic_snapshot(
+        down.peer.net.phys_broadcast().push_kinematic_snapshot(
             object_id, server_ms, settled, host_st.position, host_st.quaternion, shell);
     }
 }
@@ -846,13 +846,13 @@ struct XrrPhysImpulseWire
     float   impulse{ 0.f };
     u16     bone   { 0 };
 
-    void write(XrrWriter& w) const
+    void write(XrrWriter& writer) const
     {
-        w.w_u16(target);
-        w.w_vec3(pos);
-        w.w_vec3(dir);
-        w.w_f32(impulse);
-        w.w_u16(bone);
+        writer.w_u16(target);
+        writer.w_vec3(pos);
+        writer.w_vec3(dir);
+        writer.w_f32(impulse);
+        writer.w_u16(bone);
     }
 
     bool read(XrrReader& rd)
@@ -884,43 +884,43 @@ static CObject* apply_phys_impulse(XrrReader& rd, bool on_host, XrrPhysImpulseWi
     return obj;
 }
 
-void xrr_handle_phys_impulse(XrrUp& c)
+void xrr_handle_phys_impulse(XrrUp& up)
 {
     XrrPhysImpulseWire kick;
-    CObject* obj = apply_phys_impulse(c.rd, true, kick);
+    CObject* obj = apply_phys_impulse(up.rd, true, kick);
     if (!obj) return;
 
-    c.host.net.phys_broadcast().mark_interesting(obj->ID());
+    up.host.net.phys_broadcast().mark_interesting(obj->ID());
 
     // Relayed so other peers see a discrete kick, not a smeared state correction.
-    XrrWriter w;
-    kick.write(w);
-    c.host.net.send_rpc_all_except(c.conn, XrrMsgType::PHYS_IMPULSE, w.buf);
+    XrrWriter writer;
+    kick.write(writer);
+    up.host.net.send_rpc_all_except(up.conn, XrrMsgType::PHYS_IMPULSE, writer.buf);
 }
 
-void xrr_handle_phys_impulse(XrrDown& c)
+void xrr_handle_phys_impulse(XrrDown& down)
 {
     XrrPhysImpulseWire kick;
-    CObject* obj = apply_phys_impulse(c.rd, false, kick);
+    CObject* obj = apply_phys_impulse(down.rd, false, kick);
     if (!obj) return;
 
-    c.peer.net.phys_broadcast().mark_interesting(obj->ID());
+    down.peer.net.phys_broadcast().mark_interesting(obj->ID());
 }
 
 static void host_on_phys_impulse(XrrHost& host, const XrrPhysImpulseWire& kick)
 {
     host.net.phys_broadcast().mark_interesting(kick.target);
-    XrrWriter w;
-    kick.write(w);
-    host.net.send_rpc_all(XrrMsgType::PHYS_IMPULSE, w.buf);
+    XrrWriter writer;
+    kick.write(writer);
+    host.net.send_rpc_all(XrrMsgType::PHYS_IMPULSE, writer.buf);
 }
 
 static void peer_on_phys_impulse(XrrPeer& peer, const XrrPhysImpulseWire& kick)
 {
     peer.net.phys_broadcast().mark_interesting(kick.target);
-    XrrWriter w;
-    kick.write(w);
-    peer.net.send_to_host_reliable(XrrMsgType::PHYS_IMPULSE, w.buf);
+    XrrWriter writer;
+    kick.write(writer);
+    peer.net.send_to_host_reliable(XrrMsgType::PHYS_IMPULSE, writer.buf);
 }
 
 void xrr_on_phys_impulse(u16 target_id, const Fvector& hit_pos,

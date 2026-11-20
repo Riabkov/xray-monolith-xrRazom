@@ -226,24 +226,24 @@ static void request_npc_lock(XrrPeer& peer, u16 npc_id, XrrLockPurpose purpose =
     s_peer_level->pending.npc_id  = npc_id;
     s_peer_level->pending.purpose = purpose;
 
-    XrrWriter w;
-    w.w_u16(npc_id);
-    w.w_u8(static_cast<u8>(purpose));
-    peer.net.send_to_host_reliable(XrrMsgType::NPC_LOCK, w.buf);
+    XrrWriter writer;
+    writer.w_u16(npc_id);
+    writer.w_u8(static_cast<u8>(purpose));
+    peer.net.send_to_host_reliable(XrrMsgType::NPC_LOCK, writer.buf);
 }
 
 static void host_send_npc_unlock(XrrHost& host, u32 npc_host_id)
 {
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    host.net.send_rpc_all(XrrMsgType::NPC_UNLOCK, w.buf);
+    XrrWriter writer;
+    writer.w_u32(npc_host_id);
+    host.net.send_rpc_all(XrrMsgType::NPC_UNLOCK, writer.buf);
 }
 
 static void peer_send_npc_unlock(XrrPeer& peer, u32 npc_host_id)
 {
-    XrrWriter w;
-    w.w_u32(npc_host_id);
-    peer.net.send_to_host_reliable(XrrMsgType::NPC_UNLOCK, w.buf);
+    XrrWriter writer;
+    writer.w_u32(npc_host_id);
+    peer.net.send_to_host_reliable(XrrMsgType::NPC_UNLOCK, writer.buf);
 }
 
 void xrr_send_npc_unlock(u32 npc_host_id)
@@ -394,8 +394,8 @@ static bool peer_acquire_trade_lock(XrrPeer& peer, u16 npc_id)
 
 bool xrr_trade_acquire_lock(u16 npc_id)
 {
-    if (XrrHost* h = xrr_host()) return host_acquire_trade_lock(*h, npc_id);
-    if (XrrPeer* p = xrr_peer()) return peer_acquire_trade_lock(*p, npc_id);
+    if (XrrHost* host = xrr_host()) return host_acquire_trade_lock(*host, npc_id);
+    if (XrrPeer* peer = xrr_peer()) return peer_acquire_trade_lock(*peer, npc_id);
     return false;
 }
 

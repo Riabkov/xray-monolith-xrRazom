@@ -13,26 +13,26 @@ inline int xrr_emit_lua_string_list(HSteamNetConnection conn, XrrMsgType type,
 {
     if (!xrr_lua_collect_table(L, collector, err_tag)) return 0;
 
-    const int n = static_cast<int>(lua_objlen(L, -1));
-    if (n <= 0) { lua_pop(L, 1); return 0; }
+    const int count = static_cast<int>(lua_objlen(L, -1));
+    if (count <= 0) { lua_pop(L, 1); return 0; }
 
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(n));
-    for (int i = 1; i <= n; ++i)
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(count));
+    for (int i = 1; i <= count; ++i)
     {
         lua_rawgeti(L, -1, i);
         size_t len = 0;
-        const char* s = lua_tolstring(L, -1, &len);
+        const char* text = lua_tolstring(L, -1, &len);
         // A raw write keeps Lua's byte length; w_str would strlen.
-        const u16 wlen = s ? static_cast<u16>(len) : 0;
-        w.w_u16(wlen);
-        if (wlen) w.w_raw(s, wlen);
+        const u16 wlen = text ? static_cast<u16>(len) : 0;
+        writer.w_u16(wlen);
+        if (wlen) writer.w_raw(text, wlen);
         lua_pop(L, 1);
     }
     lua_pop(L, 1);  // result table
 
-    XrrRpcDispatcher::send_reliable(conn, type, w.buf);
-    return n;
+    XrrRpcDispatcher::send_reliable(conn, type, writer.buf);
+    return count;
 }
 
 // Hands the array to global `handler(array)`; returns the wire count.
@@ -46,8 +46,8 @@ inline u16 xrr_apply_lua_string_list(XrrReader& rd, lua_State* L,
     lua_createtable(L, count, 0);
     for (u16 i = 0; i < count && rd.good(); ++i)
     {
-        XrrStrView s = rd.r_str();
-        lua_pushlstring(L, s.ptr, s.len);
+        XrrStrView text = rd.r_str();
+        lua_pushlstring(L, text.ptr, text.len);
         lua_rawseti(L, -2, i + 1);
     }
     // stack: array — sole arg for the handler

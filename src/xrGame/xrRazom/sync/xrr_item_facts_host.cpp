@@ -161,9 +161,9 @@ static bool is_thrown_grenade_detonating(CSE_Abstract* se)
 
 // Every holder class takes facts: a live NPC's inventory reaches a peer with its rows,
 // and every change after that is a fact.
-static bool holder_takes_item_facts(const XrrHolder& h)
+static bool holder_takes_item_facts(const XrrHolder& holder)
 {
-    return h.cls != XrrHolderClass::None;
+    return holder.cls != XrrHolderClass::None;
 }
 
 // A holder being torn down takes its children with it on every machine; per-child
@@ -212,13 +212,13 @@ u8 xrr_creation_row_flags(u16 id)
 
 // Wire writers
 
-void xrr_write_item_spawn(XrrWriter& w, CSE_Abstract* se, u16 parent_wire)
+void xrr_write_item_spawn(XrrWriter& writer, CSE_Abstract* se, u16 parent_wire)
 {
     CSE_ALifeDynamicObject* dyn = smart_cast<CSE_ALifeDynamicObject*>(se);
 
-    w.w_u16(static_cast<u16>(se->ID));
-    xrr_item_snapshot_of_se(se).write(w);
-    w.w_u16(parent_wire);
+    writer.w_u16(static_cast<u16>(se->ID));
+    xrr_item_snapshot_of_se(se).write(writer);
+    writer.w_u16(parent_wire);
 
     XrrItemPlacement pl;
     if (dyn)
@@ -230,7 +230,7 @@ void xrr_write_item_spawn(XrrWriter& w, CSE_Abstract* se, u16 parent_wire)
     // o_Angle, not the shell's quaternion: net_Spawn orients from this field.
     pl.angle = se->o_Angle;
     pl.fixed = parent_wire == u16(-1) && xrr_item_is_fixed(static_cast<u16>(se->ID));
-    pl.write(w);
+    pl.write(writer);
 }
 
 bool xrr_item_withheld_from_peers(pcstr section, u16 parent)
@@ -257,11 +257,11 @@ static void broadcast_item_spawn_to(XrrHost& host, CSE_Abstract* se, u16 parent,
     // The REMOVE arm stays unguarded: a peer already carrying one must still drop it.
     if (xrr_item_withheld_from_peers(se->s_name.c_str(), parent)) return;
 
-    XrrWriter w;
+    XrrWriter writer;
     // 0 is a RELATIVE id ("this machine's actor"); readers reject a raw 0.
-    xrr_write_item_spawn(w, se, parent == 0 ? XRR_PARENT_HOST_ACTOR : parent);
+    xrr_write_item_spawn(writer, se, parent == 0 ? XRR_PARENT_HOST_ACTOR : parent);
 
-    send_item_fact(host, XrrMsgType::ITEM_SPAWN, w.buf, exclude_conn, reach);
+    send_item_fact(host, XrrMsgType::ITEM_SPAWN, writer.buf, exclude_conn, reach);
 }
 
 static void broadcast_item_spawn(XrrHost& host, CSE_Abstract* se, XrrReach reach)
@@ -275,9 +275,9 @@ static void send_item_spawn_to_owner(XrrHost& host, CSE_Abstract* se, u16 avatar
     const u64 netid = host.net.dummies().peer_netid(avatar_id);
     if (!netid) return;
 
-    XrrWriter w;
-    xrr_write_item_spawn(w, se, XRR_PARENT_OWN_ACTOR);
-    host.net.send_rpc_to(netid, XrrMsgType::ITEM_SPAWN, w.buf);
+    XrrWriter writer;
+    xrr_write_item_spawn(writer, se, XRR_PARENT_OWN_ACTOR);
+    host.net.send_rpc_to(netid, XrrMsgType::ITEM_SPAWN, writer.buf);
 }
 
 void xrr_send_unrowed_children_to(u64 netid, u16 holder_id)
@@ -287,18 +287,18 @@ void xrr_send_unrowed_children_to(u64 netid, u16 holder_id)
     CSE_Abstract* holder = xrr_server_entity(holder_id);
     if (!host || !alife || !holder) return;
 
-    for (const ALife::_OBJECT_ID c : holder->children)
+    for (const ALife::_OBJECT_ID child_id : holder->children)
     {
         // write_creature_children's rule, inverted: a registered saved child rode the rows.
-        const CSE_ALifeDynamicObject* rec = alife->objects().object(c, true);
+        const CSE_ALifeDynamicObject* rec = alife->objects().object(child_id, true);
         if (rec && rec->can_save()) continue;
-        CSE_Abstract* se = xrr_server_entity(c);
+        CSE_Abstract* se = xrr_server_entity(child_id);
         if (!se || !smart_cast<CSE_ALifeItem*>(se)) continue;
         if (xrr_item_withheld_from_peers(se->s_name.c_str(), holder_id)) continue;
 
-        XrrWriter w;
-        xrr_write_item_spawn(w, se, holder_id);
-        host->net.send_rpc_to(netid, XrrMsgType::ITEM_SPAWN, w.buf);
+        XrrWriter writer;
+        xrr_write_item_spawn(writer, se, holder_id);
+        host->net.send_rpc_to(netid, XrrMsgType::ITEM_SPAWN, writer.buf);
     }
 }
 
@@ -323,11 +323,11 @@ static XrrItemPlacement item_placement(u16 item_id)
 
 static xr_vector<u8> item_move_payload(u16 item_id, u16 dest, const XrrItemPlacement& pl)
 {
-    XrrWriter w;
-    w.w_u16(item_id);
-    w.w_u16(dest);
-    pl.write(w);
-    return w.buf;
+    XrrWriter writer;
+    writer.w_u16(item_id);
+    writer.w_u16(dest);
+    pl.write(writer);
+    return writer.buf;
 }
 
 static void broadcast_item_move(XrrHost& host, u16 item_id, u16 new_parent)
@@ -346,9 +346,9 @@ static void broadcast_item_move(XrrHost& host, u16 item_id, u16 new_parent)
                                                  : k_HSteamNetConnection_Invalid;
         // A copy: ready_conns hands out a scratch buffer no send may outlive.
         const xr_vector<HSteamNetConnection> conns = host.net.ready_conns(skip, XrrReach::World);
-        for (HSteamNetConnection c : conns)
-            host.net.send_rpc_world_to_conn(c, XrrMsgType::ITEM_MOVE,
-                static_cast<u32>(c) == owner_conn ? self_buf : other_buf);
+        for (HSteamNetConnection conn : conns)
+            host.net.send_rpc_world_to_conn(conn, XrrMsgType::ITEM_MOVE,
+                static_cast<u32>(conn) == owner_conn ? self_buf : other_buf);
         return;
     }
 
@@ -360,11 +360,11 @@ static void broadcast_item_remove(XrrHost& host, u16 item_id, u8 reason)
 {
     const u32 exclude = pop_world_item_exclude(item_id);
 
-    XrrWriter w;
-    w.w_u16(item_id);
-    w.w_u8(reason);
+    XrrWriter writer;
+    writer.w_u16(item_id);
+    writer.w_u8(reason);
 
-    send_item_fact(host, XrrMsgType::ITEM_REMOVE, w.buf, exclude, XrrReach::World);
+    send_item_fact(host, XrrMsgType::ITEM_REMOVE, writer.buf, exclude, XrrReach::World);
 }
 
 // A MOVE names no section, so only a same-section copy is moved; any other copy at
@@ -389,10 +389,10 @@ void xrr_restate_item_to_sender(u16 item_id, pcstr wire_section, u32 sender_conn
         return;
     }
 
-    XrrWriter w;
-    w.w_u16(item_id);
-    w.w_u8(XRR_ITEM_REMOVE_RETIRE);
-    host->net.send_rpc_to_conn(conn, XrrMsgType::ITEM_REMOVE, w.buf);
+    XrrWriter writer;
+    writer.w_u16(item_id);
+    writer.w_u8(XRR_ITEM_REMOVE_RETIRE);
+    host->net.send_rpc_to_conn(conn, XrrMsgType::ITEM_REMOVE, writer.buf);
     Msg("![xrRazom][possess] %s: id %u (%s) is %s on the host — the sender's copy retired",
         seam, item_id, wire_section ? wire_section : "?",
         se ? se->s_name.c_str() : "absent");
@@ -435,12 +435,12 @@ static XrrReach item_state_reach(u16 item_id)
 static void send_item_state(XrrHost& host, u16 item_id, u16 field_mask,
                             const XrrItemSnapshot& src, u32 exclude_conn)
 {
-    XrrWriter w;
-    w.w_u16(item_id);
-    w.w_u16(field_mask);
-    xrr_write_inv_fields(w, field_mask, src);
+    XrrWriter writer;
+    writer.w_u16(item_id);
+    writer.w_u16(field_mask);
+    xrr_write_inv_fields(writer, field_mask, src);
 
-    send_item_fact(host, XrrMsgType::ITEM_STATE, w.buf, exclude_conn, item_state_reach(item_id));
+    send_item_fact(host, XrrMsgType::ITEM_STATE, writer.buf, exclude_conn, item_state_reach(item_id));
 }
 
 static void host_broadcast_item_state(XrrHost& host, u16 item_id, u16 field_mask,
@@ -684,11 +684,11 @@ static u32 s_create_non_holder     = 0;
 static u32 s_create_gone           = 0;
 static u32 s_create_drop_lines     = 0;
 
-static void log_creation_drop(const PendingCreation& c, CSE_Abstract* se, const char* why)
+static void log_creation_drop(const PendingCreation& creation, CSE_Abstract* se, const char* why)
 {
     if (!xrr_log_budget(s_create_drop_lines, 40)) return;
     Msg("[xrRazom][diag] item-creation DROP id=%u sec=%s parent=%u (now %d) — %s",
-        u32(c.id), se ? se->s_name.c_str() : "<no-cse>", u32(c.parent_id),
+        u32(creation.id), se ? se->s_name.c_str() : "<no-cse>", u32(creation.parent_id),
         se ? int(se->ID_Parent) : -1, why);
 }
 
@@ -715,43 +715,43 @@ static void emit_creation(XrrHost* host, CSE_Abstract* se, u16 parent_id)
         send_item_spawn_to_owner(*host, se, parent_id);
 }
 
-static bool apply_pending_creation(XrrHost* host, PendingCreation& c, bool last)
+static bool apply_pending_creation(XrrHost* host, PendingCreation& creation, bool last)
 {
     // Not the registry: an item created client-side into a container (unload
     // spill, detached addon) has a server entity but no registry row.
-    CSE_Abstract* se = xrr_server_entity(c.id);
-    if (!se || !smart_cast<CSE_ALifeItem*>(se) || se->ID_Parent != c.parent_id)
+    CSE_Abstract* se = xrr_server_entity(creation.id);
+    if (!se || !smart_cast<CSE_ALifeItem*>(se) || se->ID_Parent != creation.parent_id)
     {
         ++s_create_gone;
-        log_creation_drop(c, se, !se ? "no server entity"
+        log_creation_drop(creation, se, !se ? "no server entity"
                                 : !smart_cast<CSE_ALifeItem*>(se) ? "not an item"
                                 : "re-parented before the emit");
         return true;
     }
 
     // Player holders and the unregistered class's spawning holders are live by now.
-    const XrrHolder h = xrr_classify_holder(c.parent_id);
-    if (!h.live && !last) return false;
-    if (!h.live && xrr_client_spawn_queued(c.parent_id))
+    const XrrHolder holder = xrr_classify_holder(creation.parent_id);
+    if (!holder.live && !last) return false;
+    if (!holder.live && xrr_client_spawn_queued(creation.parent_id))
     {
-        c.deadline = Device.dwFrame + XRR_CREATION_PARENT_WAIT_FRAMES;
+        creation.deadline = Device.dwFrame + XRR_CREATION_PARENT_WAIT_FRAMES;
         return false;
     }
-    if (!h.live)
+    if (!holder.live)
     {
         ++s_create_offline_parent;
-        log_creation_drop(c, se, h.se && h.se->m_bOnline ? "parent online, but no live client object"
+        log_creation_drop(creation, se, holder.se && holder.se->m_bOnline ? "parent online, but no live client object"
                                                          : "parent never came online");
         return true;
     }
-    if (!holder_takes_item_facts(h))
+    if (!holder_takes_item_facts(holder))
     {
         ++s_create_non_holder;
-        log_creation_drop(c, se, "parent is not an item holder");
+        log_creation_drop(creation, se, "parent is not an item holder");
         return true;
     }
 
-    emit_creation(host, se, c.parent_id);
+    emit_creation(host, se, creation.parent_id);
     return true;
 }
 
@@ -799,25 +799,25 @@ void xrr_on_weapon_magazine_unloaded(CGameObject* wpn)
     if (!cse) return;
     for (u16 child_id : cse->children)
     {
-        CSE_Abstract* c = alife->objects().object(child_id, true);
-        if (c && smart_cast<CSE_ALifeItemAmmo*>(c))
+        CSE_Abstract* child = alife->objects().object(child_id, true);
+        if (child && smart_cast<CSE_ALifeItemAmmo*>(child))
             host_broadcast_item_state(*host, child_id, INV_F_COUNT, 0);
     }
 }
 
-void xrr_item_facts_host_tick(XrrHost& h)
+void xrr_item_facts_host_tick(XrrHost& host_ref)
 {
     // Without a level the queues still drain and pop the ledger; only the sends go.
-    XrrHost* host = g_pGameLevel ? &h : nullptr;
+    XrrHost* host = g_pGameLevel ? &host_ref : nullptr;
 
     xrr_drain_deferred(s_host_level->pending_creations, "ItemSpawn(creation)",
-        [host](PendingCreation& c, bool last) { return apply_pending_creation(host, c, last); });
+        [host](PendingCreation& creation, bool last) { return apply_pending_creation(host, creation, last); });
 
     xrr_drain_deferred(s_host_level->pending_rejects, "ItemSpawn(reject)",
-        [host](PendingReject& r, bool /*last*/)
+        [host](PendingReject& reject, bool /*last*/)
     {
         // Not the registry: the enqueue admitted unsaved items too.
-        CSE_Abstract* se = xrr_server_entity(r.id);
+        CSE_Abstract* se = xrr_server_entity(reject.id);
         // World: the rows drop creature subtrees, so an item leaving one is new to a joiner.
         if (se && xrr_item_rides_world_channel(se))
         {

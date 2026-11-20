@@ -8,17 +8,17 @@ struct lua_State;
 void pstor_patch_u16    (xr_vector<u8>& buf, size_t offset, u16 value);
 
 // Write a Lua string (may contain embedded nulls) as a u16-length-prefixed blob.
-void pstor_write_lua_str(XrrWriter& w, const char* s, size_t len);
+void pstor_write_lua_str(XrrWriter& writer, const char* text, size_t len);
 
 // Writer: Lua → wire
 
 // Filter for the NPC-pstor dialog-lock snapshot only.
-bool pstor_strip_key(const char* k, size_t n);
+bool pstor_strip_key(const char* key, size_t len);
 
-void pstor_write_value(XrrWriter& w, lua_State* L, int idx, int depth_left = 3);
+void pstor_write_value(XrrWriter& writer, lua_State* L, int idx, int depth_left = 3);
 
 // As pstor_write_value, but a CTime writes as { __xrr_ctime = { Y, M, D, h, m, s, ms } }.
-void pstor_write_mdata_value(XrrWriter& w, lua_State* L, int idx, int depth_left);
+void pstor_write_mdata_value(XrrWriter& writer, lua_State* L, int idx, int depth_left);
 
 // Reader: wire → Lua
 

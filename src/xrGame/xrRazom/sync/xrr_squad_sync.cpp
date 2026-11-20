@@ -93,8 +93,8 @@ namespace
     pcstr spot_for_faction(pcstr fac)
     {
         if (!fac) return "warfare_stalker_spot";
-        for (const auto& e : WARFARE_SPOTS)
-            if (std::strcmp(e.fac, fac) == 0) return e.spot;
+        for (const auto& entry : WARFARE_SPOTS)
+            if (std::strcmp(entry.fac, fac) == 0) return entry.spot;
         return "warfare_stalker_spot";
     }
 
@@ -117,16 +117,16 @@ namespace
         return comm;
     }
 
-    bool factions_enemy_of(pcstr a, pcstr b)
+    bool factions_enemy_of(pcstr first, pcstr second)
     {
-        return a && b && std::strcmp(a, b) != 0 && xrr_factions_enemies(a, b);
+        return first && second && std::strcmp(first, second) != 0 && xrr_factions_enemies(first, second);
     }
 
     // Plus warfare's same-faction shortcut.
-    bool factions_friend_of(pcstr a, pcstr b)
+    bool factions_friend_of(pcstr first, pcstr second)
     {
-        if (!a || !b || std::strcmp(a, "none") == 0 || std::strcmp(b, "none") == 0) return false;
-        return std::strcmp(a, b) == 0 || xrr_factions_friends(a, b);
+        if (!first || !second || std::strcmp(first, "none") == 0 || std::strcmp(second, "none") == 0) return false;
+        return std::strcmp(first, second) == 0 || xrr_factions_friends(first, second);
     }
 
     // Vanilla sim_squad_scripted:show() tiers: 2 = own faction, 3 = non-enemy, 0 = none.
@@ -206,9 +206,9 @@ namespace
             return;
         int idx = 1;
         lua_rawgeti(L, -1, idx++);
-        const int n = static_cast<int>(lua_tointeger(L, -1));
+        const int count = static_cast<int>(lua_tointeger(L, -1));
         lua_pop(L, 1);
-        for (int i = 0; i < n; ++i)
+        for (int i = 0; i < count; ++i)
         {
             lua_rawgeti(L, -1, idx++);
             out.insert(static_cast<u32>(lua_tointeger(L, -1)));
@@ -233,8 +233,8 @@ namespace
         {
             if (auto* member = smart_cast<CSE_ALifeTraderAbstract*>(mkv.second->base()))
             {
-                pcstr c = member->CommunityName();
-                if (c && *c) { fac_name = c; break; }
+                pcstr community = member->CommunityName();
+                if (community && *community) { fac_name = community; break; }
             }
         }
         if (!fac_name) return false;
@@ -327,17 +327,17 @@ namespace
         bool    warfare{ false };
         xr_vector<u16> members;
 
-        void write_upsert(XrrWriter& w) const
+        void write_upsert(XrrWriter& writer) const
         {
-            w.w_u32(squad);
-            w.w_u32(comm);
-            w.w_u8(fac);
-            w.w_u16(gvid);
-            w.w_vec3(pos);
-            w.w_u8(warfare ? UPF_WARFARE : 0);
-            w.w_u8(static_cast<u8>(members.size()));
-            for (u16 m : members)
-                w.w_u16(m);
+            writer.w_u32(squad);
+            writer.w_u32(comm);
+            writer.w_u8(fac);
+            writer.w_u16(gvid);
+            writer.w_vec3(pos);
+            writer.w_u8(warfare ? UPF_WARFARE : 0);
+            writer.w_u8(static_cast<u8>(members.size()));
+            for (u16 member : members)
+                writer.w_u16(member);
         }
         bool read_upsert(XrrReader& rd)
         {
@@ -347,19 +347,19 @@ namespace
             gvid    = rd.r_u16();
             pos     = rd.r_vec3();
             warfare = (rd.r_u8() & UPF_WARFARE) != 0;
-            const u8 n = rd.r_u8();
+            const u8 count = rd.r_u8();
             members.clear();
-            for (u8 i = 0; i < n && rd.good(); ++i)
+            for (u8 i = 0; i < count && rd.good(); ++i)
                 members.push_back(rd.r_u16());
             return rd.good();
         }
 
         // Straight from HostSquad: a MOVE never needs the member list copied.
-        static void write_move(XrrWriter& w, u32 squad_id, const HostSquad& e)
+        static void write_move(XrrWriter& writer, u32 squad_id, const HostSquad& host_squad)
         {
-            w.w_u32(squad_id);
-            w.w_u16(e.gvid);
-            w.w_vec3(e.pos);
+            writer.w_u32(squad_id);
+            writer.w_u16(host_squad.gvid);
+            writer.w_vec3(host_squad.pos);
         }
         bool read_move(XrrReader& rd)
         {
@@ -369,17 +369,17 @@ namespace
             return rd.good();
         }
 
-        static SquadEntry of(u32 squad_id, const HostSquad& e)
+        static SquadEntry of(u32 squad_id, const HostSquad& host_squad)
         {
-            SquadEntry s;
-            s.squad   = squad_id;
-            s.comm    = e.comm_srv;
-            s.fac     = e.fac_id;
-            s.gvid    = e.gvid;
-            s.pos     = e.pos;
-            s.warfare = e.warfare;
-            s.members = e.members;
-            return s;
+            SquadEntry entry;
+            entry.squad   = squad_id;
+            entry.comm    = host_squad.comm_srv;
+            entry.fac     = host_squad.fac_id;
+            entry.gvid    = host_squad.gvid;
+            entry.pos     = host_squad.pos;
+            entry.warfare = host_squad.warfare;
+            entry.members = host_squad.members;
+            return entry;
         }
     };
 
@@ -387,14 +387,14 @@ namespace
                           HSteamNetConnection conn = k_HSteamNetConnection_Invalid)
     {
         if (count == 0) return;
-        XrrWriter w;
-        w.w_u8(sub);
-        w.w_u16(count);
-        w.buf.insert(w.buf.end(), body.buf.begin(), body.buf.end());
+        XrrWriter writer;
+        writer.w_u8(sub);
+        writer.w_u16(count);
+        writer.buf.insert(writer.buf.end(), body.buf.begin(), body.buf.end());
         if (conn == k_HSteamNetConnection_Invalid)
-            host.net.send_rpc_all(XrrMsgType::SQUAD_REGISTRY, w.buf);
+            host.net.send_rpc_all(XrrMsgType::SQUAD_REGISTRY, writer.buf);
         else
-            XrrRpcDispatcher::send_reliable(conn, XrrMsgType::SQUAD_REGISTRY, w.buf);
+            XrrRpcDispatcher::send_reliable(conn, XrrMsgType::SQUAD_REGISTRY, writer.buf);
     }
 
     void prune_tombstones()
@@ -541,59 +541,59 @@ namespace
     // Every check_task pass restamps it via anchor_for_host_id; it lapses once the task moves on.
     constexpr u32 TASK_REF_GRACE_MS = 12000;
 
-    bool task_referenced(const PeerSquad& e)
+    bool task_referenced(const PeerSquad& squad)
     {
-        return e.task_ref_ms != 0 && Device.dwTimeGlobal - e.task_ref_ms <= TASK_REF_GRACE_MS;
+        return squad.task_ref_ms != 0 && Device.dwTimeGlobal - squad.task_ref_ms <= TASK_REF_GRACE_MS;
     }
 
-    void hide_spot(PeerSquad& e)
+    void hide_spot(PeerSquad& squad)
     {
-        if (e.spot.empty() || e.anchor_id == u16(-1)) { e.spot.clear(); e.anchor_id = u16(-1); return; }
+        if (squad.spot.empty() || squad.anchor_id == u16(-1)) { squad.spot.clear(); squad.anchor_id = u16(-1); return; }
         if (g_pGameLevel)
         {
-            const shared_str spot_ss(e.spot.c_str());
-            if (Level().MapManager().HasMapLocation(spot_ss, e.anchor_id))
+            const shared_str spot_ss(squad.spot.c_str());
+            if (Level().MapManager().HasMapLocation(spot_ss, squad.anchor_id))
             {
                 XrrPdaSync::RemoteApplyScope scope;
-                Level().MapManager().RemoveMapLocation(spot_ss, e.anchor_id);
+                Level().MapManager().RemoveMapLocation(spot_ss, squad.anchor_id);
             }
         }
-        e.spot.clear();
-        e.anchor_id = u16(-1);
+        squad.spot.clear();
+        squad.anchor_id = u16(-1);
     }
 
-    void release_beacon(PeerSquad& e)
+    void release_beacon(PeerSquad& squad)
     {
-        if (e.beacon_id == u16(-1)) return;
-        if (e.anchor_id == e.beacon_id)
-            hide_spot(e);
-        if (ai().get_alife() && ai().alife().objects().object(e.beacon_id, true))
-            xrr_release_entity(e.beacon_id);
-        e.beacon_id = u16(-1);
+        if (squad.beacon_id == u16(-1)) return;
+        if (squad.anchor_id == squad.beacon_id)
+            hide_spot(squad);
+        if (ai().get_alife() && ai().alife().objects().object(squad.beacon_id, true))
+            xrr_release_entity(squad.beacon_id);
+        squad.beacon_id = u16(-1);
     }
 
     // Written directly so a beacon can follow its squad cross-level: CMapLocation draws
     // it at o_Position on m_tGraphID's level. teleport_object's graph bookkeeping is
     // moot for an object that never onlines or saves.
-    void update_beacon_position(PeerSquad& e)
+    void update_beacon_position(PeerSquad& squad)
     {
-        if (e.beacon_id == u16(-1)) return;
-        if (!ai().get_alife() || !valid_gvid(e.gvid)) return;
+        if (squad.beacon_id == u16(-1)) return;
+        if (!ai().get_alife() || !valid_gvid(squad.gvid)) return;
         CSE_ALifeDynamicObject* se = nullptr;
-        if (CSE_Abstract* abs = ai().alife().objects().object(e.beacon_id, true))
+        if (CSE_Abstract* abs = ai().alife().objects().object(squad.beacon_id, true))
             se = smart_cast<CSE_ALifeDynamicObject*>(abs);
-        if (!se) { e.beacon_id = u16(-1); return; }
+        if (!se) { squad.beacon_id = u16(-1); return; }
 
         // Only warfare and task-referenced beacons follow cross-level; render() still
         // hides the mark off-level.
-        if (!e.warfare && !task_referenced(e) && level_id_of(se->m_tGraphID) != level_id_of(e.gvid))
+        if (!squad.warfare && !task_referenced(squad) && level_id_of(se->m_tGraphID) != level_id_of(squad.gvid))
         {
-            release_beacon(e);
+            release_beacon(squad);
             return;
         }
-        if (se->m_tGraphID == e.gvid && se->o_Position.similar(e.pos, 0.5f)) return;
-        se->m_tGraphID = e.gvid;
-        se->o_Position = e.pos;
+        if (se->m_tGraphID == squad.gvid && se->o_Position.similar(squad.pos, 0.5f)) return;
+        se->m_tGraphID = squad.gvid;
+        se->o_Position = squad.pos;
     }
 
     // A commander mirror wears comm_srv. Only an online one anchors the mark: an
@@ -601,21 +601,21 @@ namespace
     bool commander_mirror_here(u32 comm_srv)
     {
         if (!g_pGameLevel || comm_srv > 0xFFFFu) return false;
-        CObject* o = Level().Objects.net_Find(static_cast<u16>(comm_srv));
-        return xrr_is_npc_mirror(o) && xrr_peer_world_live(o->cast_entity());
+        CObject* obj = Level().Objects.net_Find(static_cast<u16>(comm_srv));
+        return xrr_is_npc_mirror(obj) && xrr_peer_world_live(obj->cast_entity());
     }
 
     // Vanilla sim_squad_scripted:get_squad_relation() == "enemy", against this machine's
     // actor. Mirror → actor personal goodwill is replicated; a mirror's rank and reputation
     // are its own roll, so the online-member term can still differ from the host's.
-    bool squad_enemy_of_actor(const PeerSquad& e, pcstr fac, CActor* actor)
+    bool squad_enemy_of_actor(const PeerSquad& squad, pcstr fac, CActor* actor)
     {
         float goodwill = 0.f;
         u32   online   = 0;
-        for (u16 id : e.members)
+        for (u16 id : squad.members)
         {
-            CObject* o = Level().Objects.net_Find(id);
-            CInventoryOwner* member = xrr_is_npc_mirror(o) ? smart_cast<CInventoryOwner*>(o) : nullptr;
+            CObject* obj = Level().Objects.net_Find(id);
+            CInventoryOwner* member = xrr_is_npc_mirror(obj) ? smart_cast<CInventoryOwner*>(obj) : nullptr;
             if (!member) continue;
             goodwill += static_cast<float>(RELATION_REGISTRY().GetAttitude<CInventoryOwner*>(member, actor));
             ++online;
@@ -630,23 +630,23 @@ namespace
         return relation <= XRR_FACTION_ENEMIES;
     }
 
-    u16 ensure_beacon(PeerSquad& e)
+    u16 ensure_beacon(PeerSquad& squad)
     {
-        if (e.beacon_id != u16(-1))
+        if (squad.beacon_id != u16(-1))
         {
-            if (ai().get_alife() && ai().alife().objects().object(e.beacon_id, true))
-                return e.beacon_id;
-            e.beacon_id = u16(-1);   // stale (released / level transition)
+            if (ai().get_alife() && ai().alife().objects().object(squad.beacon_id, true))
+                return squad.beacon_id;
+            squad.beacon_id = u16(-1);   // stale (released / level transition)
         }
         const CALifeSimulator* alife_ro = ai().get_alife();
-        if (!alife_ro || !valid_gvid(e.gvid)) return u16(-1);
+        if (!alife_ro || !valid_gvid(squad.gvid)) return u16(-1);
 
         CALifeSimulator* alife = const_cast<CALifeSimulator*>(alife_ro);
-        CSE_Abstract* se = alife->spawn_item(BEACON_SECTION, e.pos, 0,
-                                             e.gvid, u16(-1));
+        CSE_Abstract* se = alife->spawn_item(BEACON_SECTION, squad.pos, 0,
+                                             squad.gvid, u16(-1));
         if (!se)
         {
-            Msg("![xrRazom][SQD] beacon spawn failed gvid=%u", u32(e.gvid));
+            Msg("![xrRazom][SQD] beacon spawn failed gvid=%u", u32(squad.gvid));
             return u16(-1);
         }
         if (auto* ao = smart_cast<CSE_ALifeObject*>(se))
@@ -656,8 +656,8 @@ namespace
             ao->can_switch_offline(false);
             ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
         }
-        e.beacon_id = static_cast<u16>(se->ID);
-        return e.beacon_id;
+        squad.beacon_id = static_cast<u16>(se->ID);
+        return squad.beacon_id;
     }
 
     void apply_upsert(SquadEntry& upsert)
@@ -709,9 +709,9 @@ namespace
         peer_state.registry.erase(it);
     }
 
-    float dist_xz_sq(const Fvector& a, const Fvector& b)
+    float dist_xz_sq(const Fvector& first, const Fvector& second)
     {
-        const float dx = a.x - b.x, dz = a.z - b.z;
+        const float dx = first.x - second.x, dz = first.z - second.z;
         return dx * dx + dz * dz;
     }
 
@@ -725,8 +725,8 @@ namespace
         if (!xrr_lua_collect_table(L, "xrr_get_warfare_display_opts", "SQD warfare-opts"))
             return;
         lua_rawgeti(L, -1, 1); fog = lua_tonumber(L, -1) != 0; lua_pop(L, 1);
-        lua_rawgeti(L, -1, 2); { const float d = static_cast<float>(lua_tonumber(L, -1));
-                                 fog_dist_sq = d * d; } lua_pop(L, 1);
+        lua_rawgeti(L, -1, 2); { const float dist = static_cast<float>(lua_tonumber(L, -1));
+                                 fog_dist_sq = dist * dist; } lua_pop(L, 1);
         lua_rawgeti(L, -1, 3); hide_unfriendly = lua_tonumber(L, -1) != 0; lua_pop(L, 1);
         lua_pop(L, 1);   // options table
     }
@@ -769,19 +769,19 @@ namespace
 
     // Transliterated from sim_squad_warfare's show(), which has no PDA gate. Relation
     // checks keep vanilla's (squad, actor) order: community relations are directional.
-    bool warfare_visible(const PeerSquad& e, pcstr fac, pcstr my_comm,
+    bool warfare_visible(const PeerSquad& squad, pcstr fac, pcstr my_comm,
                          const Fvector& actor_pos, u32 my_level,
                          bool fog, float fog_dist_sq, bool hide_unfriendly,
                          xr_vector<ActorFactionCandidate>& af_cand, bool& af_cand_built)
     {
         const bool is_friend = factions_friend_of(fac, my_comm);
         const bool is_enemy  = factions_enemy_of(fac, my_comm);
-        const u32  s_level   = level_id_of(e.gvid);
+        const u32  s_level   = level_id_of(squad.gvid);
 
         if (!fog)
             return is_friend || !hide_unfriendly;   // whole map
 
-        bool vis = (s_level == my_level) && (dist_xz_sq(e.pos, actor_pos) < fog_dist_sq);
+        bool vis = (s_level == my_level) && (dist_xz_sq(squad.pos, actor_pos) < fog_dist_sq);
         if (!vis)
         {
             // Friendly intel: any actor-faction squad near the target reveals it,
@@ -800,7 +800,7 @@ namespace
             for (const auto& candidate : af_cand)
             {
                 if (candidate.level != s_level) continue;
-                if (dist_xz_sq(candidate.pos, e.pos) < fog_dist_sq) { vis = true; break; }
+                if (dist_xz_sq(candidate.pos, squad.pos) < fog_dist_sq) { vis = true; break; }
             }
         }
         if (is_enemy && hide_unfriendly) vis = false;
@@ -841,31 +841,31 @@ namespace
 
         for (auto& kv : s_peer_session->registry)
         {
-            PeerSquad& e = kv.second;
-            pcstr fac = faction_id_to_name(e.fac_id);
+            PeerSquad& squad = kv.second;
+            pcstr fac = faction_id_to_name(squad.fac_id);
 
             std::string target;
-            if (valid_gvid(e.gvid) && !XrrPdaSync::role_spot_on_srv(e.comm_srv))
+            if (valid_gvid(squad.gvid) && !XrrPdaSync::role_spot_on_srv(squad.comm_srv))
             {
                 bool show = false;
-                if (e.warfare)
+                if (squad.warfare)
                 {
                     if (!wf_read) { read_warfare_opts(wf_fog, wf_fog_dist_sq, wf_hide); wf_read = true; }
-                    show = warfare_visible(e, fac, my_comm, actor_pos, my_level,
+                    show = warfare_visible(squad, fac, my_comm, actor_pos, my_level,
                                            wf_fog, wf_fog_dist_sq, wf_hide,
                                            af_cand, af_cand_built);
                 }
-                else if (pda_rule && level_id_of(e.gvid) == my_level)
+                else if (pda_rule && level_id_of(squad.gvid) == my_level)
                 {
-                    u8& verdict = pda_verdict[e.fac_id];
+                    u8& verdict = pda_verdict[squad.fac_id];
                     if (!verdict) verdict = lua_pda_rule_shows(L, fac) ? 2 : 1;
                     show = verdict == 2;
                 }
-                else if (tier >= 2 && level_id_of(e.gvid) == my_level)
+                else if (tier >= 2 && level_id_of(squad.gvid) == my_level)
                 {
                     const bool same_comm = std::strcmp(my_comm, fac) == 0;
                     show = (tier == 2 && same_comm) ||
-                           (tier == 3 && !squad_enemy_of_actor(e, fac, actor));
+                           (tier == 3 && !squad_enemy_of_actor(squad, fac, actor));
                 }
                 if (show)
                     target = spot_for_faction(fac);
@@ -876,24 +876,24 @@ namespace
             {
                 // Vanilla's online/offline split: a live mirror moves smoothly with the
                 // AI broadcast, a beacon at scan granularity.
-                if (commander_mirror_here(e.comm_srv))
-                    desired_anchor = static_cast<u16>(e.comm_srv);
+                if (commander_mirror_here(squad.comm_srv))
+                    desired_anchor = static_cast<u16>(squad.comm_srv);
                 else
-                    desired_anchor = ensure_beacon(e);
+                    desired_anchor = ensure_beacon(squad);
                 if (desired_anchor == u16(-1))
                     target.clear();
             }
 
-            if (target == e.spot && (target.empty() || desired_anchor == e.anchor_id))
+            if (target == squad.spot && (target.empty() || desired_anchor == squad.anchor_id))
                 continue;
 
-            hide_spot(e);
+            hide_spot(squad);
             if (target.empty())
             {
                 // ensure_beacon re-materializes it if the mark shows again; a task spot
                 // riding it keeps it until the reference lapses.
-                if (!task_referenced(e))
-                    release_beacon(e);
+                if (!task_referenced(squad))
+                    release_beacon(squad);
                 continue;
             }
 
@@ -905,8 +905,8 @@ namespace
                 ml->SetSerializable(false);   // re-derived from the registry
                 ml->SetHint(*CStringTable().translate(fac));
             }
-            e.spot      = target;
-            e.anchor_id = desired_anchor;
+            squad.spot      = target;
+            squad.anchor_id = desired_anchor;
         }
     }
 }

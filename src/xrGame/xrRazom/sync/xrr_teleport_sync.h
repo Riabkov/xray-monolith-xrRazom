@@ -22,7 +22,7 @@ struct XrrTeleportWire
     u16     gvid   { 0 };
     float   radius { 0.f };
 
-    void write(XrrWriter& w) const;
+    void write(XrrWriter& writer) const;
     bool read(XrrReader& rd);   // false when the reader ran dry
 };
 
@@ -36,7 +36,7 @@ void xrr_teleport_send_request(XrrNetManager* mgr, const Fvector& dest, float he
 
 // Host: sync teleport and its radius are the host's session rules. While the host's own
 // xrr_sync_teleport is off the requester alone is moved: it skipped its local move.
-void xrr_teleport_handle_request(XrrUp& c);
+void xrr_teleport_handle_request(XrrUp& up);
 
 // Moves the local actor only when dest is on this level,
 // the actor is within radius of origin, and it is not a repeat of the last teleport.

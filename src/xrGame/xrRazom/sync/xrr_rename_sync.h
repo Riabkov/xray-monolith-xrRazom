@@ -12,8 +12,8 @@ struct XrrDown;
 void xrr_request_name_change(pcstr new_name);
 
 // Host: REQUEST. Peer: NOTIFY and REJECT.
-void xrr_handle_player_name_change(XrrUp& c);
-void xrr_handle_player_name_change(XrrDown& c);
+void xrr_handle_player_name_change(XrrUp& up);
+void xrr_handle_player_name_change(XrrDown& down);
 
 // The one canonical form of a player name, at every source and on the host's
 // checks; empty when nothing printable is left.

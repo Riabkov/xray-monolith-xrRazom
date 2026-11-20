@@ -69,9 +69,9 @@ namespace
     {
         while (se->ID_Parent != u16(-1) && pending.count(se->ID_Parent))
         {
-            CSE_ALifeDynamicObject* p = alife->objects().object(se->ID_Parent, true);
-            if (!p || p->cast_creature_abstract()) break;
-            se = p;
+            CSE_ALifeDynamicObject* parent = alife->objects().object(se->ID_Parent, true);
+            if (!parent || parent->cast_creature_abstract()) break;
+            se = parent;
         }
         return se;
     }
@@ -101,8 +101,8 @@ namespace
         { ++st.other_channel; return "other channel"; }
 
         // The cut never gave a peer an unsaved root, so its contents have nowhere to land.
-        for (CSE_ALifeDynamicObject* o : { top, root })
-            if (!o->can_save() && !smart_cast<CSE_ALifeCustomZone*>(o) && !o->cast_creature_abstract())
+        for (CSE_ALifeDynamicObject* entity : { top, root })
+            if (!entity->can_save() && !smart_cast<CSE_ALifeCustomZone*>(entity) && !entity->cast_creature_abstract())
             { ++st.unsaved; return "unsaved"; }
 
         if (smart_cast<CSE_ALifeItem*>(top))
@@ -118,8 +118,8 @@ namespace
     void collect_subtree(const CALifeSimulator* alife, CSE_ALifeDynamicObject* se, xr_set<u16>& out)
     {
         out.insert(static_cast<u16>(se->ID));
-        for (const ALife::_OBJECT_ID c : se->children)
-            if (CSE_ALifeDynamicObject* child = alife->objects().object(c, true))
+        for (const ALife::_OBJECT_ID child_id : se->children)
+            if (CSE_ALifeDynamicObject* child = alife->objects().object(child_id, true))
                 collect_subtree(alife, child, out);
     }
 
@@ -131,12 +131,12 @@ namespace
         void flush(XrrNetManager* mgr)
         {
             if (!entries) return;
-            XrrWriter w;
-            w.w_u16(XRR_FIXTURE_DELTA);
-            w.w_u16(entries);
-            w.buf.insert(w.buf.end(), body.buf.begin(), body.buf.end());
+            XrrWriter writer;
+            writer.w_u16(XRR_FIXTURE_DELTA);
+            writer.w_u16(entries);
+            writer.buf.insert(writer.buf.end(), body.buf.begin(), body.buf.end());
             // A peer not yet cut gets these in its cut.
-            mgr->send_rpc_world(XrrMsgType::WORLD_FIXTURE, w.buf);
+            mgr->send_rpc_world(XrrMsgType::WORLD_FIXTURE, writer.buf);
             body.buf.clear();
             entries = 0;
         }
@@ -144,26 +144,26 @@ namespace
 
     void send_single(XrrNetManager* mgr, const XrrWriter& entry, u32 exclude_conn)
     {
-        XrrWriter w;
-        w.w_u16(XRR_FIXTURE_DELTA);
-        w.w_u16(1);
-        w.buf.insert(w.buf.end(), entry.buf.begin(), entry.buf.end());
+        XrrWriter writer;
+        writer.w_u16(XRR_FIXTURE_DELTA);
+        writer.w_u16(1);
+        writer.buf.insert(writer.buf.end(), entry.buf.begin(), entry.buf.end());
         const HSteamNetConnection skip = exclude_conn ? static_cast<HSteamNetConnection>(exclude_conn)
                                                       : k_HSteamNetConnection_Invalid;
-        mgr->send_rpc_world(XrrMsgType::WORLD_FIXTURE, w.buf, skip);
+        mgr->send_rpc_world(XrrMsgType::WORLD_FIXTURE, writer.buf, skip);
     }
 
     void log_stats_once_a_second()
     {
         const u32 second = Device.dwTimeGlobal / 1000;
         if (second == s_stats.second) return;
-        const DrainStats& s = s_stats;
-        if (s.roots || s.creature || s.offline_creature || s.player || s.other_channel || s.unsaved
-            || s.withheld || s.elsewhere || s.gone)
+        const DrainStats& stats = s_stats;
+        if (stats.roots || stats.creature || stats.offline_creature || stats.player || stats.other_channel || stats.unsaved
+            || stats.withheld || stats.elsewhere || stats.gone)
             Msg("[xrRazom][creation] sent %u roots (%u rows, %u B); skipped: creature %u, offline creature %u, "
                 "player-held %u, other channel %u, unsaved %u, withheld %u, announced elsewhere %u, parent gone %u",
-                s.roots, s.rows, s.bytes, s.creature, s.offline_creature, s.player, s.other_channel,
-                s.unsaved, s.withheld, s.elsewhere, s.gone);
+                stats.roots, stats.rows, stats.bytes, stats.creature, stats.offline_creature, stats.player, stats.other_channel,
+                stats.unsaved, stats.withheld, stats.elsewhere, stats.gone);
         s_stats = DrainStats{};
         s_stats.second = second;
     }
@@ -331,15 +331,15 @@ namespace
 
     bool read_rows(XrrReader& rd, xr_vector<XrrHostRow>& rows, xr_vector<u8>& flags)
     {
-        const u16 n = rd.r_u16();
+        const u16 count = rd.r_u16();
         // A row is at least 7 bytes: a garbage count must not size the allocation.
-        if (!n || n > rd.remaining() / 7) return false;
-        rows.resize(n);
-        for (XrrHostRow& r : rows)
-            if (!xrr_host_row_read(rd, r)) return false;
-        flags.resize(n);
-        for (u8& f : flags)
-            f = rd.r_u8();
+        if (!count || count > rd.remaining() / 7) return false;
+        rows.resize(count);
+        for (XrrHostRow& row : rows)
+            if (!xrr_host_row_read(rd, row)) return false;
+        flags.resize(count);
+        for (u8& flag : flags)
+            flag = rd.r_u8();
         return rd.good();
     }
 
@@ -352,14 +352,14 @@ namespace
 
     bool parked_holds(u16 id)
     {
-        for (const ParkedEntry& p : s_parked)
-            if (std::find(p.ids.begin(), p.ids.end(), id) != p.ids.end()) return true;
+        for (const ParkedEntry& entry : s_parked)
+            if (std::find(entry.ids.begin(), entry.ids.end(), id) != entry.ids.end()) return true;
         return false;
     }
 
     // Item children, parent first, under an offline root this peer holds; register_object
     // attaches an inventory item to its parent's record. A child already held stays as it is.
-    u32 register_children(CALifeSimulator* a, const xr_vector<XrrHostRow>& rows,
+    u32 register_children(CALifeSimulator* alife, const xr_vector<XrrHostRow>& rows,
                           const xr_vector<u8>& flags, xr_set<u16>& kept)
     {
         u32 dropped = 0;
@@ -373,7 +373,7 @@ namespace
             CSE_ALifeDynamicObject* child = xrr_host_row_create(rows[i]);
             pcstr why = !child ? "unreadable"
                       : !kept.count(static_cast<u16>(child->ID_Parent)) ? "parent not registered"
-                      : xrr_host_row_claim_id(a, child);
+                      : xrr_host_row_claim_id(alife, child);
             if (why)
             {
                 if (line_budget(s_drop_lines))
@@ -383,7 +383,7 @@ namespace
                 ++dropped;
                 continue;
             }
-            xrr_host_row_register(a, child);
+            xrr_host_row_register(alife, child);
             kept.insert(static_cast<u16>(child->ID));
             xrr_host_row_store_blob(static_cast<u16>(child->ID), rows[i].blob);
             queue_row_flags(rows[i].id, flags[i]);
@@ -393,7 +393,7 @@ namespace
 
     // Vanilla's spawn into an online parent: one packet, never registered first and
     // onlined later (a parent going offline in between asserts on the unknown child).
-    bool spawn_online(CALifeSimulator* a, CSE_ALifeDynamicObject* row_entity)
+    bool spawn_online(CALifeSimulator* alife, CSE_ALifeDynamicObject* row_entity)
     {
         NET_Packet packet;
         row_entity->Spawn_Write(packet, FALSE);
@@ -402,12 +402,12 @@ namespace
         packet.r_begin(type);
         ClientID cid;
         cid.set(0xffff);
-        return a->server().Process_spawn(packet, cid) != nullptr;
+        return alife->server().Process_spawn(packet, cid) != nullptr;
     }
 
     // Every row is claimed before the first spawn: a claim takes no id, and a wait for
     // one row holds the whole entry instead of dropping that child.
-    Apply spawn_entry_online(CALifeSimulator* a, const xr_vector<XrrHostRow>& rows,
+    Apply spawn_entry_online(CALifeSimulator* alife, const xr_vector<XrrHostRow>& rows,
                              const xr_vector<u8>& flags, CSE_ALifeDynamicObject* root, u16 parent)
     {
         const u16 id = static_cast<u16>(root->ID);
@@ -417,13 +417,13 @@ namespace
         ents[0] = root;
         const auto discard_all = [&ents]
         {
-            for (CSE_ALifeDynamicObject* e : ents)
-                if (e) xrr_host_row_discard(e);
+            for (CSE_ALifeDynamicObject* entity : ents)
+                if (entity) xrr_host_row_discard(entity);
         };
         for (size_t i = 0; i < rows.size(); ++i)
         {
             if (i) ents[i] = xrr_host_row_create(rows[i]);
-            pcstr why = !ents[i] ? "unreadable" : xrr_host_row_claim_id(a, ents[i], /*spawns_online=*/true);
+            pcstr why = !ents[i] ? "unreadable" : xrr_host_row_claim_id(alife, ents[i], /*spawns_online=*/true);
             if (!why) continue;
             if (ents[i] && xrr_host_row_claim_waits(why))
             {
@@ -444,7 +444,7 @@ namespace
         }
 
         ents[0] = nullptr;
-        if (!spawn_online(a, root))
+        if (!spawn_online(alife, root))
         {
             Msg("![xrRazom][creation] id=%u sec=%s spawn into online parent %u FAILED",
                 u32(id), section.c_str(), u32(parent));
@@ -459,7 +459,7 @@ namespace
             CSE_ALifeDynamicObject* child = ents[i];
             ents[i] = nullptr;
             if (!child) continue;
-            if (!spawn_online(a, child))
+            if (!spawn_online(alife, child))
             {
                 if (line_budget(s_drop_lines))
                     Msg("![xrRazom][creation] child row id=%u of %u not spawned — spawn failed",
@@ -483,8 +483,8 @@ namespace
 
     Apply apply_entry(const xr_vector<u8>& bytes)
     {
-        CALifeSimulator* a = const_cast<CALifeSimulator*>(ai().get_alife());
-        const CALifeSimulator* ca = a;
+        CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+        const CALifeSimulator* ca = alife;
 
         XrrReader rd(bytes.data(), bytes.size());
         xr_vector<XrrHostRow> rows;
@@ -525,7 +525,7 @@ namespace
                 xr_set<u16> kept;
                 kept.insert(id);
                 if (rows.size() > 1 && held && !held->m_bOnline)
-                    dropped = register_children(a, rows, flags, kept);
+                    dropped = register_children(alife, rows, flags, kept);
                 if (held_parent != parent_of_row)
                     Msg("![xrRazom][creation] id=%u sec=%s held under parent %u, the host's is %u",
                         u32(id), section.c_str(), u32(held_parent), u32(parent_of_row));
@@ -550,9 +550,9 @@ namespace
         }
 
         if (prec && prec->m_bOnline)
-            return spawn_entry_online(a, rows, flags, root, parent);
+            return spawn_entry_online(alife, rows, flags, root, parent);
 
-        if (pcstr why = xrr_host_row_claim_id(a, root))
+        if (pcstr why = xrr_host_row_claim_id(alife, root))
         {
             xrr_host_row_discard(root);
             if (xrr_host_row_claim_waits(why)) return Apply::Wait;
@@ -560,14 +560,14 @@ namespace
             return Apply::Done;
         }
 
-        xrr_host_row_register(a, root);
+        xrr_host_row_register(alife, root);
         xrr_host_row_store_blob(id, rows[0].blob);
         queue_row_flags(id, flags[0]);
         if (parent == u16(-1) && !smart_cast<CSE_ALifeItem*>(root))
             xrr_world_rows_note_owned(id, section);
         xr_set<u16> kept;
         kept.insert(id);
-        const u32 dropped = register_children(a, rows, flags, kept);
+        const u32 dropped = register_children(alife, rows, flags, kept);
         Msg("[xrRazom][creation] created: id=%u sec=%s parent=%u, %u children (%u dropped)",
             u32(id), section.c_str(), u32(parent), u32(kept.size() - 1), dropped);
         return Apply::Done;
@@ -577,7 +577,7 @@ namespace
 void xrr::creationrows::peer_handle(XrrReader& rd)
 {
     const u16 entries = rd.r_u16();
-    for (u16 e = 0; e < entries && rd.good(); ++e)
+    for (u16 entry_index = 0; entry_index < entries && rd.good(); ++entry_index)
     {
         const u8* start = rd.cursor;
         xr_vector<XrrHostRow> rows;
@@ -585,13 +585,13 @@ void xrr::creationrows::peer_handle(XrrReader& rd)
         if (!read_rows(rd, rows, flags))
         {
             Msg("![xrRazom][creation] entry %u/%u malformed — the rest of the message dropped",
-                u32(e + 1), u32(entries));
+                u32(entry_index + 1), u32(entries));
             return;
         }
         ParkedEntry pe;
         pe.id = rows[0].id;
-        for (const XrrHostRow& r : rows)
-            pe.ids.push_back(r.id);
+        for (const XrrHostRow& row : rows)
+            pe.ids.push_back(row.id);
         pe.bytes.assign(start, rd.cursor);
         pe.since_ms    = 0;
         pe.since_frame = 0;
@@ -626,13 +626,13 @@ void xrr::creationrows::peer_tick()
     for (size_t i = 0; i < s_parked.size();)
     {
         ParkedEntry& pe = s_parked[i];
-        const Apply r = apply_entry(pe.bytes);
-        if (r == Apply::Done)
+        const Apply outcome = apply_entry(pe.bytes);
+        if (outcome == Apply::Done)
         {
             s_parked.erase(s_parked.begin() + i);
             continue;
         }
-        if (r == Apply::Settle) { ++i; continue; }
+        if (outcome == Apply::Settle) { ++i; continue; }
         if (!pe.since_ms)
         {
             pe.since_ms    = now;

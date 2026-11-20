@@ -12,35 +12,35 @@ CInifile* s_task_ini      = nullptr;
 bool      s_ready         = false;
 u32       s_sections_crc  = 0;
 
-bool ends_with(const char* k, size_t n, const char* suf, size_t suf_n)
+bool ends_with(const char* key, size_t len, const char* suf, size_t suf_n)
 {
-    return n >= suf_n && std::memcmp(k + n - suf_n, suf, suf_n) == 0;
+    return len >= suf_n && std::memcmp(key + len - suf_n, suf, suf_n) == 0;
 }
 
-size_t task_base_len(const char* k, size_t n)
+size_t task_base_len(const char* key, size_t len)
 {
     for (const char* suffix : XrrPstorEssentials::TASK_KEY_SUFFIXES)
     {
         const size_t sn = std::strlen(suffix);
-        if (sn && ends_with(k, n, suffix, sn)) return n - sn;
+        if (sn && ends_with(key, len, suffix, sn)) return len - sn;
     }
-    return n;
+    return len;
 }
 
-const char* task_base(const char* k, size_t base_len, string256& buf)
+const char* task_base(const char* key, size_t base_len, string256& buf)
 {
     if (base_len == 0 || base_len >= sizeof(buf)) return nullptr;
-    std::memcpy(buf, k, base_len);
+    std::memcpy(buf, key, base_len);
     buf[base_len] = 0;
     return buf;
 }
 
-bool task_ltx_has(const char* k, size_t base_len)
+bool task_ltx_has(const char* key, size_t base_len)
 {
     if (!s_task_ini) return false;
     string256 base;
-    const char* b = task_base(k, base_len, base);
-    return b && s_task_ini->section_exist(b);
+    const char* section = task_base(key, base_len, base);
+    return section && s_task_ini->section_exist(section);
 }
 
 void ensure_ready()
@@ -87,13 +87,13 @@ const Family ESSENTIAL_FAMILIES[] = {
     { "drx_df_", "_relations" },
 };
 
-bool family_matches(const Family& f, const char* k, size_t n)
+bool family_matches(const Family& family, const char* key, size_t len)
 {
-    const size_t pn = std::strlen(f.prefix);
-    const size_t sn = f.suffix ? std::strlen(f.suffix) : 0;
-    if (n < pn + sn) return false;
-    if (std::memcmp(k, f.prefix, pn) != 0) return false;
-    return sn == 0 || ends_with(k, n, f.suffix, sn);
+    const size_t pn = std::strlen(family.prefix);
+    const size_t sn = family.suffix ? std::strlen(family.suffix) : 0;
+    if (len < pn + sn) return false;
+    if (std::memcmp(key, family.prefix, pn) != 0) return false;
+    return sn == 0 || ends_with(key, len, family.suffix, sn);
 }
 
 } // namespace
@@ -111,8 +111,8 @@ bool is_essential(const char* key, size_t len)
     for (const char* lit : ESSENTIAL_LITERALS)
         if (std::strlen(lit) == len && std::memcmp(key, lit, len) == 0) return true;
 
-    for (const Family& f : ESSENTIAL_FAMILIES)
-        if (family_matches(f, key, len)) return true;
+    for (const Family& family : ESSENTIAL_FAMILIES)
+        if (family_matches(family, key, len)) return true;
 
     return false;
 }
@@ -134,8 +134,8 @@ bool is_local_task_key(const char* key, size_t len)
     const size_t base_len = task_base_len(key, len);
     if (!task_ltx_has(key, base_len)) return false;
     string256 base;
-    const char* b = task_base(key, base_len, base);
-    return b && XrrJoinSync::xrr_task_is_local(b);
+    const char* section = task_base(key, base_len, base);
+    return section && XrrJoinSync::xrr_task_is_local(section);
 }
 
 u32 sections_crc()

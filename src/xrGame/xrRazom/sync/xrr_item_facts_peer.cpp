@@ -52,14 +52,14 @@ bool xrr_client_spawn_queued(u16 id)
 struct FactHolder
 {
     u16       id { u16(-1) };
-    XrrHolder h;
-    bool      ok() const { return h.cls != XrrHolderClass::None; }
+    XrrHolder holder;
+    bool      ok() const { return holder.cls != XrrHolderClass::None; }
 };
 
 static FactHolder resolve_fact_holder(u16 parent_wire)
 {
-    FactHolder f;
-    if (!g_pGameLevel) return f;
+    FactHolder fact;
+    if (!g_pGameLevel) return fact;
 
     // Decoded here, not at the wire read: the retry drain re-runs this while the
     // host actor's mirror is still missing.
@@ -67,25 +67,25 @@ static FactHolder resolve_fact_holder(u16 parent_wire)
     {
         XrrNetManager* mgr = XrrNetManager::get();
         const u32 avatar = mgr ? xrr_proxy_host_avatar_host_id(mgr) : 0;
-        if (!avatar) return f;
+        if (!avatar) return fact;
         parent_wire = static_cast<u16>(avatar);
     }
 
     CObject* me = Level().CurrentEntity();
     if (parent_wire == XRR_PARENT_OWN_ACTOR)
     {
-        if (!me) return f;
-        f.id = static_cast<u16>(me->ID());
-        f.h  = xrr_classify_holder(f.id);
-        return f;
+        if (!me) return fact;
+        fact.id = static_cast<u16>(me->ID());
+        fact.holder  = xrr_classify_holder(fact.id);
+        return fact;
     }
-    if (me && me->ID() == parent_wire) return f;
+    if (me && me->ID() == parent_wire) return fact;
 
-    const XrrHolder h = xrr_classify_holder(parent_wire);
-    if (h.cls == XrrHolderClass::None) return f;
-    f.id = parent_wire;
-    f.h  = h;
-    return f;
+    const XrrHolder holder = xrr_classify_holder(parent_wire);
+    if (holder.cls == XrrHolderClass::None) return fact;
+    fact.id = parent_wire;
+    fact.holder  = holder;
+    return fact;
 }
 
 // An open container panel keeps drawing the list it built at open time. A live
@@ -93,8 +93,8 @@ static FactHolder resolve_fact_holder(u16 parent_wire)
 static void refresh_if_container(u16 id)
 {
     if (id == u16(-1) || !g_pGameLevel) return;
-    const XrrHolder h = xrr_classify_holder(id);
-    if (h.is_container() || (h.live && smart_cast<CInventoryOwner*>(h.live)))
+    const XrrHolder holder = xrr_classify_holder(id);
+    if (holder.is_container() || (holder.live && smart_cast<CInventoryOwner*>(holder.live)))
         xrr_schedule_container_refresh(id);
 }
 
@@ -215,8 +215,8 @@ static void apply_placement_to_copy(u16 id, const XrrItemPlacement& pl)
         // No fixup for a pinned item: the anti-sink lift would float it.
         if (!pl.fixed) { xrr_queue_world_item_fixup(id, pl.pos, pl.angle); return; }
 
-        CObject* o = Level().Objects.net_Find(id);
-        CGameObject* go = o ? smart_cast<CGameObject*>(o) : nullptr;
+        CObject* obj = Level().Objects.net_Find(id);
+        CGameObject* go = obj ? smart_cast<CGameObject*>(obj) : nullptr;
         if (go && xrr_item_shell(go)) fix_shell(go);
         else                          note_spawn_fixed(id);
         return;
@@ -317,11 +317,11 @@ static LinkOutcome link_existing_copy(const XrrItemSnapshot& snap, const XrrItem
             parented ? "PARENTED" : "free-standing (identity link)");
 
     // The verb goes before the bake so a refusal leaves the copy untouched.
-    XrrMoveResult r = XrrMoveResult::NoOp;
+    XrrMoveResult result = XrrMoveResult::NoOp;
     if (parented)
     {
-        r = xrr_move_item(id, 0xFFFFu, &pl.pos, pl.lvid, pl.gvid, /*host_stated=*/true);
-        if (r != XrrMoveResult::Applied && r != XrrMoveResult::InFlight)
+        result = xrr_move_item(id, 0xFFFFu, &pl.pos, pl.lvid, pl.gvid, /*host_stated=*/true);
+        if (result != XrrMoveResult::Applied && result != XrrMoveResult::InFlight)
         {
             ++s_link_refused;   // the verb logged its own reason
             return LinkOutcome::Blocked;
@@ -350,7 +350,7 @@ static LinkOutcome link_existing_copy(const XrrItemSnapshot& snap, const XrrItem
         return LinkOutcome::Linked;
     }
 
-    if (r == XrrMoveResult::Applied) apply_placement_to_copy(id, pl);
+    if (result == XrrMoveResult::Applied) apply_placement_to_copy(id, pl);
     else                             park_world_move(id, pl);
     ++s_link_moved;
     return LinkOutcome::Linked;
@@ -407,15 +407,15 @@ static bool spawn_item_into_parent(const XrrItemSnapshot& snap, u16 item_id, u16
 {
     if (!ai().get_alife()) return false;
 
-    const FactHolder p = resolve_fact_holder(parent_wire);
+    const FactHolder parent = resolve_fact_holder(parent_wire);
 
     // An offline holder would stay empty for good if parked, so it gets a CSE spawn;
     // a bolt is the exception below. The host actor's mirror is never offline: a miss
     // there means not ready yet.
     CSE_ALifeDynamicObject* offline =
-        (!p.h.live && p.h.se && !p.h.se->m_bOnline && parent_wire != XRR_PARENT_HOST_ACTOR)
-            ? p.h.se : nullptr;
-    if (!p.ok() || (!p.h.live && !offline)) return false;
+        (!parent.holder.live && parent.holder.se && !parent.holder.se->m_bOnline && parent_wire != XRR_PARENT_HOST_ACTOR)
+            ? parent.holder.se : nullptr;
+    if (!parent.ok() || (!parent.holder.live && !offline)) return false;
 
     // The host's bolt lives one online of its holder, and this fact comes as it
     // starts: the mirror is about to come online, so the bolt waits for it.
@@ -425,27 +425,27 @@ static bool spawn_item_into_parent(const XrrItemSnapshot& snap, u16 item_id, u16
     CSE_Abstract* held = fact_entity(item_id);
     if (held && xr_strcmp(held->s_name.c_str(), snap.section.c_str()) == 0)
     {
-        if (held->ID_Parent == p.id)
+        if (held->ID_Parent == parent.id)
         {
-            xrr_defer_child_props(item_id, snap, p.id, p.h.live != nullptr);
-            refresh_if_container(p.id);
+            xrr_defer_child_props(item_id, snap, parent.id, parent.holder.live != nullptr);
+            refresh_if_container(parent.id);
             return true;
         }
 
         const u16 from = held->ID_Parent;
-        const XrrMoveResult r = xrr_move_item(item_id, p.id, nullptr, u32(-1), u16(-1),
+        const XrrMoveResult result = xrr_move_item(item_id, parent.id, nullptr, u32(-1), u16(-1),
                                               /*host_stated=*/true);
-        if (r == XrrMoveResult::InFlight) return false;
-        if (r == XrrMoveResult::Refused)
+        if (result == XrrMoveResult::InFlight) return false;
+        if (result == XrrMoveResult::Refused)
         {
             Msg("![xrRazom] ItemSpawn(parent): id=%u sec=%s -> %u refused by the verb — the "
-                "local copy stays at parent %u", item_id, snap.section.c_str(), p.id, from);
+                "local copy stays at parent %u", item_id, snap.section.c_str(), parent.id, from);
             return true;
         }
 
-        xrr_defer_child_props(item_id, snap, p.id, p.h.live != nullptr);
+        xrr_defer_child_props(item_id, snap, parent.id, parent.holder.live != nullptr);
         refresh_if_container(from);
-        refresh_if_container(p.id);
+        refresh_if_container(parent.id);
         return true;
     }
 
@@ -453,44 +453,44 @@ static bool spawn_item_into_parent(const XrrItemSnapshot& snap, u16 item_id, u16
     {
         bool waits = false;
         CSE_Abstract* se = spawn_copy(snap, offline->o_Position, offline->m_tNodeID,
-                                      offline->m_tGraphID, p.id, /*spawns_online=*/false, &waits);
+                                      offline->m_tGraphID, parent.id, /*spawns_online=*/false, &waits);
         if (!se)
         {
             if (waits) return false;
             Msg("![xrRazom] ItemSpawn(parent): OFFLINE holder %u spawn FAILED sec=%s",
-                p.id, snap.section.c_str());
+                parent.id, snap.section.c_str());
             return true;
         }
-        const bool deferred = xrr_defer_child_props(static_cast<u16>(se->ID), snap, p.id,
+        const bool deferred = xrr_defer_child_props(static_cast<u16>(se->ID), snap, parent.id,
                                                     /*holder_live=*/false);
         Msg("[xrRazom] ItemSpawn(parent): id=%u sec=%s -> OFFLINE holder %u (%s)",
-            item_id, snap.section.c_str(), p.id, deferred ? "deferred to its online" : "CSE apply");
+            item_id, snap.section.c_str(), parent.id, deferred ? "deferred to its online" : "CSE apply");
         return true;
     }
 
-    CGameObject* pgo = p.h.live;
+    CGameObject* pgo = parent.holder.live;
     bool waits = false;
     CSE_Abstract* se = spawn_copy(snap, pgo->Position(),
                                   pgo->ai_location().level_vertex_id(),
-                                  pgo->ai_location().game_vertex_id(), p.id,
+                                  pgo->ai_location().game_vertex_id(), parent.id,
                                   /*spawns_online=*/true, &waits);
     if (!se)
     {
         if (waits) return false;
         Msg("![xrRazom] ItemSpawn(parent): spawn FAILED sec=%s parent=%u",
-            snap.section.c_str(), p.id);
+            snap.section.c_str(), parent.id);
         return true;
     }
 
-    xrr_defer_item_props(static_cast<u16>(se->ID), snap, p.id);
+    xrr_defer_item_props(static_cast<u16>(se->ID), snap, parent.id);
 
     // An avatar mirror's equip channel may be waiting on exactly this weapon.
     CObject* me = Level().CurrentEntity();
-    if (p.h.cls == XrrHolderClass::Player && !(me && me->ID() == p.id))
+    if (parent.holder.cls == XrrHolderClass::Player && !(me && me->ID() == parent.id))
         if (XrrNetManager* mgr = XrrNetManager::get())
-            mgr->mirrors().rearm(p.id);
+            mgr->mirrors().rearm(parent.id);
 
-    refresh_if_container(p.id);
+    refresh_if_container(parent.id);
     return true;
 }
 
@@ -534,10 +534,10 @@ void xrr_release_bolts_of(u16 holder_id)
     if (!xrr_is_host_creature_se(holder)) return;
     // A copy: each release edits the holder's children.
     const xr_vector<ALife::_OBJECT_ID> children = holder->children;
-    for (const ALife::_OBJECT_ID c : children)
-        if (CSE_Abstract* se = xrr_server_entity(c))
+    for (const ALife::_OBJECT_ID child_id : children)
+        if (CSE_Abstract* se = xrr_server_entity(child_id))
             if (xrr_section_is_bolt(se->s_name.c_str()))
-                xrr_release_entity(c);
+                xrr_release_entity(child_id);
 }
 
 // A newer fact supersedes a parented spawn still waiting for its holder, which would
@@ -580,29 +580,29 @@ static bool retarget_parked_spawn(u16 item_id, u16 dest, const XrrItemPlacement&
 
 // No `dest == ID_Parent` shortcut: DEST_SELF resolves inside the verb, which owns
 // the no-op verdict.
-static XrrMoveResult apply_item_move(const PendingMove& m)
+static XrrMoveResult apply_item_move(const PendingMove& pending)
 {
-    u16 dest = m.dest;
+    u16 dest = pending.dest;
     if (dest == XRR_PARENT_HOST_ACTOR)
     {
         // The avatar's mirror spawn waits out precache; facts don't.
-        const FactHolder h = resolve_fact_holder(dest);
-        if (!h.ok()) return XrrMoveResult::InFlight;
-        dest = h.id;
+        const FactHolder holder = resolve_fact_holder(dest);
+        if (!holder.ok()) return XrrMoveResult::InFlight;
+        dest = holder.id;
     }
 
     // Routine: the host also announces moves of items this peer never held. Into a
     // holder this peer has, though, the item should have been here too.
-    CSE_Abstract* cur = fact_entity(m.id);
+    CSE_Abstract* cur = fact_entity(pending.id);
     // Its creation row is still waiting here (a claim or a client slot).
-    if (!cur && xrr::creationrows::peer_parked(m.id)) return XrrMoveResult::InFlight;
+    if (!cur && xrr::creationrows::peer_parked(pending.id)) return XrrMoveResult::InFlight;
     if (!cur)
     {
         const bool dest_here = dest == XRR_ITEM_DEST_SELF
             || (dest != u16(-1) && resolve_fact_holder(dest).ok());
         if (dest_here && xrr_log_budget(s_peer_level->move_unknown_lines))
             Msg("![xrRazom] ItemMove %u -> %u: no local copy, though the destination "
-                "exists here — divergence, fact dropped", m.id, dest);
+                "exists here — divergence, fact dropped", pending.id, dest);
         return XrrMoveResult::Refused;
     }
 
@@ -610,14 +610,14 @@ static XrrMoveResult apply_item_move(const PendingMove& m)
     const bool to_world = (dest == u16(-1));
 
     const XrrMoveResult res = to_world
-        ? xrr_move_item(m.id, 0xFFFFu, &m.pl.pos, m.pl.lvid, m.pl.gvid, /*host_stated=*/true)
-        : xrr_move_item(m.id, dest, nullptr, u32(-1), u16(-1), /*host_stated=*/true);
+        ? xrr_move_item(pending.id, 0xFFFFu, &pending.pl.pos, pending.pl.lvid, pending.pl.gvid, /*host_stated=*/true)
+        : xrr_move_item(pending.id, dest, nullptr, u32(-1), u16(-1), /*host_stated=*/true);
 
     if (res == XrrMoveResult::Refused)
     {
         // Nothing is released: the host's next fact about this id lands on the copy we keep.
         Msg("![xrRazom] ItemMove %u -> %u: refused by the verb — local copy kept (parent %u)",
-            m.id, dest, from);
+            pending.id, dest, from);
         return res;
     }
     if (res == XrrMoveResult::InFlight) return res;
@@ -626,13 +626,13 @@ static XrrMoveResult apply_item_move(const PendingMove& m)
     if (to_world)
     {
         // A no-op poses too: a local eject beat the fact and the copy sits wherever it fell.
-        apply_placement_to_copy(m.id, m.pl);
+        apply_placement_to_copy(pending.id, pending.pl);
         return res;
     }
     if (res != XrrMoveResult::Applied) return res;
 
-    forget_spawn_fixed(m.id);   // a later drop must fall, not freeze
-    if (CSE_Abstract* moved = fact_entity(m.id))
+    forget_spawn_fixed(pending.id);   // a later drop must fall, not freeze
+    if (CSE_Abstract* moved = fact_entity(pending.id))
         refresh_if_container(moved->ID_Parent);   // the LOCAL parent the verb resolved
     return res;
 }
@@ -650,8 +650,8 @@ static bool online_without_client(u16 id, CSE_Abstract* se)
 {
     const auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(se);
     if (!dyn || !dyn->m_bOnline) return false;
-    CObject* o = Level().Objects.net_Find(id);
-    return !o || o->getDestroy();
+    CObject* obj = Level().Objects.net_Find(id);
+    return !obj || obj->getDestroy();
 }
 
 // A parented spawn waiting for its holder has no entity yet, so its state facts
@@ -675,8 +675,8 @@ static bool apply_item_pinned(u16 id, const PeerInventoryItem& diff)
     if (!smart_cast<CSE_ALifeItem*>(fact_entity(id))) return false;
 
     forget_fixup(id);
-    CObject* o = Level().Objects.net_Find(id);
-    CGameObject* go = o ? smart_cast<CGameObject*>(o) : nullptr;
+    CObject* obj = Level().Objects.net_Find(id);
+    CGameObject* go = obj ? smart_cast<CGameObject*>(obj) : nullptr;
     if (diff.fixed)
     {
         if (pose_shell(id, diff.fixed_pos, diff.fixed_angle))
@@ -770,11 +770,11 @@ void xrr_apply_host_move(u16 item_id, u16 dest, const XrrItemPlacement& pl)
     s_peer_level->pending_moves.push_back(mv);
 }
 
-void xrr_handle_item_remove(XrrDown& c)
+void xrr_handle_item_remove(XrrDown& down)
 {
-    const u16 item_id = c.rd.r_u16();
-    const u8  reason  = c.rd.r_u8();
-    if (!c.rd.good() || !g_pGameLevel) return;
+    const u16 item_id = down.rd.r_u16();
+    const u8  reason  = down.rd.r_u8();
+    if (!down.rd.good() || !g_pGameLevel) return;
 
     xrr_intent_clear_inflight(item_id);
 
@@ -808,7 +808,7 @@ void xrr_handle_item_remove(XrrDown& c)
     Msg("[xrRazom] ItemRemove: id=%u sec=%s destroyed inside %u reason=%u%s — releasing "
         "the local copy", item_id, se->s_name.c_str(), holder, reason,
         (me && holder == me->ID()) ? " (OUR OWN inventory — host-stated)" : "");
-    c.peer.net.phys_broadcast().on_object_destroyed(item_id);
+    down.peer.net.phys_broadcast().on_object_destroyed(item_id);
     xrr_release_entity(item_id);
     refresh_if_container(holder);
 }
@@ -898,13 +898,13 @@ void xrr_item_facts_peer_tick()
     });
 
     xrr_drain_deferred(s_peer_level->pending_parented, "item-spawn(parent)",
-                       [](PendingParentedSpawn& p, bool last)
+                       [](PendingParentedSpawn& spawn, bool last)
     {
-        if (spawn_item_into_parent(p.snap, p.id, p.parent_wire)) return true;
+        if (spawn_item_into_parent(spawn.snap, spawn.id, spawn.parent_wire)) return true;
         if (!last) return false;
         Msg("![xrRazom] ItemSpawn(parent): id=%u sec=%s parent=%u never landed — fact "
             "dropped (holder never resolved, or the copy never came online)",
-            p.id, p.snap.section.c_str(), p.parent_wire);
+            spawn.id, spawn.snap.section.c_str(), spawn.parent_wire);
         return true;
     });
 

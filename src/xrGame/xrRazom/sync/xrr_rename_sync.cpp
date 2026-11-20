@@ -25,17 +25,17 @@
 xr_string xrr_sanitize_player_name(pcstr raw)
 {
     if (!raw) return {};
-    xr_string s(raw);
-    s.erase(std::remove_if(s.begin(), s.end(),
-                           [](char c) { return c == '%' || c == '"'; }), s.end());
+    xr_string name(raw);
+    name.erase(std::remove_if(name.begin(), name.end(),
+                           [](char character) { return character == '%' || character == '"'; }), name.end());
     // Cut before the trim, so a cut landing on a space cannot leave one trailing:
     // the host rejects any name this would still change.
-    if (s.size() > 63) s.resize(63);
+    if (name.size() > 63) name.resize(63);
     const char* ws = " \t\r\n";
-    const size_t b = s.find_first_not_of(ws);
-    if (b == xr_string::npos) return {};
-    const size_t e = s.find_last_not_of(ws);
-    return s.substr(b, e - b + 1);
+    const size_t first = name.find_first_not_of(ws);
+    if (first == xr_string::npos) return {};
+    const size_t last = name.find_last_not_of(ws);
+    return name.substr(first, last - first + 1);
 }
 
 namespace {
@@ -104,31 +104,31 @@ void fire_on_name_rejected(lua_State* L, u8 reason, pcstr attempted)
 
 void send_request(XrrPeer& peer, pcstr new_name)
 {
-    XrrWriter w;
-    w.w_u8(XRR_NAME_REQUEST);
-    w.w_str(new_name ? new_name : "");
-    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_NAME_REQUEST);
+    writer.w_str(new_name ? new_name : "");
+    peer.net.send_to_host_reliable(XrrMsgType::PLAYER_NAME_CHANGE, writer.buf);
 }
 
 // Every ready peer, the renamed one included. A joining peer is skipped safely:
 // its join bulk is built from the re-keyed PeerDb and carries the new name.
 void send_notify(XrrHost& host, u64 netid, pcstr old_name, pcstr new_name)
 {
-    XrrWriter w;
-    w.w_u8(XRR_NAME_NOTIFY);
-    w.w_u64(netid);
-    w.w_str(old_name ? old_name : "");
-    w.w_str(new_name ? new_name : "");
-    host.net.send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_NAME_NOTIFY);
+    writer.w_u64(netid);
+    writer.w_str(old_name ? old_name : "");
+    writer.w_str(new_name ? new_name : "");
+    host.net.send_rpc_all(XrrMsgType::PLAYER_NAME_CHANGE, writer.buf);
 }
 
 void send_reject(XrrHost& host, HSteamNetConnection conn, u8 reason, pcstr attempted)
 {
-    XrrWriter w;
-    w.w_u8(XRR_NAME_REJECT);
-    w.w_u8(reason);
-    w.w_str(attempted ? attempted : "");
-    host.net.send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, w.buf);
+    XrrWriter writer;
+    writer.w_u8(XRR_NAME_REJECT);
+    writer.w_u8(reason);
+    writer.w_str(attempted ? attempted : "");
+    host.net.send_rpc_to_conn(conn, XrrMsgType::PLAYER_NAME_CHANGE, writer.buf);
 }
 
 // Stricter than the HELLO check, which reuses offline peer_db entries so a
@@ -143,8 +143,8 @@ u8 validate_name_collision(XrrHost& host, u64 requester_netid,
     if (new_key == XrrPeerDb::to_lower(current.c_str()))
         return XRR_NAME_OK;
 
-    for (const auto& p : host.net.get_player_manager()->peers())
-        if (p.netid != requester_netid && XrrPeerDb::to_lower(p.nickname.c_str()) == new_key)
+    for (const auto& info : host.net.get_player_manager()->peers())
+        if (info.netid != requester_netid && XrrPeerDb::to_lower(info.nickname.c_str()) == new_key)
             return XRR_NAME_TAKEN_ACTIVE;
 
     if (!requester_is_host &&
@@ -232,19 +232,19 @@ void xrr_request_name_change(pcstr new_name)
         send_request(*peer, new_name ? new_name : "");
 }
 
-void xrr_handle_player_name_change(XrrUp& c)
+void xrr_handle_player_name_change(XrrUp& up)
 {
-    const u8 sub = c.rd.r_u8();
+    const u8 sub = up.rd.r_u8();
 
     switch (sub)
     {
     case XRR_NAME_REQUEST:
     {
-        XrrStrView name = c.rd.r_str();
-        if (!c.rd.good()) return;
+        XrrStrView name = up.rd.r_str();
+        if (!up.rd.good()) return;
 
-        XrrPlayerManager& players = *c.host.net.get_player_manager();
-        const u64 netid = c.sender;
+        XrrPlayerManager& players = *up.host.net.get_player_manager();
+        const u64 netid = up.sender;
         if (!players.is_ready(netid))
         {
             // The peer-side applier gates on is_join_complete(), so this is a
@@ -253,7 +253,7 @@ void xrr_handle_player_name_change(XrrUp& c)
             return;
         }
         const xr_string requested(name.ptr, name.len);
-        host_apply_name_change(c.host, c.L, netid, c.conn, requested.c_str());
+        host_apply_name_change(up.host, up.L, netid, up.conn, requested.c_str());
         return;
     }
 
@@ -263,28 +263,28 @@ void xrr_handle_player_name_change(XrrUp& c)
     }
 }
 
-void xrr_handle_player_name_change(XrrDown& c)
+void xrr_handle_player_name_change(XrrDown& down)
 {
-    const u8 sub = c.rd.r_u8();
+    const u8 sub = down.rd.r_u8();
 
     switch (sub)
     {
     case XRR_NAME_NOTIFY:
     {
-        const u64  netid = c.rd.r_u64();
-        XrrStrView oldv  = c.rd.r_str();
-        XrrStrView newv  = c.rd.r_str();
-        if (!c.rd.good()) return;
+        const u64  netid = down.rd.r_u64();
+        XrrStrView oldv  = down.rd.r_str();
+        XrrStrView newv  = down.rd.r_str();
+        if (!down.rd.good()) return;
 
         const xr_string old_name(oldv.ptr, oldv.len);
         const xr_string new_name(newv.ptr, newv.len);
-        const bool is_self = (netid == c.peer.net.get_my_snetid());
+        const bool is_self = (netid == down.peer.net.get_my_snetid());
 
         if (is_self)
         {
             // Persisted now: the next HELLO must carry the accepted name, or the
             // re-keyed sidecar entry is orphaned.
-            c.peer.net.set_nickname(new_name.c_str());
+            down.peer.net.set_nickname(new_name.c_str());
             xrr_settings_persist_player_name(new_name.c_str());
             set_local_actor_display_name(new_name.c_str());
         }
@@ -292,23 +292,23 @@ void xrr_handle_player_name_change(XrrDown& c)
         {
             // Best-effort: if the clone isn't spawned yet, its spawn reads the
             // current (already renamed) name from the host anyway.
-            set_player_display_name(c.peer.net.dummies().avatar_id(netid), new_name.c_str());
+            set_player_display_name(down.peer.net.dummies().avatar_id(netid), new_name.c_str());
         }
 
-        fire_on_name_changed(c.L, netid, old_name.c_str(), new_name.c_str(), is_self);
+        fire_on_name_changed(down.L, netid, old_name.c_str(), new_name.c_str(), is_self);
         return;
     }
 
     case XRR_NAME_REJECT:  // the requester only
     {
-        const u8   reason = c.rd.r_u8();
-        XrrStrView att    = c.rd.r_str();
-        if (!c.rd.good()) return;
+        const u8   reason = down.rd.r_u8();
+        XrrStrView att    = down.rd.r_str();
+        if (!down.rd.good()) return;
 
         const xr_string attempted(att.ptr, att.len);
         // As on the host: roll xrr_player_name back to the name in use.
-        xrr_settings_persist_player_name(c.peer.net.get_nickname());
-        fire_on_name_rejected(c.L, reason, attempted.c_str());
+        xrr_settings_persist_player_name(down.peer.net.get_nickname());
+        fire_on_name_rejected(down.L, reason, attempted.c_str());
         return;
     }
 

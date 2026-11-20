@@ -18,13 +18,13 @@ void xrr_on_npc_sound_play(pcstr sound_name, float x, float y, float z, u16 obje
     if (!host->net.has_active_peers()) return;
     if (!sound_name || !sound_name[0]) return;
 
-    XrrWriter w;
-    w.w_str(sound_name);
-    w.w_f32(x);
-    w.w_f32(y);
-    w.w_f32(z);
-    w.w_u16(object_id);
-    w.w_u32(synchro_mask);
-    w.w_str(bone_name ? bone_name : "");
-    host->net.send_rpc_all(XrrMsgType::SOUND, w.buf);
+    XrrWriter writer;
+    writer.w_str(sound_name);
+    writer.w_f32(x);
+    writer.w_f32(y);
+    writer.w_f32(z);
+    writer.w_u16(object_id);
+    writer.w_u32(synchro_mask);
+    writer.w_str(bone_name ? bone_name : "");
+    host->net.send_rpc_all(XrrMsgType::SOUND, writer.buf);
 }

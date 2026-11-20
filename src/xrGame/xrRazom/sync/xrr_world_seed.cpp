@@ -195,32 +195,32 @@ namespace
         if (!alife) return;
 
         const u32 now = Device.dwFrame;
-        auto w = s_pending_mutations.begin();
-        for (auto m = s_pending_mutations.begin(); m != s_pending_mutations.end(); ++m)
+        auto write_pos = s_pending_mutations.begin();
+        for (auto read_pos = s_pending_mutations.begin(); read_pos != s_pending_mutations.end(); ++read_pos)
         {
             // Section fingerprint: never land on the next tenant of a recycled id.
-            CSE_Abstract* se = alife->objects().object(m->id, true);
-            if (se && 0 == xr_strcmp(se->s_name.c_str(), m->section.c_str()))
+            CSE_Abstract* se = alife->objects().object(read_pos->id, true);
+            if (se && 0 == xr_strcmp(se->s_name.c_str(), read_pos->section.c_str()))
             {
-                XrrReader br(m->blob.data(), m->blob.size());
-                xrr_apply_se_blob_replace(br, m->id);
+                XrrReader br(read_pos->blob.data(), read_pos->blob.size());
+                xrr_apply_se_blob_replace(br, read_pos->id);
                 Msg("[xrRazom][sestore] mutate applied: id=%u sec=%s",
-                    u32(m->id), m->section.c_str());
+                    u32(read_pos->id), read_pos->section.c_str());
                 continue;
             }
 
             // The fixture's creation row is still waiting; that park has its own limit.
-            if (!m->first_frame || xrr::creationrows::peer_parked(m->id)) m->first_frame = now;
-            if (now - m->first_frame > XRR_SEED_RETRY_FRAMES)
+            if (!read_pos->first_frame || xrr::creationrows::peer_parked(read_pos->id)) read_pos->first_frame = now;
+            if (now - read_pos->first_frame > XRR_SEED_RETRY_FRAMES)
             {
                 Msg("![xrRazom][sestore] mutation gave up: id=%u sec=%s never arrived",
-                    u32(m->id), m->section.c_str());
+                    u32(read_pos->id), read_pos->section.c_str());
                 continue;
             }
-            if (w != m) *w = std::move(*m);
-            ++w;
+            if (write_pos != read_pos) *write_pos = std::move(*read_pos);
+            ++write_pos;
         }
-        s_pending_mutations.erase(w, s_pending_mutations.end());
+        s_pending_mutations.erase(write_pos, s_pending_mutations.end());
     }
 
     // Coalesced broadcast of the se_save_var dirty set.
@@ -254,19 +254,19 @@ namespace
         {
             if (staged_ids.empty()) return;
 
-            XrrWriter w;
-            w.w_u16(XRR_SEED_SE_MUTATE);
-            w.w_u16(u16(staged_ids.size()));
-            w.buf.insert(w.buf.end(), body.buf.begin(), body.buf.end());
+            XrrWriter writer;
+            writer.w_u16(XRR_SEED_SE_MUTATE);
+            writer.w_u16(u16(staged_ids.size()));
+            writer.buf.insert(writer.buf.end(), body.buf.begin(), body.buf.end());
             // A peer not yet cut gets the current blobs in its cut.
-            const bool sent = host.net.send_rpc_world(XrrMsgType::WORLD_FIXTURE, w.buf);
+            const bool sent = host.net.send_rpc_world(XrrMsgType::WORLD_FIXTURE, writer.buf);
 
             if (sent)
             {
                 for (size_t i = 0; i < staged_ids.size(); ++i)
                     world.se_last_sent[staged_ids[i]] = staged_state[i];
                 Msg("[xrRazom][sestore] mutate -> peers: %u ids (%u bytes)",
-                    u32(staged_ids.size()), u32(w.buf.size()));
+                    u32(staged_ids.size()), u32(writer.buf.size()));
             }
             else
             {
@@ -330,10 +330,10 @@ void xrr::worldseed::peer_handle_fixture(XrrReader& rd)
     }
     if (lead == XRR_SEED_SE_MUTATE)
     {
-        const u16 n = rd.r_u16();
+        const u16 count = rd.r_u16();
         u16 taken = 0;
         bool truncated = false;
-        for (u16 i = 0; i < n && rd.good(); ++i)
+        for (u16 i = 0; i < count && rd.good(); ++i)
         {
             // Read every field before any reject, or the rest of the batch desyncs.
             const u16  id  = rd.r_u16();
@@ -352,7 +352,7 @@ void xrr::worldseed::peer_handle_fixture(XrrReader& rd)
         if (truncated)
             Msg("![xrRazom][sestore] mutate batch TRUNCATED: %u/%u entries read, "
                 "%u dropped — sender and receiver disagree on the entry format",
-                u32(taken), u32(n), u32(n - taken));
+                u32(taken), u32(count), u32(count - taken));
         Msg("[xrRazom][sestore] mutate rx: %u ids (%u pending)",
             u32(taken), u32(s_pending_mutations.size()));
         return;

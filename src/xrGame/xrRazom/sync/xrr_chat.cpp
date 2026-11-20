@@ -88,14 +88,14 @@ void xrr_chat_send(const char* text)
     // Local echo first: the host relay excludes the originator.
     push_line(nick, clamped);
 
-    XrrWriter w;
-    w.w_u64(host ? 0 : peer->net.get_my_snetid());
-    w.w_str(nick);
-    w.w_str(clamped);
+    XrrWriter writer;
+    writer.w_u64(host ? 0 : peer->net.get_my_snetid());
+    writer.w_str(nick);
+    writer.w_str(clamped);
     if (host)
-        host->net.send_rpc_all(XrrMsgType::PLAYER_CHAT, w.buf);
+        host->net.send_rpc_all(XrrMsgType::PLAYER_CHAT, writer.buf);
     else
-        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_CHAT, w.buf);
+        peer->net.send_to_host_reliable(XrrMsgType::PLAYER_CHAT, writer.buf);
 }
 
 bool xrr_chat_apply_wire(XrrReader& rd)

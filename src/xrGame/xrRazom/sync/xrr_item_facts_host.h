@@ -82,10 +82,10 @@ bool xrr_item_rides_world_channel(CSE_Abstract* se);
 bool xrr_item_withheld_from_peers(pcstr section, u16 parent);
 
 // The caller has already encoded a parent of 0 as XRR_PARENT_HOST_ACTOR.
-void xrr_write_item_spawn(XrrWriter& w, CSE_Abstract* se, u16 parent_wire);
+void xrr_write_item_spawn(XrrWriter& writer, CSE_Abstract* se, u16 parent_wire);
 
 bool xrr_item_is_fixed(u16 id);
 
 // Lifecycle
-void xrr_item_facts_host_tick(XrrHost& h);
+void xrr_item_facts_host_tick(XrrHost& host_ref);
 void xrr_item_facts_host_end_level(const char* reason);

@@ -51,8 +51,8 @@ void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
         ii->m_fCondition = snap.condition;
         ii->m_upgrades.clear();
         ii->m_upgrades.reserve(snap.upgrades.size());
-        for (const xr_string& u : snap.upgrades)
-            ii->m_upgrades.push_back(shared_str(u.c_str()));
+        for (const xr_string& upgrade : snap.upgrades)
+            ii->m_upgrades.push_back(shared_str(upgrade.c_str()));
     }
     if (CSE_ALifeItemAmmo* ammo = se->cast_item_ammo())
         ammo->a_elapsed = static_cast<u16>(snap.ammo_count);
@@ -128,10 +128,10 @@ static bool host_transfer_item(XrrHost& host, u16 item_id, u16 new_parent,
             Msg("![xrRazom][possess] transfer %u: already a world item — no-op", item_id);
             return false;
         }
-        NET_Packet P;
-        CGameObject::u_EventGen(P, GE_OWNERSHIP_REJECT, cur_parent_id);
-        P.w_u16(item_id);
-        CGameObject::u_EventSend(P);
+        NET_Packet packet;
+        CGameObject::u_EventGen(packet, GE_OWNERSHIP_REJECT, cur_parent_id);
+        packet.w_u16(item_id);
+        CGameObject::u_EventSend(packet);
 
         NET_Packet PP;
         CGameObject::u_EventGen(PP, GE_CHANGE_POS, item_id);
@@ -162,14 +162,14 @@ static bool host_transfer_item(XrrHost& host, u16 item_id, u16 new_parent,
             if (fact_exclude_conn)
                 xrr_suppress_world_item(item_id, fact_exclude_conn);
 
-            NET_Packet P;
-            CGameObject::u_EventGen(P, GE_TRADE_SELL, cur_parent_id);
-            P.w_u16(item_id);
-            CGameObject::u_EventSend(P);
+            NET_Packet packet;
+            CGameObject::u_EventGen(packet, GE_TRADE_SELL, cur_parent_id);
+            packet.w_u16(item_id);
+            CGameObject::u_EventSend(packet);
 
-            CGameObject::u_EventGen(P, GE_TRADE_BUY, new_parent);
-            P.w_u16(item_id);
-            CGameObject::u_EventSend(P);
+            CGameObject::u_EventGen(packet, GE_TRADE_BUY, new_parent);
+            packet.w_u16(item_id);
+            CGameObject::u_EventSend(packet);
         }
         else
         {
@@ -307,10 +307,10 @@ namespace
 {
     void send_item_event(u16 type, u16 target, u16 item)
     {
-        NET_Packet P;
-        CGameObject::u_EventGen(P, type, target);
-        P.w_u16(item);
-        CGameObject::u_EventSend(P);
+        NET_Packet packet;
+        CGameObject::u_EventGen(packet, type, target);
+        packet.w_u16(item);
+        CGameObject::u_EventSend(packet);
     }
 }
 
@@ -577,10 +577,10 @@ XrrMoveResult xrr_move_item(u32 item32, u32 dest32, const Fvector* world_pos,
         {
             if (copy_online)
             {
-                NET_Packet P;
-                CGameObject::u_EventGen(P, GE_CHANGE_POS, item_id);
-                P.w_vec3(*world_pos);
-                CGameObject::u_EventSend(P);
+                NET_Packet packet;
+                CGameObject::u_EventGen(packet, GE_CHANGE_POS, item_id);
+                packet.w_vec3(*world_pos);
+                CGameObject::u_EventSend(packet);
             }
             dyn->o_Position = *world_pos;
             if (world_lvid != u32(-1)) dyn->m_tNodeID = world_lvid;
@@ -830,8 +830,8 @@ namespace
 
     void defer_avatar_drop(u16 avatar_id, u16 item_id, u8 reason)
     {
-        for (const PendingAvatarDrop& p : s_pending_avatar_drops)
-            if (p.item_id == item_id) return;
+        for (const PendingAvatarDrop& drop : s_pending_avatar_drops)
+            if (drop.item_id == item_id) return;
         s_pending_avatar_drops.push_back(
             { avatar_id, item_id, reason, Device.dwFrame + AVATAR_DROP_WAIT_FRAMES });
     }
@@ -841,18 +841,18 @@ namespace
         if (s_pending_avatar_drops.empty()) return;
 
         auto done = std::remove_if(s_pending_avatar_drops.begin(), s_pending_avatar_drops.end(),
-            [](const PendingAvatarDrop& p)
+            [](const PendingAvatarDrop& drop)
             {
-                CInventoryItem* itm = avatar_held_item(p.avatar_id, p.item_id);
+                CInventoryItem* itm = avatar_held_item(drop.avatar_id, drop.item_id);
                 if (!itm) return true;   // re-homed or destroyed by another channel
-                if (!avatar_client_holds(p.avatar_id, itm))
+                if (!avatar_client_holds(drop.avatar_id, itm))
                 {
-                    if (Device.dwFrame < p.deadline_frame) return false;
+                    if (Device.dwFrame < drop.deadline_frame) return false;
                     Msg("![xrRazom][possess] avatar %u never took %s(%u) on the client — "
                         "releasing against a parent it does not have",
-                        p.avatar_id, itm->object().cNameSect().c_str(), p.item_id);
+                        drop.avatar_id, itm->object().cNameSect().c_str(), drop.item_id);
                 }
-                release_avatar_item(p.avatar_id, itm, p.item_id, p.reason);
+                release_avatar_item(drop.avatar_id, itm, drop.item_id, drop.reason);
                 return true;
             });
         s_pending_avatar_drops.erase(done, s_pending_avatar_drops.end());
@@ -869,7 +869,7 @@ namespace
     // and the serve checks it itself.
     GearRetake retake_recorded_gear_ids(PeerPlayerData& pd, pcstr seam)
     {
-        GearRetake n;
+        GearRetake retake;
         xrServer& srv = *Level().Server;
         for (const auto& kv : pd.inventory)
         {
@@ -877,7 +877,7 @@ namespace
             const u16 id = static_cast<u16>(kv.first);
             if (pd.reserved.count(id))
             {
-                ++n.held;
+                ++retake.held;
                 continue;
             }
             // A reservation here would squat an id the peer's new lease may hold.
@@ -886,7 +886,7 @@ namespace
             // PerformIDgen on a taken id is an R_ASSERT CTD.
             if (!srv.xrr_id_is_free(id))
             {
-                if (++n.taken <= 8)
+                if (++retake.taken <= 8)
                 {
                     char who[192];
                     xrr_describe_id_occupant(id, who, sizeof(who));
@@ -897,9 +897,9 @@ namespace
             }
             srv.PerformIDgen(id);
             pd.reserved.insert(id);
-            ++n.reserved;
+            ++retake.reserved;
         }
-        return n;
+        return retake;
     }
 
     // Safe to FreeID: the materialise erases a mark before it becomes an entity.
@@ -933,7 +933,7 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
     pd.bolts_await_report = false;
 
     // Before any mint, so a fresh mint cannot take a later entry's still-free id.
-    const GearRetake n = retake_recorded_gear_ids(pd, "at world-create");
+    const GearRetake retake = retake_recorded_gear_ids(pd, "at world-create");
 
     std::unordered_map<u32, PeerInventoryItem> served;
     served.reserve(pd.inventory.size());
@@ -978,7 +978,7 @@ u32 xrr_serve_peer_gear_ids(u64 netid, PeerPlayerData& pd)
     free_orphan_gear_marks(pd);
 
     Msg("[xrRazom][possess] gear serve: %u served (%u newly marked), %u minted for '%s'",
-        kept, n.reserved, minted, pd.nickname.c_str());
+        kept, retake.reserved, minted, pd.nickname.c_str());
     return static_cast<u32>(pd.inventory.size());
 }
 
@@ -991,12 +991,12 @@ u32 xrr_reserve_recorded_gear_ids(u64 netid)
     PeerPlayerData* pd = peer_data_of(*host, netid);
     if (!pd || pd->inventory.empty()) return 0;
 
-    const GearRetake n = retake_recorded_gear_ids(*pd, "at CLIENT_READY");
-    s_gear_taken_at_ready += n.taken;
+    const GearRetake retake = retake_recorded_gear_ids(*pd, "at CLIENT_READY");
+    s_gear_taken_at_ready += retake.taken;
     Msg("[xrRazom][possess] re-reserved %u recorded gear id(s) for peer %llu before the lease "
         "grant (%u already reserved, %u already taken by the reloaded world)",
-        n.reserved, netid, n.held, n.taken);
-    return n.reserved;
+        retake.reserved, netid, retake.held, retake.taken);
+    return retake.reserved;
 }
 
 // Needs the avatar online; an id the loaded world owns stays PeerDb-only.
@@ -1108,8 +1108,8 @@ static u32 host_materialize_avatar_inventory(XrrHost& host, u64 netid, u16 avata
 
 bool xrr_avatar_gear_pending(u16 avatar_id)
 {
-    for (const auto& e : s_pending_materialize)
-        if (e.avatar_id == avatar_id) return true;
+    for (const auto& entry : s_pending_materialize)
+        if (entry.avatar_id == avatar_id) return true;
     auto it = s_gear_inflight.find(avatar_id);
     if (it == s_gear_inflight.end()) return false;
     if (Device.dwTimeGlobal >= it->second)
@@ -1136,15 +1136,15 @@ void xrr_forget_gear_reservations()
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
-    u32 n = 0;
+    u32 count = 0;
     for (auto& kv : mgr->peer_db())
     {
-        n += static_cast<u32>(kv.second.reserved.size());
+        count += static_cast<u32>(kv.second.reserved.size());
         kv.second.reserved.clear();   // forget ONLY the generator marks
     }
-    if (n)
+    if (count)
         Msg("[xrRazom][possess] forgetting %u gear reservation(s) after alife load — the rebuilt "
-            "generator never allocated them (id records kept for continuity)", n);
+            "generator never allocated them (id records kept for continuity)", count);
 }
 
 u32 xrr_gear_reserve_floor()
@@ -1162,12 +1162,12 @@ void xrr_reserve_gear_ids_after_load()
     xr_vector<PeerPlayerData*> peers;
     for (auto& kv : mgr->peer_db())
         if (kv.second.has_character) peers.push_back(&kv.second);
-    std::sort(peers.begin(), peers.end(), [](const PeerPlayerData* a, const PeerPlayerData* b)
+    std::sort(peers.begin(), peers.end(), [](const PeerPlayerData* first, const PeerPlayerData* second)
     {
         // last_seen is stamped at disconnect and at host save, never at join —
         // a still-connected peer can carry 0 and must not sort behind it.
-        if (a->connected != b->connected) return a->connected;
-        return a->last_seen > b->last_seen;
+        if (first->connected != second->connected) return first->connected;
+        return first->last_seen > second->last_seen;
     });
 
     const u32 floor_ids = xrr_gear_reserve_floor();
@@ -1183,11 +1183,11 @@ void xrr_reserve_gear_ids_after_load()
                 pd->nickname.c_str(), free_ids, floor_ids, (u32)pd->inventory.size());
             continue;
         }
-        const GearRetake n = retake_recorded_gear_ids(*pd, "AT ALIFE LOAD");
-        s_gear_probed_at_load += n.reserved;
-        s_gear_taken_at_load  += n.taken;
+        const GearRetake retake = retake_recorded_gear_ids(*pd, "AT ALIFE LOAD");
+        s_gear_probed_at_load += retake.reserved;
+        s_gear_taken_at_load  += retake.taken;
         Msg("[xrRazom][possess] gear ids re-taken after load: peer %s — %u reserved, "
-            "%u already owned by the loaded save", pd->nickname.c_str(), n.reserved, n.taken);
+            "%u already owned by the loaded save", pd->nickname.c_str(), retake.reserved, retake.taken);
     }
 }
 
@@ -1201,10 +1201,10 @@ void xrr_reserve_gear_ids_at_disconnect(u64 netid)
     PeerPlayerData* pd = peer_data_of(*host, netid);
     if (!pd || pd->inventory.empty()) return;
 
-    const GearRetake n = retake_recorded_gear_ids(*pd, "at disconnect");
+    const GearRetake retake = retake_recorded_gear_ids(*pd, "at disconnect");
     Msg("[xrRazom][possess] gear ids re-taken at disconnect: peer %s — %u reserved, "
         "%u already taken (%u still marked from its bundle)", pd->nickname.c_str(),
-        n.reserved, n.taken, n.held);
+        retake.reserved, retake.taken, retake.held);
 }
 
 static u32 s_untracked_lines = 0;
@@ -1353,16 +1353,16 @@ struct SectionTraits
 
 static SectionTraits section_traits_uncached(pcstr section)
 {
-    SectionTraits t;
+    SectionTraits traits;
     // line_exist reads false for a missing section, which would refuse it.
-    if (!pSettings->section_exist(section)) return t;
-    t.has_cform = !!pSettings->line_exist(section, "cform");
+    if (!pSettings->section_exist(section)) return traits;
+    traits.has_cform = !!pSettings->line_exist(section, "cform");
     // r_bool, not line_exist: device_pda_1/2/3 carry an explicit false.
-    t.transient = pSettings->line_exist(section, "release_on_first_update")
+    traits.transient = pSettings->line_exist(section, "release_on_first_update")
         && pSettings->r_bool(section, "release_on_first_update");
-    t.anim_item = pSettings->line_exist(section, "anim_item")
+    traits.anim_item = pSettings->line_exist(section, "anim_item")
         && pSettings->r_bool(section, "anim_item");
-    return t;
+    return traits;
 }
 
 static SectionTraits section_traits(pcstr section)
@@ -1395,8 +1395,8 @@ bool xrr_section_is_transient(pcstr section)
 
 bool xrr_section_is_untracked(pcstr section)
 {
-    const SectionTraits t = section_traits(section);
-    return t.transient || !t.has_cform;
+    const SectionTraits traits = section_traits(section);
+    return traits.transient || !traits.has_cform;
 }
 
 bool xrr_section_is_anim_item(pcstr section)
@@ -1491,8 +1491,8 @@ static void collect_party_candidates(XrrHost& host, pcstr section, bool multiuse
         }
     }
 
-    std::sort(cands.begin(), cands.end(), [](const PartyCand& a, const PartyCand& b)
-              { return a.belt != b.belt ? b.belt : a.units < b.units; });
+    std::sort(cands.begin(), cands.end(), [](const PartyCand& first, const PartyCand& second)
+              { return first.belt != second.belt ? second.belt : first.units < second.units; });
 }
 
 u16 xrr_gather_party_section(pcstr section, u16 want)
@@ -1512,11 +1512,11 @@ u16 xrr_gather_party_section(pcstr section, u16 want)
 
     // An unsplittable last instance moves whole; its spare uses stay with the host.
     u16 moved = 0;
-    for (const PartyCand& c : cands)
+    for (const PartyCand& candidate : cands)
     {
         if (moved >= want) break;
-        if (host_transfer_item(*host, c.id, actor_id, nullptr, nullptr, u32(-1), u16(-1), 0))
-            moved = static_cast<u16>(moved + c.units);
+        if (host_transfer_item(*host, candidate.id, actor_id, nullptr, nullptr, u32(-1), u16(-1), 0))
+            moved = static_cast<u16>(moved + candidate.units);
     }
 
     Msg("[xrRazom][possess] party gather %s: asked=%u moved=%u unit=%s candidates=%u "
@@ -1540,24 +1540,24 @@ u16 xrr_consume_party_section(pcstr section, u16 want)
     collect_party_candidates(*host, section, multiuse, cands, unreachable);
     const u32 candidates_seen = u32(cands.size());
 
-    for (const PartyCand& c : cands)
+    for (const PartyCand& candidate : cands)
     {
         if (taken >= want) break;
 
         // Never split (that needs a host fact aimed at the peer's own hands): the
         // last instance overshoots, since skipping it would falsely complete the task.
-        if (taken + c.units > want)
-            overshoot += (taken + c.units) - want;
+        if (taken + candidate.units > want)
+            overshoot += (taken + candidate.units) - want;
 
         // Re-armed so a dialog effect or on_cancel is covered, not just on_complete.
         xrr_arm_quest_consume_window();
-        xrr_release_entity(c.id);
+        xrr_release_entity(candidate.id);
 
         // Not left to the peer's echo: a second consume this frame must not count
         // a destroyed entity.
-        host->net.peer_db().on_item_remove(c.nick.c_str(), c.id);
+        host->net.peer_db().on_item_remove(candidate.nick.c_str(), candidate.id);
 
-        taken = static_cast<u16>(taken + c.units);
+        taken = static_cast<u16>(taken + candidate.units);
     }
 
     const pcstr unit = multiuse ? "uses" : "items";
@@ -1650,9 +1650,9 @@ bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out)
     if (field_mask & INV_F_REMAINING_USES) out.remaining_uses = rd.r_u8();
     if (field_mask & INV_F_UPGRADES)
     {
-        const u8 n = rd.r_u8();
-        out.upgrades.reserve(n);
-        for (u8 i = 0; i < n && rd.good(); ++i)
+        const u8 count = rd.r_u8();
+        out.upgrades.reserve(count);
+        for (u8 i = 0; i < count && rd.good(); ++i)
         {
             XrrStrView sv = rd.r_str();
             out.upgrades.emplace_back(sv.ptr, sv.len);
@@ -1678,44 +1678,44 @@ bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out)
     return rd.good();
 }
 
-void xrr_write_inv_fields(XrrWriter& w, u16 field_mask, const XrrItemSnapshot& src)
+void xrr_write_inv_fields(XrrWriter& writer, u16 field_mask, const XrrItemSnapshot& src)
 {
-    if (field_mask & INV_F_CONDITION)      w.w_f32(src.condition);
-    if (field_mask & INV_F_COUNT)          w.w_u16(static_cast<u16>(src.ammo_count));
-    if (field_mask & INV_F_AMMO_ELAPSED)   w.w_u16(static_cast<u16>(src.ammo_elapsed));
+    if (field_mask & INV_F_CONDITION)      writer.w_f32(src.condition);
+    if (field_mask & INV_F_COUNT)          writer.w_u16(static_cast<u16>(src.ammo_count));
+    if (field_mask & INV_F_AMMO_ELAPSED)   writer.w_u16(static_cast<u16>(src.ammo_elapsed));
     if (field_mask & INV_F_ADDON_STATE)
     {
-        w.w_u8(src.addon_state);
-        w.w_u8(src.scope_index);
+        writer.w_u8(src.addon_state);
+        writer.w_u8(src.scope_index);
     }
     // No SLOT / PLACE: only ITEM_INTENT carries them, written by its own sender.
-    if (field_mask & INV_F_REMAINING_USES) w.w_u8(src.remaining_uses);
+    if (field_mask & INV_F_REMAINING_USES) writer.w_u8(src.remaining_uses);
     if (field_mask & INV_F_UPGRADES)
     {
-        const u8 n = src.upgrades.size() < 255 ? static_cast<u8>(src.upgrades.size()) : u8(255);
-        w.w_u8(n);
-        for (u8 i = 0; i < n; ++i)
-            w.w_str(src.upgrades[i].c_str());
+        const u8 count = src.upgrades.size() < 255 ? static_cast<u8>(src.upgrades.size()) : u8(255);
+        writer.w_u8(count);
+        for (u8 i = 0; i < count; ++i)
+            writer.w_str(src.upgrades[i].c_str());
     }
-    if (field_mask & INV_F_AMMO_TYPE)      w.w_u8(src.ammo_type);
-    if (field_mask & INV_F_GL_GRENADES)    w.w_u8(src.gl_grenades);
+    if (field_mask & INV_F_AMMO_TYPE)      writer.w_u8(src.ammo_type);
+    if (field_mask & INV_F_GL_GRENADES)    writer.w_u8(src.gl_grenades);
     if (field_mask & INV_F_FIXED)
     {
         // The live object's pose, so the peer pins its copy where the host's rests
         // rather than where the spawn's anti-sink lift left it.
-        CObject* o = g_pGameLevel ? Level().Objects.net_Find(src.item_id) : nullptr;
-        const bool fixed = o && xrr_item_is_fixed(src.item_id);
-        w.w_u8(fixed ? 1u : 0u);
+        CObject* obj = g_pGameLevel ? Level().Objects.net_Find(src.item_id) : nullptr;
+        const bool fixed = obj && xrr_item_is_fixed(src.item_id);
+        writer.w_u8(fixed ? 1u : 0u);
         if (fixed)
         {
             Fvector ang;
-            o->XFORM().getXYZ(ang);   // the inverse of the setXYZ the peer poses with
-            w.w_vec3(o->XFORM().c);
-            w.w_vec3(ang);
+            obj->XFORM().getXYZ(ang);   // the inverse of the setXYZ the peer poses with
+            writer.w_vec3(obj->XFORM().c);
+            writer.w_vec3(ang);
         }
     }
-    if (field_mask & INV_F_ATTACHED)       w.w_u8(src.attached ? 1u : 0u);
-    if (field_mask & INV_F_SE_DATA)        xrr_write_se_blob_field(w, src.se_data_blob);
+    if (field_mask & INV_F_ATTACHED)       writer.w_u8(src.attached ? 1u : 0u);
+    if (field_mask & INV_F_SE_DATA)        xrr_write_se_blob_field(writer, src.se_data_blob);
 }
 
 u16 xrr_inv_fields_diff(const XrrItemSnapshot& before, const XrrItemSnapshot& after)
@@ -1774,8 +1774,8 @@ namespace
 
 void xrr_queue_avatar_materialize(u64 netid, u16 avatar_id)
 {
-    for (auto& e : s_pending_materialize)
-        if (e.netid == netid) { e.avatar_id = avatar_id; return; }
+    for (auto& entry : s_pending_materialize)
+        if (entry.netid == netid) { entry.avatar_id = avatar_id; return; }
     s_pending_materialize.push_back({ netid, avatar_id });
 }
 
@@ -1803,27 +1803,27 @@ void xrr_tick_possession(XrrHost& host)
     if (!s_pending_materialize.empty() && g_pGameLevel)
     {
         auto done = std::remove_if(s_pending_materialize.begin(), s_pending_materialize.end(),
-            [&host](const PendingMaterialize& p)
+            [&host](const PendingMaterialize& pending)
             {
                 // No deadline: a released avatar ends the wait here, and the next
                 // CLIENT_READY re-queues with the new one.
-                if (host.net.dummies().avatar_id(p.netid) != p.avatar_id)
+                if (host.net.dummies().avatar_id(pending.netid) != pending.avatar_id)
                 {
                     Msg("[xrRazom][possess] materialize: avatar %u of peer %llu released "
                         "before it came online — gear waits for the next CLIENT_READY",
-                        p.avatar_id, p.netid);
+                        pending.avatar_id, pending.netid);
                     return true;
                 }
-                CObject* av = Level().Objects.net_Find(p.avatar_id);
+                CObject* av = Level().Objects.net_Find(pending.avatar_id);
                 if (!av || av->getDestroy()) return false;
-                xr_string nick = host.net.get_player_manager()->peer_nickname(p.netid);
+                xr_string nick = host.net.get_player_manager()->peer_nickname(pending.netid);
                 PeerPlayerData* pd = nick.empty() ? nullptr : host.net.peer_db().find(nick.c_str());
                 if (!pd)
                 {
-                    Msg("![xrRazom][possess] materialize: no PeerDb entry for peer %llu — skipped", p.netid);
+                    Msg("![xrRazom][possess] materialize: no PeerDb entry for peer %llu — skipped", pending.netid);
                     return true;
                 }
-                host_materialize_avatar_inventory(host, p.netid, p.avatar_id, *pd);
+                host_materialize_avatar_inventory(host, pending.netid, pending.avatar_id, *pd);
                 return true;
             });
         s_pending_materialize.erase(done, s_pending_materialize.end());
@@ -1834,25 +1834,25 @@ void xrr_tick_possession(XrrHost& host)
     xrServer* server = g_pGameLevel ? Level().Server : nullptr;
 
     auto dead = std::remove_if(s_pending_settles.begin(), s_pending_settles.end(),
-        [&](const PendingSettle& p)
+        [&](const PendingSettle& settle)
         {
-            if (p.frame >= Device.dwFrame) return false;   // decide next frame
+            if (settle.frame >= Device.dwFrame) return false;   // decide next frame
             if (!server) return true;
 
             // A destroy (rejoin release, level teardown) drops the server entity while
             // ALife may keep the CSE; only a looted item is still served. Not looted: kept.
-            if (!server->ID_to_entity(p.item_id))
+            if (!server->ID_to_entity(settle.item_id))
                 return true;
 
-            xr_string nick = host.net.get_player_manager()->peer_nickname(p.netid);
+            xr_string nick = host.net.get_player_manager()->peer_nickname(settle.netid);
             if (nick.empty()) return true;
             PeerPlayerData* pd = host.net.peer_db().find(nick.c_str());
             if (!pd) return true;
 
-            auto it = pd->inventory.find(static_cast<u32>(p.item_id));
+            auto it = pd->inventory.find(static_cast<u32>(settle.item_id));
             if (it == pd->inventory.end()) return true;
             Msg("[xrRazom][possess] settlement: %s(%u) looted off '%s' corpse — PeerDb entry erased",
-                it->second.section.c_str(), p.item_id, nick.c_str());
+                it->second.section.c_str(), settle.item_id, nick.c_str());
             pd->inventory.erase(it);
             return true;
         });

@@ -42,8 +42,8 @@ void xrr_peer_pstor_flush(XrrNetManager* mgr, lua_State* L, pcstr reason);
 void xrr_peer_pstor_on_level_change(XrrPeer& peer, lua_State* L);
 
 // Host: DELTA and MDATA. Peer: RESTORE and SNAPSHOT_END.
-void xrr_peer_pstor_handle(XrrUp& c);
-void xrr_peer_pstor_handle(XrrDown& c);
+void xrr_peer_pstor_handle(XrrUp& up);
+void xrr_peer_pstor_handle(XrrDown& down);
 
 // Host: always ends with a count==0 terminator, so the peer arms even on an empty bucket.
 void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid);
@@ -54,7 +54,7 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
 
 // Shared by both PEER_PSTOR buckets
 
-void xrr_pstor_send_delta_chunk(XrrNetManager* mgr, XrrWriter& w, u16& count, u8 sub);
+void xrr_pstor_send_delta_chunk(XrrNetManager* mgr, XrrWriter& writer, u16& count, u8 sub);
 
 // Stores value under key unless a cap refuses it, keeping `total` (the sum of
 // map's values) current. Returns the refusing cap's name, or nullptr when stored.

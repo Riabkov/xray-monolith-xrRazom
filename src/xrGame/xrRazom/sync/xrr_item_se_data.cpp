@@ -17,9 +17,9 @@
 #include <cstring>
 
 // "name" is se_save_var's per-id metadata, which the receiver re-derives.
-static bool item_se_strip_key(const char* k, size_t n)
+static bool item_se_strip_key(const char* key, size_t length)
 {
-    return (n == 4 && std::strncmp(k, "name", 4) == 0);
+    return (length == 4 && std::strncmp(key, "name", 4) == 0);
 }
 
 static lua_State* xrr_game_lua()
@@ -64,7 +64,7 @@ static const char  MDATA_KEY[]  = "m_data";
 static const size_t MDATA_KEYLEN = sizeof(MDATA_KEY) - 1;
 
 // Items only: the seed captures fixtures through this same writer.
-static u16 write_item_mdata_pair(XrrWriter& w, lua_State* L, u16 item_id, bool for_cut)
+static u16 write_item_mdata_pair(XrrWriter& writer, lua_State* L, u16 item_id, bool for_cut)
 {
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return 0;
@@ -83,16 +83,16 @@ static u16 write_item_mdata_pair(XrrWriter& w, lua_State* L, u16 item_id, bool f
     }
 
     // The set table spends a level, so its values keep the full depth 8.
-    pstor_write_lua_str(w, MDATA_KEY, MDATA_KEYLEN);
-    pstor_write_mdata_value(w, L, -1, 8 + 1);
+    pstor_write_lua_str(writer, MDATA_KEY, MDATA_KEYLEN);
+    pstor_write_mdata_value(writer, L, -1, 8 + 1);
     lua_settop(L, base);
     return 1;
 }
 
-static void xrr_write_item_se_data(XrrWriter& w, u16 item_id, bool for_cut)
+static void xrr_write_item_se_data(XrrWriter& writer, u16 item_id, bool for_cut)
 {
-    const size_t count_off = w.buf.size();
-    w.w_u16(0);
+    const size_t count_off = writer.buf.size();
+    writer.w_u16(0);
 
     lua_State* L = xrr_game_lua();
     if (!L) return;
@@ -115,8 +115,8 @@ static void xrr_write_item_se_data(XrrWriter& w, u16 item_id, bool for_cut)
                 if (!item_se_strip_key(key, klen)
                     && vt != LUA_TFUNCTION && vt != LUA_TUSERDATA && vt != LUA_TTHREAD)
                 {
-                    pstor_write_lua_str(w, key, klen);
-                    pstor_write_value(w, L, -1, 6);      // depth 6: nested PDA "info"
+                    pstor_write_lua_str(writer, key, klen);
+                    pstor_write_value(writer, L, -1, 6);      // depth 6: nested PDA "info"
                     ++count;
                 }
             }
@@ -125,9 +125,9 @@ static void xrr_write_item_se_data(XrrWriter& w, u16 item_id, bool for_cut)
         lua_pop(L, 1);                                   // pop se_object[id]
     }
 
-    count += write_item_mdata_pair(w, L, item_id, for_cut);
+    count += write_item_mdata_pair(writer, L, item_id, for_cut);
 
-    pstor_patch_u16(w.buf, count_off, count);
+    pstor_patch_u16(writer.buf, count_off, count);
 }
 
 static bool s_applying = false;
@@ -145,9 +145,9 @@ namespace
     };
 }
 
-static bool is_mdata_key(const XrrStrView& k)
+static bool is_mdata_key(const XrrStrView& key)
 {
-    return k.len == MDATA_KEYLEN && std::memcmp(k.ptr, MDATA_KEY, MDATA_KEYLEN) == 0;
+    return key.len == MDATA_KEYLEN && std::memcmp(key.ptr, MDATA_KEY, MDATA_KEYLEN) == 0;
 }
 
 void xrr_read_item_se_data(XrrReader& rd, u16 new_item_id, bool apply_mdata)
@@ -363,11 +363,11 @@ void xrr_mint_parts_on_look(u16 item_id)
 
 xr_vector<u8> xrr_capture_item_se_blob(u16 item_id, bool for_cut)
 {
-    XrrWriter w;
-    xrr_write_item_se_data(w, item_id, for_cut);
+    XrrWriter writer;
+    xrr_write_item_se_data(writer, item_id, for_cut);
     // Writer always emits the 2-byte count; >2 bytes means real entries follow.
-    if (w.buf.size() > 2)
-        return std::move(w.buf);
+    if (writer.buf.size() > 2)
+        return std::move(writer.buf);
     return {};
 }
 
@@ -388,8 +388,8 @@ u32 xrr_se_blob_shape_crc(const xr_vector<u8>& blob)
         if (!rd.good()) { ok = false; break; }
         shape.push_back(u8(key.len));
         shape.push_back(u8(key.len >> 8));
-        const auto* b = reinterpret_cast<const u8*>(key.ptr);
-        shape.insert(shape.end(), b, b + key.len);
+        const auto* bytes = reinterpret_cast<const u8*>(key.ptr);
+        shape.insert(shape.end(), bytes, bytes + key.len);
         ok = pstor_copy_value_shape(rd, shape);
     }
 
@@ -398,16 +398,16 @@ u32 xrr_se_blob_shape_crc(const xr_vector<u8>& blob)
     return crc32(shape.data(), u32(shape.size()));
 }
 
-void xrr_write_se_blob_field(XrrWriter& w, const xr_vector<u8>& blob)
+void xrr_write_se_blob_field(XrrWriter& writer, const xr_vector<u8>& blob)
 {
     if (blob.empty())
     {
-        w.w_u8(0);
+        writer.w_u8(0);
         return;
     }
-    w.w_u8(1);
-    w.w_u16(static_cast<u16>(blob.size()));
-    w.buf.insert(w.buf.end(), blob.begin(), blob.end());
+    writer.w_u8(1);
+    writer.w_u16(static_cast<u16>(blob.size()));
+    writer.buf.insert(writer.buf.end(), blob.begin(), blob.end());
 }
 
 bool xrr_read_se_blob_field(XrrReader& rd, xr_vector<u8>& out)
@@ -420,7 +420,7 @@ bool xrr_read_se_blob_field(XrrReader& rd, xr_vector<u8>& out)
     if (!rd.good()) return false;
     XrrStrView raw = rd.r_str_raw(len);
     if (!rd.good()) return false;
-    const u8* b = reinterpret_cast<const u8*>(raw.ptr);
-    out.assign(b, b + raw.len);
+    const u8* bytes = reinterpret_cast<const u8*>(raw.ptr);
+    out.assign(bytes, bytes + raw.len);
     return true;
 }

@@ -14,9 +14,9 @@ namespace
 struct McmValue
 {
     u8        tag = XRR_MCM_TAG_STRING;
-    bool      b   = false;
-    double    n   = 0.0;
-    xr_string s;
+    bool      flag   = false;
+    double    number   = 0.0;
+    xr_string text;
 };
 
 // Host: the values it authors. Peer: the overlay it received.
@@ -28,10 +28,10 @@ xr_set<xr_string> s_pending_remove;
 
 // Lua's own number → string form (LUAI_NUMFFORMAT), so a host-side number read
 // as a string matches what MCM would have stored via tostring().
-xr_string number_to_string(double v)
+xr_string number_to_string(double value)
 {
     char buf[40];
-    std::snprintf(buf, sizeof(buf), "%.14g", v);
+    std::snprintf(buf, sizeof(buf), "%.14g", value);
     return xr_string(buf);
 }
 
@@ -49,60 +49,60 @@ void mark_upsert(pcstr path)
 }
 
 // The host re-pushes its whole set on every level load; only a real change is sent.
-bool unchanged(pcstr path, const McmValue& v)
+bool unchanged(pcstr path, const McmValue& value)
 {
     // find(), not operator[]: its default entry (STRING "") would match a new "" value.
-    const McmValue* e = find(path);
-    if (!e || e->tag != v.tag) return false;
-    switch (v.tag)
+    const McmValue* stored = find(path);
+    if (!stored || stored->tag != value.tag) return false;
+    switch (value.tag)
     {
-    case XRR_MCM_TAG_BOOL:   return e->b == v.b;
-    case XRR_MCM_TAG_NUMBER: return e->n == v.n;
-    default:                 return e->s == v.s;
+    case XRR_MCM_TAG_BOOL:   return stored->flag == value.flag;
+    case XRR_MCM_TAG_NUMBER: return stored->number == value.number;
+    default:                 return stored->text == value.text;
     }
 }
 
-void store(pcstr path, const McmValue& v)
+void store(pcstr path, const McmValue& value)
 {
-    if (unchanged(path, v)) return;
-    s_map[xr_string(path)] = v;
+    if (unchanged(path, value)) return;
+    s_map[xr_string(path)] = value;
     mark_upsert(path);
 }
 
-void write_entry(XrrWriter& w, const xr_string& path, const McmValue& v)
+void write_entry(XrrWriter& writer, const xr_string& path, const McmValue& value)
 {
-    w.w_str(path.c_str());
-    w.w_u8(v.tag);
-    switch (v.tag)
+    writer.w_str(path.c_str());
+    writer.w_u8(value.tag);
+    switch (value.tag)
     {
-    case XRR_MCM_TAG_BOOL:   w.w_bool(v.b); break;
-    case XRR_MCM_TAG_NUMBER: w.w_f64(v.n);  break;
-    default:                 w.w_str(v.s.c_str()); break;
+    case XRR_MCM_TAG_BOOL:   writer.w_bool(value.flag); break;
+    case XRR_MCM_TAG_NUMBER: writer.w_f64(value.number);  break;
+    default:                 writer.w_str(value.text.c_str()); break;
     }
 }
 
 // False on a malformed entry; the caller stops, the stream being unaligned after it.
-bool read_entry(XrrReader& rd, xr_string& path, McmValue& v)
+bool read_entry(XrrReader& rd, xr_string& path, McmValue& value)
 {
-    v = McmValue();   // callers reuse one value across the loop
-    const XrrStrView p = rd.r_str();
+    value = McmValue();   // callers reuse one value across the loop
+    const XrrStrView path_view = rd.r_str();
     if (!rd.good()) return false;
-    path.assign(p.ptr, p.len);
+    path.assign(path_view.ptr, path_view.len);
 
-    v.tag = rd.r_u8();
-    switch (v.tag)
+    value.tag = rd.r_u8();
+    switch (value.tag)
     {
-    case XRR_MCM_TAG_BOOL:   v.b = rd.r_bool(); break;
-    case XRR_MCM_TAG_NUMBER: v.n = rd.r_f64();  break;
+    case XRR_MCM_TAG_BOOL:   value.flag = rd.r_bool(); break;
+    case XRR_MCM_TAG_NUMBER: value.number = rd.r_f64();  break;
     case XRR_MCM_TAG_STRING:
     {
-        const XrrStrView s = rd.r_str();
+        const XrrStrView text_view = rd.r_str();
         if (!rd.good()) return false;
-        v.s.assign(s.ptr, s.len);
+        value.text.assign(text_view.ptr, text_view.len);
         break;
     }
     default:
-        Msg("![xrRazom] mcm overlay: unknown value tag %u for '%s'", u32(v.tag), path.c_str());
+        Msg("![xrRazom] mcm overlay: unknown value tag %u for '%s'", u32(value.tag), path.c_str());
         return false;
     }
     return rd.good();
@@ -117,10 +117,10 @@ void notify(lua_State* L, const xr_vector<xr_string>& paths)
     if (!mgr || !mgr->is_game_loaded()) return;
 
     xr_string csv;
-    for (const auto& p : paths)
+    for (const auto& path : paths)
     {
         if (!csv.empty()) csv += ",";
-        csv += p;
+        csv += path;
     }
     lua_pushstring(L, csv.c_str());
     xrr_lua_call_safe(L, "OnMcmAuthorityDelta", 1);
@@ -130,31 +130,31 @@ void notify(lua_State* L, const xr_vector<xr_string>& paths)
 
 // Host: authoring
 
-void XrrMcmSync::set_bool(pcstr path, bool v)
+void XrrMcmSync::set_bool(pcstr path, bool value)
 {
     if (!path || !*path) return;
-    McmValue e;
-    e.tag = XRR_MCM_TAG_BOOL;
-    e.b   = v;
-    store(path, e);
+    McmValue entry;
+    entry.tag = XRR_MCM_TAG_BOOL;
+    entry.flag   = value;
+    store(path, entry);
 }
 
-void XrrMcmSync::set_number(pcstr path, double v)
+void XrrMcmSync::set_number(pcstr path, double value)
 {
     if (!path || !*path) return;
-    McmValue e;
-    e.tag = XRR_MCM_TAG_NUMBER;
-    e.n   = v;
-    store(path, e);
+    McmValue entry;
+    entry.tag = XRR_MCM_TAG_NUMBER;
+    entry.number   = value;
+    store(path, entry);
 }
 
-void XrrMcmSync::set_string(pcstr path, pcstr v)
+void XrrMcmSync::set_string(pcstr path, pcstr value)
 {
     if (!path || !*path) return;
-    McmValue e;
-    e.tag = XRR_MCM_TAG_STRING;
-    e.s   = v ? v : "";
-    store(path, e);
+    McmValue entry;
+    entry.tag = XRR_MCM_TAG_STRING;
+    entry.text   = value ? value : "";
+    store(path, entry);
 }
 
 void XrrMcmSync::remove(pcstr path)
@@ -170,28 +170,28 @@ static void host_send_pending(XrrHost& host)
 {
     if (!s_pending_upsert.empty())
     {
-        XrrWriter w;
-        w.w_u8(XRR_MCM_DELTA);
-        w.w_u16(u16(s_pending_upsert.size()));
+        XrrWriter writer;
+        writer.w_u8(XRR_MCM_DELTA);
+        writer.w_u16(u16(s_pending_upsert.size()));
         for (const auto& path : s_pending_upsert)
         {
             auto it = s_map.find(path);
-            if (it != s_map.end()) write_entry(w, it->first, it->second);
+            if (it != s_map.end()) write_entry(writer, it->first, it->second);
         }
         // incl_joining: a peer mid-world-build must get the change too, or it
         // diverges; its handler fills the map without a world.
-        host.net.send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
+        host.net.send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, writer.buf);
         Msg("[xrRazom] mcm authority: delta %u keys → peers", (u32)s_pending_upsert.size());
     }
 
     if (!s_pending_remove.empty())
     {
-        XrrWriter w;
-        w.w_u8(XRR_MCM_REMOVE);
-        w.w_u16(u16(s_pending_remove.size()));
+        XrrWriter writer;
+        writer.w_u8(XRR_MCM_REMOVE);
+        writer.w_u16(u16(s_pending_remove.size()));
         for (const auto& path : s_pending_remove)
-            w.w_str(path.c_str());
-        host.net.send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, w.buf);
+            writer.w_str(path.c_str());
+        host.net.send_rpc_all_incl_joining(XrrMsgType::MCM_AUTHORITY, writer.buf);
         Msg("[xrRazom] mcm authority: remove %u keys → peers", (u32)s_pending_remove.size());
     }
 }
@@ -207,13 +207,13 @@ void XrrMcmSync::flush()
 
 void XrrMcmSync::send_snapshot(HSteamNetConnection conn, u64 netid)
 {
-    XrrWriter w;
-    w.w_u8(XRR_MCM_SNAPSHOT);
-    w.w_u16(u16(s_map.size()));
+    XrrWriter writer;
+    writer.w_u8(XRR_MCM_SNAPSHOT);
+    writer.w_u16(u16(s_map.size()));
     for (const auto& kv : s_map)
-        write_entry(w, kv.first, kv.second);
+        write_entry(writer, kv.first, kv.second);
 
-    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::MCM_AUTHORITY, w.buf);
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::MCM_AUTHORITY, writer.buf);
     Msg("[xrRazom] mcm authority: snapshot %u keys → peer %llu", (u32)s_map.size(), netid);
 }
 
@@ -222,7 +222,7 @@ void XrrMcmSync::send_snapshot(HSteamNetConnection conn, u64 netid)
 void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
 {
     const u8 sub = rd.r_u8();
-    const u16 n  = rd.r_u16();
+    const u16 count  = rd.r_u16();
     if (!rd.good()) return;
 
     if (sub == XRR_MCM_SNAPSHOT)
@@ -231,16 +231,16 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
         // leave a prefix of the host's set live.
         xr_map<xr_string, McmValue> fresh;
         xr_string path;
-        McmValue  v;
-        for (u16 i = 0; i < n; ++i)
+        McmValue  value;
+        for (u16 i = 0; i < count; ++i)
         {
-            if (!read_entry(rd, path, v))
+            if (!read_entry(rd, path, value))
             {
                 Msg("![xrRazom] mcm overlay: snapshot truncated at %u/%u — overlay unchanged",
-                    u32(i), u32(n));
+                    u32(i), u32(count));
                 return;
             }
-            fresh[path] = v;
+            fresh[path] = value;
         }
         s_map.swap(fresh);
         // No callbacks: this arrives at the main menu, before the game VM exists.
@@ -252,16 +252,16 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
     {
         xr_vector<xr_string> changed;
         xr_string  path;
-        McmValue   v;
-        for (u16 i = 0; i < n; ++i)
+        McmValue   value;
+        for (u16 i = 0; i < count; ++i)
         {
             // Upserts, so a prefix is a correct partial apply; still logged.
-            if (!read_entry(rd, path, v))
+            if (!read_entry(rd, path, value))
             {
-                Msg("![xrRazom] mcm overlay: delta truncated at %u/%u", u32(i), u32(n));
+                Msg("![xrRazom] mcm overlay: delta truncated at %u/%u", u32(i), u32(count));
                 break;
             }
-            s_map[path] = v;
+            s_map[path] = value;
             changed.push_back(path);
         }
         Msg("[xrRazom] mcm overlay: delta applied, %u keys", (u32)changed.size());
@@ -272,15 +272,15 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
     if (sub == XRR_MCM_REMOVE)
     {
         xr_vector<xr_string> changed;
-        for (u16 i = 0; i < n; ++i)
+        for (u16 i = 0; i < count; ++i)
         {
-            const XrrStrView p = rd.r_str();
+            const XrrStrView path_view = rd.r_str();
             if (!rd.good())
             {
-                Msg("![xrRazom] mcm overlay: remove truncated at %u/%u", u32(i), u32(n));
+                Msg("![xrRazom] mcm overlay: remove truncated at %u/%u", u32(i), u32(count));
                 break;
             }
-            xr_string path(p.ptr, p.len);
+            xr_string path(path_view.ptr, path_view.len);
             if (s_map.erase(path) > 0) changed.push_back(path);
         }
         Msg("[xrRazom] mcm overlay: remove applied, %u keys", (u32)changed.size());
@@ -295,31 +295,31 @@ void XrrMcmSync::handle(lua_State* L, XrrReader& rd)
 
 int XrrMcmSync::overlay_tag(pcstr path)
 {
-    const McmValue* v = find(path);
-    return v ? int(v->tag) : -1;
+    const McmValue* value = find(path);
+    return value ? int(value->tag) : -1;
 }
 
 bool XrrMcmSync::overlay_bool(pcstr path)
 {
-    const McmValue* v = find(path);
-    if (!v) return false;
-    switch (v->tag)
+    const McmValue* value = find(path);
+    if (!value) return false;
+    switch (value->tag)
     {
-    case XRR_MCM_TAG_BOOL:   return v->b;
-    case XRR_MCM_TAG_NUMBER: return v->n != 0.0;
-    default:                 return v->s == "true";
+    case XRR_MCM_TAG_BOOL:   return value->flag;
+    case XRR_MCM_TAG_NUMBER: return value->number != 0.0;
+    default:                 return value->text == "true";
     }
 }
 
 double XrrMcmSync::overlay_number(pcstr path)
 {
-    const McmValue* v = find(path);
-    if (!v) return 0.0;
-    switch (v->tag)
+    const McmValue* value = find(path);
+    if (!value) return 0.0;
+    switch (value->tag)
     {
-    case XRR_MCM_TAG_BOOL:   return v->b ? 1.0 : 0.0;
-    case XRR_MCM_TAG_NUMBER: return v->n;
-    default:                 return atof(v->s.c_str());
+    case XRR_MCM_TAG_BOOL:   return value->flag ? 1.0 : 0.0;
+    case XRR_MCM_TAG_NUMBER: return value->number;
+    default:                 return atof(value->text.c_str());
     }
 }
 
@@ -327,13 +327,13 @@ pcstr XrrMcmSync::overlay_string(pcstr path)
 {
     // luabind copies the result into a Lua string, so one static buffer suffices.
     static xr_string out;
-    const McmValue* v = find(path);
-    if (!v) { out.clear(); return out.c_str(); }
-    switch (v->tag)
+    const McmValue* value = find(path);
+    if (!value) { out.clear(); return out.c_str(); }
+    switch (value->tag)
     {
-    case XRR_MCM_TAG_BOOL:   out = v->b ? "true" : "false"; break;
-    case XRR_MCM_TAG_NUMBER: out = number_to_string(v->n);  break;
-    default:                 out = v->s;                    break;
+    case XRR_MCM_TAG_BOOL:   out = value->flag ? "true" : "false"; break;
+    case XRR_MCM_TAG_NUMBER: out = number_to_string(value->number);  break;
+    default:                 out = value->text;                    break;
     }
     return out.c_str();
 }

@@ -28,11 +28,11 @@ struct XrrNewsPart
 namespace XrrNewsI18n
 {
     // Always succeeds: unmatched content becomes literal parts.
-    void decompile(pcstr s, xr_vector<XrrNewsPart>& out);
+    void decompile(pcstr raw, xr_vector<XrrNewsPart>& out);
 
     xr_string rebuild(const xr_vector<XrrNewsPart>& parts);
 
-    void write_parts(XrrWriter& w, const xr_vector<XrrNewsPart>& parts);
+    void write_parts(XrrWriter& writer, const xr_vector<XrrNewsPart>& parts);
     bool read_parts(XrrReader& rd, xr_vector<XrrNewsPart>& out);
 }
 

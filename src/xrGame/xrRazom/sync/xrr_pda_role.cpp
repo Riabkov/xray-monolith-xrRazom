@@ -228,8 +228,8 @@ namespace
 bool is_role_spot(pcstr spot_type)
 {
     if (!spot_type) return false;
-    for (const char* s : IMPORTANT_SPOTS)
-        if (std::strcmp(s, spot_type) == 0) return true;
+    for (const char* spot : IMPORTANT_SPOTS)
+        if (std::strcmp(spot, spot_type) == 0) return true;
     return spot_registered_as(spot_type, SpotFamily::Npc);
 }
 
@@ -254,7 +254,7 @@ void recv_join_role_marker(pcstr spot_type, u32 srv_id)
     apply_add_local(srv_id, spot_type);
 }
 
-void append_role_to_join_bulk(JoinBulkChunker& c)
+void append_role_to_join_bulk(JoinBulkChunker& chunker)
 {
     XrrHost* host = xrr_host();
     if (!host) return;
@@ -265,10 +265,10 @@ void append_role_to_join_bulk(JoinBulkChunker& c)
         const u16 id = kv.first;
         for (const auto& spot : kv.second)
         {
-            c.next_entry();
-            c.writer.w_str(spot.c_str());
-            c.writer.w_u32(static_cast<u32>(id));
-            c.writer.w_u8(0);  // empty hint: the entry shape is shared with sterrain
+            chunker.next_entry();
+            chunker.writer.w_str(spot.c_str());
+            chunker.writer.w_u32(static_cast<u32>(id));
+            chunker.writer.w_u8(0);  // empty hint: the entry shape is shared with sterrain
         }
     }
 }

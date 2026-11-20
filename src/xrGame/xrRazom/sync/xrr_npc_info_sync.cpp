@@ -71,11 +71,11 @@ namespace
         refresh_talk_with(io);
     }
 
-    void write_entry(XrrWriter& w, u16 id, pcstr name, bool add)
+    void write_entry(XrrWriter& writer, u16 id, pcstr name, bool add)
     {
-        w.w_u16(id);
-        w.w_u8(add ? 1 : 0);
-        w.w_str(name);
+        writer.w_u16(id);
+        writer.w_u8(add ? 1 : 0);
+        writer.w_str(name);
     }
 }
 
@@ -85,10 +85,10 @@ void xrr_on_npc_info_portion(u16 id, const char* info_id, bool add)
     XrrHost* host = xrr_host();
     if (!host || !host->net.has_active_peers()) return;
 
-    XrrWriter w;
-    w.w_u16(1);
-    write_entry(w, id, info_id, add);
-    host->net.send_rpc_all_incl_joining(XrrMsgType::NPC_INFO_PORTION, w.buf);
+    XrrWriter writer;
+    writer.w_u16(1);
+    write_entry(writer, id, info_id, add);
+    host->net.send_rpc_all_incl_joining(XrrMsgType::NPC_INFO_PORTION, writer.buf);
 }
 
 bool xrr_npc_info_write_blocked(u16 id, const char* info_id)
@@ -103,9 +103,9 @@ void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
     const CALifeSimulator* alife = ai().get_alife();
     if (!alife) return;
 
-    JoinBulkChunker c(conn, XrrMsgType::NPC_INFO_PORTION);
-    c.next_entry();
-    write_entry(c.writer, kClearAll, "", false);
+    JoinBulkChunker chunker(conn, XrrMsgType::NPC_INFO_PORTION);
+    chunker.next_entry();
+    write_entry(chunker.writer, kClearAll, "", false);
     for (const auto& [id, infos] : alife->registry().get<CInfoPortionRegistry>().objects())
     {
         // The registry keeps a released NPC's infos, and its id may now hold an item; a
@@ -116,19 +116,19 @@ void XrrNpcInfoSync::send_snapshot(HSteamNetConnection conn, u64 netid)
         for (const auto& name : infos)
             if (is_npcx(name.c_str()))
             {
-                c.next_entry();
-                write_entry(c.writer, id, name.c_str(), true);
+                chunker.next_entry();
+                write_entry(chunker.writer, id, name.c_str(), true);
             }
     }
-    const u32 total = c.finish() - 1;
+    const u32 total = chunker.finish() - 1;
     if (total)
         Msg("[xrRazom][companion] npcx snapshot: %u infos (%u chunks) -> peer %llu",
-            total, c.chunks(), netid);
+            total, chunker.chunks(), netid);
 }
 
-void XrrNpcInfoSync::handle(XrrDown& c)
+void XrrNpcInfoSync::handle(XrrDown& down)
 {
-    XrrReader& rd = c.rd;
+    XrrReader& rd = down.rd;
     xr_map<u16, xr_set<shared_str>>& peer_infos = s_peer_session->infos;
     const u16 count = rd.r_u16();
     for (u16 i = 0; i < count && rd.good(); ++i)

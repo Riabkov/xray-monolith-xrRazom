@@ -86,8 +86,8 @@ private:
 };
 
 // Runtime handlers (called from dispatch)
-void xrr_handle_corpse_pose(XrrDown& d);
-void xrr_handle_corpse_drag(XrrUp& c);
+void xrr_handle_corpse_pose(XrrDown& down);
+void xrr_handle_corpse_drag(XrrUp& up);
 
 // Reset (level transition / session end)
 void xrr_corpse_end_level();

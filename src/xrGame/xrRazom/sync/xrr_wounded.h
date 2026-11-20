@@ -60,8 +60,8 @@ void xrr_wounded_observe(u64 netid, bool wounded);
 void xrr_wounded_host_frame(XrrHost& host);
 void xrr_wounded_peer_frame(XrrPeer& peer);
 
-void xrr_wounded_handle_msg(XrrUp& c);
-void xrr_wounded_handle_msg(XrrDown& c);
+void xrr_wounded_handle_msg(XrrUp& up);
+void xrr_wounded_handle_msg(XrrDown& down);
 
 // Rescue prompt state for the HUD: valid_target = crosshair on a wounded teammate in
 // range; progress = 0..1 hold completion.

@@ -21,8 +21,8 @@ namespace XrrRouteSync
 
     // Either side; applies via _G.OnRouteOpened(map1, map2, no_msg), and the host
     // relays each pair to every peer but the sender.
-    void handle_opened(XrrUp& c);
-    void handle_opened(XrrDown& c);
+    void handle_opened(XrrUp& up);
+    void handle_opened(XrrDown& down);
 
     // No re-entry guard needed: the Lua apply path calls the saved original
     // open_route, never the wrapper that sends this. `no_msg` keeps the receiver's news silent.

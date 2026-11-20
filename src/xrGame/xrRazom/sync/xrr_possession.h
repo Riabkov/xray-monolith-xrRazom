@@ -159,7 +159,7 @@ void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
 
 // InvFieldMask wire codec, shared by ITEM_INTENT MUTATE and ITEM_STATE.
 bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out);
-void xrr_write_inv_fields(XrrWriter& w, u16 field_mask, const XrrItemSnapshot& src);
+void xrr_write_inv_fields(XrrWriter& writer, u16 field_mask, const XrrItemSnapshot& src);
 
 void xrr_merge_inv_fields(u16 field_mask, const PeerInventoryItem& diff,
                           XrrItemSnapshot& snap);

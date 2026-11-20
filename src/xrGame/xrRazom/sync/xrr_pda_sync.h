@@ -54,7 +54,7 @@ namespace XrrPdaSync
 
     void recv_join_sterrain        (XrrNetManager& net, pcstr spot_type, u32 srv_id, pcstr hint);
 
-    void append_sterrain_to_join_bulk(JoinBulkChunker& c);
+    void append_sterrain_to_join_bulk(JoinBulkChunker& chunker);
 
     // Role markers (story-NPC location spots): the peer defers the apply until the
     // mirror is online, giving up after 30 s.
@@ -63,7 +63,7 @@ namespace XrrPdaSync
     void recv_delta_role_add   (u32 srv_id, pcstr spot_type);
     void recv_delta_role_remove(u32 srv_id, pcstr spot_type);
     void recv_join_role_marker (pcstr spot_type, u32 srv_id);
-    void append_role_to_join_bulk(JoinBulkChunker& c);
+    void append_role_to_join_bulk(JoinBulkChunker& chunker);
 
     // Always false on the host.
     bool role_spot_on_srv(u32 srv_id);

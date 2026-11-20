@@ -18,10 +18,10 @@ class  XrrNetManager;
 
 class CCar;
 
-void xrr_handle_vehicle_seat(XrrUp& c);
-void xrr_handle_vehicle_seat(XrrDown& c);
-void xrr_handle_vehicle_state(XrrUp& c);
-void xrr_handle_vehicle_state(XrrDown& c);
+void xrr_handle_vehicle_seat(XrrUp& up);
+void xrr_handle_vehicle_seat(XrrDown& down);
+void xrr_handle_vehicle_state(XrrUp& up);
+void xrr_handle_vehicle_state(XrrDown& down);
 void xrr_handle_vehicle_damage(XrrReader& rd);
 
 // Every live frame: seats and unseats avatars to match the last edges,

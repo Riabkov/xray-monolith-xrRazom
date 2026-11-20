@@ -33,10 +33,10 @@ bool xrr_relay_mirror_npc_use(CGameObject* target)
     // not update), and running it host-side would open the HOST's talk/loot UI.
     if (!target->cast_base_monster()) return false;
 
-    XrrWriter w;
-    w.w_u64(peer->net.get_my_snetid());
-    w.w_u16(tid);
-    peer->net.send_to_host_reliable(XrrMsgType::PEER_NPC_USE, w.buf);
+    XrrWriter writer;
+    writer.w_u64(peer->net.get_my_snetid());
+    writer.w_u16(tid);
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_NPC_USE, writer.buf);
 
     Msg("[xrRazom][npc_use] relay use of monster %u to host", tid);
     return true;                                       // caller skips the local use()
@@ -45,18 +45,18 @@ bool xrr_relay_mirror_npc_use(CGameObject* target)
 // CGameObject::use, never the Lua-bound CScriptGameObject::Use — the latter's
 // actor-only tail would StartCarBody a CInventoryOwner target, and the proxy
 // is CActor-derived.
-void xrr_handle_peer_npc_use(XrrUp& c)
+void xrr_handle_peer_npc_use(XrrUp& up)
 {
-    const u64 sender    = c.rd.r_u64();
-    const u16 target_id = c.rd.r_u16();
-    if (!c.rd.good()) return;
+    const u64 sender    = up.rd.r_u64();
+    const u16 target_id = up.rd.r_u16();
+    if (!up.rd.good()) return;
 
     if (!g_pGameLevel) return;
-    if (!xrr_sent_by(c, sender, "PEER_NPC_USE")) return;
+    if (!xrr_sent_by(up, sender, "PEER_NPC_USE")) return;
 
     if (target_id == 0) return;                        // id 0 is the host's own actor
 
-    const u16 proxy_hid = c.host.net.dummies().avatar_id(sender);
+    const u16 proxy_hid = up.host.net.dummies().avatar_id(sender);
     if (proxy_hid == u16(-1)) return;
     CEntityAlive* proxy = smart_cast<CEntityAlive*>(Level().Objects.net_Find(proxy_hid));
     if (!proxy || !proxy->g_Alive() || xrr_wounded_is_netid(sender)) return;

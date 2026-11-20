@@ -46,18 +46,18 @@ static void shift_saved_pose(CSE_Abstract* se, const Fvector& from, const Fvecto
 {
     CSE_PHSkeleton* phs = smart_cast<CSE_PHSkeleton*>(se);
     if (!phs || !phs->_flags.test(CSE_PHSkeleton::flSavedData)) return;
-    Fvector d;
-    d.sub(to, from);
+    Fvector delta;
+    delta.sub(to, from);
     SPHBonesData& data = phs->saved_bones;
     for (SPHNetState& bone : data.bones)
     {
-        bone.position.add(d);
-        bone.previous_position.add(d);
+        bone.position.add(delta);
+        bone.previous_position.add(delta);
     }
     // The next save quantizes the bones into this box and would clamp them to the old one.
     Fvector mn, mx;
-    mn.add(data.get_min(), d);
-    mx.add(data.get_max(), d);
+    mn.add(data.get_min(), delta);
+    mx.add(data.get_max(), delta);
     data.set_min_max(mn, mx);
 }
 
@@ -72,13 +72,13 @@ static void engine_move(CSE_ALifeDynamicObject* se, u16 gvid, u32 lvid, const Fv
 
 static xr_vector<u8> teleport_payload(u16 id, pcstr section, u16 gvid, u32 lvid, const Fvector& pos)
 {
-    XrrWriter w;
-    w.w_u16(id);
-    w.w_str(section);
-    w.w_u16(gvid);
-    w.w_u32(lvid);
-    w.w_vec3(pos);
-    return w.buf;
+    XrrWriter writer;
+    writer.w_u16(id);
+    writer.w_str(section);
+    writer.w_u16(gvid);
+    writer.w_u32(lvid);
+    writer.w_vec3(pos);
+    return writer.buf;
 }
 
 static bool host_teleport(XrrHost& host, u16 id, u16 gvid, u32 lvid, const Fvector& pos)
@@ -279,16 +279,16 @@ static CSE_ALifeDynamicObject* read_teleport(XrrReader& rd, XrrHost* host, u16& 
     return se;
 }
 
-void xrr_handle_alife_teleport(XrrUp& c)
+void xrr_handle_alife_teleport(XrrUp& up)
 {
     u16 gvid; u32 lvid; Fvector pos;
-    if (CSE_ALifeDynamicObject* se = read_teleport(c.rd, &c.host, gvid, lvid, pos))
-        host_on_request(c.host, se, gvid, lvid, pos);
+    if (CSE_ALifeDynamicObject* se = read_teleport(up.rd, &up.host, gvid, lvid, pos))
+        host_on_request(up.host, se, gvid, lvid, pos);
 }
 
-void xrr_handle_alife_teleport(XrrDown& c)
+void xrr_handle_alife_teleport(XrrDown& down)
 {
     u16 gvid; u32 lvid; Fvector pos;
-    if (CSE_ALifeDynamicObject* se = read_teleport(c.rd, nullptr, gvid, lvid, pos))
+    if (CSE_ALifeDynamicObject* se = read_teleport(down.rd, nullptr, gvid, lvid, pos))
         peer_apply(se, gvid, lvid, pos);
 }

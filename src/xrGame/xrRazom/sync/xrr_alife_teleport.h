@@ -13,8 +13,8 @@ struct XrrDown;
 // world fixture or outside a host session.
 bool xrr_alife_teleport_host(u16 id, u16 gvid, u32 lvid, const Fvector& pos);
 
-void xrr_handle_alife_teleport(XrrUp& c);
-void xrr_handle_alife_teleport(XrrDown& c);
+void xrr_handle_alife_teleport(XrrUp& up);
+void xrr_handle_alife_teleport(XrrDown& down);
 
 // Peer: the host's re-online of a fixture this peer already holds. A copy that stands far
 // from it missed an ALIFE_TELEPORT (dropped mid-spawn or overtaken), and makes that move now.

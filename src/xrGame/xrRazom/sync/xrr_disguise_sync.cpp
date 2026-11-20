@@ -82,19 +82,19 @@ void xrr_send_peer_disguise_report(pcstr community, bool is_disguised)
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
 
-    XrrWriter w;
-    w.w_u8(is_disguised ? 1 : 0);
-    w.w_str(community ? community : "");
-    peer->net.send_to_host_reliable(XrrMsgType::PEER_DISGUISE, w.buf);
+    XrrWriter writer;
+    writer.w_u8(is_disguised ? 1 : 0);
+    writer.w_str(community ? community : "");
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_DISGUISE, writer.buf);
 }
 
-void xrr_handle_peer_disguise(XrrUp& c)
+void xrr_handle_peer_disguise(XrrUp& up)
 {
-    const u8   is_disguised = c.rd.r_u8();
-    XrrStrView comm         = c.rd.r_str();
+    const u8   is_disguised = up.rd.r_u8();
+    XrrStrView comm         = up.rd.r_str();
 
     u64 netid = 0;
-    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender, &netid);
+    PeerPlayerData* pd = xrr_peer_data_for(up.host, up.sender, &netid);
     if (netid == 0) return;
 
     const xr_string bare(comm.ptr, comm.len);
@@ -103,11 +103,11 @@ void xrr_handle_peer_disguise(XrrUp& c)
     if (pd)
         pd->disguise_faction = is_disguised ? bare : xr_string();
 
-    const u16 proxy_id = c.host.net.dummies().avatar_id(netid);
+    const u16 proxy_id = up.host.net.dummies().avatar_id(netid);
     if (proxy_id != u16(-1) && !bare.empty())
         xrr_apply_disguise_community(proxy_id, bare.c_str());
 
-    host_send_disguise_mirror(c.host, netid, bare.c_str());
+    host_send_disguise_mirror(up.host, netid, bare.c_str());
 }
 
 void xrr_send_peer_faction_change(pcstr community)
@@ -115,17 +115,17 @@ void xrr_send_peer_faction_change(pcstr community)
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
 
-    XrrWriter w;
-    w.w_str(community ? community : "");
-    peer->net.send_to_host_reliable(XrrMsgType::PEER_FACTION_CHANGE, w.buf);
+    XrrWriter writer;
+    writer.w_str(community ? community : "");
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_FACTION_CHANGE, writer.buf);
 }
 
-void xrr_handle_peer_faction_change(XrrUp& c)
+void xrr_handle_peer_faction_change(XrrUp& up)
 {
-    XrrStrView comm = c.rd.r_str();
+    XrrStrView comm = up.rd.r_str();
 
     u64 netid = 0;
-    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender, &netid);
+    PeerPlayerData* pd = xrr_peer_data_for(up.host, up.sender, &netid);
     if (netid == 0) return;
 
     const xr_string bare(comm.ptr, comm.len);
@@ -136,11 +136,11 @@ void xrr_handle_peer_faction_change(XrrUp& c)
     pd->faction = bare;
 
     // A disguise owns the live community until its revert, which re-asserts pd->faction.
-    const u16 proxy_id = c.host.net.dummies().avatar_id(netid);
+    const u16 proxy_id = up.host.net.dummies().avatar_id(netid);
     if (proxy_id != u16(-1) && pd->disguise_faction.empty())
     {
         xrr_apply_disguise_community(proxy_id, bare.c_str());
-        host_send_disguise_mirror(c.host, netid, bare.c_str());
+        host_send_disguise_mirror(up.host, netid, bare.c_str());
     }
 }
 
@@ -149,9 +149,9 @@ void xrr_send_host_faction_set(u64 peer_netid, pcstr community)
     XrrHost* host = xrr_host();
     if (!host) return;
 
-    XrrWriter w;
-    w.w_str(community ? community : "");
-    host->net.send_rpc_to(peer_netid, XrrMsgType::HOST_FACTION_SET, w.buf);
+    XrrWriter writer;
+    writer.w_str(community ? community : "");
+    host->net.send_rpc_to(peer_netid, XrrMsgType::HOST_FACTION_SET, writer.buf);
 }
 
 void xrr_handle_host_faction_set(XrrReader& rd, lua_State* L)
@@ -166,18 +166,18 @@ void xrr_send_peer_disguise_input(u8 item_factor, u8 spike)
     XrrPeer* peer = xrr_peer();
     if (!peer) return;
 
-    XrrWriter w;
-    w.w_u8(item_factor);
-    w.w_u8(spike);
-    peer->net.send_to_host_unreliable(XrrMsgType::PEER_DISGUISE_INPUT, w.buf);
+    XrrWriter writer;
+    writer.w_u8(item_factor);
+    writer.w_u8(spike);
+    peer->net.send_to_host_unreliable(XrrMsgType::PEER_DISGUISE_INPUT, writer.buf);
 }
 
-void xrr_handle_peer_disguise_input(XrrUp& c)
+void xrr_handle_peer_disguise_input(XrrUp& up)
 {
-    const u8 item_factor = c.rd.r_u8();
-    const u8 spike       = c.rd.r_u8();
+    const u8 item_factor = up.rd.r_u8();
+    const u8 spike       = up.rd.r_u8();
 
-    if (PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender))
+    if (PeerPlayerData* pd = xrr_peer_data_for(up.host, up.sender))
     {
         pd->disguise_item_factor = item_factor;
         pd->disguise_spike       = spike;
@@ -200,9 +200,9 @@ void xrr_send_disguise_restore(u64 peer_netid, pcstr community)
     XrrHost* host = xrr_host();
     if (!host) return;
 
-    XrrWriter w;
-    w.w_str(community ? community : "");
-    host->net.send_rpc_to(peer_netid, XrrMsgType::DISGUISE_RESTORE, w.buf);
+    XrrWriter writer;
+    writer.w_str(community ? community : "");
+    host->net.send_rpc_to(peer_netid, XrrMsgType::DISGUISE_RESTORE, writer.buf);
 }
 
 void xrr_handle_disguise_restore(XrrReader& rd, lua_State* L)
@@ -239,10 +239,10 @@ u8 xrr_proxy_disguise_spike(u32 proxy_id)
 static void send_disguise_expose(XrrHost& host, u64 peer_netid, u8 is_enem,
                                  pcstr npc_community)
 {
-    XrrWriter w;
-    w.w_u8(is_enem);
-    w.w_str(npc_community ? npc_community : "");
-    host.net.send_rpc_to(peer_netid, XrrMsgType::DISGUISE_EXPOSE, w.buf);
+    XrrWriter writer;
+    writer.w_u8(is_enem);
+    writer.w_str(npc_community ? npc_community : "");
+    host.net.send_rpc_to(peer_netid, XrrMsgType::DISGUISE_EXPOSE, writer.buf);
 }
 
 // The relation/goodwill penalty is not applied here; the evaluator runs it in Lua first.
@@ -286,12 +286,12 @@ static void host_send_disguise_suspicion(XrrHost& host, u16 proxy_id, u8 suspici
     const u64 netid = host.net.dummies().peer_netid(proxy_id);
     if (netid == 0) return;
 
-    for (const auto& p : host.net.get_player_manager()->peers())
+    for (const auto& info : host.net.get_player_manager()->peers())
     {
-        if (p.netid != netid) continue;
-        XrrWriter w;
-        w.w_u8(suspicion);
-        host.net.send_rpc_to_conn_unreliable(p.conn, XrrMsgType::DISGUISE_SUSPICION, w.buf);
+        if (info.netid != netid) continue;
+        XrrWriter writer;
+        writer.w_u8(suspicion);
+        host.net.send_rpc_to_conn_unreliable(info.conn, XrrMsgType::DISGUISE_SUSPICION, writer.buf);
         return;
     }
 }
@@ -354,9 +354,9 @@ namespace
     float disg_exam_distance(const Fvector& proxy_pos, const Fvector& npc_pos)
     {
         if (!s_dcfg.distance_en) return 1.f;
-        float d = proxy_pos.distance_to(npc_pos);
-        if (d < 1.f) d = 1.f;
-        return (d < s_dcfg.distance_factor) ? (s_dcfg.distance_factor / d) : 1.f;
+        float dist = proxy_pos.distance_to(npc_pos);
+        if (dist < 1.f) dist = 1.f;
+        return (dist < s_dcfg.distance_factor) ? (s_dcfg.distance_factor / dist) : 1.f;
     }
 
     float disg_exam_stay_time(u32 first_ms, u32 last_ms)
@@ -369,8 +369,8 @@ namespace
     float disg_exam_speed(float speed_mps)
     {
         if (!s_dcfg.speed_en) return 1.f;
-        const float s = (speed_mps > 1.f && speed_mps < 10.f) ? std::floor(speed_mps) : 1.f;
-        return ((9.f + s) / 10.f) * s_dcfg.speed_factor;
+        const float speed = (speed_mps > 1.f && speed_mps < 10.f) ? std::floor(speed_mps) : 1.f;
+        return ((9.f + speed) / 10.f) * s_dcfg.speed_factor;
     }
 
     s32 disg_calc_suspicion(CAI_Stalker* npc, u16 proxy_id, float awareness,
@@ -407,11 +407,11 @@ namespace
 
     void disg_push_suspicion(XrrHost& host, u16 proxy_id, DisguiseProxyMem& mem)
     {
-        const s32 v = static_cast<s32>(std::floor(mem.highest_value));
-        if (v != mem.last_sent)
+        const s32 value = static_cast<s32>(std::floor(mem.highest_value));
+        if (value != mem.last_sent)
         {
-            mem.last_sent = v;
-            host_send_disguise_suspicion(host, proxy_id, static_cast<u8>(v));
+            mem.last_sent = value;
+            host_send_disguise_suspicion(host, proxy_id, static_cast<u8>(value));
         }
     }
 
@@ -433,17 +433,17 @@ namespace
         mem.allies_pinned = false;
         if (!Level().Objects.net_Find(proxy_id)) return;
 
-        if (CActor* a = Actor())
-            RELATION_REGISTRY().SetGoodwill(a->ID(), proxy_id, 0);
+        if (CActor* actor = Actor())
+            RELATION_REGISTRY().SetGoodwill(actor->ID(), proxy_id, 0);
 
-        const u32 n = Level().Objects.o_count();
-        for (u32 i = 0; i < n; ++i)
+        const u32 count = Level().Objects.o_count();
+        for (u32 i = 0; i < count; ++i)
         {
-            CObject* o = Level().Objects.o_get_by_iterator(i);
-            if (!o || host.net.dummies().is_dummy(static_cast<u16>(o->ID()))) continue;
-            CAI_Stalker* st = smart_cast<CAI_Stalker*>(o);
+            CObject* obj = Level().Objects.o_get_by_iterator(i);
+            if (!obj || host.net.dummies().is_dummy(static_cast<u16>(obj->ID()))) continue;
+            CAI_Stalker* st = smart_cast<CAI_Stalker*>(obj);
             if (!st || !st->g_Alive()) continue;
-            CInventoryOwner* io = smart_cast<CInventoryOwner*>(o);
+            CInventoryOwner* io = smart_cast<CInventoryOwner*>(obj);
             if (io && io->HasInfo("npcx_is_companion"))
                 RELATION_REGISTRY().SetGoodwill(st->ID(), proxy_id, 0);
         }
@@ -517,8 +517,8 @@ namespace
         mem.last_tg     = tg;
 
         // Marked before any early expose return so the revert path always unpins.
-        if (CActor* a = Actor())
-            RELATION_REGISTRY().ForceSetGoodwill(a->ID(), proxy_id, XRR_DISGUISE_ALLY_GW);
+        if (CActor* actor = Actor())
+            RELATION_REGISTRY().ForceSetGoodwill(actor->ID(), proxy_id, XRR_DISGUISE_ALLY_GW);
         mem.allies_pinned = true;
 
         pcstr       true_faction = xrr_proxy_true_faction(proxy_id);
@@ -529,13 +529,13 @@ namespace
         {
             const u16 id = static_cast<u16>(kv.first);
             if (host.net.dummies().is_dummy(id)) continue;
-            CObject* o = Level().Objects.net_Find(id);
-            if (!o) continue;
+            CObject* obj = Level().Objects.net_Find(id);
+            if (!obj) continue;
             const NpcClass& nc = kv.second;
             // The cached class holds only for the object it was made for: ids get reused.
-            CAI_Stalker* st = (nc.classified && nc.obj == o)
+            CAI_Stalker* st = (nc.classified && nc.obj == obj)
                 ? (nc.is_stalker ? static_cast<CAI_Stalker*>(nc.mon) : nullptr)
-                : smart_cast<CAI_Stalker*>(o);
+                : smart_cast<CAI_Stalker*>(obj);
             if (!st || !st->g_Alive()) continue;
             CInventoryOwner* io = st;
 
@@ -552,24 +552,24 @@ namespace
             auto it = mem.npcs.find(id);
             if (it == mem.npcs.end())
             {
-                DisguiseNpcEntry e;
-                e.is_enem = xrr_factions_enemies(true_faction, comm);
-                const float limit = e.is_enem ? s_dcfg.enemy_memory_limit
+                DisguiseNpcEntry entry;
+                entry.is_enem = xrr_factions_enemies(true_faction, comm);
+                const float limit = entry.is_enem ? s_dcfg.enemy_memory_limit
                                               : s_dcfg.usual_memory_limit;
-                e.memo_ms   = static_cast<u32>(limit * 1000.f * ::Random.randF(0.8f, 1.2f));
-                e.awareness = disg_npc_awareness(st->cNameSect().c_str());
-                e.first_seen = tg;
-                it = mem.npcs.emplace(id, e).first;
+                entry.memo_ms   = static_cast<u32>(limit * 1000.f * ::Random.randF(0.8f, 1.2f));
+                entry.awareness = disg_npc_awareness(st->cNameSect().c_str());
+                entry.first_seen = tg;
+                it = mem.npcs.emplace(id, entry).first;
             }
-            DisguiseNpcEntry& e = it->second;
-            e.last_seen = tg;
+            DisguiseNpcEntry& entry = it->second;
+            entry.last_seen = tg;
 
             if (!xrr_factions_enemies(disg, comm))
             {
-                const float stay  = disg_exam_stay_time(e.first_seen, e.last_seen);
-                const float dist  = disg_exam_distance(proxy_pos, o->Position());
+                const float stay  = disg_exam_stay_time(entry.first_seen, entry.last_seen);
+                const float dist  = disg_exam_distance(proxy_pos, obj->Position());
                 const float speed = disg_exam_speed(speed_mps);
-                const s32   susp  = disg_calc_suspicion(st, proxy_id, e.awareness,
+                const s32   susp  = disg_calc_suspicion(st, proxy_id, entry.awareness,
                                                         item_factor, spike, stay, dist, speed);
 
                 if (float(susp) > mem.highest_value)
@@ -582,7 +582,7 @@ namespace
 
                 if (mem.highest_value > s_dcfg.break_point)
                 {
-                    disg_host_expose(host, proxy_id, comm, e.is_enem, true_faction, mem);
+                    disg_host_expose(host, proxy_id, comm, entry.is_enem, true_faction, mem);
                     return;
                 }
                 disg_count_watched_minute(host, proxy_id, mem);
@@ -661,13 +661,13 @@ void xrr_disguise_host_tick(XrrHost& host)
 // Not send_rpc_all: it has no per-message exclusion and skips peers still joining.
 static void host_send_disguise_mirror(XrrHost& host, u64 player_netid, pcstr community)
 {
-    XrrWriter w;
-    w.w_u64(player_netid);
-    w.w_str(community ? community : "");
-    for (const auto& p : host.net.get_player_manager()->peers())
+    XrrWriter writer;
+    writer.w_u64(player_netid);
+    writer.w_str(community ? community : "");
+    for (const auto& info : host.net.get_player_manager()->peers())
     {
-        if (p.netid == player_netid) continue;
-        host.net.send_rpc_to_conn(p.conn, XrrMsgType::DISGUISE_MIRROR, w.buf);
+        if (info.netid == player_netid) continue;
+        host.net.send_rpc_to_conn(info.conn, XrrMsgType::DISGUISE_MIRROR, writer.buf);
     }
 }
 
@@ -684,10 +684,10 @@ void xrr_send_disguise_mirror_to(u64 to_netid, u64 player_netid,
     if (!host) return;
     if (!community || !community[0]) return;
 
-    XrrWriter w;
-    w.w_u64(player_netid);
-    w.w_str(community);
-    host->net.send_rpc_to(to_netid, XrrMsgType::DISGUISE_MIRROR, w.buf);
+    XrrWriter writer;
+    writer.w_u64(player_netid);
+    writer.w_str(community);
+    host->net.send_rpc_to(to_netid, XrrMsgType::DISGUISE_MIRROR, writer.buf);
 }
 
 void xrr_send_my_disguise(pcstr community)
@@ -697,21 +697,21 @@ void xrr_send_my_disguise(pcstr community)
     host_send_disguise_mirror(*host, host->net.get_my_snetid(), community);
 }
 
-void xrr_handle_disguise_mirror(XrrDown& c)
+void xrr_handle_disguise_mirror(XrrDown& down)
 {
-    const u64  player_netid = c.rd.r_u64();
-    XrrStrView comm         = c.rd.r_str();
+    const u64  player_netid = down.rd.r_u64();
+    XrrStrView comm         = down.rd.r_str();
 
     const xr_string bare(comm.ptr, comm.len);
     if (bare.empty()) return;
 
     // Stored per netid even without a local avatar: the join seed can land before the
     // avatars spawn, and the party HUD reads this map rather than the entity.
-    c.peer.net.dummies().set_community(player_netid, bare.c_str());
+    down.peer.net.dummies().set_community(player_netid, bare.c_str());
 
-    const u16 avatar_id = c.peer.net.dummies().avatar_id(player_netid);
+    const u16 avatar_id = down.peer.net.dummies().avatar_id(player_netid);
     if (avatar_id == u16(-1)) return;
-    if (CActor* a = Actor(); a && a->ID() == avatar_id) return;
+    if (CActor* actor = Actor(); actor && actor->ID() == avatar_id) return;
 
     xrr_apply_disguise_community(avatar_id, bare.c_str());
 }

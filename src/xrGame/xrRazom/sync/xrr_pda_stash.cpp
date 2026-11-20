@@ -95,8 +95,8 @@ namespace
         if (!spot || !*spot) return std::string();
         const shared_str spot_ss(spot);
         if (CMapLocation* ml = Level().MapManager().GetMapLocation(spot_ss, id))
-            if (LPCSTR h = ml->GetHintRaw())
-                return std::string(h);
+            if (LPCSTR raw_hint = ml->GetHintRaw())
+                return std::string(raw_hint);
         return std::string();
     }
 
@@ -134,7 +134,7 @@ namespace
     void drop_parked_add(u32 host_id, pcstr spot)
     {
         s_parked_adds.erase(std::remove_if(s_parked_adds.begin(), s_parked_adds.end(),
-            [host_id, spot](const ParkedAdd& p) { return p.host_id == host_id && p.spot == spot; }),
+            [host_id, spot](const ParkedAdd& parked) { return parked.host_id == host_id && parked.spot == spot; }),
             s_parked_adds.end());
     }
 
@@ -144,11 +144,11 @@ namespace
 
         if (!anchor_held(host_id, section))
         {
-            for (ParkedAdd& p : s_parked_adds)
-                if (p.host_id == host_id && p.spot == spot)
+            for (ParkedAdd& parked : s_parked_adds)
+                if (parked.host_id == host_id && parked.spot == spot)
                 {
-                    p.section = section ? section : "";
-                    p.hint    = hint ? hint : "";
+                    parked.section = section ? section : "";
+                    parked.hint    = hint ? hint : "";
                     return;
                 }
             s_parked_adds.push_back({ host_id, spot, section ? section : "", hint ? hint : "" });
@@ -268,8 +268,8 @@ namespace
 bool is_stash_spot(pcstr spot_type)
 {
     if (!spot_type) return false;
-    for (const char* s : TREASURE_SPOTS)
-        if (std::strcmp(s, spot_type) == 0) return true;
+    for (const char* spot : TREASURE_SPOTS)
+        if (std::strcmp(spot, spot_type) == 0) return true;
     return spot_registered_as(spot_type, SpotFamily::Stash);
 }
 
@@ -290,8 +290,8 @@ void host_peer_emptied_stash(XrrHost& host, u32 host_id, pcstr spot, u64 sender_
         {
             char netid_buf[32];
             snprintf(netid_buf, sizeof(netid_buf), "%llu", (unsigned long long)sender_netid);
-            pcstr s = fn(host_id, (pcstr)netid_buf);
-            if (s && *s) bp_section = s;
+            pcstr section = fn(host_id, (pcstr)netid_buf);
+            if (section && *section) bp_section = section;
         }
     }
 
@@ -380,30 +380,30 @@ void emit_stash_join_bulk(HSteamNetConnection conn, u64 netid)
         else ++it;
     }
 
-    JoinBulkChunker c(conn, XrrMsgType::JOIN_STASH_SPOTS);
+    JoinBulkChunker chunker(conn, XrrMsgType::JOIN_STASH_SPOTS);
     for (const auto& kv : known)
     {
         const u32 host_id = kv.first;
         for (const auto& sv : kv.second)
         {
             const StashMeta& meta = sv.second;
-            c.next_entry();
-            c.writer.w_u32(host_id);
-            c.writer.w_str(sv.first.c_str());
+            chunker.next_entry();
+            chunker.writer.w_u32(host_id);
+            chunker.writer.w_str(sv.first.c_str());
             XrrSectionPlacement place;
             place.section = XrrStrView{ meta.section.c_str(),
                                         u16(meta.section.size()) };
             place.pos  = meta.pos;
             place.lvid = meta.lvid;
             place.gvid = meta.gvid;
-            place.write(c.writer);
-            XrrNewsI18n::write_parts(c.writer, meta.hint_parts);
+            place.write(chunker.writer);
+            XrrNewsI18n::write_parts(chunker.writer, meta.hint_parts);
         }
     }
 
-    const u32 total = c.finish();
+    const u32 total = chunker.finish();
     Msg("[xrRazom][PDA] SyncJoinStashSpots: %u stashes (%u chunks) -> peer %llu",
-        total, c.chunks(), netid);
+        total, chunker.chunks(), netid);
 }
 
 namespace detail
@@ -417,10 +417,10 @@ namespace detail
 
     bool stash_parked_hint(u32 host_id, pcstr spot, pcstr hint)
     {
-        for (ParkedAdd& p : s_parked_adds)
-            if (p.host_id == host_id && p.spot == spot)
+        for (ParkedAdd& parked : s_parked_adds)
+            if (parked.host_id == host_id && parked.spot == spot)
             {
-                p.hint = hint ? hint : "";
+                parked.hint = hint ? hint : "";
                 return true;
             }
         return false;
@@ -431,10 +431,10 @@ namespace detail
         if (s_parked_adds.empty() || !g_pGameLevel || !ai().get_alife()) return;
         // Collected first: apply_add drops the entry it lands.
         xr_vector<ParkedAdd> landed;
-        for (const ParkedAdd& p : s_parked_adds)
-            if (anchor_held(p.host_id, p.section.c_str())) landed.push_back(p);
-        for (const ParkedAdd& p : landed)
-            apply_add(p.host_id, p.spot.c_str(), p.section.c_str(), p.hint.c_str());
+        for (const ParkedAdd& parked : s_parked_adds)
+            if (anchor_held(parked.host_id, parked.section.c_str())) landed.push_back(parked);
+        for (const ParkedAdd& parked : landed)
+            apply_add(parked.host_id, parked.spot.c_str(), parked.section.c_str(), parked.hint.c_str());
     }
 
     void stash_host_added(XrrHost& host, u16 id, pcstr spot_type, pcstr hint)

@@ -20,8 +20,8 @@ namespace XrrAchievementSync
 
     // Applies via _G.OnPeerAchievementEarned (host) or _G.OnAchievementEarned
     // (peer); host re-broadcasts to all peers except the sender.
-    void handle_earned(XrrUp& c);
-    void handle_earned(XrrDown& c);
+    void handle_earned(XrrUp& up);
+    void handle_earned(XrrDown& down);
 
     // originator = source connection (Invalid = locally originated).
     // Suppressed while a remote achievement is being applied.

@@ -15,7 +15,7 @@ void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms);
 void xrr_mounted_gun_peer_tick(XrrPeer& peer, u32 dt_ms);
 void xrr_mounted_gun_replay_tick();
 
-void xrr_handle_mounted_gun_state(XrrUp& c);
-void xrr_handle_mounted_gun_state(XrrDown& c);
+void xrr_handle_mounted_gun_state(XrrUp& up);
+void xrr_handle_mounted_gun_state(XrrDown& down);
 
 void xrr_mounted_gun_end_level();

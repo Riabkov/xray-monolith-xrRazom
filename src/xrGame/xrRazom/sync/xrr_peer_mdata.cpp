@@ -453,14 +453,14 @@ void xrr_peer_mdata_fire_if_ready(XrrPeer&, lua_State* L)
 
 // Host
 
-void xrr_peer_mdata_handle(XrrUp& c)
+void xrr_peer_mdata_handle(XrrUp& up)
 {
-    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender);
+    PeerPlayerData* pd = xrr_peer_data_for(up.host, up.sender);
     if (!pd) return;
 
     const size_t held_before = pd->mdata.size();
     const XrrPstorStoreStats st = xrr_pstor_store_delta_entries(
-        c.rd, pd->mdata, XRR_PEER_MDATA_CAPS, pd->nickname.c_str(), "PeerMData");
+        up.rd, pd->mdata, XRR_PEER_MDATA_CAPS, pd->nickname.c_str(), "PeerMData");
     // Plain 5 s updates repeat the peer's own send line; only a shape change logs.
     if (st.erased || pd->mdata.size() != held_before)
         Msg("[xrRazom][PeerMData] %s: stored %u keys, %u deleted (%u held)",
@@ -502,13 +502,13 @@ bool xrr_peer_mdata_split_blob(const xr_vector<u8>& bytes, XrrPstorByteMap& out)
 
     XrrReader rd(bytes.data(), bytes.size());
     if (rd.r_u8() != PSTOR_TABLE) return false;
-    const u16 n = rd.r_u16();
-    for (u16 i = 0; i < n && rd.good(); ++i)
+    const u16 count = rd.r_u16();
+    for (u16 i = 0; i < count && rd.good(); ++i)
     {
         if (rd.r_u8() != PSTOR_STRING) return false;
-        const XrrStrView k = rd.r_str();
+        const XrrStrView key_view = rd.r_str();
         if (!rd.good()) return false;
-        xr_string key(k.ptr, k.len);
+        xr_string key(key_view.ptr, key_view.len);
         const u8* value_begin = rd.cursor;
         if (!pstor_skip_value(rd)) return false;
         if (key != LEGACY_STAMP_KEY)

@@ -45,9 +45,9 @@ namespace
         return u32(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count());
     }
 
-    pcstr codec_name(u8 c)
+    pcstr codec_name(u8 codec)
     {
-        switch (c)
+        switch (codec)
         {
         case XRR_ROWS_RTC:  return "rtc";
         case XRR_ROWS_RTC9: return "rtc9";
@@ -71,11 +71,11 @@ namespace
 
     void compress(u8 codec, const xr_vector<u8>& raw, xr_vector<u8>& out)
     {
-        const u32 n = u32(raw.size());
-        out.resize(n + n / 16 + 64 + 3);   // LZO's documented worst case
+        const u32 raw_size = u32(raw.size());
+        out.resize(raw_size + raw_size / 16 + 64 + 3);   // LZO's documented worst case
         const u32 got = codec == XRR_ROWS_RTC
-                      ? rtc_compress(out.data(), u32(out.size()), raw.data(), n)
-                      : rtc9_compress(out.data(), u32(out.size()), raw.data(), n);
+                      ? rtc_compress(out.data(), u32(out.size()), raw.data(), raw_size)
+                      : rtc9_compress(out.data(), u32(out.size()), raw.data(), raw_size);
         out.resize(got);
     }
 
@@ -93,10 +93,10 @@ namespace
         return packed ? double(raw) / double(packed) : 0.0;
     }
 
-    void patch_u32(xr_vector<u8>& buf, size_t at, u32 v)
+    void patch_u32(xr_vector<u8>& buf, size_t at, u32 value)
     {
         for (int i = 0; i < 4; ++i)
-            buf[at + i] = u8(v >> (8 * i));
+            buf[at + i] = u8(value >> (8 * i));
     }
 
     // Host: the row writer
@@ -199,7 +199,7 @@ namespace
     // The vanilla save step (Objects_net_Save + Process_save) for one live object: an
     // online CSE holds only the last save's client_data and bones, or none since the
     // level loaded. On true the caller restores `kept` after writing the row.
-    bool refresh_for_row(CSE_ALifeDynamicObject* se, LoadTouched& kept, RowsBuild& b)
+    bool refresh_for_row(CSE_ALifeDynamicObject* se, LoadTouched& kept, RowsBuild& build)
     {
         if (!se->m_bOnline || !g_pGameLevel) return false;
         CGameObject* go = smart_cast<CGameObject*>(Level().Objects.net_Find(static_cast<u16>(se->ID)));
@@ -213,13 +213,13 @@ namespace
         pkt.read_start();
         CSE_Abstract* abs = se;
         abs->load(pkt);
-        b.refresh_us += u64(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0).count());
+        build.refresh_us += u64(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0).count());
 
         if (pkt.r_tell() != pkt.w_tell())
         {
             kept.put(se);
-            ++b.mismatched;
-            ++b.refresh_mismatch[se->s_name];
+            ++build.mismatched;
+            ++build.refresh_mismatch[se->s_name];
             return false;
         }
 
@@ -229,7 +229,7 @@ namespace
             se->o_Position = go->Position();
             go->XFORM().getXYZ(se->o_Angle);
         }
-        ++b.refreshed;
+        ++build.refreshed;
         return true;
     }
 
@@ -240,45 +240,45 @@ namespace
         CSE_ALifeInventoryItem* ii = se->cast_inventory_item();
         if (!ii) return false;
         bool from_table = false;
-        const float c = xrr_item_condition_of_se(se, &from_table);
-        const bool corrected = from_table && c != ii->m_fCondition;
-        ii->m_fCondition = c;
+        const float condition = xrr_item_condition_of_se(se, &from_table);
+        const bool corrected = from_table && condition != ii->m_fCondition;
+        ii->m_fCondition = condition;
         return corrected;
     }
 
     // CALifeObjectRegistry::save's row, children skipped by its rule. False: no row.
-    bool write_subtree(const CALifeSimulator* alife, CSE_ALifeDynamicObject* se, u32 level, RowsBuild& b)
+    bool write_subtree(const CALifeSimulator* alife, CSE_ALifeDynamicObject* se, u32 level, RowsBuild& build)
     {
-        const size_t before = b.raw.buf.size();
+        const size_t before = build.raw.buf.size();
         LoadTouched kept;
-        const bool refreshed = refresh_for_row(se, kept, b);
+        const bool refreshed = refresh_for_row(se, kept, build);
         // The save walk filters after ClientSave: a destroyed or exploded object has just
         // turned flNotSave on.
         if (refreshed && !se->can_save() && !smart_cast<CSE_ALifeCustomZone*>(se))
         {
             kept.put(se);
-            ++b.refresh_unsaved[se->s_name];
+            ++build.refresh_unsaved[se->s_name];
             return false;
         }
-        if (bake_item_condition(se)) ++b.conditions_rebaked;
+        if (bake_item_condition(se)) ++build.conditions_rebaked;
         NET_Packet pkt;
         se->Spawn_Write(pkt, TRUE);
         if (refreshed) kept.put(se);
-        b.raw.w_u16(u16(pkt.B.count));
-        b.raw.w_raw(pkt.B.data, u16(pkt.B.count));
+        build.raw.w_u16(u16(pkt.B.count));
+        build.raw.w_raw(pkt.B.data, u16(pkt.B.count));
         pkt.w_begin(M_UPDATE);
         se->UPDATE_Write(pkt);
-        b.raw.w_u16(u16(pkt.B.count));
-        b.raw.w_raw(pkt.B.data, u16(pkt.B.count));
-        b.ids.push_back(u16(se->ID));
+        build.raw.w_u16(u16(pkt.B.count));
+        build.raw.w_raw(pkt.B.data, u16(pkt.B.count));
+        build.ids.push_back(u16(se->ID));
 
-        const u32 row_bytes = u32(b.raw.buf.size() - before);
-        if (row_bytes > b.largest_row)
+        const u32 row_bytes = u32(build.raw.buf.size() - before);
+        if (row_bytes > build.largest_row)
         {
-            b.largest_row         = row_bytes;
-            b.largest_row_section = se->s_name;
+            build.largest_row         = row_bytes;
+            build.largest_row_section = se->s_name;
         }
-        LevelStat& ls = b.levels[level];
+        LevelStat& ls = build.levels[level];
         ++ls.rows;
         ls.bytes += row_bytes;
 
@@ -288,17 +288,17 @@ namespace
             if (!child) continue;
             if (!child->can_save())
             {
-                ++b.child_unsaved[child->s_name];
+                ++build.child_unsaved[child->s_name];
                 continue;
             }
-            write_subtree(alife, child, level, b);
+            write_subtree(alife, child, level, build);
         }
         return true;
     }
 
     // One row on the wire: u16 id, u16 len + Spawn_Write(TRUE), u16 len +
     // UPDATE_Write, then the se blob field (xrr_host_row_read).
-    void write_row_entry(XrrWriter& w, CSE_ALifeDynamicObject* se, bool strip_client_data, bool with_se)
+    void write_row_entry(XrrWriter& writer, CSE_ALifeDynamicObject* se, bool strip_client_data, bool with_se)
     {
         xr_vector<u8> kept_data;
         if (strip_client_data) kept_data.swap(se->client_data);
@@ -307,19 +307,19 @@ namespace
         se->Spawn_Write(pkt, TRUE);
         if (strip_client_data) se->client_data.swap(kept_data);
 
-        w.w_u16(u16(se->ID));
-        w.w_u16(u16(pkt.B.count));
-        w.w_raw(pkt.B.data, u16(pkt.B.count));
+        writer.w_u16(u16(se->ID));
+        writer.w_u16(u16(pkt.B.count));
+        writer.w_raw(pkt.B.data, u16(pkt.B.count));
         pkt.w_begin(M_UPDATE);
         se->UPDATE_Write(pkt);
-        w.w_u16(u16(pkt.B.count));
-        w.w_raw(pkt.B.data, u16(pkt.B.count));
-        xrr_write_se_blob_field(w, with_se ? xrr_capture_item_se_blob(u16(se->ID)) : xr_vector<u8>());
+        writer.w_u16(u16(pkt.B.count));
+        writer.w_raw(pkt.B.data, u16(pkt.B.count));
+        xrr_write_se_blob_field(writer, with_se ? xrr_capture_item_se_blob(u16(se->ID)) : xr_vector<u8>());
     }
 
     // write_subtree's child rule; the actor-class skip mirrors add_online_impl.
-    void write_creature_children(XrrWriter& w, const CALifeSimulator* alife, CSE_ALifeDynamicObject* parent,
-                                 bool refresh, RowsBuild& b, u16& n)
+    void write_creature_children(XrrWriter& writer, const CALifeSimulator* alife, CSE_ALifeDynamicObject* parent,
+                                 bool refresh, RowsBuild& build, u16& count)
     {
         for (const ALife::_OBJECT_ID child_id : parent->children)
         {
@@ -327,46 +327,46 @@ namespace
             if (!child || child_id == 0 || !child->can_save() || smart_cast<CSE_ALifeCreatureActor*>(child))
                 continue;
             LoadTouched kept;
-            const bool refreshed = refresh && refresh_for_row(child, kept, b);
+            const bool refreshed = refresh && refresh_for_row(child, kept, build);
             if (refreshed && !child->can_save())
             {
                 kept.put(child);
                 continue;
             }
-            write_row_entry(w, child, false, true);
+            write_row_entry(writer, child, false, true);
             if (refreshed) kept.put(child);
-            ++n;
-            write_creature_children(w, alife, child, refresh, b, n);
+            ++count;
+            write_creature_children(writer, alife, child, refresh, build, count);
         }
     }
 
     // write_subtree's rule, written as row entries.
-    void write_creation_subtree(XrrWriter& w, const CALifeSimulator* alife, CSE_ALifeDynamicObject* se,
-                                RowsBuild& b, u16& n)
+    void write_creation_subtree(XrrWriter& writer, const CALifeSimulator* alife, CSE_ALifeDynamicObject* se,
+                                RowsBuild& build, u16& count)
     {
         LoadTouched kept;
-        const bool refreshed = refresh_for_row(se, kept, b);
+        const bool refreshed = refresh_for_row(se, kept, build);
         if (refreshed && !se->can_save() && !smart_cast<CSE_ALifeCustomZone*>(se))
         {
             kept.put(se);
             return;
         }
-        write_row_entry(w, se, false, true);
+        write_row_entry(writer, se, false, true);
         if (refreshed) kept.put(se);
-        b.ids.push_back(u16(se->ID));
-        ++n;
+        build.ids.push_back(u16(se->ID));
+        ++count;
         for (const ALife::_OBJECT_ID child_id : se->children)
         {
             CSE_ALifeDynamicObject* child = alife->objects().object(child_id, true);
             if (child && child->can_save())
-                write_creation_subtree(w, alife, child, b, n);
+                write_creation_subtree(writer, alife, child, build, count);
         }
     }
 
-    void log_census(pcstr what, const Census& c)
+    void log_census(pcstr what, const Census& census)
     {
         u32 logged = 0, rest_secs = 0, rest_objs = 0;
-        for (const auto& kv : c)
+        for (const auto& kv : census)
         {
             if (logged < 256)
             {
@@ -402,74 +402,74 @@ namespace
 
     void build_cut(const CALifeSimulator* alife, u64 netid)
     {
-        RowsBuild b;
-        b.raw.buf.reserve(8u << 20);
-        const size_t count_at = b.raw.buf.size();
-        b.raw.w_u32(0);
+        RowsBuild build;
+        build.raw.buf.reserve(8u << 20);
+        const size_t count_at = build.raw.buf.size();
+        build.raw.w_u32(0);
 
         const auto t_rows = Clock::now();
         for (const auto& kv : alife->objects().objects())
         {
             CSE_ALifeDynamicObject* se = kv.second;
             if (se->ID_Parent != 0xffff) continue;
-            if (filter_root(se, b.filtered)) continue;
-            if (se->redundant()) { ++b.redundant[se->s_name]; continue; }
+            if (filter_root(se, build.filtered)) continue;
+            if (se->redundant()) { ++build.redundant[se->s_name]; continue; }
             // The save walk, widened to non-saved zones: mods spawn them non-saved.
             if (!se->can_save() && !smart_cast<CSE_ALifeCustomZone*>(se))
             {
-                ++b.unsaved[se->s_name];
+                ++build.unsaved[se->s_name];
                 continue;
             }
-            write_subtree(alife, se, level_of(se), b);
+            write_subtree(alife, se, level_of(se), build);
         }
-        patch_u32(b.raw.buf, count_at, u32(b.ids.size()));
+        patch_u32(build.raw.buf, count_at, u32(build.ids.size()));
         const u32 rows_ms = ms_since(t_rows);
 
         const auto t_se = Clock::now();
-        const size_t se_count_at = b.raw.buf.size();
-        b.raw.w_u32(0);
+        const size_t se_count_at = build.raw.buf.size();
+        build.raw.w_u32(0);
         u32 se_count = 0;
-        for (const u16 id : b.ids)
+        for (const u16 id : build.ids)
         {
             const xr_vector<u8> blob = xrr_capture_item_se_blob(id, /*for_cut*/ true);
             if (blob.empty()) continue;
-            b.raw.w_u16(id);
-            xrr_write_se_blob_field(b.raw, blob);
+            build.raw.w_u16(id);
+            xrr_write_se_blob_field(build.raw, blob);
             ++se_count;
         }
-        patch_u32(b.raw.buf, se_count_at, se_count);
+        patch_u32(build.raw.buf, se_count_at, se_count);
         const u32 se_ms = ms_since(t_se);
 
         Cut& cut = s_host_session->cut;
         cut.valid   = true;
         cut.codec   = current_codec();
-        cut.raw_len = u32(b.raw.buf.size());
-        cut.raw_crc = crc32(b.raw.buf.data(), cut.raw_len);
+        cut.raw_len = u32(build.raw.buf.size());
+        cut.raw_crc = crc32(build.raw.buf.data(), cut.raw_len);
 
         const auto t_c = Clock::now();
-        compress(cut.codec, b.raw.buf, cut.packed);
+        compress(cut.codec, build.raw.buf, cut.packed);
         const u32 compress_ms = ms_since(t_c);
         cut.packed_crc = crc32(cut.packed.data(), u32(cut.packed.size()));
 
         Msg("[xrRazom][rows] cut for peer %llu: %u rows + %u se blobs, raw %u B -> %s %u B (%.2fx); "
             "serialize %u ms (rows %u, se %u), compress %u ms",
-            netid, u32(b.ids.size()), se_count, cut.raw_len, codec_name(cut.codec),
+            netid, u32(build.ids.size()), se_count, cut.raw_len, codec_name(cut.codec),
             u32(cut.packed.size()), ratio(cut.raw_len, cut.packed.size()),
             rows_ms + se_ms, rows_ms, se_ms, compress_ms);
-        for (const auto& kv : b.levels)
+        for (const auto& kv : build.levels)
             Msg("[xrRazom][rows]   level %-24s %6u rows %9u B", level_name(kv.first), kv.second.rows, kv.second.bytes);
-        const FilterStat& filtered = b.filtered;
+        const FilterStat& filtered = build.filtered;
         Msg("[xrRazom][rows]   filtered roots: actor %u, creatures %u, squads %u, debris %u",
             filtered.actor, filtered.creatures, filtered.squads, filtered.debris);
         Msg("%s[xrRazom][rows]   refresh: %u live objects in %u ms, %u load/save mismatches, "
             "%u stale item conditions re-baked; largest row %u B (%s)",
-            b.mismatched ? "!" : "", b.refreshed, u32(b.refresh_us / 1000),
-            b.mismatched, b.conditions_rebaked, b.largest_row, b.largest_row_section.c_str());
-        log_census("written unrefreshed (load/save mismatch)", b.refresh_mismatch);
-        log_census("skipped (not saveable once refreshed)", b.refresh_unsaved);
-        log_census("skipped (not saveable)", b.unsaved);
-        log_census("skipped (redundant)", b.redundant);
-        log_census("skipped (child not saveable)", b.child_unsaved);
+            build.mismatched ? "!" : "", build.refreshed, u32(build.refresh_us / 1000),
+            build.mismatched, build.conditions_rebaked, build.largest_row, build.largest_row_section.c_str());
+        log_census("written unrefreshed (load/save mismatch)", build.refresh_mismatch);
+        log_census("skipped (not saveable once refreshed)", build.refresh_unsaved);
+        log_census("skipped (not saveable)", build.unsaved);
+        log_census("skipped (redundant)", build.redundant);
+        log_census("skipped (child not saveable)", build.child_unsaved);
     }
 
     void log_send_rate(HSteamNetConnection conn, u64 netid, u32 chunks, u32 queue_ms)
@@ -481,14 +481,14 @@ namespace
         SteamNetConnectionRealTimeStatus_t st{};
         sockets->GetConnectionRealTimeStatus(conn, &st, 0, nullptr);
 
-        auto cfg = [&](ESteamNetworkingConfigValue v) -> int
+        auto cfg = [&](ESteamNetworkingConfigValue setting) -> int
         {
             int32 out = 0;
             size_t cb = sizeof(out);
-            const auto r = utils->GetConfigValue(v, k_ESteamNetworkingConfig_Connection, intptr_t(conn),
+            const auto result = utils->GetConfigValue(setting, k_ESteamNetworkingConfig_Connection, intptr_t(conn),
                                                  nullptr, &out, &cb);
-            return (r == k_ESteamNetworkingGetConfigValue_OK
-                 || r == k_ESteamNetworkingGetConfigValue_OKInherited) ? int(out) : -1;
+            return (result == k_ESteamNetworkingGetConfigValue_OK
+                 || result == k_ESteamNetworkingGetConfigValue_OKInherited) ? int(out) : -1;
         };
 
         Msg("[xrRazom][rows] cut -> peer %llu: %u chunks queued in %u ms; send rate %d B/s "
@@ -589,16 +589,16 @@ bool xrr_world_rows_send(HSteamNetConnection conn, u64 netid)
     return true;
 }
 
-void xrr_write_row_entry(XrrWriter& w, CSE_ALifeDynamicObject* se)
+void xrr_write_row_entry(XrrWriter& writer, CSE_ALifeDynamicObject* se)
 {
-    write_row_entry(w, se, /*strip_client_data*/ false, /*with_se*/ false);
+    write_row_entry(writer, se, /*strip_client_data*/ false, /*with_se*/ false);
 }
 
-u16 xrr_write_creature_rows(XrrWriter& w, CSE_ALifeDynamicObject* root, bool refresh_children)
+u16 xrr_write_creature_rows(XrrWriter& writer, CSE_ALifeDynamicObject* root, bool refresh_children)
 {
-    const size_t count_at = w.buf.size();
-    w.w_u16(0);
-    u16 n = 1;
+    const size_t count_at = writer.buf.size();
+    writer.w_u16(0);
+    u16 count = 1;
 
     // A squad member can come online still holding a game vertex of another level:
     // synchronize_location keeps it while the position stays inside its level node.
@@ -614,17 +614,17 @@ u16 xrr_write_creature_rows(XrrWriter& w, CSE_ALifeDynamicObject* root, bool ref
         if (lg.valid_vertex_id(root->m_tNodeID))
             root->m_tGraphID = ai().cross_table().vertex(root->m_tNodeID).game_vertex_id();
     }
-    write_row_entry(w, root, /*strip_client_data*/ true, /*with_se*/ false);
+    write_row_entry(writer, root, /*strip_client_data*/ true, /*with_se*/ false);
     root->m_tGraphID = gv;
     root->m_tNodeID  = lv;
     if (const CALifeSimulator* alife = ai().get_alife())
     {
-        RowsBuild b;
-        write_creature_children(w, alife, root, refresh_children, b, n);
+        RowsBuild build;
+        write_creature_children(writer, alife, root, refresh_children, build, count);
     }
-    w.buf[count_at]     = u8(n);
-    w.buf[count_at + 1] = u8(n >> 8);
-    return n;
+    writer.buf[count_at]     = u8(count);
+    writer.buf[count_at + 1] = u8(count >> 8);
+    return count;
 }
 
 bool xrr_world_rows_skips_root(CSE_ALifeDynamicObject* se)
@@ -639,24 +639,24 @@ bool xrr_rows_carry_root(CSE_ALifeDynamicObject* se)
         && (se->can_save() || smart_cast<CSE_ALifeCustomZone*>(se));
 }
 
-u16 xrr_write_creation_rows(XrrWriter& w, CSE_ALifeDynamicObject* top)
+u16 xrr_write_creation_rows(XrrWriter& writer, CSE_ALifeDynamicObject* top)
 {
-    const size_t count_at = w.buf.size();
-    w.w_u16(0);
-    u16 n = 0;
-    RowsBuild b;
+    const size_t count_at = writer.buf.size();
+    writer.w_u16(0);
+    u16 count = 0;
+    RowsBuild build;
     if (const CALifeSimulator* alife = ai().get_alife())
-        write_creation_subtree(w, alife, top, b, n);
-    if (!n)
+        write_creation_subtree(writer, alife, top, build, count);
+    if (!count)
     {
-        w.buf.resize(count_at);
+        writer.buf.resize(count_at);
         return 0;
     }
-    w.buf[count_at]     = u8(n);
-    w.buf[count_at + 1] = u8(n >> 8);
-    for (const u16 id : b.ids)
-        w.w_u8(xrr_creation_row_flags(id));
-    return n;
+    writer.buf[count_at]     = u8(count);
+    writer.buf[count_at + 1] = u8(count >> 8);
+    for (const u16 id : build.ids)
+        writer.w_u8(xrr_creation_row_flags(id));
+    return count;
 }
 
 void xrr_world_rows_cut_done()
@@ -731,9 +731,9 @@ namespace
 {
     enum class RowsState : u8 { Idle, InFlight, Ok, Failed };
 
-    pcstr state_name(RowsState s)
+    pcstr state_name(RowsState state)
     {
-        switch (s)
+        switch (state)
         {
         case RowsState::Idle:     return "none received";
         case RowsState::InFlight: return "no END";
@@ -860,12 +860,12 @@ static void peer_end(XrrReader& rd, u32 recv_ms)
     }
 
     size_t held = 0;
-    for (const xr_vector<u8>& c : s_peer.chunks)
-        held += c.size();
+    for (const xr_vector<u8>& chunk : s_peer.chunks)
+        held += chunk.size();
     xr_vector<u8> packed;
     packed.reserve(held);
-    for (const xr_vector<u8>& c : s_peer.chunks)
-        packed.insert(packed.end(), c.begin(), c.end());
+    for (const xr_vector<u8>& chunk : s_peer.chunks)
+        packed.insert(packed.end(), chunk.begin(), chunk.end());
     s_peer.chunks.clear();
 
     if (packed.size() != packed_len || crc32(packed.data(), packed_len) != packed_crc)
@@ -988,19 +988,19 @@ void xrr_peer_build_rows()
     const u32 build_level = build_actor ? level_of(build_actor) : u32(-2);
 
     const auto t0 = Clock::now();
-    IReader r(raw.data(), int(raw.size()));
-    const u32 n = r.r_u32();
+    IReader file(raw.data(), int(raw.size()));
+    const u32 row_count = file.r_u32();
 
     // Pass 1, parent first: a row whose parent was dropped goes with it. The parent
     // test is this set, never objects(): a taken id holds someone else.
     xr_set<u16> kept_ids;
     xr_set<ALife::_STORY_ID> stories;
     xr_vector<CSE_ALifeDynamicObject*> kept;
-    kept.reserve(n);
+    kept.reserve(row_count);
     u32 unknown = 0, orphaned = 0, taken = 0, story_dupes = 0;
-    for (u32 i = 0; i < n; ++i)
+    for (u32 i = 0; i < row_count; ++i)
     {
-        CSE_ALifeDynamicObject* obj = CALifeObjectRegistry::get_object(r);
+        CSE_ALifeDynamicObject* obj = CALifeObjectRegistry::get_object(file);
         if (!obj) { ++unknown; continue; }
         const u16 id = static_cast<u16>(obj->ID);
 
@@ -1042,7 +1042,7 @@ void xrr_peer_build_rows()
 
     // Pass 2: everything is added first, so a parent lookup never misses.
     std::sort(kept.begin(), kept.end(),
-              [](const CSE_ALifeDynamicObject* a, const CSE_ALifeDynamicObject* b) { return a->ID < b->ID; });
+              [](const CSE_ALifeDynamicObject* first, const CSE_ALifeDynamicObject* second) { return first->ID < second->ID; });
     for (CSE_ALifeDynamicObject* obj : kept)
     {
         alife->register_object(obj, false);
@@ -1056,7 +1056,7 @@ void xrr_peer_build_rows()
     // se_object keys now, before new_game's on_register loop reads them. An item's
     // m_data rider waits for the world: mod apply hooks must not run in the build.
     u32 se_applied = 0, se_deferred = 0;
-    XrrReader rd(raw.data() + r.tell(), raw.size() - r.tell());
+    XrrReader rd(raw.data() + file.tell(), raw.size() - file.tell());
     const u32 se_count = rd.r_u32();
     xr_vector<u8> blob;
     for (u32 i = 0; i < se_count && rd.good(); ++i)
@@ -1076,7 +1076,7 @@ void xrr_peer_build_rows()
     Msg("%s[xrRazom][rows] peer build: %u of %u rows registered (%u unknown section, %u orphaned, "
         "%u ids taken, %u story duplicates), %u story ids, %u se blobs (%u item riders deferred), "
         "%u host-owned, %u ground items keep client_data until online, %u ms",
-        (unknown || orphaned || taken || story_dupes) ? "!" : "", u32(kept.size()), n, unknown,
+        (unknown || orphaned || taken || story_dupes) ? "!" : "", u32(kept.size()), row_count, unknown,
         orphaned, taken, story_dupes, u32(stories.size()), se_applied, se_deferred,
         u32(s_row_owned.size()), u32(s_row_data_kept.size()), ms_since(t0));
 }

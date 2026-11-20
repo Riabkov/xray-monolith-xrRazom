@@ -173,45 +173,45 @@ void send_sterrain_add(XrrHost& host, u32 server_id, pcstr spot_type,
     if (!host.net.has_active_peers()) return;
     Msg("[xrRazom][PDA] send STERRAIN_ADD srv=%u spot=%s hint_parts=%u",
         server_id, spot_type ? spot_type : "", (u32)hint_parts.size());
-    XrrWriter w;
-    w.w_u8(ACT_STERRAIN_ADD);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
-    XrrNewsI18n::write_parts(w, hint_parts);
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_STERRAIN_ADD);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
+    XrrNewsI18n::write_parts(writer, hint_parts);
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_sterrain_remove(XrrHost& host, u32 server_id, pcstr spot_type)
 {
     if (!host.net.has_active_peers()) return;
     Msg("[xrRazom][PDA] send STERRAIN_REMOVE srv=%u spot=%s", server_id, spot_type ? spot_type : "");
-    XrrWriter w;
-    w.w_u8(ACT_STERRAIN_REMOVE);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_STERRAIN_REMOVE);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_role_add(XrrHost& host, u32 server_id, pcstr spot_type)
 {
     if (!host.net.has_active_peers()) return;
     Msg("[xrRazom][PDA] send ROLE_ADD srv=%u spot=%s", server_id, spot_type ? spot_type : "");
-    XrrWriter w;
-    w.w_u8(ACT_ROLE_ADD);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_ROLE_ADD);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_role_remove(XrrHost& host, u32 server_id, pcstr spot_type)
 {
     if (!host.net.has_active_peers()) return;
     Msg("[xrRazom][PDA] send ROLE_REMOVE srv=%u spot=%s", server_id, spot_type ? spot_type : "");
-    XrrWriter w;
-    w.w_u8(ACT_ROLE_REMOVE);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_ROLE_REMOVE);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_stash_add(XrrHost& host, u32 server_id, pcstr spot_type, pcstr section,
@@ -222,18 +222,18 @@ void send_stash_add(XrrHost& host, u32 server_id, pcstr spot_type, pcstr section
     Msg("[xrRazom][PDA] send STASH_ADD srv=%u spot=%s section=%s hint_parts=%u",
         server_id, spot_type ? spot_type : "", section ? section : "",
         (u32)hint_parts.size());
-    XrrWriter w;
-    w.w_u8(ACT_STASH_ADD);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
+    XrrWriter writer;
+    writer.w_u8(ACT_STASH_ADD);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
     XrrSectionPlacement place;
     place.section = xrr_str_view(section);
     place.pos.set(x, y, z);
     place.lvid = lvid;
     place.gvid = gvid;
-    place.write(w);
-    XrrNewsI18n::write_parts(w, hint_parts);
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    place.write(writer);
+    XrrNewsI18n::write_parts(writer, hint_parts);
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_stash_remove(XrrHost& host, u32 server_id, pcstr spot_type, pcstr item_section)
@@ -241,35 +241,35 @@ void send_stash_remove(XrrHost& host, u32 server_id, pcstr spot_type, pcstr item
     if (!host.net.has_active_peers()) return;
     Msg("[xrRazom][PDA] send STASH_REMOVE srv=%u spot=%s item=%s",
         server_id, spot_type ? spot_type : "", item_section ? item_section : "");
-    XrrWriter w;
-    w.w_u8(ACT_STASH_REMOVE);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
-    w.w_str(item_section ? item_section : "");
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_STASH_REMOVE);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
+    writer.w_str(item_section ? item_section : "");
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_spot_hint(XrrHost& host, u32 server_id, pcstr spot_type,
                     const xr_vector<XrrNewsPart>& hint_parts)
 {
     if (!host.net.has_active_peers()) return;
-    XrrWriter w;
-    w.w_u8(ACT_SPOT_HINT);
-    w.w_u32(server_id);
-    w.w_str(spot_type ? spot_type : "");
-    XrrNewsI18n::write_parts(w, hint_parts);
-    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_SPOT_HINT);
+    writer.w_u32(server_id);
+    writer.w_str(spot_type ? spot_type : "");
+    XrrNewsI18n::write_parts(writer, hint_parts);
+    host.net.send_rpc_all(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void detail::send_peer_stash_remove_up(XrrNetManager& net, u32 host_id, pcstr spot_type)
 {
     Msg("[xrRazom][PDA] send PEER_STASH_REMOVE host_id=%u spot=%s", host_id, spot_type ? spot_type : "");
-    XrrWriter w;
-    w.w_u8(ACT_STASH_REMOVE);
-    w.w_u32(host_id);
-    w.w_str(spot_type ? spot_type : "");
-    w.w_str("");
-    net.send_to_host_reliable(XrrMsgType::MAP_SPOT_DELTA, w.buf);
+    XrrWriter writer;
+    writer.w_u8(ACT_STASH_REMOVE);
+    writer.w_u32(host_id);
+    writer.w_str(spot_type ? spot_type : "");
+    writer.w_str("");
+    net.send_to_host_reliable(XrrMsgType::MAP_SPOT_DELTA, writer.buf);
 }
 
 void send_peer_stash_remove(u32 host_id, pcstr spot_type)
@@ -288,17 +288,17 @@ void send_peer_stash_deploy(pcstr section, float x, float y, float z,
     Msg("[xrRazom][PDA] send PEER_STASH_DEPLOY section=%s spot=%s item=%s pos=(%.1f,%.1f,%.1f) lvid=%u",
         section ? section : "", spot_type ? spot_type : "",
         item_section ? item_section : "", x, y, z, lvid);
-    XrrWriter w;
+    XrrWriter writer;
     XrrSectionPlacement place;
     place.section = xrr_str_view(section);
     place.pos.set(x, y, z);
     place.lvid = lvid;
     place.gvid = gvid;
-    place.write(w);
-    w.w_str(hint ? hint : "");
-    w.w_str(spot_type ? spot_type : "treasure");
-    w.w_str(item_section ? item_section : "");
-    mgr->send_to_host_reliable(XrrMsgType::PEER_STASH_DEPLOY, w.buf);
+    place.write(writer);
+    writer.w_str(hint ? hint : "");
+    writer.w_str(spot_type ? spot_type : "treasure");
+    writer.w_str(item_section ? item_section : "");
+    mgr->send_to_host_reliable(XrrMsgType::PEER_STASH_DEPLOY, writer.buf);
 }
 
 }  // namespace XrrPdaSync

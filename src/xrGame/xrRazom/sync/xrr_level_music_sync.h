@@ -12,4 +12,4 @@ struct XrrHost;
 void xrr_level_music_host_tick(XrrHost& host);
 void xrr_level_music_send_current(XrrNetManager* mgr, HSteamNetConnection conn);
 
-void xrr_handle_level_music(XrrDown& c);
+void xrr_handle_level_music(XrrDown& down);

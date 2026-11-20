@@ -53,12 +53,12 @@ static void erase_id(xr_vector<u16>& ids, u16 id)
     ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
 }
 
-static void write_gun(XrrWriter& w, u16 id, bool firing, float heading, float pitch)
+static void write_gun(XrrWriter& writer, u16 id, bool firing, float heading, float pitch)
 {
-    w.w_u16(id);
-    w.w_u8(firing ? FLAG_FIRING : 0);
-    w.w_f32(heading);
-    w.w_f32(pitch);
+    writer.w_u16(id);
+    writer.w_u8(firing ? FLAG_FIRING : 0);
+    writer.w_f32(heading);
+    writer.w_f32(pitch);
 }
 
 // Engine bridge
@@ -95,8 +95,8 @@ bool xrr_car_gun_authority(CHolderCustom* holder)
 
 u16 xrr_car_gun_shooter(CGameObject* car)
 {
-    CCar* c = smart_cast<CCar*>(car);
-    return c ? c->Initiator() : car->ID();
+    CCar* vehicle = smart_cast<CCar*>(car);
+    return vehicle ? vehicle->Initiator() : car->ID();
 }
 
 // Network
@@ -111,8 +111,8 @@ void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms)
 
     if (!g_pGameLevel || s_guns.empty()) return;
 
-    XrrWriter w;
-    w.w_u8(0);  // count placeholder
+    XrrWriter writer;
+    writer.w_u8(0);  // count placeholder
     u8 count = 0;
 
     for (u16 id : s_guns)
@@ -123,13 +123,13 @@ void xrr_mounted_gun_host_tick(XrrHost& host, u32 dt_ms)
         // A peer driver's gun is relayed from that driver's stream.
         if (!car || !xrr_car_gun_authority(car) || !car->xrr_weapon_state(firing, heading, pitch)) continue;
 
-        write_gun(w, id, firing, heading, pitch);
+        write_gun(writer, id, firing, heading, pitch);
         if (++count == 0xFF) break;
     }
 
     if (count == 0) return;
-    w.buf[0] = count;
-    host.net.send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, w.buf);
+    writer.buf[0] = count;
+    host.net.send_rpc_all_unreliable(XrrMsgType::MOUNTED_GUN_STATE, writer.buf);
 }
 
 void xrr_mounted_gun_peer_tick(XrrPeer& peer, u32 dt_ms)
@@ -170,12 +170,12 @@ struct GunEntry
     float pitch;
 };
 
-static bool read_gun(XrrReader& rd, GunEntry& g)
+static bool read_gun(XrrReader& rd, GunEntry& gun)
 {
-    g.id      = rd.r_u16();
-    g.firing  = (rd.r_u8() & FLAG_FIRING) != 0;
-    g.heading = rd.r_f32();
-    g.pitch   = rd.r_f32();
+    gun.id      = rd.r_u16();
+    gun.firing  = (rd.r_u8() & FLAG_FIRING) != 0;
+    gun.heading = rd.r_f32();
+    gun.pitch   = rd.r_f32();
     return rd.good();
 }
 
@@ -193,39 +193,39 @@ static bool replay_gun(CCar* car, const GunEntry& gun, u32 now)
     return true;
 }
 
-void xrr_handle_mounted_gun_state(XrrUp& c)
+void xrr_handle_mounted_gun_state(XrrUp& up)
 {
     u8 count;
-    if (!read_gun_count(c.rd, count)) return;
+    if (!read_gun_count(up.rd, count)) return;
     const u32 now = Device.dwTimeGlobal;
     xr_vector<u16>& replayed = s_host_level->replayed;
     for (u8 i = 0; i < count; ++i)
     {
         GunEntry gun;
-        if (!read_gun(c.rd, gun)) return;
+        if (!read_gun(up.rd, gun)) return;
 
         CCar* car = car_of(gun.id);
         // Only the player driving that car aims its gun; a lost seat race ends here.
-        if (!car || !xrr_vehicle_sender_drives(c.host, c.sender, car)) return;
+        if (!car || !xrr_vehicle_sender_drives(up.host, up.sender, car)) return;
         if (!replay_gun(car, gun, now)) continue;
 
         if (std::find(replayed.begin(), replayed.end(), gun.id) == replayed.end())
             replayed.push_back(gun.id);
     }
 
-    c.host.net.relay_player_state_to_all_except(c.conn, c.raw);
+    up.host.net.relay_player_state_to_all_except(up.conn, up.raw);
 }
 
-void xrr_handle_mounted_gun_state(XrrDown& c)
+void xrr_handle_mounted_gun_state(XrrDown& down)
 {
     u8 count;
-    if (!read_gun_count(c.rd, count)) return;
+    if (!read_gun_count(down.rd, count)) return;
     const u32 now = Device.dwTimeGlobal;
     for (u8 i = 0; i < count; ++i)
     {
-        GunEntry g;
-        if (!read_gun(c.rd, g)) return;
-        replay_gun(car_of(g.id), g, now);
+        GunEntry gun;
+        if (!read_gun(down.rd, gun)) return;
+        replay_gun(car_of(gun.id), gun, now);
     }
 }
 

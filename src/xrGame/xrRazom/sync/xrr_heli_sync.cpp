@@ -88,31 +88,31 @@ bool xrr_heli_get_mirror_state(u16 id, Fmatrix& out_xform,
 {
     auto it = s_peer_level->snaps.find(id);
     if (it == s_peer_level->snaps.end()) return false;
-    HeliSnap& s = it->second;
+    HeliSnap& snap = it->second;
 
-    out_has_enemy = s.curr_has_enemy;
-    out_enemy_pos = s.curr_enemy_pos;
-    out_flaming   = s.curr_flaming;
+    out_has_enemy = snap.curr_has_enemy;
+    out_enemy_pos = snap.curr_enemy_pos;
+    out_flaming   = snap.curr_flaming;
 
-    if (!s.has_prev)
+    if (!snap.has_prev)
     {
-        out_xform.mk_xform(s.curr_quat, s.curr_pos);
+        out_xform.mk_xform(snap.curr_quat, snap.curr_pos);
         return true;
     }
 
     const u32 now_ms = Device.dwTimeGlobal;
     const u32 render_ms = (now_ms > INTERP_DELAY_MS) ? (now_ms - INTERP_DELAY_MS) : 0;
 
-    float t;
-    if (s.curr_ms <= s.prev_ms)        t = 1.f;
-    else if (render_ms <= s.prev_ms)   t = 0.f;
-    else if (render_ms >= s.curr_ms)   t = 1.f;   // extrapolation cap — hold at latest
-    else t = float(render_ms - s.prev_ms) / float(s.curr_ms - s.prev_ms);
+    float fraction;
+    if (snap.curr_ms <= snap.prev_ms)        fraction = 1.f;
+    else if (render_ms <= snap.prev_ms)   fraction = 0.f;
+    else if (render_ms >= snap.curr_ms)   fraction = 1.f;   // extrapolation cap — hold at latest
+    else fraction = float(render_ms - snap.prev_ms) / float(snap.curr_ms - snap.prev_ms);
 
     Fvector pos;
-    pos.lerp(s.prev_pos, s.curr_pos, t);
+    pos.lerp(snap.prev_pos, snap.curr_pos, fraction);
     Fquaternion quat;
-    quat.slerp(s.prev_quat, s.curr_quat, t);
+    quat.slerp(snap.prev_quat, snap.curr_quat, fraction);
 
     out_xform.mk_xform(quat, pos);
     return true;
@@ -137,12 +137,12 @@ void xrr_send_peer_heli_hit(u16 id, const SHit& hit)
     CObject* local_actor = Level().CurrentEntity();
     if (!local_actor || hit.who != local_actor) return;  // only the local actor's hits
 
-    XrrWriter w;
-    w.w_u64(peer->net.get_my_snetid());
-    w.w_u16(id);
-    XrrHitWire::from(hit).write(w);
+    XrrWriter writer;
+    writer.w_u64(peer->net.get_my_snetid());
+    writer.w_u16(id);
+    XrrHitWire::from(hit).write(writer);
 
-    peer->net.send_to_host_reliable(XrrMsgType::PEER_HELI_HIT, w.buf);
+    peer->net.send_to_host_reliable(XrrMsgType::PEER_HELI_HIT, writer.buf);
 }
 
 void xrr_on_heli_explode(CHelicopter* heli)
@@ -150,10 +150,10 @@ void xrr_on_heli_explode(CHelicopter* heli)
     XrrHost* host = xrr_host();
     if (!host || !heli || !host->net.has_active_peers()) return;
 
-    XrrWriter w;
-    w.w_u16(static_cast<u16>(heli->ID()));
-    w.w_u8(HELI_EVT_EXPLODE);
-    host->net.send_rpc_all(XrrMsgType::HELI_LIFECYCLE, w.buf);
+    XrrWriter writer;
+    writer.w_u16(static_cast<u16>(heli->ID()));
+    writer.w_u8(HELI_EVT_EXPLODE);
+    host->net.send_rpc_all(XrrMsgType::HELI_LIFECYCLE, writer.buf);
 }
 
 void xrr_heli_mirror_update_cl(CHelicopter* heli)
@@ -213,38 +213,38 @@ void xrr_heli_host_tick(XrrHost& host, u32 dt_ms)
 
     if (!g_pGameLevel || s_level->helis.empty()) return;
 
-    XrrWriter w;
-    w.w_u32(Device.dwTimeGlobal);
+    XrrWriter writer;
+    writer.w_u32(Device.dwTimeGlobal);
     u16 count = 0;
-    const size_t count_off = w.buf.size();
-    w.w_u16(0);  // placeholder
+    const size_t count_off = writer.buf.size();
+    writer.w_u16(0);  // placeholder
 
     for (u16 id : s_level->helis)
     {
         CObject* obj = Level().Objects.net_Find(id);
-        CHelicopter* h = smart_cast<CHelicopter*>(obj);
-        if (!h) continue;
+        CHelicopter* heli = smart_cast<CHelicopter*>(obj);
+        if (!heli) continue;
 
-        const Fmatrix& xf = h->XFORM();
-        Fquaternion q;
-        q.set(xf);
-        const bool dead      = (h->state() == CHelicopter::eDead);
-        const bool has_enemy = !dead && h->isOnAttack();
-        const bool flaming   = h->m_flame_started;
+        const Fmatrix& xf = heli->XFORM();
+        Fquaternion quat;
+        quat.set(xf);
+        const bool dead      = (heli->state() == CHelicopter::eDead);
+        const bool has_enemy = !dead && heli->isOnAttack();
+        const bool flaming   = heli->m_flame_started;
         const u8   flags      = (dead ? 0x1u : 0u) | (has_enemy ? 0x2u : 0u) | (flaming ? 0x4u : 0u);
 
-        w.w_u16(id);
-        w.w_vec3(xf.c);
-        w.w_quat(q);
-        w.w_u8(flags);
+        writer.w_u16(id);
+        writer.w_vec3(xf.c);
+        writer.w_quat(quat);
+        writer.w_u8(flags);
         if (has_enemy)
-            w.w_vec3(h->GetEnemyPos());
+            writer.w_vec3(heli->GetEnemyPos());
         ++count;
     }
 
     if (count == 0) return;
-    memcpy(w.buf.data() + count_off, &count, 2);
-    host.net.send_rpc_all_unreliable(XrrMsgType::HELI_STATE, w.buf);
+    memcpy(writer.buf.data() + count_off, &count, 2);
+    host.net.send_rpc_all_unreliable(XrrMsgType::HELI_STATE, writer.buf);
 }
 
 void xrr_handle_heli_state(XrrReader& rd)
@@ -301,17 +301,17 @@ void xrr_handle_heli_lifecycle(XrrReader& rd)
     s_peer_level->pending[id] = evt;
 }
 
-void xrr_handle_peer_heli_hit(XrrUp& c)
+void xrr_handle_peer_heli_hit(XrrUp& up)
 {
     if (!g_pGameLevel) return;
 
-    XrrReader& rd = c.rd;
+    XrrReader& rd = up.rd;
     const u64 sender_netid = rd.r_u64();
     const u16 target_id    = rd.r_u16();
     const XrrHitWire wire  = XrrHitWire::read(rd);
     if (!rd.good()) return;
 
-    const u16 attacker_host_id = c.host.net.dummies().avatar_id(sender_netid);
+    const u16 attacker_host_id = up.host.net.dummies().avatar_id(sender_netid);
     if (attacker_host_id == u16(-1))
     {
         Msg("![xrRazom] PEER_HELI_HIT: no proxy for peer %llu", sender_netid);

@@ -14,19 +14,19 @@ void pstor_patch_u16(xr_vector<u8>& buf, size_t offset, u16 value)
     buf[offset + 1] = u8(value >> 8);
 }
 
-void pstor_write_lua_str(XrrWriter& w, const char* s, size_t len)
+void pstor_write_lua_str(XrrWriter& writer, const char* text, size_t len)
 {
-    u16 n = static_cast<u16>(len);
-    w.w_u16(n);
-    const auto* b = reinterpret_cast<const u8*>(s);
-    w.buf.insert(w.buf.end(), b, b + n);
+    u16 wire_len = static_cast<u16>(len);
+    writer.w_u16(wire_len);
+    const auto* bytes = reinterpret_cast<const u8*>(text);
+    writer.buf.insert(writer.buf.end(), bytes, bytes + wire_len);
 }
 
 // Writer: Lua → wire
 
-bool pstor_strip_key(const char* k, size_t n)
+bool pstor_strip_key(const char* key, size_t len)
 {
-    if (n >= 10 && std::memcmp(k, "xrr_local_", 10) == 0) return true;
+    if (len >= 10 && std::memcmp(key, "xrr_local_", 10) == 0) return true;
 
     // Own-machine-derived vanilla keys with no meaning on the receiving side.
     static const char* const LOCAL_KEYS[] = {
@@ -34,55 +34,55 @@ bool pstor_strip_key(const char* k, size_t n)
         "force_all_talk", "s_kill_count",
     };
     for (const char* lk : LOCAL_KEYS)
-        if (std::strlen(lk) == n && std::memcmp(k, lk, n) == 0) return true;
+        if (std::strlen(lk) == len && std::memcmp(key, lk, len) == 0) return true;
 
     static const char OWNER[] = "_owner_net_id";
-    if (n >= sizeof(OWNER)-1 && std::memcmp(k + n - (sizeof(OWNER)-1), OWNER, sizeof(OWNER)-1) == 0)
+    if (len >= sizeof(OWNER)-1 && std::memcmp(key + len - (sizeof(OWNER)-1), OWNER, sizeof(OWNER)-1) == 0)
         return true;
-    if (n >= 6  && std::memcmp(k, "debug_", 6) == 0) return true;
-    if (n >= 13 && std::memcmp(k, "disable_debug", 13) == 0) return true;
-    if (n >= 5 && std::memcmp(k, "drug_", 5) == 0 &&
-        n >= 11 && std::memcmp(k + n - 11, "_expiration", 11) == 0) return true;
-    if (n >= 10 && std::memcmp(k, "companion_", 10) == 0) return true;
-    if (n == 21 && std::memcmp(k, "task_companion_slot_1", 21) == 0) return true;
+    if (len >= 6  && std::memcmp(key, "debug_", 6) == 0) return true;
+    if (len >= 13 && std::memcmp(key, "disable_debug", 13) == 0) return true;
+    if (len >= 5 && std::memcmp(key, "drug_", 5) == 0 &&
+        len >= 11 && std::memcmp(key + len - 11, "_expiration", 11) == 0) return true;
+    if (len >= 10 && std::memcmp(key, "companion_", 10) == 0) return true;
+    if (len == 21 && std::memcmp(key, "task_companion_slot_1", 21) == 0) return true;
     return false;
 }
 
-static void write_table(XrrWriter& w, lua_State* L, int idx, int depth_left, bool ctime_aware);
+static void write_table(XrrWriter& writer, lua_State* L, int idx, int depth_left, bool ctime_aware);
 
-void pstor_write_value(XrrWriter& w, lua_State* L, int idx, int depth_left)
+void pstor_write_value(XrrWriter& writer, lua_State* L, int idx, int depth_left)
 {
     if (idx < 0) idx = lua_gettop(L) + 1 + idx;
 
     switch (lua_type(L, idx))
     {
     case LUA_TBOOLEAN:
-        w.w_u8(PSTOR_BOOL);
-        w.w_bool(lua_toboolean(L, idx) != 0);
+        writer.w_u8(PSTOR_BOOL);
+        writer.w_bool(lua_toboolean(L, idx) != 0);
         break;
     case LUA_TNUMBER:
     {
-        w.w_u8(PSTOR_NUMBER);
-        double v = lua_tonumber(L, idx);
+        writer.w_u8(PSTOR_NUMBER);
+        double value = lua_tonumber(L, idx);
         u64 bits;
-        std::memcpy(&bits, &v, 8);
-        w.w_u64(bits);
+        std::memcpy(&bits, &value, 8);
+        writer.w_u64(bits);
         break;
     }
     case LUA_TSTRING:
     {
         size_t len = 0;
-        const char* s = lua_tolstring(L, idx, &len);
-        w.w_u8(PSTOR_STRING);
-        pstor_write_lua_str(w, s, len);
+        const char* text = lua_tolstring(L, idx, &len);
+        writer.w_u8(PSTOR_STRING);
+        pstor_write_lua_str(writer, text, len);
         break;
     }
     case LUA_TTABLE:
-        if (depth_left <= 0) w.w_u8(PSTOR_NIL);
-        else                 write_table(w, L, idx, depth_left, false);
+        if (depth_left <= 0) writer.w_u8(PSTOR_NIL);
+        else                 write_table(writer, L, idx, depth_left, false);
         break;
     default:
-        w.w_u8(PSTOR_NIL);
+        writer.w_u8(PSTOR_NIL);
         break;
     }
 }
@@ -99,11 +99,11 @@ static bool value_is_ctime(lua_State* L, int idx)
     return rep && rep->crep() && std::strcmp(rep->crep()->name(), "CTime") == 0;
 }
 
-static void write_table(XrrWriter& w, lua_State* L, int idx, int depth_left, bool ctime_aware)
+static void write_table(XrrWriter& writer, lua_State* L, int idx, int depth_left, bool ctime_aware)
 {
-    w.w_u8(PSTOR_TABLE);
-    const size_t count_offset = w.buf.size();
-    w.w_u16(0);
+    writer.w_u8(PSTOR_TABLE);
+    const size_t count_offset = writer.buf.size();
+    writer.w_u16(0);
 
     u16 count = 0;
     lua_pushnil(L);
@@ -115,53 +115,53 @@ static void write_table(XrrWriter& w, lua_State* L, int idx, int depth_left, boo
             (vt != LUA_TUSERDATA || (ctime_aware && value_is_ctime(L, lua_gettop(L))));
         if ((kt == LUA_TSTRING || kt == LUA_TNUMBER) && value_ok)
         {
-            pstor_write_value(w, L, -2, depth_left);
-            if (ctime_aware) pstor_write_mdata_value(w, L, -1, depth_left - 1);
-            else             pstor_write_value(w, L, -1, depth_left - 1);
+            pstor_write_value(writer, L, -2, depth_left);
+            if (ctime_aware) pstor_write_mdata_value(writer, L, -1, depth_left - 1);
+            else             pstor_write_value(writer, L, -1, depth_left - 1);
             ++count;
         }
         lua_pop(L, 1);
     }
-    pstor_patch_u16(w.buf, count_offset, count);
+    pstor_patch_u16(writer.buf, count_offset, count);
 }
 
 // CTime's fields are reachable only through ct:get(), so Lua does the split.
-static void write_ctime_tag(XrrWriter& w, lua_State* L, int idx, int depth_left)
+static void write_ctime_tag(XrrWriter& writer, lua_State* L, int idx, int depth_left)
 {
     lua_getglobal(L, "utils_data");
-    if (!lua_istable(L, -1)) { lua_pop(L, 1); w.w_u8(PSTOR_NIL); return; }
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); writer.w_u8(PSTOR_NIL); return; }
     lua_getfield(L, -1, "CTime_to_table");
     lua_remove(L, -2);
-    if (!lua_isfunction(L, -1)) { lua_pop(L, 1); w.w_u8(PSTOR_NIL); return; }
+    if (!lua_isfunction(L, -1)) { lua_pop(L, 1); writer.w_u8(PSTOR_NIL); return; }
     lua_pushvalue(L, idx);
-    if (!xrr_lua_pcall(L, 1, 1, "PStor: CTime_to_table")) { w.w_u8(PSTOR_NIL); return; }
-    if (!lua_istable(L, -1)) { lua_pop(L, 1); w.w_u8(PSTOR_NIL); return; }
+    if (!xrr_lua_pcall(L, 1, 1, "PStor: CTime_to_table")) { writer.w_u8(PSTOR_NIL); return; }
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); writer.w_u8(PSTOR_NIL); return; }
 
-    w.w_u8(PSTOR_TABLE);
-    w.w_u16(1);
-    w.w_u8(PSTOR_STRING);
-    pstor_write_lua_str(w, MDATA_CTIME_TAG, sizeof(MDATA_CTIME_TAG) - 1);
-    pstor_write_value(w, L, -1, depth_left - 1);
+    writer.w_u8(PSTOR_TABLE);
+    writer.w_u16(1);
+    writer.w_u8(PSTOR_STRING);
+    pstor_write_lua_str(writer, MDATA_CTIME_TAG, sizeof(MDATA_CTIME_TAG) - 1);
+    pstor_write_value(writer, L, -1, depth_left - 1);
     lua_pop(L, 1);
 }
 
-void pstor_write_mdata_value(XrrWriter& w, lua_State* L, int idx, int depth_left)
+void pstor_write_mdata_value(XrrWriter& writer, lua_State* L, int idx, int depth_left)
 {
     if (idx < 0) idx = lua_gettop(L) + 1 + idx;
 
     if (lua_type(L, idx) == LUA_TUSERDATA)
     {
-        if (depth_left <= 0 || !value_is_ctime(L, idx)) w.w_u8(PSTOR_NIL);
-        else                                            write_ctime_tag(w, L, idx, depth_left);
+        if (depth_left <= 0 || !value_is_ctime(L, idx)) writer.w_u8(PSTOR_NIL);
+        else                                            write_ctime_tag(writer, L, idx, depth_left);
         return;
     }
     if (lua_type(L, idx) != LUA_TTABLE || depth_left <= 0)
     {
-        pstor_write_value(w, L, idx, depth_left);
+        pstor_write_value(writer, L, idx, depth_left);
         return;
     }
 
-    write_table(w, L, idx, depth_left, true);
+    write_table(writer, L, idx, depth_left, true);
 }
 
 // Reader: wire → Lua
@@ -176,8 +176,8 @@ bool pstor_skip_value(XrrReader& rd)
     case PSTOR_STRING: rd.r_str(); return rd.good();
     case PSTOR_TABLE:
     {
-        const u16 n = rd.r_u16();
-        for (u16 i = 0; i < n && rd.good(); ++i)
+        const u16 count = rd.r_u16();
+        for (u16 i = 0; i < count && rd.good(); ++i)
             if (!pstor_skip_value(rd) || !pstor_skip_value(rd)) return false;
         return rd.good();
     }
@@ -221,14 +221,14 @@ void pstor_read_value(XrrReader& rd, lua_State* L)
     case PSTOR_NUMBER:
     {
         u64 bits = rd.r_u64();
-        double v; std::memcpy(&v, &bits, 8);
-        lua_pushnumber(L, v);
+        double value; std::memcpy(&value, &bits, 8);
+        lua_pushnumber(L, value);
         break;
     }
     case PSTOR_STRING:
     {
-        XrrStrView s = rd.r_str();
-        lua_pushlstring(L, s.ptr, s.len);
+        XrrStrView text = rd.r_str();
+        lua_pushlstring(L, text.ptr, text.len);
         break;
     }
     case PSTOR_TABLE:
@@ -245,8 +245,8 @@ void pstor_read_value(XrrReader& rd, lua_State* L)
             }
             else if (kt == PSTOR_NUMBER)
             {
-                u64 bits = rd.r_u64(); double n; std::memcpy(&n, &bits, 8);
-                lua_pushnumber(L, n);
+                u64 bits = rd.r_u64(); double number; std::memcpy(&number, &bits, 8);
+                lua_pushnumber(L, number);
             }
             else
             {
@@ -271,10 +271,10 @@ void pstor_read_value(XrrReader& rd, lua_State* L)
 
 // Reader: wire → shape
 
-static void shape_put_u16(xr_vector<u8>& out, u16 v)
+static void shape_put_u16(xr_vector<u8>& out, u16 value)
 {
-    out.push_back(u8(v));
-    out.push_back(u8(v >> 8));
+    out.push_back(u8(value));
+    out.push_back(u8(value >> 8));
 }
 
 // A loose bound above any depth our writers emit: a stream this side did not
@@ -305,11 +305,11 @@ static bool copy_value_shape(XrrReader& rd, xr_vector<u8>& out, bool is_key, int
     }
     case PSTOR_STRING:
     {
-        const XrrStrView s = rd.r_str();
+        const XrrStrView text = rd.r_str();
         if (!rd.good()) return false;
-        shape_put_u16(out, s.len);
-        const auto* b = reinterpret_cast<const u8*>(s.ptr);
-        out.insert(out.end(), b, b + s.len);
+        shape_put_u16(out, text.len);
+        const auto* bytes = reinterpret_cast<const u8*>(text.ptr);
+        out.insert(out.end(), bytes, bytes + text.len);
         return true;
     }
     case PSTOR_TABLE:

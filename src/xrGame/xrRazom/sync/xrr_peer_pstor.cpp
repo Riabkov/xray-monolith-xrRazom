@@ -53,10 +53,10 @@ struct FieldKey
     bool      is_num{ false };
     double    num{ 0 };
     xr_string str;
-    bool operator<(const FieldKey& o) const
+    bool operator<(const FieldKey& other) const
     {
-        if (is_num != o.is_num) return is_num < o.is_num;
-        return is_num ? num < o.num : str < o.str;
+        if (is_num != other.is_num) return is_num < other.is_num;
+        return is_num ? num < other.num : str < other.str;
     }
 };
 
@@ -64,44 +64,44 @@ bool parse_top_fields(const xr_vector<u8>& bytes, std::set<FieldKey>& out)
 {
     XrrReader rd(bytes.data(), bytes.size());
     if (rd.r_u8() != PSTOR_TABLE) return false;
-    const u16 n = rd.r_u16();
-    for (u16 i = 0; i < n && rd.good(); ++i)
+    const u16 count = rd.r_u16();
+    for (u16 i = 0; i < count && rd.good(); ++i)
     {
-        FieldKey f;
+        FieldKey field;
         const u8 kt = rd.r_u8();
         if (kt == PSTOR_STRING)
         {
-            XrrStrView s = rd.r_str();
-            f.str.assign(s.ptr, s.len);
+            XrrStrView text = rd.r_str();
+            field.str.assign(text.ptr, text.len);
         }
         else if (kt == PSTOR_NUMBER)
         {
             const u64 bits = rd.r_u64();
-            f.is_num = true;
-            std::memcpy(&f.num, &bits, 8);
+            field.is_num = true;
+            std::memcpy(&field.num, &bits, 8);
         }
         else return false;
         if (!pstor_skip_value(rd)) return false;
-        out.insert(std::move(f));
+        out.insert(std::move(field));
     }
     return rd.good();
 }
 
-bool stack_field_key(lua_State* L, int idx, FieldKey& f)
+bool stack_field_key(lua_State* L, int idx, FieldKey& field)
 {
-    const int t = lua_type(L, idx);
-    if (t == LUA_TSTRING)
+    const int type = lua_type(L, idx);
+    if (type == LUA_TSTRING)
     {
-        size_t n = 0;
-        const char* s = lua_tolstring(L, idx, &n);
-        f.is_num = false;
-        f.str.assign(s, n);
+        size_t len = 0;
+        const char* text = lua_tolstring(L, idx, &len);
+        field.is_num = false;
+        field.str.assign(text, len);
         return true;
     }
-    if (t == LUA_TNUMBER)
+    if (type == LUA_TNUMBER)
     {
-        f.is_num = true;
-        f.num = lua_tonumber(L, idx);
+        field.is_num = true;
+        field.num = lua_tonumber(L, idx);
         return true;
     }
     return false;
@@ -149,9 +149,9 @@ std::set<xr_string> live_task_ids(lua_State* L)
             {
                 if (lua_isstring(L, -2))
                 {
-                    size_t n = 0;
-                    const char* s = lua_tolstring(L, -2, &n);
-                    out.emplace(s, n);
+                    size_t len = 0;
+                    const char* text = lua_tolstring(L, -2, &len);
+                    out.emplace(text, len);
                 }
                 lua_pop(L, 1);
             }
@@ -168,22 +168,22 @@ u32 push_own_fields(lua_State* L, const xr_string& key)
 {
     const std::set<FieldKey> host = host_fields_for(key);
     lua_newtable(L);                    // value, own
-    u32 n = 0;
+    u32 count = 0;
     lua_pushnil(L);
     while (lua_next(L, -3) != 0)        // iterate value
     {
-        FieldKey f;
-        if (stack_field_key(L, -2, f) && !host.count(f))
+        FieldKey field;
+        if (stack_field_key(L, -2, field) && !host.count(field))
         {
             lua_pushvalue(L, -2);
             lua_pushvalue(L, -2);
             // stack: value, own, k, v, kcopy, vcopy — own sits at -5
             lua_rawset(L, -5);          // own[k] = v
-            ++n;
+            ++count;
         }
         lua_pop(L, 1);
     }
-    return n;
+    return count;
 }
 
 enum class Capture { WHOLE, OWN_FIELDS };
@@ -245,9 +245,9 @@ bool encode_capture(lua_State* L, int tbl, const xr_string& key, Capture kind, x
         any = push_own_fields(L, key) != 0;     // value, own
     if (any)
     {
-        XrrWriter w;
-        pstor_write_value(w, L, -1, 3);
-        out = std::move(w.buf);
+        XrrWriter writer;
+        pstor_write_value(writer, L, -1, 3);
+        out = std::move(writer.buf);
     }
     lua_pop(L, kind == Capture::OWN_FIELDS ? 2 : 1);
     return any;
@@ -260,14 +260,14 @@ void note_refused(const xr_string& key, pcstr cap, bool held)
             held ? "not reported, the host keeps its last copy" : "not stored");
 }
 
-void flush_restore_chunk(HSteamNetConnection conn, XrrWriter& w, u16& count, u32& chunks)
+void flush_restore_chunk(HSteamNetConnection conn, XrrWriter& writer, u16& count, u32& chunks)
 {
     if (count == 0) return;
-    pstor_patch_u16(w.buf, 1, count);
-    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::PEER_PSTOR, w.buf);
-    w.buf.clear();
-    w.w_u8(XRR_PSTOR_RESTORE);
-    w.w_u16(0);
+    pstor_patch_u16(writer.buf, 1, count);
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::PEER_PSTOR, writer.buf);
+    writer.buf.clear();
+    writer.w_u8(XRR_PSTOR_RESTORE);
+    writer.w_u16(0);
     count = 0;
     ++chunks;
 }
@@ -281,19 +281,19 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
         return;
     const int tbl = lua_gettop(L);
 
-    XrrWriter w;
-    w.w_u8(XRR_PSTOR_DELTA);
-    w.w_u16(0);
+    XrrWriter writer;
+    writer.w_u8(XRR_PSTOR_DELTA);
+    writer.w_u16(0);
     u16 count = 0;
     u32 changed = 0, deleted = 0, bytes = 0;
     auto emit = [&](const xr_string& key, const xr_vector<u8>& value)
     {
-        w.w_str(key.c_str());
-        w.w_u16(static_cast<u16>(value.size()));
-        w.buf.insert(w.buf.end(), value.begin(), value.end());
+        writer.w_str(key.c_str());
+        writer.w_u16(static_cast<u16>(value.size()));
+        writer.buf.insert(writer.buf.end(), value.begin(), value.end());
         ++count;
-        if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 256)
-            xrr_pstor_send_delta_chunk(mgr, w, count, XRR_PSTOR_DELTA);
+        if (writer.buf.size() > XRR_BULK_CHUNK_BYTES - 256)
+            xrr_pstor_send_delta_chunk(mgr, writer, count, XRR_PSTOR_DELTA);
     };
 
     PeerPstorWorldState& world = *s_peer_world_state;
@@ -349,7 +349,7 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
         ++changed;
     }
     lua_pop(L, 1);  // pstor table
-    xrr_pstor_send_delta_chunk(mgr, w, count, XRR_PSTOR_DELTA);
+    xrr_pstor_send_delta_chunk(mgr, writer, count, XRR_PSTOR_DELTA);
 
     if (changed || deleted)
         Msg("[xrRazom][PeerPstor] report(%s): %u keys, %u deleted (%u B, %u held)",
@@ -362,13 +362,13 @@ void report(XrrNetManager* mgr, lua_State* L, pcstr reason)
     world.baseline = std::move(next);
 }
 
-void handle_delta(XrrUp& c)
+void handle_delta(XrrUp& up)
 {
-    PeerPlayerData* pd = xrr_peer_data_for(c.host, c.sender);
+    PeerPlayerData* pd = xrr_peer_data_for(up.host, up.sender);
     if (!pd) return;
 
     const XrrPstorStoreStats st = xrr_pstor_store_delta_entries(
-        c.rd, pd->pstor, XRR_PEER_PSTOR_CAPS, pd->nickname.c_str(), "PeerPstor");
+        up.rd, pd->pstor, XRR_PEER_PSTOR_CAPS, pd->nickname.c_str(), "PeerPstor");
     if (st.stored || st.erased)
         Msg("[xrRazom][PeerPstor] %s: stored %u keys, %u deleted (%u held)",
             pd->nickname.c_str(), st.stored, st.erased, static_cast<u32>(pd->pstor.size()));
@@ -463,14 +463,14 @@ void handle_restore(XrrReader& rd, lua_State* L)
 
 // Public entry points
 
-void xrr_pstor_send_delta_chunk(XrrNetManager* mgr, XrrWriter& w, u16& count, u8 sub)
+void xrr_pstor_send_delta_chunk(XrrNetManager* mgr, XrrWriter& writer, u16& count, u8 sub)
 {
     if (count == 0) return;
-    pstor_patch_u16(w.buf, 1, count);
-    mgr->send_to_host_reliable(XrrMsgType::PEER_PSTOR, w.buf);
-    w.buf.clear();
-    w.w_u8(sub);
-    w.w_u16(0);
+    pstor_patch_u16(writer.buf, 1, count);
+    mgr->send_to_host_reliable(XrrMsgType::PEER_PSTOR, writer.buf);
+    writer.buf.clear();
+    writer.w_u8(sub);
+    writer.w_u16(0);
     count = 0;
 }
 
@@ -508,10 +508,10 @@ XrrPstorStoreStats xrr_pstor_store_delta_entries(XrrReader& rd, XrrPstorByteMap&
                 tag, who, key.len, len);
             return st;
         }
-        xr_string k(key.ptr, key.len);
+        xr_string key_string(key.ptr, key.len);
         if (len == 0)
         {
-            const auto it = map.find(k);
+            const auto it = map.find(key_string);
             if (it == map.end()) continue;
             total -= static_cast<u32>(it->second.size());
             map.erase(it);
@@ -522,9 +522,9 @@ XrrPstorStoreStats xrr_pstor_store_delta_entries(XrrReader& rd, XrrPstorByteMap&
         rd.r_raw(value.data(), len);
         if (!rd.good()) return st;
 
-        if (pcstr cap = xrr_pstor_admit(map, total, caps, k, value))
+        if (pcstr cap = xrr_pstor_admit(map, total, caps, key_string, value))
         {
-            Msg("![xrRazom][%s] %s: key '%s' over %s cap — dropped", tag, who, k.c_str(), cap);
+            Msg("![xrRazom][%s] %s: key '%s' over %s cap — dropped", tag, who, key_string.c_str(), cap);
             continue;
         }
         ++st.stored;
@@ -583,10 +583,10 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     lua_pushnil(L);
     while (lua_next(L, -2) != 0)        // iterate incoming
     {
-        FieldKey f;
-        if (stack_field_key(L, -2, f))
+        FieldKey field;
+        if (stack_field_key(L, -2, field))
         {
-            incoming_fields.insert(std::move(f));
+            incoming_fields.insert(std::move(field));
             lua_pushvalue(L, -2);
             lua_pushvalue(L, -2);
             // stack: live, incoming, k, v, kcopy, vcopy — live sits at -6
@@ -596,11 +596,11 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
         lua_pop(L, 1);
     }
     // In the previous delivery but not this one: the host deleted them.
-    for (const FieldKey& f : prev_fields)
+    for (const FieldKey& field : prev_fields)
     {
-        if (incoming_fields.count(f)) continue;
-        if (f.is_num) lua_pushnumber(L, f.num);
-        else          lua_pushlstring(L, f.str.c_str(), f.str.size());
+        if (incoming_fields.count(field)) continue;
+        if (field.is_num) lua_pushnumber(L, field.num);
+        else          lua_pushlstring(L, field.str.c_str(), field.str.size());
         lua_pushnil(L);
         lua_rawset(L, -4);              // live at -4 under k, nil
         ++dropped_n;
@@ -608,8 +608,8 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     lua_pushnil(L);
     while (lua_next(L, -3) != 0)        // iterate live (under incoming)
     {
-        FieldKey f;
-        if (stack_field_key(L, -2, f) && !incoming_fields.count(f))
+        FieldKey field;
+        if (stack_field_key(L, -2, field) && !incoming_fields.count(field))
             ++own_kept;
         lua_pop(L, 1);
     }
@@ -622,29 +622,29 @@ bool xrr_pstor_apply_host_value(lua_State* L, const char* key, size_t klen, XrrR
     return true;
 }
 
-void xrr_peer_pstor_handle(XrrUp& c)
+void xrr_peer_pstor_handle(XrrUp& up)
 {
-    const u8 sub = c.rd.r_u8();
-    if (!c.rd.good()) return;
+    const u8 sub = up.rd.r_u8();
+    if (!up.rd.good()) return;
 
     switch (sub)
     {
-    case XRR_PSTOR_DELTA: handle_delta(c); return;
-    case XRR_PSTOR_MDATA: xrr_peer_mdata_handle(c); return;
+    case XRR_PSTOR_DELTA: handle_delta(up); return;
+    case XRR_PSTOR_MDATA: xrr_peer_mdata_handle(up); return;
     default:
         Msg("![xrRazom][RPC] %s sub %u has no case on the %s — dropped", "PEER_PSTOR", sub, "host");
         return;
     }
 }
 
-void xrr_peer_pstor_handle(XrrDown& c)
+void xrr_peer_pstor_handle(XrrDown& down)
 {
-    const u8 sub = c.rd.r_u8();
-    if (!c.rd.good()) return;
+    const u8 sub = down.rd.r_u8();
+    if (!down.rd.good()) return;
 
     switch (sub)
     {
-    case XRR_PSTOR_RESTORE: handle_restore(c.rd, c.L); return;
+    case XRR_PSTOR_RESTORE: handle_restore(down.rd, down.L); return;
     case XRR_PSTOR_SNAPSHOT_END:
         Msg("[xrRazom] SNAPSHOT_END received — actor snapshot complete");
         return;
@@ -661,9 +661,9 @@ void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid)
     const xr_string nick = host->net.get_player_manager()->peer_nickname(netid);
     const PeerPlayerData* pd = host->net.peer_db().find(nick.c_str());
 
-    XrrWriter w;
-    w.w_u8(XRR_PSTOR_RESTORE);
-    w.w_u16(0);
+    XrrWriter writer;
+    writer.w_u8(XRR_PSTOR_RESTORE);
+    writer.w_u16(0);
     u16 count = 0;
     u32 chunks = 0, total = 0;
 
@@ -671,17 +671,17 @@ void xrr_peer_pstor_send_restore(HSteamNetConnection conn, u64 netid)
     {
         for (const auto& kv : pd->pstor)
         {
-            w.w_str(kv.first.c_str());
-            w.w_u16(static_cast<u16>(kv.second.size()));
-            w.buf.insert(w.buf.end(), kv.second.begin(), kv.second.end());
+            writer.w_str(kv.first.c_str());
+            writer.w_u16(static_cast<u16>(kv.second.size()));
+            writer.buf.insert(writer.buf.end(), kv.second.begin(), kv.second.end());
             ++count; ++total;
-            if (w.buf.size() > XRR_BULK_CHUNK_BYTES - 256)
-                flush_restore_chunk(conn, w, count, chunks);
+            if (writer.buf.size() > XRR_BULK_CHUNK_BYTES - 256)
+                flush_restore_chunk(conn, writer, count, chunks);
         }
     }
-    flush_restore_chunk(conn, w, count, chunks);
+    flush_restore_chunk(conn, writer, count, chunks);
     // Terminator — always, even for an empty bucket, so the reporter arms.
-    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::PEER_PSTOR, w.buf);
+    XrrRpcDispatcher::send_reliable(conn, XrrMsgType::PEER_PSTOR, writer.buf);
 
     if (total)
         Msg("[xrRazom][PeerPstor] restore → %s: %u keys (%u chunks)",
