@@ -65,69 +65,11 @@ struct SpatialSnapshot
 
     SpatialSnapshot(ISpatialShared _ptr, IKinematics* _pKin, float _distSq) : ptr(_ptr), pKin(_pKin), distSq(_distSq) {};
 };
-void XRay::Engine::CalculateBonesThread()
+
+// xrRazom: CalculateBonesThread's peer half; adds what each peer's sphere and sightline
+// admit beyond the host camera's query.
+static void xrr_add_peer_bone_spatials(xr_vector<SpatialSnapshot>& spatialsSnapshot)
 {
-	PROF_WORKER_THREAD();
-	PROF_EVENT("CalculateBones");
-
-	if (!g_SpatialSpace) return;
-	if (Device.Paused()) return;
-	if (!psDeviceFlags.test(rsDrawDynamic)) return;
-	if (!g_pGameLevel || !g_pGameLevel->bReady) return;
-	if (!g_pGameLevel->CurrentEntity()) return;
-
-	static CFrustum ViewBase;
-	ViewBase.CreateFromMatrix(Device.mFullTransform_saved, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-
-	static xr_vector<ISpatialShared> spatials = {};
-    spatials.clear();
-	g_SpatialSpace->q_sphere(
-		spatials,
-		ISpatial_DB::O_ORDERED,
-		STYPE_RENDERABLE + STYPE_RENDERABLESHADOW + STYPE_PARTICLE + STYPE_LIGHTSOURCE,
-		Device.vCameraPosition_saved,
-		g_pGamePersistent->Environment().CurrentEnv->fog_distance
-	);
-
-	static xr_vector<SpatialSnapshot> spatialsSnapshot;
-	spatialsSnapshot.clear();
-	{
-		for (ISpatialShared spatial : spatials)
-		{
-			if (!spatial)
-				continue;
-
-            float distSq = Device.vCameraPosition_saved.distance_to_sqr(spatial->spatial.sphere.P);
-			if (!ViewBase.testSphere_dirty(spatial->spatial.sphere.P, spatial->spatial.sphere.R))
-			{
-				if (distSq > 62500.f)//250 m
-					continue;
-			}
-				
-			spatial->spatial_updatesector();
-
-            if
-            (
-                (spatial->spatial.type & (STYPE_PARTICLE | STYPE_LIGHTSOURCE)) ||
-                !(spatial->spatial.type & (STYPE_RENDERABLE | STYPE_RENDERABLESHADOW))
-            )
-                continue;
-
-            auto renderable = spatial->dcast_Renderable();
-            if (!(renderable && renderable->renderable.visual))
-                continue;
-
-            IKinematics* pKin = renderable->renderable.visual->dcast_PKinematics();
-            if (!pKin)
-                continue;
-
-			spatialsSnapshot.emplace_back(spatial, pKin, distSq);
-		}
-	}
-
-	// xrRazom: the query above centres on the host camera, but host bones feed AI
-	// (eye, aim, IK root motion) in every direction, so each peer gets an any-angle
-	// sphere, plus a sightline while scoped. A peer's screen never reads host bones.
 	static XrrPeerAnchor s_xrr_peers[8];
 	const u32 xrr_peer_count = xrr_peer_anchors(s_xrr_peers, 8);
 	if (xrr_peer_count)
@@ -135,8 +77,8 @@ void XRay::Engine::CalculateBonesThread()
 		static std::unordered_set<void*> s_xrr_seen;
 		s_xrr_seen.clear();
 		s_xrr_seen.reserve(spatialsSnapshot.size());
-		for (const auto& s : spatialsSnapshot)
-			s_xrr_seen.insert(s.ptr.get());
+		for (const auto& snapshot : spatialsSnapshot)
+			s_xrr_seen.insert(snapshot.ptr.get());
 
 		const float xrr_fog = g_pGamePersistent->Environment().CurrentEnv->fog_distance;
 
@@ -211,6 +153,72 @@ void XRay::Engine::CalculateBonesThread()
 			}
 		}
 	}
+}
+
+void XRay::Engine::CalculateBonesThread()
+{
+	PROF_WORKER_THREAD();
+	PROF_EVENT("CalculateBones");
+
+	if (!g_SpatialSpace) return;
+	if (Device.Paused()) return;
+	if (!psDeviceFlags.test(rsDrawDynamic)) return;
+	if (!g_pGameLevel || !g_pGameLevel->bReady) return;
+	if (!g_pGameLevel->CurrentEntity()) return;
+
+	static CFrustum ViewBase;
+	ViewBase.CreateFromMatrix(Device.mFullTransform_saved, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
+
+	static xr_vector<ISpatialShared> spatials = {};
+    spatials.clear();
+	g_SpatialSpace->q_sphere(
+		spatials,
+		ISpatial_DB::O_ORDERED,
+		STYPE_RENDERABLE + STYPE_RENDERABLESHADOW + STYPE_PARTICLE + STYPE_LIGHTSOURCE,
+		Device.vCameraPosition_saved,
+		g_pGamePersistent->Environment().CurrentEnv->fog_distance
+	);
+
+	static xr_vector<SpatialSnapshot> spatialsSnapshot;
+	spatialsSnapshot.clear();
+	{
+		for (ISpatialShared spatial : spatials)
+		{
+			if (!spatial)
+				continue;
+
+            float distSq = Device.vCameraPosition_saved.distance_to_sqr(spatial->spatial.sphere.P);
+			if (!ViewBase.testSphere_dirty(spatial->spatial.sphere.P, spatial->spatial.sphere.R))
+			{
+				if (distSq > 62500.f)//250 m
+					continue;
+			}
+				
+			spatial->spatial_updatesector();
+
+            if
+            (
+                (spatial->spatial.type & (STYPE_PARTICLE | STYPE_LIGHTSOURCE)) ||
+                !(spatial->spatial.type & (STYPE_RENDERABLE | STYPE_RENDERABLESHADOW))
+            )
+                continue;
+
+            auto renderable = spatial->dcast_Renderable();
+            if (!(renderable && renderable->renderable.visual))
+                continue;
+
+            IKinematics* pKin = renderable->renderable.visual->dcast_PKinematics();
+            if (!pKin)
+                continue;
+
+			spatialsSnapshot.emplace_back(spatial, pKin, distSq);
+		}
+	}
+
+	// xrRazom: the query above centres on the host camera, but host bones feed AI
+	// (eye, aim, IK root motion) in every direction, so each peer gets an any-angle
+	// sphere, plus a sightline while scoped. A peer's screen never reads host bones.
+	xrr_add_peer_bone_spatials(spatialsSnapshot);
 
 	static auto sortFunc = [](const SpatialSnapshot& _1, const SpatialSnapshot& _2) noexcept
 	{
