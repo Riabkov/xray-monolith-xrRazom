@@ -329,6 +329,10 @@ void xrr_on_weapon_shot(CGameObject* parent);
 void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
                                       u8 ammo_elapsed, u8 set_next);
 
+// CWeapon::SwitchState after SetNextState: relays the local player's edges it allows.
+class CWeapon;
+void xrr_on_weapon_state_switch(CWeapon* weapon, u32 next_state);
+
 // sub_state marking a CMissile edge: CMissile and CWeapon state values collide
 // numerically (eThrowStart==eFire, eThrow==eReload). Reload substates never reach 0xFF.
 constexpr u8 XRR_WSE_SUB_MISSILE = 0xFF;

@@ -2273,26 +2273,7 @@ void CWeapon::SwitchState(u32 S)
 	// xrRazom: relays the local player's reload / bore edges to remote avatars. The GL toggle relays
 	// from CWeaponMagazinedWGrenade::OnStateSwitch, where the flip happens. Knife swings never reach
 	// FireStart (so no ACTOR_SHOTS), and light vs heavy pick different clips, so they relay here.
-	{
-		const u32 cur = GetState();   // state being left
-		bool relay_edge;
-		switch (S)
-		{
-		case eReload:
-		case eBore:    relay_edge = true;                         break;
-		case eIdle:    relay_edge = (cur == eReload);             break;
-		case eFire:
-		case eFire2:   relay_edge = smart_cast<CWeaponKnife*>(this) != nullptr; break;
-		default:       relay_edge = false;                        break;
-		}
-		if (relay_edge && ParentIsLocalActor() &&
-		    smart_cast<CActor*>(H_Parent())->inventory().ActiveItem() == this)
-		{
-			xrr_send_local_weapon_state_edge(u8(S), u8(m_sub_state), m_ammoType,
-			                                 u8(iAmmoElapsed & 0xff),
-			                                 m_set_next_ammoType_on_reload);
-		}
-	}
+	xrr_on_weapon_state_switch(this, S);
 
 	if (CHudItem::object().Local() && !CHudItem::object().getDestroy() && m_pInventory && OnServer())
 	{

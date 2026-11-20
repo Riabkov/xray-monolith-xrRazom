@@ -31,6 +31,8 @@
 #include "Level.h"
 #include "ai_object_location.h"
 #include "Inventory.h"
+#include "Weapon.h"
+#include "WeaponKnife.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "alife_simulator.h"
@@ -1301,6 +1303,28 @@ void xrr_send_local_weapon_state_edge(u8 S, u8 sub_state, u8 ammo_type,
     w.w_u8(ammo_elapsed);
     w.w_u8(set_next);
     net.send_up_or_fanout(XrrMsgType::WPN_STATE_EDGE, w.buf);
+}
+
+void xrr_on_weapon_state_switch(CWeapon* weapon, u32 next_state)
+{
+    const u32 cur = weapon->GetState();   // state being left
+    bool relay_edge;
+    switch (next_state)
+    {
+    case CWeapon::eReload:
+    case CWeapon::eBore:    relay_edge = true;                         break;
+    case CWeapon::eIdle:    relay_edge = (cur == CWeapon::eReload);    break;
+    case CWeapon::eFire:
+    case CWeapon::eFire2:   relay_edge = smart_cast<CWeaponKnife*>(weapon) != nullptr; break;
+    default:                relay_edge = false;                        break;
+    }
+    if (relay_edge && weapon->ParentIsLocalActor() &&
+        smart_cast<CActor*>(weapon->H_Parent())->inventory().ActiveItem() == weapon)
+    {
+        xrr_send_local_weapon_state_edge(u8(next_state), u8(weapon->m_sub_state), weapon->m_ammoType,
+                                         u8(weapon->GetAmmoElapsed() & 0xff),
+                                         weapon->m_set_next_ammoType_on_reload);
+    }
 }
 struct WeaponEdgeWire
 {
