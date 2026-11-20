@@ -122,28 +122,7 @@ void CMonsterEnemyMemory::update()
 	}
 
 	// xrRazom: each avatar under the actor rule above, by its own sight of the monster.
-	{
-		u16 dummy_ids[16];
-		const u32 dummy_count = xrr_player_dummy_ids(dummy_ids, 16);
-		for (u32 i = 0; i < dummy_count; ++i)
-		{
-			CObject* obj = Level().Objects.net_Find(dummy_ids[i]);
-			if (!obj) continue;
-			CActor* proxy = smart_cast<CActor*>(obj);
-			if (!proxy || !proxy->g_Alive()) continue;
-
-			float const xz_dist = monster->Position().distance_to_xz(proxy->Position());
-			float const y_dist = _abs(monster->Position().y - proxy->Position().y);
-
-			if (xz_dist < feel_enemy_max_distance &&
-				y_dist < 10 &&
-				monster->memory().enemy().is_useful(proxy) &&
-				proxy->memory().visual().visible_now(monster))
-			{
-				add_enemy(proxy);
-			}
-		}
-	}
+	xrr_add_avatar_enemies(this, monster, feel_enemy_max_distance);
 
 	// удалить устаревших врагов
 	remove_non_actual();

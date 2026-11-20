@@ -176,6 +176,10 @@ u32 xrr_player_dummy_ids(u16* out, u32 cap);
 // The local actor or, on the host, any avatar sees obj now. In solo: the actor's own sight.
 bool xrr_any_player_sees(const CGameObject* obj);
 
+// CMonsterEnemyMemory::update: each live avatar under the actor's feel/sight rule.
+class CMonsterEnemyMemory;
+void xrr_add_avatar_enemies(CMonsterEnemyMemory* memory, CBaseMonster* monster, float feel_enemy_max_distance);
+
 // For an ability that targets "the player": current_enemy if it is a standing player that
 // qualifies, else the nearest qualifying standing player, else a downed one, else null.
 // The candidates are the local actor and, on the host, the live avatars.
