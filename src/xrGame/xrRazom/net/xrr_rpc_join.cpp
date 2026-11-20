@@ -96,6 +96,10 @@ void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
         { Phase::HoldBulk,     Phase::Live         }, { Phase::HoldBulk,   Phase::LiveUnjoined },
         { Phase::HoldBulk,     Phase::Idle         },
         { Phase::Live,         Phase::LiveUnjoined }, { Phase::Live,       Phase::Idle         },
+        // A queued rejoin outlives a late first update of the dying world, whose hold a
+        // JOIN_PRE_COMPLETE or JOIN_BULK_COMPLETE can advance before the menu consumes it.
+        { Phase::HoldJoined,   Phase::Booting      }, { Phase::HoldBulk,   Phase::Booting      },
+        { Phase::Live,         Phase::Booting      },
         { Phase::LiveUnjoined, Phase::Booting      }, { Phase::LiveUnjoined, Phase::Live       },
         { Phase::LiveUnjoined, Phase::Resetting    }, { Phase::LiveUnjoined, Phase::Idle       },
     };
