@@ -14,11 +14,11 @@ local LEFT_BEHIND_SEC = 120
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -35,9 +35,9 @@ local function last_of(lines, needle)
 end
 
 local function peer_nick_and_netid()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerNetidAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerNetidAt(i) end
     end
 end
 
@@ -48,7 +48,7 @@ return {
     reloads      = true,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, netid
         t.wait_until(function()
             nick, netid = peer_nick_and_netid()
@@ -56,8 +56,8 @@ return {
         end, 120, "the peer")
 
         if level.name() == "zaton" then
-            t.wait_until(function() return p:GetPeerVarOf(nick, READY) == "1" end, 120, "the peer's armed throw")
-            p:SetPeerVarOf(nick, READY, "")
+            t.wait_until(function() return players:GetPeerVarOf(nick, READY) == "1" end, 120, "the peer's armed throw")
+            players:SetPeerVarOf(nick, READY, "")
             local smart = SIMBOARD.smarts_by_names["jup_b1"]
             local se = smart and alife_object(smart.id)
             if not se then t.fail("no jup_b1 smart terrain") end
@@ -69,7 +69,7 @@ return {
         -- Reached only once the runner counted the peer's avatar here, which a peer
         -- left behind on Zaton never spawns: the runner's join wait fails instead.
         t.check(level.name() == "jupiter", "host on Jupiter", level.name())
-        t.wait_until(function() return p:GetPeerVarOf(nick, LANDED) == "1" end, 120, "the peer on Jupiter")
+        t.wait_until(function() return players:GetPeerVarOf(nick, LANDED) == "1" end, 120, "the peer on Jupiter")
         local lines = log_lines(t)
         local from = last_of(lines, "Host level change: broadcast done") or 0
         local live = "HOST: peer " .. netid .. " is live"
@@ -78,13 +78,13 @@ return {
             return first_after(lines, from, live) ~= nil
         end, 60, "the peer's PEER_LIVE after the transition")
         t.check(true, "peer live on the host's level after its ChangeLevel threw")
-        p:SetPeerVarOf(nick, SEEN, "1")
-        t.wait_until(function() return p:GetPeerVarOf(nick, LANDED) == "" end, 60, "the peer's ack")
-        p:SetPeerVarOf(nick, SEEN, "")
+        players:SetPeerVarOf(nick, SEEN, "1")
+        t.wait_until(function() return players:GetPeerVarOf(nick, LANDED) == "" end, 60, "the peer's ack")
+        players:SetPeerVarOf(nick, SEEN, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         if level.name() == "zaton" then
             local mark = #log_lines(t)
             -- Throws in place of xrr_patch_common's ChangeLevel wrapper, whose first
@@ -98,7 +98,7 @@ return {
                 error("xrr_test: ChangeLevel throws", 0)
             end
             t.defer(function() if not thrown then _G.ChangeLevel = orig end end)
-            p:SetPeerVar(READY, "1")
+            players:SetPeerVar(READY, "1")
 
             t.wait_until(function()
                 return first_after(log_lines(t), mark, "LOAD_LEVEL | ChangeLevel not issued") ~= nil
@@ -121,9 +121,9 @@ return {
         end
 
         t.check(level.name() == "jupiter", "peer on Jupiter", level.name())
-        p:SetPeerVar(LANDED, "1")
-        t.wait_until(function() return p:GetPeerVar(SEEN) == "1" end, 120, "the host's verdict")
-        p:SetPeerVar(LANDED, "")
+        players:SetPeerVar(LANDED, "1")
+        t.wait_until(function() return players:GetPeerVar(SEEN) == "1" end, 120, "the host's verdict")
+        players:SetPeerVar(LANDED, "")
         t.wait(3)
     end,
 }

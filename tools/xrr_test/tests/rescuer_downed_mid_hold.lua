@@ -9,11 +9,11 @@ local HELD_HP = 0.08          -- under XRR_WND_ENTER_T, above death
 local DETECTOR_SLOT = 9
 
 local function peer_entry()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local obj = level.object_by_id(p:GetPeerLocalIdAt(i))
-            if obj then return p:GetPeerNicknameAt(i), obj, i end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local obj = level.object_by_id(players:GetPeerLocalIdAt(i))
+            if obj then return players:GetPeerNicknameAt(i), obj, i end
         end
     end
 end
@@ -64,15 +64,15 @@ local function scenario(t, av, hold, with_detector)
     if with_detector then
         db.actor:show_detector(true)
         t.wait_until(function()
-            local d = db.actor:item_in_slot(DETECTOR_SLOT)
-            return d and d:get_state() == 0
+            local detector = db.actor:item_in_slot(DETECTOR_SLOT)
+            return detector and detector:get_state() == 0
         end, 10, "detector out (" .. tag .. ")")
     end
     t.log("before hold [" .. tag .. "]: " .. hands_state())
     local carried = {}
-    for _, s in ipairs({ 2, 3 }) do
-        local w = db.actor:item_in_slot(s)
-        if w then carried[#carried + 1] = { slot = s, id = w:id(), name = w:section() } end
+    for _, slot in ipairs({ 2, 3 }) do
+        local weapon = db.actor:item_in_slot(slot)
+        if weapon then carried[#carried + 1] = { slot = slot, id = weapon:id(), name = weapon:section() } end
     end
 
     if hold then
@@ -109,27 +109,27 @@ local function scenario(t, av, hold, with_detector)
     end
     t.log(string.format("after revive [%s]: %s | timeline %s", tag, hands_state(), table.concat(timeline, " ")))
     -- Vanilla actor_effects.Update_Impact may drop the active weapon on the downing hit; kept on purpose.
-    for _, c in ipairs(carried) do
-        local w = level.object_by_id(c.id)
-        local par = w and w:parent()
+    for _, carried_weapon in ipairs(carried) do
+        local weapon = level.object_by_id(carried_weapon.id)
+        local par = weapon and weapon:parent()
         if not (par and par:id() == 0) then
-            t.log(string.format("slot %d weapon %s dropped (%s): %s", c.slot, c.name, tag,
-                w and string.format("on the ground %.1f m away", w:position():distance_to(db.actor:position()))
+            t.log(string.format("slot %d weapon %s dropped (%s): %s", carried_weapon.slot, carried_weapon.name, tag,
+                weapon and string.format("on the ground %.1f m away", weapon:position():distance_to(db.actor:position()))
                   or "object gone"))
         end
     end
     t.check(busy_from == nil, "hands free 15 s after revive (" .. tag .. ")",
         "busy since +" .. tostring(busy_from) .. " ms, " .. hands_state())
     if with_detector then
-        local d = db.actor:item_in_slot(DETECTOR_SLOT)
-        local st = d and d:get_state()
+        local detector = db.actor:item_in_slot(DETECTOR_SLOT)
+        local st = detector and detector:get_state()
         t.check(st == 0 or st == 3, "detector settled after revive (" .. tag .. ")", hands_state())
     end
 
     local from = db.actor:active_slot()
     local to
-    for _, s in ipairs({ 1, 2, 3 }) do
-        if s ~= from and db.actor:item_in_slot(s) then to = s break end
+    for _, slot in ipairs({ 1, 2, 3 }) do
+        if slot ~= from and db.actor:item_in_slot(slot) then to = slot break end
     end
     if to then
         db.actor:activate_slot(to)
@@ -152,11 +152,11 @@ return {
         local god, rescue = get_console_cmd(1, "g_god"), get_console_cmd(1, "xrr_rescue")
         t.cmd("g_god off")
         t.cmd("xrr_rescue 1")
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, av, idx
         t.defer(function()
             if db.actor:alive() then db.actor:set_health_ex(1) end
-            if nick then p:SetPeerVarOf(nick, PHASE, "") end
+            if nick then players:SetPeerVarOf(nick, PHASE, "") end
             t.cmd("g_god " .. (god and "on" or "off"))
             t.cmd("xrr_rescue " .. (rescue and "on" or "off"))
         end)
@@ -174,16 +174,16 @@ return {
         end
         t.check(db.actor:item_in_slot(2) ~= nil or db.actor:item_in_slot(3) ~= nil, "host carries a weapon")
 
-        p:SetPeerVarOf(nick, PHASE, "down")
-        t.wait_until(function() return p:IsPeerWoundedAt(idx) end, 30, "the peer downed")
+        players:SetPeerVarOf(nick, PHASE, "down")
+        t.wait_until(function() return players:IsPeerWoundedAt(idx) end, 30, "the peer downed")
         t.wait(1)
 
         scenario(t, av, true, false)
         scenario(t, av, true, true)
         scenario(t, av, false, false)
 
-        p:SetPeerVarOf(nick, PHASE, "end")
-        t.wait_until(function() return not p:IsPeerWoundedAt(idx) end, 30, "the peer back up")
+        players:SetPeerVarOf(nick, PHASE, "end")
+        t.wait_until(function() return not players:IsPeerWoundedAt(idx) end, 30, "the peer back up")
         t.wait(3)
     end,
 
@@ -194,19 +194,19 @@ return {
             if db.actor:alive() then db.actor:set_health_ex(1) end
             t.cmd("g_god " .. (god and "on" or "off"))
         end)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         -- The test before may have left this actor far off: the host only waits for it.
         local host
         t.wait_until(function()
-            for i = 1, p:GetPeerCount() do
-                if p:IsPeerHostAt(i) then host = level.object_by_id(p:GetPeerLocalIdAt(i)) end
+            for i = 1, players:GetPeerCount() do
+                if players:IsPeerHostAt(i) then host = level.object_by_id(players:GetPeerLocalIdAt(i)) end
             end
             return host ~= nil
         end, 30, "the host's avatar")
         local at = host:position()
         db.actor:set_actor_position(vector():set(at.x + 1, at.y, at.z))
-        t.wait_until(function() return p:GetPeerVar(PHASE) == "down" end, 180, "the host's down phase")
-        while p:GetPeerVar(PHASE) ~= "end" do
+        t.wait_until(function() return players:GetPeerVar(PHASE) == "down" end, 180, "the host's down phase")
+        while players:GetPeerVar(PHASE) ~= "end" do
             if db.actor:alive() and db.actor.health > HELD_HP then db.actor:set_health_ex(HELD_HP) end
             t.wait(0.1)
         end

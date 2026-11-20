@@ -10,16 +10,16 @@ local CAP_KEYS = 40                -- past XRR_PEER_VAR_COUNT_MAX (32)
 local function obj(id) return id and level.object_by_id(id) end
 
 local function stashes_found()
-    local s = game_statistics.actor_statistics["stashes_found"]
-    return s and s.count or 0
+    local statistic = game_statistics.actor_statistics["stashes_found"]
+    return statistic and statistic.count or 0
 end
 
 -- The roster calls are 1-based.
 local function peer_of_roster()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i), p:GetPeerNetidAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i), players:GetPeerNetidAt(i)
         end
     end
 end
@@ -29,7 +29,7 @@ return {
     timeout = 360,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar, netid
         t.wait_until(function()
             nick, avatar, netid = peer_of_roster()
@@ -38,36 +38,36 @@ return {
         netid = tostring(netid)
 
         local pos = obj(avatar):position()
-        local near = p:NearestPlayerInRangeXZ(pos.x, pos.z, 0.5)
+        local near = players:NearestPlayerInRangeXZ(pos.x, pos.z, 0.5)
         t.check(near == netid, "living avatar is the nearest player", "got '" .. near .. "', want " .. netid)
 
         local host_before = stashes_found()
         treasure_manager.caches[FAKE_TREASURE] = true
-        p:SetPeerVarOf(nick, STASH, tostring(FAKE_TREASURE))
-        t.wait_until(function() return p:GetPeerVarOf(nick, DONE) == "1" end, 90, "the peer's checks")
+        players:SetPeerVarOf(nick, STASH, tostring(FAKE_TREASURE))
+        t.wait_until(function() return players:GetPeerVarOf(nick, DONE) == "1" end, 90, "the peer's checks")
         t.check(stashes_found() == host_before, "host not credited with the peer's stash",
                 string.format("before=%d after=%d", host_before, stashes_found()))
         t.check(treasure_manager.caches[FAKE_TREASURE] == nil, "treasure entry cleared")
         treasure_manager.caches[FAKE_TREASURE] = nil
-        p:SetPeerVarOf(nick, STASH, "")
-        p:SetPeerVarOf(nick, DONE, "")
+        players:SetPeerVarOf(nick, STASH, "")
+        players:SetPeerVarOf(nick, DONE, "")
 
-        p:SetPeerVarOf(nick, DIE, "1")
+        players:SetPeerVarOf(nick, DIE, "1")
         t.wait_until(function()
             local av = obj(avatar)
             return av and not av:alive()
         end, 60, "the peer's avatar to die")
         pos = obj(avatar):position()
-        near = p:NearestPlayerInRangeXZ(pos.x, pos.z, 0.5)
+        near = players:NearestPlayerInRangeXZ(pos.x, pos.z, 0.5)
         t.check(near ~= netid, "dead avatar is not counted", "got '" .. near .. "'")
-        p:SetPeerVarOf(nick, DIE, "")
+        players:SetPeerVarOf(nick, DIE, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local id
         t.wait_until(function()
-            id = tonumber(p:GetPeerVar(STASH))
+            id = tonumber(players:GetPeerVar(STASH))
             return id ~= nil
         end, 90, "the host's treasure id")
 
@@ -76,18 +76,18 @@ return {
         t.wait_until(function() return stashes_found() == before + 1 end, 30, "the stash credit")
         t.check(stashes_found() == before + 1, "peer credited with its stash")
 
-        for i = 1, CAP_KEYS do p:SetPeerVar("xrr_t_cap_" .. i, "x") end
+        for i = 1, CAP_KEYS do players:SetPeerVar("xrr_t_cap_" .. i, "x") end
         local kept = 0
         for i = 1, CAP_KEYS do
-            if p:GetPeerVar("xrr_t_cap_" .. i) ~= "" then kept = kept + 1 end
+            if players:GetPeerVar("xrr_t_cap_" .. i) ~= "" then kept = kept + 1 end
         end
-        t.check(p:GetPeerVar("xrr_t_cap_" .. CAP_KEYS) == "", "key past the cap refused locally",
+        t.check(players:GetPeerVar("xrr_t_cap_" .. CAP_KEYS) == "", "key past the cap refused locally",
                 "kept " .. kept .. " of " .. CAP_KEYS)
         t.check(kept > 0 and kept < CAP_KEYS, "keys under the cap kept", "kept " .. kept)
-        for i = 1, CAP_KEYS do p:SetPeerVar("xrr_t_cap_" .. i, "") end
+        for i = 1, CAP_KEYS do players:SetPeerVar("xrr_t_cap_" .. i, "") end
 
-        p:SetPeerVar(DONE, "1")
-        t.wait_until(function() return p:GetPeerVar(DIE) == "1" end, 90, "the host's go to die")
+        players:SetPeerVar(DONE, "1")
+        t.wait_until(function() return players:GetPeerVar(DIE) == "1" end, 90, "the host's go to die")
         -- Last, and no wait after it: a dead actor gets no actor_on_update, so the role
         -- must end in this tick to log DONE and quit.
         db.actor:kill(db.actor)

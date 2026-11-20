@@ -7,9 +7,9 @@ local GO  = "xrr_t_aw_go"    -- peer -> host: "door|<id>|<section>", "button|<id
 local ACK = "xrr_t_aw_ack"   -- host -> peer: the phase it checked
 
 local function guest_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
@@ -29,7 +29,7 @@ end
 
 local function check_buttons(t, who)
     local list, bad = buttons(), 0
-    for _, b in ipairs(list) do if not b.ok then bad = bad + 1 end end
+    for _, button in ipairs(list) do if not button.ok then bad = bad + 1 end end
     if #list == 0 then
         t.log(who .. ": no ph_button on this level — button checks skipped")
     else
@@ -43,18 +43,18 @@ end
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
 local function guitar_sends(t)
     local tracks = {}
-    for _, l in ipairs(log_lines(t)) do
-        local track = l:match("%[peer%-anim%] send 'guitar_0' .- snd='([^']*)'")
+    for _, line in ipairs(log_lines(t)) do
+        local track = line:match("%[peer%-anim%] send 'guitar_0' .- snd='([^']*)'")
         if track then tracks[#tracks + 1] = track end
     end
     return tracks
@@ -65,7 +65,7 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function()
             nick = guest_nick()
@@ -84,8 +84,8 @@ return {
             while true do
                 local go
                 t.wait_until(function()
-                    go = p:GetPeerVarOf(nick, GO)
-                    return go ~= "" and go ~= p:GetPeerVarOf(nick, ACK)
+                    go = players:GetPeerVarOf(nick, GO)
+                    return go ~= "" and go ~= players:GetPeerVarOf(nick, ACK)
                 end, 120, "the peer's next phase")
                 if go == "done" then break end
                 local kind, id, want = go:match("^(%a+)|(%d+)|?(.*)$")
@@ -98,22 +98,22 @@ return {
                     t.wait_until(function() return pressed[id] end, 10, "button " .. id .. " on the host")
                     t.check(pressed[id], "a peer button press reached the host")
                 end
-                p:SetPeerVarOf(nick, ACK, go)
+                players:SetPeerVarOf(nick, ACK, go)
             end
         end)
         _G.OnPlayerSwitchButton = orig_switch
         if not ok then error(err, 0) end
 
         t.peers_done()
-        p:SetPeerVarOf(nick, GO, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local function phase(go)
-            p:SetPeerVar(GO, go)
-            t.wait_until(function() return p:GetPeerVar(ACK) == go end, 30, "the host's check of " .. go)
+            players:SetPeerVar(GO, go)
+            t.wait_until(function() return players:GetPeerVar(ACK) == go end, 30, "the host's check of " .. go)
         end
 
         local door_done = false
@@ -135,8 +135,8 @@ return {
 
         local list = check_buttons(t, "peer")
         if #list > 0 then
-            local b = db.storage[list[1].id].ph_button.button_action
-            t.main(function() b:use_callback() end)
+            local button = db.storage[list[1].id].ph_button.button_action
+            t.main(function() button:use_callback() end)
             phase("button|" .. list[1].id)
         end
 
@@ -148,9 +148,9 @@ return {
         t.check(track and track:match("^music\\guitar_%d+$") ~= nil, "the loop carries vanilla's track",
                 tostring(track))
 
-        p:SetPeerVar(GO, "done")
+        players:SetPeerVar(GO, "done")
         t.wait(2)
-        p:SetPeerVar(GO, "")
-        p:SetPeerVar(ACK, "")
+        players:SetPeerVar(GO, "")
+        players:SetPeerVar(ACK, "")
     end,
 }

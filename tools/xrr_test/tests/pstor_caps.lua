@@ -16,14 +16,14 @@ local function log_lines(t)
     flush()
     t.wait(1)
     local path = getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log")
-    local f, err = io.open(path, "r")
-    if not f then
+    local file, err = io.open(path, "r")
+    if not file then
         t.log("cannot read " .. tostring(path) .. ": " .. tostring(err))
         return {}
     end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -31,26 +31,26 @@ end
 local function scan(t, from, pat)
     local lines, out = log_lines(t), {}
     for i = from + 1, #lines do
-        local c = { lines[i]:match(pat) }
-        if c[1] then out[#out + 1] = c end
+        local captures = { lines[i]:match(pat) }
+        if captures[1] then out[#out + 1] = captures end
     end
     return out
 end
 
-local function plain_hits(t, from, a, b)
-    local lines, n = log_lines(t), 0
+local function plain_hits(t, from, first, second)
+    local lines, count = log_lines(t), 0
     for i = from + 1, #lines do
-        if lines[i]:find(a, 1, true) and lines[i]:find(b, 1, true) then n = n + 1 end
+        if lines[i]:find(first, 1, true) and lines[i]:find(second, 1, true) then count = count + 1 end
     end
-    return n
+    return count
 end
 
 local REPORT = "%[xrRazom%]%[PeerPstor%] report%(%a[%a ]*%): (%d+) keys, (%d+) deleted %(%d+ B, (%d+) held%)"
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
@@ -58,15 +58,15 @@ end
 -- refuse entirely logs no report line: nil then.
 local function settle(t, from)
     t.wait(12)
-    local r = scan(t, from, REPORT)
-    return r[#r]
+    local reports = scan(t, from, REPORT)
+    return reports[#reports]
 end
 
 local function all_test_keys()
     local keys = {}
     for i = 1, BIG_N do keys[#keys + 1] = string.format("xrr_t_big_%02d", i) end
-    for _, b in ipairs(SMALL_BATCHES) do
-        for i = 1, SMALL_N do keys[#keys + 1] = string.format("xrr_t_%s_%03d", b, i) end
+    for _, batch in ipairs(SMALL_BATCHES) do
+        for i = 1, SMALL_N do keys[#keys + 1] = string.format("xrr_t_%s_%03d", batch, i) end
     end
     keys[#keys + 1] = "xrr_t_last"
     return keys
@@ -77,20 +77,20 @@ return {
     timeout = 600,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_nick(); return nick and nick ~= "" end, 120, "the peer")
         -- The record's nickname may be logged lowercased or as typed, so match either case.
-        local who = nick:gsub("%p", "%%%0"):gsub("%a", function(c) return "[" .. c:lower() .. c:upper() .. "]" end)
+        local who = nick:gsub("%p", "%%%0"):gsub("%a", function(letter) return "[" .. letter:lower() .. letter:upper() .. "]" end)
         local stored = "%[xrRazom%]%[PeerPstor%] " .. who
                     .. ": stored (%d+) keys, (%d+) deleted %((%d+) held%)"
 
         for _, phase in ipairs({ "a", "x", "b", "c" }) do
             local mark = #log_lines(t)
-            p:SetPeerVarOf(nick, GO, phase)
+            players:SetPeerVarOf(nick, GO, phase)
             local held
             t.wait_until(function()
-                held = p:GetPeerVarOf(nick, HELD):match("^" .. phase .. ":(%-?%d+)$")
+                held = players:GetPeerVarOf(nick, HELD):match("^" .. phase .. ":(%-?%d+)$")
                 return held ~= nil
             end, 180, "the peer's phase " .. phase)
 
@@ -102,24 +102,24 @@ return {
                     "phase " .. phase .. ": host refused nothing")
             if phase == "b" then
                 local erased = 0
-                for _, l in ipairs(lines) do erased = erased + tonumber(l[2]) end
+                for _, row in ipairs(lines) do erased = erased + tonumber(row[2]) end
                 t.check(erased == 0, "phase b: no host deletes while keys only grew", erased .. " deleted")
             end
         end
-        p:SetPeerVarOf(nick, GO, "")
-        p:SetPeerVarOf(nick, HELD, "")
+        players:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, HELD, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local pst = xrr_get_actor_pstor()
         if not pst then t.fail("no actor pstor") end
 
         local function phase(name)
-            t.wait_until(function() return p:GetPeerVar(GO) == name end, 180, "the host's go " .. name)
+            t.wait_until(function() return players:GetPeerVar(GO) == name end, 180, "the host's go " .. name)
         end
-        local function report_held(name, r)
-            p:SetPeerVar(HELD, name .. ":" .. (r and r[3] or "-1"))
+        local function report_held(name, row)
+            players:SetPeerVar(HELD, name .. ":" .. (row and row[3] or "-1"))
         end
 
         phase("a")
@@ -127,11 +127,11 @@ return {
         for i = 1, BIG_N do
             pst[string.format("xrr_t_big_%02d", i)] = string.rep(string.char(96 + i), BIG_LEN)
         end
-        local r = settle(t, mark)
-        t.check(r ~= nil, "a: the big keys reported")
+        local report = settle(t, mark)
+        t.check(report ~= nil, "a: the big keys reported")
         t.check(plain_hits(t, mark, "key 'xrr_t_big_", "over bucket cap at capture") > 0,
                 "a: bucket overflow refused at capture")
-        report_held("a", r)
+        report_held("a", report)
 
         phase("x")
         mark = #log_lines(t)
@@ -140,22 +140,22 @@ return {
 
         phase("b")
         mark = #log_lines(t)
-        for _, b in ipairs(SMALL_BATCHES) do
-            for i = 1, SMALL_N do pst[string.format("xrr_t_%s_%03d", b, i)] = i end
+        for _, batch in ipairs(SMALL_BATCHES) do
+            for i = 1, SMALL_N do pst[string.format("xrr_t_%s_%03d", batch, i)] = i end
             settle(t, mark)
         end
         pst["xrr_t_last"] = 1
         settle(t, mark)
         local reports = scan(t, mark, REPORT)
         local deleted = 0
-        for _, l in ipairs(reports) do deleted = deleted + tonumber(l[2]) end
+        for _, row in ipairs(reports) do deleted = deleted + tonumber(row[2]) end
         t.check(deleted == 0, "b: no deletes while keys only grew", deleted .. " deleted")
         t.check(plain_hits(t, mark, "[PeerPstor]", "-key cap at capture") > 0, "b: count cap refused at capture")
         report_held("b", reports[#reports])
 
         phase("c")
         mark = #log_lines(t)
-        for _, k in ipairs(all_test_keys()) do pst[k] = nil end
+        for _, key in ipairs(all_test_keys()) do pst[key] = nil end
         report_held("c", settle(t, mark))
         t.wait(3)
     end,

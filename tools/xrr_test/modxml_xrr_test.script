@@ -8,8 +8,8 @@
 ]]
 
 local function cli_arg(name)
-    local p = command_line()
-    return p:match("%-" .. name .. "%s+\"([^\"]+)\"") or p:match("%-" .. name .. "%s+(%S+)")
+    local args = command_line()
+    return args:match("%-" .. name .. "%s+\"([^\"]+)\"") or args:match("%-" .. name .. "%s+(%S+)")
 end
 
 local ROLE = cli_arg("xrr_role") or "host"
@@ -26,21 +26,21 @@ local TESTS = {}
 local WORLD_SAVE = {}   -- [i] = the save test i's world starts from, when it starts one
 if SUITE then
     local dir = SUITE:match("^(.*[/\\])") or ""
-    local f = io.open(SUITE, "r")
-    if f then
+    local file = io.open(SUITE, "r")
+    if file then
         local save
-        for line in f:lines() do
-            local s = line:match("^%s*(.-)%s*$")
-            local next_save = s:match("^%-%-%-%s+(.+)$")
+        for line in file:lines() do
+            local text = line:match("^%s*(.-)%s*$")
+            local next_save = text:match("^%-%-%-%s+(.+)$")
             if next_save then
                 save = next_save
-            elseif s ~= "" then
-                TESTS[#TESTS + 1] = dir .. s
+            elseif text ~= "" then
+                TESTS[#TESTS + 1] = dir .. text
                 WORLD_SAVE[#TESTS] = save
                 save = nil
             end
         end
-        f:close()
+        file:close()
     end
 else
     TESTS[1] = cli_arg("xrr_test")
@@ -56,7 +56,7 @@ local END = "xrr_t_end"
 local RUN = cli_arg("xrr_run") or "1"
 
 local spec, spec_k, co, wake_at, deadline
-local k, name = 0, nil
+local test_index, name = 0, nil
 local running = false   -- between a test's BEGIN and END
 local in_body = false   -- inside a test function, not the runner's wait around it
 local launch_over = false
@@ -79,21 +79,21 @@ local function finish(status)
 end
 
 local function load_spec(path)
-    local f = io.open(path, "r")
-    if not f then
+    local file = io.open(path, "r")
+    if not file then
         out("ERROR cannot open " .. tostring(path))
         return nil
     end
-    local src = f:read("*a")
-    f:close()
+    local src = file:read("*a")
+    file:close()
     local chunk, err = loadstring(src, "@" .. path)
-    local ok, s = false, err
-    if chunk then ok, s = pcall(chunk) end
-    if not (ok and type(s) == "table") then
-        out("ERROR bad test file: " .. tostring(s))
+    local ok, loaded = false, err
+    if chunk then ok, loaded = pcall(chunk) end
+    if not (ok and type(loaded) == "table") then
+        out("ERROR bad test file: " .. tostring(loaded))
         return nil
     end
-    return s
+    return loaded
 end
 
 local function test_name(path)
@@ -101,8 +101,8 @@ local function test_name(path)
 end
 
 -- The last test of a world: after it the host loads the next world's save, or the suite ends.
-local function world_last(i)
-    return i >= #TESTS or WORLD_SAVE[i + 1] ~= nil
+local function world_last(suite_index)
+    return suite_index >= #TESTS or WORLD_SAVE[suite_index + 1] ~= nil
 end
 
 -- A thrown table ends the test as a failure; anything else is a script error.
@@ -121,14 +121,14 @@ local function end_launch(msg)
     abort(msg)
 end
 
-local function starts_with(s, prefix)
-    return s:sub(1, #prefix) == prefix
+local function starts_with(text, prefix)
+    return text:sub(1, #prefix) == prefix
 end
 
 local function peer_present(nick)
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:GetPeerNicknameAt(i) == nick then return true end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:GetPeerNicknameAt(i) == nick then return true end
     end
     return false
 end
@@ -137,29 +137,29 @@ end
 local function check_abort()
     if time_global() > deadline then abort("test timed out") end
     if not (SUITE and running) then return end
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     if ROLE == "host" then
         -- A peer may leave in a world's last test or a test that reloads; elsewhere it is gone.
-        if not world_last(k) and not spec.reloads and p:GetPeerCount() < PEERS then
+        if not world_last(test_index) and not spec.reloads and players:GetPeerCount() < PEERS then
             end_launch("a peer left mid-suite")
         end
         if in_body then
             for _, nick in ipairs(nicks) do
-                if p:GetPeerVarOf(nick, END) == RUN .. "|" .. k .. "|aborted" then
+                if players:GetPeerVarOf(nick, END) == RUN .. "|" .. test_index .. "|aborted" then
                     abort("peer " .. nick .. " aborted " .. name)
                 end
             end
         end
     else
-        local v = p:GetPeerVar(GO)
-        if starts_with(v, RUN .. "|") and v:sub(-6) == "|abort" then end_launch("the host ended the launch") end
-        if v ~= RUN .. "|" .. k then abort("the host ended " .. name) end
+        local go_var = players:GetPeerVar(GO)
+        if starts_with(go_var, RUN .. "|") and go_var:sub(-6) == "|abort" then end_launch("the host ended the launch") end
+        if go_var ~= RUN .. "|" .. test_index then abort("the host ended " .. name) end
     end
 end
 
 function t.log(msg) out(tostring(msg)) end
 
-function t.cmd(c) exec_console_cmd(c) end
+function t.cmd(command) exec_console_cmd(command) end
 
 function t.check(cond, name, detail)
     if cond then
@@ -174,8 +174,8 @@ end
 function t.fail(msg) abort(msg) end
 
 -- Horizontal metres: xrr_goto snaps to the AI graph, which may lie below a raised spot.
-function t.flat_distance(a, b)
-    return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)
+function t.flat_distance(first, second)
+    return math.sqrt((first.x - second.x) ^ 2 + (first.z - second.z) ^ 2)
 end
 
 -- Runs fn from the runner's tick on the main Lua thread. A call that makes the engine
@@ -209,9 +209,9 @@ function t.wait_until(pred, sec, what)
 end
 
 local function peers_ended()
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     for _, nick in ipairs(nicks) do
-        if peer_present(nick) and not starts_with(p:GetPeerVarOf(nick, END), RUN .. "|" .. k .. "|") then
+        if peer_present(nick) and not starts_with(players:GetPeerVarOf(nick, END), RUN .. "|" .. test_index .. "|") then
             return false
         end
     end
@@ -230,36 +230,36 @@ end
 
 local function write_cursor(state, at)
     local path = cursor_path()
-    local f = path and io.open(path, "w")
-    if f then
-        f:write(table.concat({ RUN, at or k, state, failures, test_failures }, "|"))
-        f:close()
+    local file = path and io.open(path, "w")
+    if file then
+        file:write(table.concat({ RUN, at or test_index, state, failures, test_failures }, "|"))
+        file:close()
     end
 end
 
 local function read_cursor()
     local path = cursor_path()
-    local f = path and io.open(path, "r")
-    if not f then return nil end
-    local s = f:read("*a")
-    f:close()
-    if not starts_with(s, RUN .. "|") then return nil end
-    local at, state, fails, base = s:sub(#RUN + 2):match("^(%d+)|(%a+)|(%d+)|(%d+)$")
+    local file = path and io.open(path, "r")
+    if not file then return nil end
+    local text = file:read("*a")
+    file:close()
+    if not starts_with(text, RUN .. "|") then return nil end
+    local at, state, fails, base = text:sub(#RUN + 2):match("^(%d+)|(%a+)|(%d+)|(%d+)$")
     if not at then return nil end
     return { k = tonumber(at), state = state, failures = tonumber(fails), base = tonumber(base) }
 end
 
-local function use_spec(i)
-    if spec_k == i then return end
-    spec = load_spec(TESTS[i])
-    if not spec then error("cannot load " .. TESTS[i]) end
-    spec_k = i
+local function use_spec(suite_index)
+    if spec_k == suite_index then return end
+    spec = load_spec(TESTS[suite_index])
+    if not spec then error("cannot load " .. TESTS[suite_index]) end
+    spec_k = suite_index
 end
 
-local function begin_test(i, resumed)
-    k = i
-    name = test_name(TESTS[k])
-    use_spec(k)
+local function begin_test(suite_index, resumed)
+    test_index = suite_index
+    name = test_name(TESTS[test_index])
+    use_spec(test_index)
     if not resumed then test_failures = failures end
     if SUITE then write_cursor("run") end
     -- Every test starts invulnerable; one that needs incoming damage turns it off itself.
@@ -334,42 +334,42 @@ end
 
 -- The host refuses a save load while a peer is joining, which a peer that just left
 -- and rejoined may be; it is asked again until this VM ends with the load.
-local function host_load_world(i)
-    write_cursor("load", i)
-    out("LOAD " .. WORLD_SAVE[i] .. " for " .. test_name(TESTS[i]))
+local function host_load_world(suite_index)
+    write_cursor("load", suite_index)
+    out("LOAD " .. WORLD_SAVE[suite_index] .. " for " .. test_name(TESTS[suite_index]))
     for _ = 1, 40 do
-        exec_console_cmd("load " .. WORLD_SAVE[i])
+        exec_console_cmd("load " .. WORLD_SAVE[suite_index])
         t.wait(5)
     end
-    abort("the load of " .. WORLD_SAVE[i] .. " never started")
+    abort("the load of " .. WORLD_SAVE[suite_index] .. " never started")
 end
 
 local function run_host(first, resumed)
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     for i = first, #TESTS do
         begin_test(i, resumed and i == first)
-        for _, nick in ipairs(nicks) do p:SetPeerVarOf(nick, GO, RUN .. "|" .. k) end
+        for _, nick in ipairs(nicks) do players:SetPeerVarOf(nick, GO, RUN .. "|" .. test_index) end
         local ran = run_test(spec.host)
         if launch_over then
             end_test("aborted")
             return "aborted"
         end
         if ran ~= "ok" then
-            for _, nick in ipairs(nicks) do p:SetPeerVarOf(nick, GO, RUN .. "|" .. k .. "|skip") end
+            for _, nick in ipairs(nicks) do players:SetPeerVarOf(nick, GO, RUN .. "|" .. test_index .. "|skip") end
             deadline = time_global() + 60000
         end
         t.peers_done()
         for _, nick in ipairs(nicks) do
-            local v = p:GetPeerVarOf(nick, END)
-            if peer_present(nick) and not v:find("|ok$") and not v:find("|failed$") then
-                out("peer " .. nick .. " ended " .. name .. ": " .. v)
+            local end_var = players:GetPeerVarOf(nick, END)
+            if peer_present(nick) and not end_var:find("|ok$") and not end_var:find("|failed$") then
+                out("peer " .. nick .. " ended " .. name .. ": " .. end_var)
             end
         end
         end_test(test_status(ran))
         if i < #TESTS and WORLD_SAVE[i + 1] then host_load_world(i + 1) end
     end
     -- The host outlives its peers, so their logs end on their own DONE, not a drop.
-    t.wait_until(function() return p:GetPeerCount() == 0 end, spec.peer_grace or 120, "peers to leave")
+    t.wait_until(function() return players:GetPeerCount() == 0 end, spec.peer_grace or 120, "peers to leave")
 end
 
 -- A peer whose session ended in a world's last test goes back to the menu, which reconnects.
@@ -385,27 +385,27 @@ local function rejoin_if_lost()
 end
 
 local function run_peer(first, resumed)
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     for i = first, #TESTS do
         local go = RUN .. "|" .. i
         local function heard()
             rejoin_if_lost()
-            local v = p:GetPeerVar(GO)
-            return starts_with(v, go) and (v == go or v == go .. "|skip")
-                or (starts_with(v, RUN .. "|") and v:sub(-6) == "|abort")
+            local go_var = players:GetPeerVar(GO)
+            return starts_with(go_var, go) and (go_var == go or go_var == go .. "|skip")
+                or (starts_with(go_var, RUN .. "|") and go_var:sub(-6) == "|abort")
         end
         t.wait_until(heard, i == first and (spec.join_timeout or 300 * PEERS) or 1e6, "the host's go")
-        local v = p:GetPeerVar(GO)
-        if v:sub(-6) == "|abort" then
+        local go_var = players:GetPeerVar(GO)
+        if go_var:sub(-6) == "|abort" then
             out("the host ended the launch")
             return "aborted"
         end
         begin_test(i, resumed and i == first)
         local ran = "aborted"
-        if v == go then ran = run_test(spec.peer) end
-        if v ~= go then out("the host ended " .. name) end
+        if go_var == go then ran = run_test(spec.peer) end
+        if go_var ~= go then out("the host ended " .. name) end
         end_test(test_status(ran))
-        if XrrNet():IsConnected() then p:SetPeerVar(END, RUN .. "|" .. k .. "|" .. test_status(ran)) end
+        if XrrNet():IsConnected() then players:SetPeerVar(END, RUN .. "|" .. test_index .. "|" .. test_status(ran)) end
         if launch_over then return "aborted" end
     end
 end
@@ -417,18 +417,18 @@ local function run_role(first, resumed)
     -- test.ps1 lets the peers join on the host's READY, so spec.solo runs with no peer yet.
     if ROLE == "host" and spec.solo and first == 1 and not resumed then spec.solo(t) end
     out("READY")
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     if ROLE == "host" and PEERS > 0 then
         -- An avatar is counted as soon as it spawns, a moment before it has a name.
         local function all_named()
-            if p:GetPeerCount() < PEERS then return false end
-            for i = 1, p:GetPeerCount() do
-                if p:GetPeerNicknameAt(i) == "" then return false end
+            if players:GetPeerCount() < PEERS then return false end
+            for i = 1, players:GetPeerCount() do
+                if players:GetPeerNicknameAt(i) == "" then return false end
             end
             return true
         end
         t.wait_until(all_named, spec.join_timeout or 300 * PEERS, PEERS .. " peer(s) to join")
-        for i = 1, p:GetPeerCount() do nicks[#nicks + 1] = p:GetPeerNicknameAt(i) end
+        for i = 1, players:GetPeerCount() do nicks[#nicks + 1] = players:GetPeerNicknameAt(i) end
         out("peers joined")
     end
     if ROLE == "host" then return run_host(first, resumed) end
@@ -440,11 +440,11 @@ local function on_abort()
     if not running then return end
     end_test("aborted")
     if not SUITE then return end
-    local p = XrrPlayers()
+    local players = XrrPlayers()
     if ROLE == "host" then
-        for _, nick in ipairs(nicks) do p:SetPeerVarOf(nick, GO, RUN .. "|" .. k .. "|abort") end
+        for _, nick in ipairs(nicks) do players:SetPeerVarOf(nick, GO, RUN .. "|" .. test_index .. "|abort") end
     else
-        p:SetPeerVar(END, RUN .. "|" .. k .. "|aborted")
+        players:SetPeerVar(END, RUN .. "|" .. test_index .. "|aborted")
     end
 end
 
@@ -488,15 +488,15 @@ local function start_role()
         failures, test_failures = at.failures, at.base
         first = at.state == "load" and at.k or at.k + 1
         if at.state == "run" then
-            k, name = at.k, test_name(TESTS[at.k] or "?")
-            use_spec(k)
+            test_index, name = at.k, test_name(TESTS[at.k] or "?")
+            use_spec(test_index)
             if spec.reloads then
-                first, resumed = k, true
+                first, resumed = test_index, true
             else
                 failures = failures + 1
                 out("FAIL world restarted during " .. name)
                 end_test("aborted")
-                if FN == "peer" then XrrPlayers():SetPeerVar(END, RUN .. "|" .. k .. "|aborted") end
+                if FN == "peer" then XrrPlayers():SetPeerVar(END, RUN .. "|" .. test_index .. "|aborted") end
             end
         end
         if first > #TESTS then return finish(failures > 0 and "failed" or "ok") end
@@ -518,9 +518,9 @@ end
 -- test.ps1 writes this file once the role before this one is READY.
 local function join_allowed()
     if not REPL then return true end
-    local f = io.open(REPL .. "\\join", "r")
-    if f then f:close() end
-    return f ~= nil
+    local file = io.open(REPL .. "\\join", "r")
+    if file then file:close() end
+    return file ~= nil
 end
 
 -- Retries 5 s after an attempt ends, not as it ends, when its teardown would close the
@@ -535,8 +535,8 @@ local function menu_tick()
     end
     if time_continual() < next_connect or not join_allowed() then return end
     next_connect = time_continual() + 5000
-    local s = not SUITE and load_spec(TESTS[1])
-    gm:Connect(CONNECT or (s and s.connect) or "127.0.0.1:27015")
+    local loaded = not SUITE and load_spec(TESTS[1])
+    gm:Connect(CONNECT or (loaded and loaded.connect) or "127.0.0.1:27015")
 end
 
 -- Fires again for the in-game ESC menu, hence the level check.
@@ -545,8 +545,8 @@ local function on_menu()
     out("menu: test " .. ACTIVE)
     if ROLE ~= "host" then return end
     -- A suite always gets its fixture on the command line, so no test file runs in the menu VM.
-    local s = not SUITE and load_spec(TESTS[1])
-    local save = SAVE or (s and s.save)
+    local loaded = not SUITE and load_spec(TESTS[1])
+    local save = SAVE or (loaded and loaded.save)
     if not save then
         out("ERROR test file has no save")
         return finish("error")

@@ -12,19 +12,19 @@ local MALFORMED = "[xrRazom][RPC] Malformed message"
 local function obj(id) return id and level.object_by_id(id) end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
 
 local function spawn_ahead(section, dist, angle)
-    local a = db.actor
-    local dir = vector_rotate_y(a:direction(), angle)
-    local lvid = level.vertex_in_direction(a:level_vertex_id(), dir, dist)
-    local se = alife():create(section, level.vertex_position(lvid), lvid, a:game_vertex_id())
+    local actor = db.actor
+    local dir = vector_rotate_y(actor:direction(), angle)
+    local lvid = level.vertex_in_direction(actor:level_vertex_id(), dir, dist)
+    local se = alife():create(section, level.vertex_position(lvid), lvid, actor:game_vertex_id())
     return se and se.id
 end
 
@@ -32,14 +32,14 @@ end
 local function malformed_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return -1 end
-    local n = 0
-    for l in f:lines() do
-        if l:find(MALFORMED, 1, true) then n = n + 1 end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return -1 end
+    local count = 0
+    for line in file:lines() do
+        if line:find(MALFORMED, 1, true) then count = count + 1 end
     end
-    f:close()
-    return n
+    file:close()
+    return count
 end
 
 local SKIP = { bolt = true, device_pda = true, wpn_binoc = true, device_torch = true }
@@ -49,7 +49,7 @@ return {
     timeout = 420,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
@@ -57,34 +57,34 @@ return {
         end, 90, "the peer's avatar")
 
         db.actor:give_game_news("xrr_test", "host ends news", "ui_inGame2_Radiopomehi", 0, 3000)
-        local a = spawn_ahead("sim_default_stalker_0", 7, 0)
-        local b = spawn_ahead("flesh_weak", 9, 40)
-        if not (a and b) then t.fail("spawn failed") end
-        t.wait_until(function() return obj(a) and obj(b) end, 30, "the creatures online")
+        local stalker_id = spawn_ahead("sim_default_stalker_0", 7, 0)
+        local corpse_id = spawn_ahead("flesh_weak", 9, 40)
+        if not (stalker_id and corpse_id) then t.fail("spawn failed") end
+        t.wait_until(function() return obj(stalker_id) and obj(corpse_id) end, 30, "the creatures online")
         -- Late in a long launch a wandering monster may reach it; the check is that it still runs.
-        obj(a):invulnerable(true)
-        obj(b):kill(db.actor)
-        obj(a):force_set_goodwill(5000, db.actor)
-        obj(a):force_set_goodwill(5000, obj(avatar))
-        p:SetPeerVarOf(nick, IDS, a .. "," .. b)
-        t.wait_until(function() return p:GetPeerVarOf(nick, SEEN) ~= "" end, 120, "the peer's drop and both mirrors")
-        t.log("peer dropped item " .. p:GetPeerVarOf(nick, SEEN))
-        p:SetPeerVarOf(nick, IDS, "")
-        p:SetPeerVarOf(nick, SEEN, "")
+        obj(stalker_id):invulnerable(true)
+        obj(corpse_id):kill(db.actor)
+        obj(stalker_id):force_set_goodwill(5000, db.actor)
+        obj(stalker_id):force_set_goodwill(5000, obj(avatar))
+        players:SetPeerVarOf(nick, IDS, stalker_id .. "," .. corpse_id)
+        t.wait_until(function() return players:GetPeerVarOf(nick, SEEN) ~= "" end, 120, "the peer's drop and both mirrors")
+        t.log("peer dropped item " .. players:GetPeerVarOf(nick, SEEN))
+        players:SetPeerVarOf(nick, IDS, "")
+        players:SetPeerVarOf(nick, SEEN, "")
         t.wait(5)
 
         local av = obj(avatar)
         local av_pos = av and vector():set(av:position())
         XrrNet():EndSession()
         t.check(not XrrHosting, "host no longer hosting")
-        t.check(p:GetPeerCount() == 0, "no peers registered")
+        t.check(players:GetPeerCount() == 0, "no peers registered")
 
         t.wait(10)
         t.check(db.actor:alive() and level.present(), "host plays on solo")
-        local sa = alife_object(a)
-        t.check(obj(a) ~= nil and obj(a):alive(), "host's own stalker still runs",
+        local sa = alife_object(stalker_id)
+        t.check(obj(stalker_id) ~= nil and obj(stalker_id):alive(), "host's own stalker still runs",
                 string.format("object=%s alive=%s record=%s online=%s",
-                              tostring(obj(a) ~= nil), tostring(obj(a) and obj(a):alive()),
+                              tostring(obj(stalker_id) ~= nil), tostring(obj(stalker_id) and obj(stalker_id):alive()),
                               tostring(sa ~= nil), tostring(sa and sa.online)))
         local av_now = obj(avatar)
         if av_now and av_pos then
@@ -98,7 +98,7 @@ return {
 
     peer = function(t)
         XrrNet():ClearPendingError()
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local count, victim = 0, nil
         db.actor:iterate_inventory(function(_, item)
             count = count + 1
@@ -114,7 +114,7 @@ return {
         local ids = {}
         t.wait_until(function()
             ids = {}
-            for n in p:GetPeerVar(IDS):gmatch("%d+") do ids[#ids + 1] = tonumber(n) end
+            for digits in players:GetPeerVar(IDS):gmatch("%d+") do ids[#ids + 1] = tonumber(digits) end
             return #ids == 2
         end, 90, "the host's creature ids")
         t.wait_until(function() return obj(ids[1]) and obj(ids[2]) end, 60, "both mirrors here")
@@ -125,14 +125,14 @@ return {
         local id, sec = victim:id(), victim:section()
         db.actor:drop_item(victim)
         t.wait_until(function()
-            local o = level.object_by_id(id)
-            return not o or o:parent() == nil
+            local object = level.object_by_id(id)
+            return not object or object:parent() == nil
         end, 20, "the item out of the inventory")
         t.log("dropped " .. sec .. " id=" .. id)
         -- Before the reset: the level unloads a frame or two after it, so no read then.
         local bad = malformed_lines(t)
         t.check(bad == 0, "no malformed message on the peer", bad .. " lines")
-        p:SetPeerVar(SEEN, tostring(id))
+        players:SetPeerVar(SEEN, tostring(id))
 
         -- Every tick, never inside t.wait: the level unloads a frame or two after the reset.
         t.wait_until(function() return XrrNet():PendingError() ~= "" end, 90, "the host to end the session")

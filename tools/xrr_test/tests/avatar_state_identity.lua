@@ -4,11 +4,11 @@ local PHASE = "xrr_t_phase"   -- peer -> host: "stand" | "crouch" | "fired"
 local ACK   = "xrr_t_ack"     -- host -> peer: the phase it has checked
 
 local function peer_entry()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local obj = level.object_by_id(p:GetPeerLocalIdAt(i))
-            if obj then return p:GetPeerNicknameAt(i), obj end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local obj = level.object_by_id(players:GetPeerLocalIdAt(i))
+            if obj then return players:GetPeerNicknameAt(i), obj end
         end
     end
 end
@@ -44,7 +44,7 @@ return {
     timeout = 240,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, av
         local own_moving_state = level.actor_moving_state
         t.wait_until(function() nick, av = peer_entry() return av ~= nil end, 90, "the peer's avatar")
@@ -53,39 +53,39 @@ return {
         RegisterScriptCallback("avatar_on_weapon_fired", on_fired)
 
         local function at(phase)
-            t.wait_until(function() return p:GetPeerVarOf(nick, PHASE) == phase end, 60, "peer " .. phase)
+            t.wait_until(function() return players:GetPeerVarOf(nick, PHASE) == phase end, 60, "peer " .. phase)
             t.wait(1)   -- the stream's delay
         end
 
         at("stand")
         t.check(not crouching_as(av), "standing peer: not crouched under its identity",
-                tostring(p:AvatarMoveState(av:id())))
-        p:SetPeerVarOf(nick, ACK, "stand")
+                tostring(players:AvatarMoveState(av:id())))
+        players:SetPeerVarOf(nick, ACK, "stand")
 
         at("crouch")
-        local word = p:AvatarMoveState(av:id())
+        local word = players:AvatarMoveState(av:id())
         t.check(crouching_as(av), "crouching peer: crouched under its identity", tostring(word))
         t.check(not IsMoveState("mcCrouch"), "the host's own stance is unchanged outside the swap")
         t.check(level.actor_moving_state == own_moving_state, "actor_moving_state restored")
-        p:SetPeerVarOf(nick, ACK, "crouch")
+        players:SetPeerVarOf(nick, ACK, "crouch")
 
         at("fired")
         t.wait_until(function() return fired > 0 end, 10, "avatar_on_weapon_fired")
         t.log("avatar_on_weapon_fired raised " .. fired .. " time(s)")
-        p:SetPeerVarOf(nick, ACK, "fired")
+        players:SetPeerVarOf(nick, ACK, "fired")
         UnregisterScriptCallback("avatar_on_weapon_fired", on_fired)
         t.wait(3)
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local function phase(name)
-            p:SetPeerVar(PHASE, name)
+            players:SetPeerVar(PHASE, name)
             local stop = time_global() + 60000
-            while p:GetPeerVar(ACK) ~= name and time_global() < stop do tick(t) end
-            t.check(p:GetPeerVar(ACK) == name, "host checked " .. name)
+            while players:GetPeerVar(ACK) ~= name and time_global() < stop do tick(t) end
+            t.check(players:GetPeerVar(ACK) == name, "host checked " .. name)
         end
 
         crouch(t, false)
@@ -98,9 +98,9 @@ return {
         hold = false
 
         local slot
-        for _, s in ipairs({ 2, 3, 1 }) do
-            local it = db.actor:item_in_slot(s)
-            if it and IsWeapon(it) and not IsMelee(it) then slot = s break end
+        for _, slot_id in ipairs({ 2, 3, 1 }) do
+            local it = db.actor:item_in_slot(slot_id)
+            if it and IsWeapon(it) and not IsMelee(it) then slot = slot_id break end
         end
         if not slot then t.fail("no firearm in slots 1-3") end
         db.actor:activate_slot(slot)

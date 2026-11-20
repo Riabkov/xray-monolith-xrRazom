@@ -8,29 +8,29 @@ local function log_lines(t)
     flush()
     t.wait(1)
     local path = getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log")
-    local f, err = io.open(path, "r")
-    if not f then
+    local file, err = io.open(path, "r")
+    if not file then
         t.log("cannot read " .. tostring(path) .. ": " .. tostring(err))
         return {}
     end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
 local function hits(lines, from, needle)
-    local n = 0
+    local count = 0
     for i = from + 1, #lines do
-        if lines[i]:find(needle, 1, true) then n = n + 1 end
+        if lines[i]:find(needle, 1, true) then count = count + 1 end
     end
-    return n
+    return count
 end
 
 local function guest_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
@@ -41,11 +41,11 @@ return {
     timeout = 180,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick = guest_nick()
         if not nick or nick == "" then t.fail("no peer") end
         local mark = #log_lines(t)
-        p:SetPeerVarOf(nick, GO, "1")
+        players:SetPeerVarOf(nick, GO, "1")
         t.peers_done()
         t.wait(3)
         local lines = log_lines(t)
@@ -59,12 +59,12 @@ return {
                 hits(lines, drained, "RELIABLE SEND FAILED") .. " failures")
         t.check(hits(lines, mark, "(unregistered)") == 0, "the closed connection is not drained twice",
                 hits(lines, mark, "(unregistered)") .. " lines")
-        p:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, GO, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
-        t.wait_until(function() return p:GetPeerVar(GO) == "1" end, 60, "the host's go")
+        local players = XrrPlayers()
+        t.wait_until(function() return players:GetPeerVar(GO) == "1" end, 60, "the host's go")
         local ran = {}
         for _, name in ipairs({ "xrr_collect_condition_blob", "xrr_collect_stats_blob" }) do
             local orig = _G[name]

@@ -13,25 +13,25 @@ local SOUND = "xrr_rescue\\xrr_rescue"
 local function obj(id) return id and level.object_by_id(id) end
 
 local function guest()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i) end
     end
 end
 
 -- Remaining uses: a medkit is multi-use, and a grant spends one use.
 local function uses(sec)
-    local n = 0
+    local count = 0
     db.actor:iterate_inventory(function(_, item)
-        if item:section() == sec then n = n + item:get_remaining_uses() end
+        if item:section() == sec then count = count + item:get_remaining_uses() end
     end, db.actor)
-    return n
+    return count
 end
 
 local function spawn_ahead(section, dist, angle)
-    local a = db.actor
-    local lvid = level.vertex_in_direction(a:level_vertex_id(), vector_rotate_y(a:direction(), angle), dist)
-    local se = alife():create(section, level.vertex_position(lvid), lvid, a:game_vertex_id())
+    local actor = db.actor
+    local lvid = level.vertex_in_direction(actor:level_vertex_id(), vector_rotate_y(actor:direction(), angle), dist)
+    local se = alife():create(section, level.vertex_position(lvid), lvid, actor:game_vertex_id())
     return se and se.id
 end
 
@@ -40,12 +40,12 @@ local function log_path()
 end
 
 local function log_size()
-    local f = io.open(log_path(), "r")
-    if not f then return 0 end
-    local n = 0
-    for _ in f:lines() do n = n + 1 end
-    f:close()
-    return n
+    local file = io.open(log_path(), "r")
+    if not file then return 0 end
+    local count = 0
+    for _ in file:lines() do count = count + 1 end
+    file:close()
+    return count
 end
 
 -- flush() only asks the logger thread; the wait lets it write before the read. Only lines
@@ -54,14 +54,14 @@ end
 local function log_has(t, needle, from)
     flush()
     t.wait(1)
-    local f = io.open(log_path(), "r")
-    if not f then return false end
-    local found, i = false, 0
-    for l in f:lines() do
-        i = i + 1
-        if i > from and l:gsub("%s+$", ""):sub(-#needle) == needle then found = true break end
+    local file = io.open(log_path(), "r")
+    if not file then return false end
+    local found, line_number = false, 0
+    for line in file:lines() do
+        line_number = line_number + 1
+        if line_number > from and line:gsub("%s+$", ""):sub(-#needle) == needle then found = true break end
     end
-    f:close()
+    file:close()
     return found
 end
 
@@ -70,20 +70,20 @@ return {
     timeout = 360,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = guest()
             return nick and nick ~= "" and obj(avatar)
         end, 90, "the peer's avatar")
-        local function say(phase, payload) p:SetPeerVarOf(nick, GO, phase .. "|" .. (payload or "")) end
+        local function say(phase, payload) players:SetPeerVarOf(nick, GO, phase .. "|" .. (payload or "")) end
         local function acked(phase)
-            local a
+            local answer
             t.wait_until(function()
-                a = p:GetPeerVarOf(nick, ACK)
-                return a:find("^" .. phase .. "|") ~= nil
+                answer = players:GetPeerVarOf(nick, ACK)
+                return answer:find("^" .. phase .. "|") ~= nil
             end, 60, "the peer's " .. phase)
-            t.check(a:sub(#phase + 2) == "ok", "peer: " .. phase, a:sub(#phase + 2))
+            t.check(answer:sub(#phase + 2) == "ok", "peer: " .. phase, answer:sub(#phase + 2))
         end
 
         local carried = uses("medkit")
@@ -101,12 +101,12 @@ return {
 
         local orig_hook = _G.COnBeforePlayScriptSound
         local heard
-        _G.COnBeforePlayScriptSound = function(file, pos, o)
+        _G.COnBeforePlayScriptSound = function(file, pos, source)
             if file == SOUND then
-                heard = o and o:id() or -1
+                heard = source and source:id() or -1
                 return { volume_mult = 0 }
             end
-            if orig_hook then return orig_hook(file, pos, o) end
+            if orig_hook then return orig_hook(file, pos, source) end
         end
         say("sound", "")
         acked("sound")
@@ -150,27 +150,27 @@ return {
         t.check(asked == talker, "quest list request names the talked-to NPC", tostring(asked))
 
         t.peers_done()
-        p:SetPeerVarOf(nick, GO, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, ACK, "")
         for _, id in ipairs({ corpse, talker }) do
             if alife_object(id) then alife_release_id(id) end
         end
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local from = log_size()
         local function wait_go(phase)
             local payload
             t.wait_until(function()
-                payload = p:GetPeerVar(GO):match("^" .. phase .. "|(.*)$")
+                payload = players:GetPeerVar(GO):match("^" .. phase .. "|(.*)$")
                 return payload ~= nil
             end, 120, "the host's " .. phase)
             return payload
         end
         local function ack(phase, ok, detail)
             t.check(ok, phase, detail)
-            p:SetPeerVar(ACK, phase .. "|" .. (ok and "ok" or tostring(detail)))
+            players:SetPeerVar(ACK, phase .. "|" .. (ok and "ok" or tostring(detail)))
         end
 
         wait_go("sound")

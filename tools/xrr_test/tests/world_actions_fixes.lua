@@ -6,21 +6,21 @@
 local VERB = "xrr_test:use"
 
 local function avatar_of_peer()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local id = p:GetPeerLocalIdAt(i)
-            local o = id and id ~= -1 and level.object_by_id(id)
-            if o then return o end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local id = players:GetPeerLocalIdAt(i)
+            local object = id and id ~= -1 and level.object_by_id(id)
+            if object then return object end
         end
     end
 end
 
 -- Built from game_relations.ltx without ranks.get_obj_rank_name, the code under test.
 local function stalker_rank_name(rank)
-    local t = {}
-    local max_name = ranks.parse_ranks(ini_sys:r_string_ex("game_relations", "rating"), t)
-    return ranks.get_rank_name(rank, t) or max_name
+    local rank_table = {}
+    local max_name = ranks.parse_ranks(ini_sys:r_string_ex("game_relations", "rating"), rank_table)
+    return ranks.get_rank_name(rank, rank_table) or max_name
 end
 
 -- Sends are counted, not made: the verb is not registered on the host.
@@ -43,19 +43,19 @@ local function test_use_intent(t)
     local function resolve() return value end
     local calls = { a = 0, b = 0, d = 0 }
     local got = {}
-    local function a(v) calls.a = calls.a + 1; got.a = v end
-    local function b(v) calls.b = calls.b + 1; got.b = v end
-    local function d() calls.d = calls.d + 1 end
+    local function first_waiter(answer) calls.a = calls.a + 1; got.a = answer end
+    local function second_waiter(answer) calls.b = calls.b + 1; got.b = answer end
+    local function other_waiter() calls.d = calls.d + 1 end
 
     -- A poll on another key that must survive B's early settle.
     with_sends(function()
         xrr_use_intent.request{ verb = VERB, obj_id = 2, state = 1,
-            resolve = function() return other end, on_ready = d, timeout_ms = 8000 }
+            resolve = function() return other end, on_ready = other_waiter, timeout_ms = 8000 }
     end)
 
     local sent = with_sends(function()
-        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = a }
-        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = b }
+        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = first_waiter }
+        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = second_waiter }
     end)
     t.check(#sent == 1, "identical requests send once", table.concat(sent, " "))
     t.check(xrr_use_intent.is_inflight(VERB, 1), "is_inflight while polling")
@@ -69,11 +69,11 @@ local function test_use_intent(t)
     -- B: a repeat that resolves at once settles the armed poll, and a waiter runs once.
     value, calls.a = nil, 0
     with_sends(function()
-        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = a }
+        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = first_waiter }
     end)
     value = 7
     with_sends(function()
-        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = a }
+        xrr_use_intent.request{ verb = VERB, obj_id = 1, state = 1, resolve = resolve, on_ready = first_waiter }
     end)
     t.wait(2)
     t.check(calls.a == 1, "a settled poll does not fire again", "calls " .. calls.a)
@@ -84,18 +84,18 @@ local function test_use_intent(t)
     -- C: a different state is a different request; other args under a live poll
     -- (hf:place re-placing the same item elsewhere) send nothing and wait for nothing.
     value = nil
-    local c = 0
+    local args_calls = 0
     sent = with_sends(function()
         xrr_use_intent.request{ verb = VERB, obj_id = 3, state = 1, resolve = resolve, timeout_ms = 1000 }
         xrr_use_intent.request{ verb = VERB, obj_id = 3, state = 0, resolve = resolve, timeout_ms = 1000 }
         xrr_use_intent.request{ verb = VERB, obj_id = 3, state = 1, args = "elsewhere",
-            resolve = resolve, on_ready = function() c = c + 1 end, timeout_ms = 1000 }
+            resolve = resolve, on_ready = function() args_calls = args_calls + 1 end, timeout_ms = 1000 }
     end)
     t.check(#sent == 2, "a different state sends, other args under a live poll do not",
             table.concat(sent, " "))
     value = 1
     t.wait(2)
-    t.check(c == 0, "other args do not get the live poll's answer", "calls " .. c)
+    t.check(args_calls == 0, "other args do not get the live poll's answer", "calls " .. args_calls)
 end
 
 local function test_smart_visit(t)

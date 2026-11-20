@@ -23,11 +23,11 @@ local function stand_up_and_restore_god(god)
 end
 
 local function peer_entry()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local obj = level.object_by_id(p:GetPeerLocalIdAt(i))
-            if obj then return p:GetPeerNicknameAt(i), obj, i end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local obj = level.object_by_id(players:GetPeerLocalIdAt(i))
+            if obj then return players:GetPeerNicknameAt(i), obj, i end
         end
     end
 end
@@ -44,18 +44,18 @@ local function wait_online(t, se, what, spawned)
 end
 
 local function hit_from_host(obj)
-    local h = hit()
-    h.draftsman = db.actor
-    h.type = hit.fire_wound
-    h.power = 0.01
-    h.impulse = 1
-    h.direction = vector():sub(obj:position(), db.actor:position()):normalize()
-    obj:hit(h)
+    local hit_data = hit()
+    hit_data.draftsman = db.actor
+    hit_data.type = hit.fire_wound
+    hit_data.power = 0.01
+    hit_data.impulse = 1
+    hit_data.direction = vector():sub(obj:position(), db.actor:position()):normalize()
+    obj:hit(hit_data)
 end
 
 local function target_of(obj, stalker)
-    local e = stalker and obj:best_enemy() or obj:get_enemy()
-    return e and e:id()
+    local enemy = stalker and obj:best_enemy() or obj:get_enemy()
+    return enemy and enemy:id()
 end
 
 return {
@@ -67,14 +67,14 @@ return {
         local god, rescue = get_console_cmd(1, "g_god"), get_console_cmd(1, "xrr_rescue")
         t.cmd("g_god off")
         t.cmd("xrr_rescue 1")
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, av, idx
         local spawned = {}
         t.defer(function()
             for _, id in ipairs(spawned) do release(id) end
             if nick then
-                p:SetPeerVarOf(nick, PHASE, "")
-                p:SetPeerVarOf(nick, STATE, "")
+                players:SetPeerVarOf(nick, PHASE, "")
+                players:SetPeerVarOf(nick, STATE, "")
             end
             stand_up_and_restore_god(god)
             t.cmd("xrr_rescue " .. (rescue and "on" or "off"))
@@ -84,8 +84,8 @@ return {
             return av and av:position():distance_to(db.actor:position()) < 5
         end, 120, "the peer's avatar beside the host")
 
-        p:SetPeerVarOf(nick, PHASE, "down")
-        t.wait_until(function() return p:IsPeerWoundedAt(idx) end, 30, "the peer downed")
+        players:SetPeerVarOf(nick, PHASE, "down")
+        t.wait_until(function() return players:IsPeerWoundedAt(idx) end, 30, "the peer downed")
         t.wait(1)
 
         local function refill() if db.actor:alive() then db.actor:set_health_ex(1) end end
@@ -121,8 +121,8 @@ return {
         -- dog knows it the way a fight would) and goes down again. The dog must stay on it.
         release(dog_se.id)
         local function phase(name)
-            p:SetPeerVarOf(nick, PHASE, name)
-            t.wait_until(function() return p:GetPeerVarOf(nick, STATE) == name end, 60, "peer " .. name)
+            players:SetPeerVarOf(nick, PHASE, name)
+            t.wait_until(function() return players:GetPeerVarOf(nick, STATE) == name end, 60, "peer " .. name)
         end
         phase("up")
         phase("far")
@@ -131,12 +131,12 @@ return {
         local lone = wait_online(t, lone_se, "the second dog", spawned)
         t.wait(2)
         phase("hit:" .. lone_se.id)
-        p:SetPeerVarOf(nick, PHASE, "down")
-        t.wait_until(function() return p:IsPeerWoundedAt(idx) end, 30, "the peer downed again")
+        players:SetPeerVarOf(nick, PHASE, "down")
+        t.wait_until(function() return players:IsPeerWoundedAt(idx) end, 30, "the peer downed again")
         watch(lone, false, av:id(), nil, 20, "dog: a lone downed peer is still its target")
         release(lone_se.id)
-        p:SetPeerVarOf(nick, PHASE, "end")
-        t.wait_until(function() return not p:IsPeerWoundedAt(idx) end, 30, "the peer back up")
+        players:SetPeerVarOf(nick, PHASE, "end")
+        t.wait_until(function() return not players:IsPeerWoundedAt(idx) end, 30, "the peer back up")
         t.wait(3)
     end,
 
@@ -144,48 +144,48 @@ return {
         local god = get_console_cmd(1, "g_god")
         t.cmd("g_god off")
         t.defer(function() stand_up_and_restore_god(god) end)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         -- Stand beside the host as a join leaves the players: an earlier test's xrr_goto
         -- may have left this actor on the AI graph, below a host on a raised spot.
         local host
         t.wait_until(function()
-            for i = 1, p:GetPeerCount() do
-                if p:IsPeerHostAt(i) then host = level.object_by_id(p:GetPeerLocalIdAt(i)) end
+            for i = 1, players:GetPeerCount() do
+                if players:IsPeerHostAt(i) then host = level.object_by_id(players:GetPeerLocalIdAt(i)) end
             end
             return host ~= nil
         end, 30, "the host's avatar")
         local at = host:position()
         db.actor:set_actor_position(vector():set(at.x + 1, at.y, at.z))
-        t.wait_until(function() return p:GetPeerVar(PHASE) == "down" end, 180, "the host's down phase")
+        t.wait_until(function() return players:GetPeerVar(PHASE) == "down" end, 180, "the host's down phase")
         while true do
-            local ph = p:GetPeerVar(PHASE)
+            local ph = players:GetPeerVar(PHASE)
             if ph == "end" then break end
             if ph == "down" then
                 if db.actor:alive() then db.actor:set_health_ex(HELD_HP) end
-            elseif ph == "up" and p:GetPeerVar(STATE) ~= "up" then
+            elseif ph == "up" and players:GetPeerVar(STATE) ~= "up" then
                 db.actor:set_health_ex(1)
-                t.wait_until(function() return not p:IsLocalWounded() end, 20, "up again")
-                p:SetPeerVar(STATE, "up")
-            elseif ph == "far" and p:GetPeerVar(STATE) ~= "far" then
+                t.wait_until(function() return not players:IsLocalWounded() end, 20, "up again")
+                players:SetPeerVar(STATE, "up")
+            elseif ph == "far" and players:GetPeerVar(STATE) ~= "far" then
                 for _ = 1, 4 do
-                    local v = level.vertex_in_direction(db.actor:level_vertex_id(), db.actor:direction(), 100)
-                    db.actor:set_actor_position(level.vertex_position(v))
+                    local vertex = level.vertex_in_direction(db.actor:level_vertex_id(), db.actor:direction(), 100)
+                    db.actor:set_actor_position(level.vertex_position(vertex))
                     t.wait(0.5)
                 end
-                p:SetPeerVar(STATE, "far")
-            elseif ph:find("^hit:") and p:GetPeerVar(STATE) ~= ph then
+                players:SetPeerVar(STATE, "far")
+            elseif ph:find("^hit:") and players:GetPeerVar(STATE) ~= ph then
                 local dog = level.object_by_id(tonumber(ph:sub(5)))
                 if dog then
-                    local h = hit()
-                    h.draftsman = db.actor
-                    h.type = hit.fire_wound
-                    h.power = 0.01
-                    h.impulse = 1
-                    h.direction = vector():sub(dog:position(), db.actor:position()):normalize()
-                    dog:hit(h)
+                    local hit_data = hit()
+                    hit_data.draftsman = db.actor
+                    hit_data.type = hit.fire_wound
+                    hit_data.power = 0.01
+                    hit_data.impulse = 1
+                    hit_data.direction = vector():sub(dog:position(), db.actor:position()):normalize()
+                    dog:hit(hit_data)
                 end
                 t.check(dog ~= nil, "the dog's mirror is here to shoot")
-                p:SetPeerVar(STATE, ph)
+                players:SetPeerVar(STATE, ph)
             end
             t.wait(0.1)
         end

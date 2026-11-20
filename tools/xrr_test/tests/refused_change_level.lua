@@ -11,11 +11,11 @@ local DONE  = "xrr_t_rcl_done"    -- peer -> host: "ok" or what failed
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -26,9 +26,9 @@ local function first_after(lines, from, needle)
 end
 
 local function peer_nick_and_netid()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerNetidAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerNetidAt(i) end
     end
 end
 
@@ -37,13 +37,13 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, netid
         t.wait_until(function()
             nick, netid = peer_nick_and_netid()
             return nick and nick ~= ""
         end, 120, "the peer")
-        t.wait_until(function() return p:GetPeerVarOf(nick, READY) == "1" end, 60, "the peer's stub")
+        t.wait_until(function() return players:GetPeerVarOf(nick, READY) == "1" end, 60, "the peer's stub")
 
         -- Another level: the peer must take the cross-level branch, not a same-level rebuild.
         if level.name() == "jupiter" then t.fail("the fixture save must not be on Jupiter") end
@@ -51,22 +51,22 @@ return {
         local se = smart and alife_object(smart.id)
         if not se then t.fail("no jup_b1 smart terrain") end
         t.log("sending a cross-level LOAD_LEVEL to jupiter")
-        p:SendLoadLevel(netid, "jupiter", se.m_level_vertex_id, se.m_game_vertex_id,
+        players:SendLoadLevel(netid, "jupiter", se.m_level_vertex_id, se.m_game_vertex_id,
                         se.position.x, se.position.y, se.position.z, "stalker")
 
-        t.wait_until(function() return p:GetPeerVarOf(nick, DONE) ~= "" end, 90, "the peer's verdict")
-        t.check(p:GetPeerVarOf(nick, DONE) == "ok", "peer rolled back and re-armed", p:GetPeerVarOf(nick, DONE))
-        p:SetPeerVarOf(nick, READY, "")
-        p:SetPeerVarOf(nick, DONE, "")
+        t.wait_until(function() return players:GetPeerVarOf(nick, DONE) ~= "" end, 90, "the peer's verdict")
+        t.check(players:GetPeerVarOf(nick, DONE) == "ok", "peer rolled back and re-armed", players:GetPeerVarOf(nick, DONE))
+        players:SetPeerVarOf(nick, READY, "")
+        players:SetPeerVarOf(nick, DONE, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local here = level.name()
         local mark = #log_lines(t)
         local orig = _G.xrr_change_level
         _G.xrr_change_level = function() return false end
-        p:SetPeerVar(READY, "1")
+        players:SetPeerVar(READY, "1")
 
         local lines, at
         local ok, err = pcall(function()
@@ -95,7 +95,7 @@ return {
             verdict = "sweep armed with " .. tostring(held) .. " host-held"
         end
         t.check(verdict == "ok", "refused ChangeLevel re-armed the m_data sweep in place", verdict)
-        p:SetPeerVar(DONE, verdict)
+        players:SetPeerVar(DONE, verdict)
         t.wait(3)
     end,
 }

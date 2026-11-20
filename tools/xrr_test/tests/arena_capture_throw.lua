@@ -5,9 +5,9 @@
 local DONE = "xrr_t_act_done"   -- peer -> host: "ok" or what failed
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
@@ -18,19 +18,19 @@ local function find_upvalue(fn, name, depth, seen)
     seen[fn] = true
     local i = 1
     while true do
-        local n, v = debug.getupvalue(fn, i)
-        if not n then return false end
-        if n == name then return true, v end
-        local found, val = find_upvalue(v, name, depth - 1, seen)
+        local upvalue_name, upvalue = debug.getupvalue(fn, i)
+        if not upvalue_name then return false end
+        if upvalue_name == name then return true, upvalue end
+        local found, val = find_upvalue(upvalue, name, depth - 1, seen)
         if found then return true, val end
         i = i + 1
     end
 end
 
 local function capture_state()
-    local found, v = find_upvalue(xr_effects.bar_arena_teleport, "_capturing", 4, {})
-    if not found then found, v = find_upvalue(_G.alife_create, "_capturing", 4, {}) end
-    return found, v
+    local found, value = find_upvalue(xr_effects.bar_arena_teleport, "_capturing", 4, {})
+    if not found then found, value = find_upvalue(_G.alife_create, "_capturing", 4, {}) end
+    return found, value
 end
 
 return {
@@ -38,27 +38,27 @@ return {
     timeout = 120,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_nick(); return nick and nick ~= "" end, 90, "the peer")
-        t.wait_until(function() return p:GetPeerVarOf(nick, DONE) ~= "" end, 90, "the peer's verdict")
-        t.check(p:GetPeerVarOf(nick, DONE) == "ok", "peer's arena capture closed after a throw",
-                p:GetPeerVarOf(nick, DONE))
-        p:SetPeerVarOf(nick, DONE, "")
+        t.wait_until(function() return players:GetPeerVarOf(nick, DONE) ~= "" end, 90, "the peer's verdict")
+        t.check(players:GetPeerVarOf(nick, DONE) == "ok", "peer's arena capture closed after a throw",
+                players:GetPeerVarOf(nick, DONE))
+        players:SetPeerVarOf(nick, DONE, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local found, before = capture_state()
         if not found then t.fail("no _capturing upvalue on the peer's arena wrappers") end
         t.check(before == nil, "no arena capture open before the probe", tostring(before))
 
         -- xrr_patch_common's arena wrapper records the inventory into this peer var.
-        local deposit = p:GetPeerVar("arena_deposit")
+        local deposit = players:GetPeerVar("arena_deposit")
         local orig_timer = actor_effects.disable_effects_timer
         t.defer(function()
             actor_effects.disable_effects_timer = orig_timer
-            p:SetPeerVar("arena_deposit", deposit)
+            players:SetPeerVar("arena_deposit", deposit)
         end)
         actor_effects.disable_effects_timer = function()
             actor_effects.disable_effects_timer = orig_timer
@@ -76,7 +76,7 @@ return {
             verdict = "capture left open, holding " .. #after .. " section(s)"
         end
         t.check(verdict == "ok", "arena capture closed after the throw", verdict)
-        p:SetPeerVar(DONE, verdict)
+        players:SetPeerVar(DONE, verdict)
         t.wait(3)
     end,
 }

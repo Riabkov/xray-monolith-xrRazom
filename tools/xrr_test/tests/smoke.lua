@@ -8,8 +8,8 @@ return {
         t.check(db.actor and db.actor:alive(), "actor alive")
         t.check(level.name() ~= nil, "level loaded", level.name())
         t.check(XrrNet():IsListening(), "host session listening")
-        local p = db.actor:position()
-        t.log(string.format("actor at %.1f %.1f %.1f on %s", p.x, p.y, p.z, level.name()))
+        local pos = db.actor:position()
+        t.log(string.format("actor at %.1f %.1f %.1f on %s", pos.x, pos.y, pos.z, level.name()))
     end,
 
     peer = function(t)

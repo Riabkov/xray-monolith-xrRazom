@@ -10,22 +10,22 @@ local ITEM  = "beer"
 local FETCH_VAR = "xrr_test_fetch"
 
 local function count_item(sec)
-    local n = 0
-    db.actor:iterate_inventory(function(_, o) if o:section() == sec then n = n + 1 end end)
-    return n
+    local count = 0
+    db.actor:iterate_inventory(function(_, item) if item:section() == sec then count = count + 1 end end)
+    return count
 end
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 local function online_stalker()
     for id, st in pairs(db.storage) do
-        local o = st.object
-        if id ~= 0 and o and IsStalker(o) and o:alive() then return o end
+        local stalker = st.object
+        if id ~= 0 and stalker and IsStalker(stalker) and stalker:alive() then return stalker end
     end
 end
 
@@ -40,7 +40,7 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_nick(); return nick and nick ~= "" end, 90, "the peer")
 
@@ -48,8 +48,8 @@ return {
                 tostring(rawget(_G, "xrr_in_reward_effect")))
 
         local function phase(name)
-            p:SetPeerVarOf(nick, PHASE, name)
-            t.wait_until(function() return p:GetPeerVarOf(nick, ACK) == name end, 60, "peer ack " .. name)
+            players:SetPeerVarOf(nick, PHASE, name)
+            t.wait_until(function() return players:GetPeerVarOf(nick, ACK) == name end, 60, "peer ack " .. name)
         end
         phase("baseline")
 
@@ -98,17 +98,17 @@ return {
         db.actor:disable_info_portion(PROBE)
 
         phase("end")
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local base_items, base_money
         local function wait_phase(name)
-            t.wait_until(function() return p:GetPeerVar(PHASE) == name end, 120, "phase " .. name)
+            t.wait_until(function() return players:GetPeerVar(PHASE) == name end, 120, "phase " .. name)
         end
-        local function ack(name) p:SetPeerVar(ACK, name) end
+        local function ack(name) players:SetPeerVar(ACK, name) end
 
         wait_phase("baseline")
         base_items = count_item(ITEM)

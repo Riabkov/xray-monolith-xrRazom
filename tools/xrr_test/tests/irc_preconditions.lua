@@ -23,24 +23,24 @@ local SQUAD_OF = { dolg = "duty", killer = "merc" }
 local function obj(id) return id and level.object_by_id(id) end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function host_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) then return p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) then return players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function evaluate(npc)
     local out = {}
     for _, pc in ipairs(PRECONDITIONS) do
-        local m = _G[pc[1]]
-        local fn = m and m[pc[2]]
+        local target_module = _G[pc[1]]
+        local fn = target_module and target_module[pc[2]]
         local ok, res = pcall(function() return fn and fn(db.actor, npc) end)
         out[pc[2]] = ok and tostring(res and true or false) or ("error:" .. tostring(res))
     end
@@ -56,17 +56,17 @@ local function evaluate(npc)
     return out
 end
 
-local function encode(t)
+local function encode(values)
     local parts = {}
-    for k, v in pairs(t) do parts[#parts + 1] = k .. "=" .. v end
+    for k, v in pairs(values) do parts[#parts + 1] = k .. "=" .. v end
     table.sort(parts)
     return table.concat(parts, ";")
 end
 
-local function decode(s)
-    local t = {}
-    for k, v in s:gmatch("([^=;]+)=([^;]*)") do t[k] = v end
-    return t
+local function decode(text)
+    local values = {}
+    for key, value in text:gmatch("([^=;]+)=([^;]*)") do values[key] = value end
+    return values
 end
 
 return {
@@ -74,32 +74,32 @@ return {
     timeout = 420,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
-            local o = obj(avatar)
-            return o and t.flat_distance(o:position(), db.actor:position()) < 15
+            local object = obj(avatar)
+            return object and t.flat_distance(object:position(), db.actor:position()) < 15
         end, 120, "the peer's avatar next to the host")
 
         local faction = character_community(db.actor):gsub("^actor_", "")
         local section = (SQUAD_OF[faction] or faction) .. "_sim_squad_novice"
         if not ini_sys:section_exist(section) then section = "stalker_sim_squad_novice" end
-        local a = db.actor
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 8)
-        local sq = alife_create(section, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        local actor = db.actor
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 8)
+        local sq = alife_create(section, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         if not sq then t.fail("squad create failed: " .. section) end
-        sq:create_npc(nil, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        sq:create_npc(nil, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         local ids = {}
-        for k in sq:squad_members() do ids[#ids + 1] = k.id end
+        for member in sq:squad_members() do ids[#ids + 1] = member.id end
         table.sort(ids)
         local id = ids[#ids]
         t.wait_until(function() return obj(id) ~= nil end, 60, "the squad member online")
         t.log(string.format("squad %s (%s), %d members, testing member %d", sq.id, section, #ids, id))
 
-        p:SetPeerVarOf(nick, VALUES, "")
-        p:SetPeerVarOf(nick, IDS, tostring(id))
-        t.wait_until(function() return p:GetPeerVarOf(nick, VALUES) ~= "" end, 90, "the peer's values")
+        players:SetPeerVarOf(nick, VALUES, "")
+        players:SetPeerVarOf(nick, IDS, tostring(id))
+        t.wait_until(function() return players:GetPeerVarOf(nick, VALUES) ~= "" end, 90, "the peer's values")
 
         -- Every NPC the host flags as a companion: the peer counts these.
         local sim = alife()
@@ -113,7 +113,7 @@ return {
             end
         end
 
-        local host_v, peer_v = evaluate(obj(id)), decode(p:GetPeerVarOf(nick, VALUES))
+        local host_v, peer_v = evaluate(obj(id)), decode(players:GetPeerVarOf(nick, VALUES))
         t.log("host: " .. encode(host_v))
         t.log("peer: " .. encode(peer_v))
         for _, pc in ipairs(PRECONDITIONS) do
@@ -123,15 +123,15 @@ return {
         end
 
         sq:remove_squad()
-        p:SetPeerVarOf(nick, IDS, "")
-        p:SetPeerVarOf(nick, VALUES, "")
+        players:SetPeerVarOf(nick, IDS, "")
+        players:SetPeerVarOf(nick, VALUES, "")
         t.wait(4)
     end,
 
     peer = function(t)
-        local h = host_avatar()
-        t.check(h ~= nil, "host avatar found", tostring(h))
-        t.cmd("xrr_goto " .. h)
+        local host_avatar_id = host_avatar()
+        t.check(host_avatar_id ~= nil, "host avatar found", tostring(host_avatar_id))
+        t.cmd("xrr_goto " .. host_avatar_id)
         local id
         t.wait_until(function()
             id = tonumber(XrrPlayers():GetPeerVar(IDS))
@@ -139,9 +139,9 @@ return {
         end, 120, "the host's squad member here")
         -- The npcx snapshot and the squad row settle within a few frames of the online.
         t.wait(3)
-        local v = evaluate(obj(id))
-        t.log("peer: " .. encode(v))
-        XrrPlayers():SetPeerVar(VALUES, encode(v))
+        local values = evaluate(obj(id))
+        t.log("peer: " .. encode(values))
+        XrrPlayers():SetPeerVar(VALUES, encode(values))
         t.wait(6)
     end,
 }

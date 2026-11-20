@@ -25,11 +25,11 @@ end
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -45,24 +45,24 @@ local function host_held_after_transition(t)
     end
     if not kept then return nil end
     for i = kept + 1, #lines do
-        local n = lines[i]:match("%[PeerMData%] sweep armed: %d+ manifest keys, (%d+) host%-held")
-        if n then return tonumber(n) end
+        local held_count = lines[i]:match("%[PeerMData%] sweep armed: %d+ manifest keys, (%d+) host%-held")
+        if held_count then return tonumber(held_count) end
     end
 end
 
 local function joined_tips(nick)
-    local joined, n = string.format(game.translate_string("ui_xrr_join_joined"), nick), 0
+    local joined, count = string.format(game.translate_string("ui_xrr_join_joined"), nick), 0
     for _, text in ipairs(tips) do
-        if text == joined then n = n + 1 end
+        if text == joined then count = count + 1 end
     end
-    return n
+    return count
 end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
@@ -74,7 +74,7 @@ return {
     reloads      = true,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
@@ -82,8 +82,8 @@ return {
         end, 120, "the peer's avatar")
 
         if level.name() == "zaton" then
-            t.wait_until(function() return p:GetPeerVarOf(nick, READY) == "1" end, 120, "the peer live on Zaton")
-            p:SetPeerVarOf(nick, READY, "")
+            t.wait_until(function() return players:GetPeerVarOf(nick, READY) == "1" end, 120, "the peer live on Zaton")
+            players:SetPeerVarOf(nick, READY, "")
             t.check(joined_tips(nick) == 1, "one joined tip on the first ready", joined_tips(nick) .. " shown")
             local smart = SIMBOARD.smarts_by_names["jup_b1"]
             local se = smart and alife_object(smart.id)
@@ -94,26 +94,26 @@ return {
         end
 
         t.check(level.name() == "jupiter", "host on Jupiter", level.name())
-        t.wait_until(function() local o = obj(avatar) return o and o:position():distance_to(db.actor:position()) < 60 end,
+        t.wait_until(function() local object = obj(avatar) return object and object:position():distance_to(db.actor:position()) < 60 end,
                      60, "the peer's avatar near the host")
         t.check(joined_tips(nick) == 0, "no second joined tip after the transition",
                 joined_tips(nick) .. " shown")
-        local a = db.actor
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 6)
-        local se = alife():create("sim_default_stalker_0", level.vertex_position(lvid), lvid, a:game_vertex_id())
+        local actor = db.actor
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 6)
+        local se = alife():create("sim_default_stalker_0", level.vertex_position(lvid), lvid, actor:game_vertex_id())
         t.wait_until(function() return se and obj(se.id) end, 30, "the stalker online")
-        p:SetPeerVarOf(nick, IDS, tostring(se.id))
+        players:SetPeerVarOf(nick, IDS, tostring(se.id))
         t.wait(6)
         obj(se.id):kill(db.actor)
-        t.wait_until(function() return p:GetPeerVarOf(nick, DONE) ~= "" end, 120, "the peer's verdict")
-        t.check(p:GetPeerVarOf(nick, DONE) == "ok", "peer saw the Jupiter kill", p:GetPeerVarOf(nick, DONE))
-        for _, k in ipairs({ IDS, DONE }) do p:SetPeerVarOf(nick, k, "") end
+        t.wait_until(function() return players:GetPeerVarOf(nick, DONE) ~= "" end, 120, "the peer's verdict")
+        t.check(players:GetPeerVarOf(nick, DONE) == "ok", "peer saw the Jupiter kill", players:GetPeerVarOf(nick, DONE))
+        for _, key in ipairs({ IDS, DONE }) do players:SetPeerVarOf(nick, key, "") end
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         if level.name() == "zaton" then
-            p:SetPeerVar(READY, "1")
+            players:SetPeerVar(READY, "1")
             t.wait(1e6)   -- the host changes level; this VM dies with the load
         end
 
@@ -124,11 +124,11 @@ return {
                      60, "the m_data sweep to arm on Jupiter")
         t.check(held > 0, "m_data cache kept across the cross-level move", held .. " host-held")
         local id
-        t.wait_until(function() id = tonumber(p:GetPeerVar(IDS)); return id ~= nil end, 120, "the host's Jupiter stalker")
+        t.wait_until(function() id = tonumber(players:GetPeerVar(IDS)); return id ~= nil end, 120, "the host's Jupiter stalker")
         t.wait_until(function() return obj(id) ~= nil end, 60, "the stalker mirror")
-        t.wait_until(function() local o = obj(id) return o and not o:alive() end, 30, "the host's kill")
+        t.wait_until(function() local object = obj(id) return object and not object:alive() end, 30, "the host's kill")
         t.check(true, "mirror died with the host's kill on the new level")
-        p:SetPeerVar(DONE, "ok")
+        players:SetPeerVar(DONE, "ok")
         t.wait(3)
     end,
 }

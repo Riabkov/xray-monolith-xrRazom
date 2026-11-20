@@ -4,10 +4,10 @@
 -- on the avatar differs from its verdict on the host (expected only where the two players
 -- stand at different distances).
 local function peer_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local obj = level.object_by_id(p:GetPeerLocalIdAt(i))
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local obj = level.object_by_id(players:GetPeerLocalIdAt(i))
             if obj then return obj end
         end
     end
@@ -19,32 +19,32 @@ local SQUAD_SECTION = "monolith_sim_squad_novice"
 local function spawn_nearby(t, av)
     local near = 0
     for i = 1, 65534 do
-        local o = level.object_by_id(i)
-        if o and IsStalker(o) and o:alive() and i ~= av:id()
-            and o:position():distance_to(av:position()) < 60 then near = near + 1 end
+        local object = level.object_by_id(i)
+        if object and IsStalker(object) and object:alive() and i ~= av:id()
+            and object:position():distance_to(av:position()) < 60 then near = near + 1 end
     end
     if near >= 4 then return {} end
-    local a, squads = db.actor, {}
-    for k = 1, 2 do
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 15 + 10 * k)
-        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, a:game_vertex_id())
+    local actor, squads = db.actor, {}
+    for squad_number = 1, 2 do
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 15 + 10 * squad_number)
+        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         if sq then
-            sq:create_npc(nil, level.vertex_position(lvid), lvid, a:game_vertex_id())
+            sq:create_npc(nil, level.vertex_position(lvid), lvid, actor:game_vertex_id())
             squads[#squads + 1] = sq
         end
     end
     t.wait_until(function()
         for _, sq in ipairs(squads) do
             if not sq.online then return false end
-            for m in sq:squad_members() do if not level.object_by_id(m.id) then return false end end
+            for member in sq:squad_members() do if not level.object_by_id(member.id) then return false end end
         end
         return true
     end, 60, "the nearby squads online")
     for _, sq in ipairs(squads) do
-        for m in sq:squad_members() do
-            local o = level.object_by_id(m.id)
-            o:force_set_goodwill(5000, db.actor)
-            o:force_set_goodwill(5000, av)
+        for member in sq:squad_members() do
+            local object = level.object_by_id(member.id)
+            object:force_set_goodwill(5000, db.actor)
+            object:force_set_goodwill(5000, av)
         end
     end
     t.log(string.format("%d stalkers within 60 m: spawned %d squads", near, #squads))
@@ -66,8 +66,8 @@ end
 
 local function first_stalker()
     for i = 1, 65534 do
-        local o = level.object_by_id(i)
-        if o and IsStalker(o) and o:alive() and not XrrPlayers():IsPlayerDummy(i) then return o end
+        local object = level.object_by_id(i)
+        if object and IsStalker(object) and object:alive() and not XrrPlayers():IsPlayerDummy(i) then return object end
     end
 end
 
@@ -106,16 +106,16 @@ return {
         -- so every stalker's verdict comes from the rules rather than from relations.
         local total, differ, host_true, peer_true, with_cond = 0, 0, 0, 0, 0
         for i = 1, 65534 do
-            local o = level.object_by_id(i)
-            if o and IsStalker(o) and o:alive() and i ~= av:id() then
+            local object = level.object_by_id(i)
+            if object and IsStalker(object) and object:alive() and i ~= av:id() then
                 total = total + 1
-                local gw_host, gw_peer = o:goodwill(db.actor), o:goodwill(av)
-                o:force_set_goodwill(-5000, db.actor)
-                o:force_set_goodwill(-5000, av)
-                local on_host = xr_combat_ignore.is_enemy(o, db.actor) and true or false
-                local on_peer = xr_combat_ignore.is_enemy(o, av) and true or false
-                o:force_set_goodwill(gw_host, db.actor)
-                o:force_set_goodwill(gw_peer, av)
+                local gw_host, gw_peer = object:goodwill(db.actor), object:goodwill(av)
+                object:force_set_goodwill(-5000, db.actor)
+                object:force_set_goodwill(-5000, av)
+                local on_host = xr_combat_ignore.is_enemy(object, db.actor) and true or false
+                local on_peer = xr_combat_ignore.is_enemy(object, av) and true or false
+                object:force_set_goodwill(gw_host, db.actor)
+                object:force_set_goodwill(gw_peer, av)
                 local st = db.storage[i] and db.storage[i].overrides
                 if st and st.combat_ignore then with_cond = with_cond + 1 end
                 host_true = host_true + (on_host and 1 or 0)
@@ -125,10 +125,10 @@ return {
                     local now = time_global()
                     t.log(string.format("differs: %s host=%s (%.0f m, sees %s, mem %ds) peer=%s (%.0f m, sees %s, mem %ds)"
                         .. " combat_ignore=%s",
-                        o:name(), tostring(on_host), o:position():distance_to(db.actor:position()),
-                        tostring(o:see(db.actor)), (now - o:memory_time(db.actor)) / 1000,
-                        tostring(on_peer), o:position():distance_to(av:position()),
-                        tostring(o:see(av)), (now - o:memory_time(av)) / 1000,
+                        object:name(), tostring(on_host), object:position():distance_to(db.actor:position()),
+                        tostring(object:see(db.actor)), (now - object:memory_time(db.actor)) / 1000,
+                        tostring(on_peer), object:position():distance_to(av:position()),
+                        tostring(object:see(av)), (now - object:memory_time(av)) / 1000,
                         tostring(st and st.combat_ignore and true or false)))
                 end
             end

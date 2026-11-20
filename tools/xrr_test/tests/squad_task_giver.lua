@@ -14,47 +14,47 @@ local SQUAD_SECTION = "stalker_sim_squad_novice_3_4"
 local function obj(id) return id and level.object_by_id(id) end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function host_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) then return p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) then return players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function member_ids(squad)
     local ids = {}
-    for k in squad:squad_members() do ids[#ids + 1] = k.id end
+    for member in squad:squad_members() do ids[#ids + 1] = member.id end
     table.sort(ids)
     return ids
 end
 
 local function host_phase(t, nick, name, payload)
-    local p = XrrPlayers()
-    p:SetPeerVarOf(nick, RESULT, "")
-    p:SetPeerVarOf(nick, PHASE, name .. "|" .. (payload or ""))
+    local players = XrrPlayers()
+    players:SetPeerVarOf(nick, RESULT, "")
+    players:SetPeerVarOf(nick, PHASE, name .. "|" .. (payload or ""))
     t.wait_until(function()
-        return p:GetPeerVarOf(nick, RESULT):find("^" .. name .. "|") ~= nil
+        return players:GetPeerVarOf(nick, RESULT):find("^" .. name .. "|") ~= nil
     end, 90, "the peer's verdict on " .. name)
-    local verdict = p:GetPeerVarOf(nick, RESULT)
+    local verdict = players:GetPeerVarOf(nick, RESULT)
     t.check(verdict == name .. "|ok", "peer: " .. name, verdict)
 end
 
 local function peer_wait_phase(t, name)
     local payload
     t.wait_until(function()
-        local n, rest = XrrPlayers():GetPeerVar(PHASE):match("^([^|]+)|(.*)$")
-        if n == name then payload = rest return true end
+        local phase_name, rest = XrrPlayers():GetPeerVar(PHASE):match("^([^|]+)|(.*)$")
+        if phase_name == name then payload = rest return true end
         return false
     end, 180, "the host's " .. name .. " phase")
     local sid, rest = payload:match("^(%d+):(.*)$")
     local members = {}
-    for n in rest:gmatch("%d+") do members[#members + 1] = tonumber(n) end
+    for id_text in rest:gmatch("%d+") do members[#members + 1] = tonumber(id_text) end
     return tonumber(sid), members
 end
 
@@ -70,23 +70,23 @@ return {
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
-            local o = obj(avatar)
-            return o and t.flat_distance(o:position(), db.actor:position()) < 15
+            local object = obj(avatar)
+            return object and t.flat_distance(object:position(), db.actor:position()) < 15
         end, 120, "the peer's avatar next to the host")
 
-        local a = db.actor
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 8)
-        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        local actor = db.actor
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 8)
+        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         if not sq then t.fail("squad create failed") end
-        sq:create_npc(nil, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        sq:create_npc(nil, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         local sid, members = sq.id, member_ids(sq)
         t.wait_until(function()
-            for _, m in ipairs(members) do if not obj(m) then return false end end
+            for _, member in ipairs(members) do if not obj(member) then return false end end
             return sq.online
         end, 60, "the squad online on the host")
-        for _, m in ipairs(members) do
-            obj(m):force_set_goodwill(5000, db.actor)
-            obj(m):force_set_goodwill(5000, obj(avatar))
+        for _, member in ipairs(members) do
+            obj(member):force_set_goodwill(5000, db.actor)
+            obj(member):force_set_goodwill(5000, obj(avatar))
         end
         local payload = sid .. ":" .. table.concat(members, ",")
         host_phase(t, nick, "before", payload)
@@ -113,19 +113,19 @@ return {
     end,
 
     peer = function(t)
-        local h = host_avatar()
-        t.check(h ~= nil, "host avatar found", tostring(h))
-        t.cmd("xrr_goto " .. h)
+        local host_avatar_id = host_avatar()
+        t.check(host_avatar_id ~= nil, "host avatar found", tostring(host_avatar_id))
+        t.cmd("xrr_goto " .. host_avatar_id)
 
         do
             local sid, members = peer_wait_phase(t, "before")
             t.wait_until(function()
-                local s = alife_object(sid)
-                return s and s:npc_count() == #members and obj(members[#members]) ~= nil
+                local squad = alife_object(sid)
+                return squad and squad:npc_count() == #members and obj(members[#members]) ~= nil
             end, 60, "the squad and its members here")
-            local m = obj(members[#members])
-            local ok = t.check(alife_object(m:id()).group_id == sid, "member names its squad")
-            ok = t.check(dialogs.drx_sl_dont_has_npc_task(db.actor, m) == true,
+            local member = obj(members[#members])
+            local ok = t.check(alife_object(member:id()).group_id == sid, "member names its squad")
+            ok = t.check(dialogs.drx_sl_dont_has_npc_task(db.actor, member) == true,
                 "before: the squad has no open task") and ok
             peer_report("before", ok)
         end
@@ -137,18 +137,18 @@ return {
                 local tsk = tm.task_info[TID]
                 return tsk and tsk.task_giver_id == sid and db.actor:get_task(TID, true) ~= nil
             end, 60, "the squad's task here")
-            local m = obj(members[#members])
-            local ok = t.check(m:id() ~= sid, "the member is not the giver itself")
-            ok = t.check(dialogs.drx_sl_dont_has_npc_task(db.actor, m) == false,
+            local member = obj(members[#members])
+            local ok = t.check(member:id() ~= sid, "the member is not the giver itself")
+            ok = t.check(dialogs.drx_sl_dont_has_npc_task(db.actor, member) == false,
                 "task: the squad's open task counts for its member") and ok
 
-            ok = t.check(not dialogs.actor_sim_has_finished_ordered_task(db.actor, m),
+            ok = t.check(not dialogs.actor_sim_has_finished_ordered_task(db.actor, member),
                 "handin: not finished before its completion stage") and ok
             -- One tick, set and restored: no task check runs in between.
             local tsk = tm.task_info[TID]
             local stage_was = tsk.stage
             tsk.stage = task_manager.task_ini:r_float_ex(TID, "stage_complete") or 254
-            local finished = dialogs.actor_sim_has_finished_ordered_task(db.actor, m)
+            local finished = dialogs.actor_sim_has_finished_ordered_task(db.actor, member)
             tsk.stage = stage_was
             ok = t.check(finished, "handin: a squad-mate can hand in the squad's task") and ok
             peer_report("task", ok)

@@ -11,11 +11,11 @@ local FIGHTERS = 4
 local DONE     = "xrr_t_cost_done"
 
 local function peer_entry()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local obj = level.object_by_id(p:GetPeerLocalIdAt(i))
-            if obj then return p:GetPeerNicknameAt(i), obj end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local obj = level.object_by_id(players:GetPeerLocalIdAt(i))
+            if obj then return players:GetPeerNicknameAt(i), obj end
         end
     end
 end
@@ -26,32 +26,32 @@ local SQUAD_SECTION = "monolith_sim_squad_novice"
 local function spawn_nearby(t, av)
     local near = 0
     for i = 1, 65534 do
-        local o = level.object_by_id(i)
-        if o and IsStalker(o) and o:alive() and i ~= av:id()
-            and o:position():distance_to(av:position()) < 60 then near = near + 1 end
+        local object = level.object_by_id(i)
+        if object and IsStalker(object) and object:alive() and i ~= av:id()
+            and object:position():distance_to(av:position()) < 60 then near = near + 1 end
     end
     if near >= FIGHTERS then return {} end
-    local a, squads = db.actor, {}
-    for k = 1, 2 do
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 15 + 10 * k)
-        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, a:game_vertex_id())
+    local actor, squads = db.actor, {}
+    for squad_number = 1, 2 do
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 15 + 10 * squad_number)
+        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         if sq then
-            sq:create_npc(nil, level.vertex_position(lvid), lvid, a:game_vertex_id())
+            sq:create_npc(nil, level.vertex_position(lvid), lvid, actor:game_vertex_id())
             squads[#squads + 1] = sq
         end
     end
     t.wait_until(function()
         for _, sq in ipairs(squads) do
             if not sq.online then return false end
-            for m in sq:squad_members() do if not level.object_by_id(m.id) then return false end end
+            for member in sq:squad_members() do if not level.object_by_id(member.id) then return false end end
         end
         return true
     end, 60, "the nearby squads online")
     for _, sq in ipairs(squads) do
-        for m in sq:squad_members() do
-            local o = level.object_by_id(m.id)
-            o:force_set_goodwill(5000, db.actor)
-            o:force_set_goodwill(5000, av)
+        for member in sq:squad_members() do
+            local object = level.object_by_id(member.id)
+            object:force_set_goodwill(5000, db.actor)
+            object:force_set_goodwill(5000, av)
         end
     end
     t.log(string.format("%d stalkers within 60 m: spawned %d squads", near, #squads))
@@ -61,33 +61,33 @@ end
 local function stalkers(av)
     local out = {}
     for i = 1, 65534 do
-        local o = level.object_by_id(i)
-        if o and IsStalker(o) and o:alive() and i ~= av:id() then out[#out + 1] = o end
+        local object = level.object_by_id(i)
+        if object and IsStalker(object) and object:alive() and i ~= av:id() then out[#out + 1] = object end
     end
     return out
 end
 
-local function old_avatar_path(o, av)
+local function old_avatar_path(object, av)
     local flags = { override = false, result = false }
-    XrrAvatarAwareCall(SendScriptCallback, "on_enemy_eval", o, av, flags)
+    XrrAvatarAwareCall(SendScriptCallback, "on_enemy_eval", object, av, flags)
     if flags.override then return flags.result end
-    return o:alive() and av:alive() and o:relation(av) >= 2
+    return object:alive() and av:alive() and object:relation(av) >= 2
 end
 
 local function set_hostile(list, av, saved)
-    for _, o in ipairs(list) do
-        saved[o:id()] = { o:goodwill(db.actor), o:goodwill(av) }
-        o:force_set_goodwill(-5000, db.actor)
-        o:force_set_goodwill(-5000, av)
+    for _, object in ipairs(list) do
+        saved[object:id()] = { object:goodwill(db.actor), object:goodwill(av) }
+        object:force_set_goodwill(-5000, db.actor)
+        object:force_set_goodwill(-5000, av)
     end
 end
 
 local function restore(list, av, saved)
-    for _, o in ipairs(list) do
-        local s = saved[o:id()]
-        if s and o:alive() then
-            o:force_set_goodwill(s[1], db.actor)
-            o:force_set_goodwill(s[2], av)
+    for _, object in ipairs(list) do
+        local goodwill = saved[object:id()]
+        if goodwill and object:alive() then
+            object:force_set_goodwill(goodwill[1], db.actor)
+            object:force_set_goodwill(goodwill[2], av)
         end
     end
 end
@@ -99,7 +99,7 @@ local function bench(list, fn, target)
     local kb0 = collectgarbage("count")
     timer:start()
     for _ = 1, ROUNDS do
-        for _, o in ipairs(list) do fn(o, target) end
+        for _, object in ipairs(list) do fn(object, target) end
     end
     timer:stop()
     local kb = collectgarbage("count") - kb0
@@ -132,8 +132,8 @@ return {
         t.log(string.format("bench (%d stalkers x %d): host %.2f us %.0f B/call | avatar now %.2f us %.0f B/call"
             .. " | avatar old %.2f us %.0f B/call", #all, ROUNDS, us_h, b_h, us_p, b_p, us_o, b_o))
 
-        table.sort(all, function(a, b)
-            return a:position():distance_to_sqr(av:position()) < b:position():distance_to_sqr(av:position())
+        table.sort(all, function(first, second)
+            return first:position():distance_to_sqr(av:position()) < second:position():distance_to_sqr(av:position())
         end)
         local fighters = {}
         for i = 1, math.min(FIGHTERS, #all) do fighters[i] = all[i] end
@@ -142,12 +142,12 @@ return {
         local inner = xr_combat_ignore.is_enemy
         xr_combat_ignore.is_enemy = function(obj, enemy, no_memory)
             local id = enemy and enemy:id()
-            local s = id == 0 and stats.host or (id == av:id() and stats.avatar or stats.other)
-            s[1] = s[1] + 1
-            s[2]:start()
-            local r = inner(obj, enemy, no_memory)
-            s[2]:stop()
-            return r
+            local stat = id == 0 and stats.host or (id == av:id() and stats.avatar or stats.other)
+            stat[1] = stat[1] + 1
+            stat[2]:start()
+            local result = inner(obj, enemy, no_memory)
+            stat[2]:stop()
+            return result
         end
 
         local fsaved = {}
@@ -159,20 +159,20 @@ return {
             t.wait(0.02)
         end
         xr_combat_ignore.is_enemy = inner
-        for _, o in ipairs(fighters) do
-            local be = o:alive() and o:best_enemy()
+        for _, object in ipairs(fighters) do
+            local be = object:alive() and object:best_enemy()
             t.log(string.format("fighter %s: alive=%s sees host=%s peer=%s best_enemy=%s rel host=%d peer=%d",
-                o:name(), tostring(o:alive()), tostring(o:alive() and o:see(db.actor)),
-                tostring(o:alive() and o:see(av)), be and be:name() or "none",
-                o:relation(db.actor), o:relation(av)))
+                object:name(), tostring(object:alive()), tostring(object:alive() and object:see(db.actor)),
+                tostring(object:alive() and object:see(av)), be and be:name() or "none",
+                object:relation(db.actor), object:relation(av)))
         end
         restore(fighters, av, fsaved)
 
-        for _, k in ipairs({ "host", "avatar", "other" }) do
-            local n, tm = stats[k][1], stats[k][2]:time()
+        for _, key in ipairs({ "host", "avatar", "other" }) do
+            local count, tm = stats[key][1], stats[key][2]:time()
             t.log(string.format("live %ds, %d fighters, %d frames: %-6s %5d calls (%.1f/s)  %.0f us total"
-                .. "  %.2f us/call  %.3f ms/s", LIVE_SEC, #fighters, frames, k, n, n / LIVE_SEC, tm,
-                n > 0 and tm / n or 0, tm / 1000 / LIVE_SEC))
+                .. "  %.2f us/call  %.3f ms/s", LIVE_SEC, #fighters, frames, key, count, count / LIVE_SEC, tm,
+                count > 0 and tm / count or 0, tm / 1000 / LIVE_SEC))
         end
         for _, sq in ipairs(squads) do sq:remove_squad() end
         t.wait_until(function()
@@ -186,9 +186,9 @@ return {
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local stop = time_global() + 200000
-        while p:GetPeerVar(DONE) ~= "1" and time_global() < stop do
+        while players:GetPeerVar(DONE) ~= "1" and time_global() < stop do
             refill()
             t.wait(0.02)
         end

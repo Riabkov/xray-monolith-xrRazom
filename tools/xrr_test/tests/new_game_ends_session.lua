@@ -10,11 +10,11 @@ local function marker_path() return getFS():update_path("$logs$", MARKER) end
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -24,15 +24,15 @@ return {
 
     host = function(t)
         -- The game's os table has no remove: a cleared marker is an empty file.
-        local m = io.open(marker_path(), "r")
-        local armed = m and m:read("*a") == "1"
-        if m then m:close() end
+        local marker_file = io.open(marker_path(), "r")
+        local armed = marker_file and marker_file:read("*a") == "1"
+        if marker_file then marker_file:close() end
         if not armed then
             t.wait_until(function() return XrrNet():IsListening() end, 30, "the host session")
             t.check(true, "host session listening before New Game")
-            local f = io.open(marker_path(), "w")
-            f:write("1")
-            f:close()
+            local file = io.open(marker_path(), "w")
+            file:write("1")
+            file:close()
             -- The menu patch installs on the class when the main menu is built. Same
             -- tick: an open menu pauses the game, and with it this coroutine.
             t.log("New Game from the main menu")
@@ -40,14 +40,14 @@ return {
             ui_main_menu.main_menu.StartGame({})
             t.wait(1e6)   -- this VM dies with the new game
         end
-        local f = io.open(marker_path(), "w")
-        f:close()
+        local file = io.open(marker_path(), "w")
+        file:close()
 
         local lines, asked, ended, ready = log_lines(t), nil, nil, nil
-        for i, l in ipairs(lines) do
-            if l:find("[xrr_test][host] New Game from the main menu", 1, true) then asked = i end
-            if l:find("end_session: is_host=1", 1, true) then ended = i end
-            if l:find("[xrr_test][host] READY", 1, true) then ready = i end
+        for i, line in ipairs(lines) do
+            if line:find("[xrr_test][host] New Game from the main menu", 1, true) then asked = i end
+            if line:find("end_session: is_host=1", 1, true) then ended = i end
+            if line:find("[xrr_test][host] READY", 1, true) then ready = i end
         end
         t.check(ended ~= nil, "New Game ended the host's session")
         t.check(asked and ended and ready and asked < ended and ended < ready,

@@ -9,23 +9,23 @@ local ACK = "xrr_t_lc1_ack"   -- peer -> host: "<phase>|ok" or "<phase>|<what fa
 local VERB = "xrr_t:lc1_ping"
 
 local function guest_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 local function campfire(id)
-    local o = level.object_by_id(id)
-    return o and o:get_campfire()
+    local obj = level.object_by_id(id)
+    return obj and obj:get_campfire()
 end
 
 local function item_count(sec)
-    local n = 0
+    local count = 0
     db.actor:iterate_inventory(function(_, item)
-        if item:section() == sec then n = n + 1 end
+        if item:section() == sec then count = count + 1 end
     end, db.actor)
-    return n
+    return count
 end
 
 -- flush() only asks the logger thread; the wait lets it write before the read. The
@@ -33,20 +33,20 @@ end
 local function pending_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return 0 end
-    local n = 0
-    for l in f:lines() do
-        if l:find("PEER zone layers pending", 1, true) then n = n + 1 end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return 0 end
+    local count = 0
+    for line in file:lines() do
+        if line:find("PEER zone layers pending", 1, true) then count = count + 1 end
     end
-    f:close()
-    return n
+    file:close()
+    return count
 end
 
 local function schedule()
-    local s = surge_manager.get_surge_manager()
-    local p = psi_storm_manager and psi_storm_manager.get_psi_storm_manager()
-    return tostring(s and s._delta) .. "/" .. tostring(p and p._delta)
+    local surge = surge_manager.get_surge_manager()
+    local psi_storm = psi_storm_manager and psi_storm_manager.get_psi_storm_manager()
+    return tostring(surge and surge._delta) .. "/" .. tostring(psi_storm and psi_storm._delta)
 end
 
 return {
@@ -54,20 +54,20 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function()
             nick = guest_nick()
             return nick and nick ~= ""
         end, 90, "the peer's nick")
-        local function say(phase, payload) p:SetPeerVarOf(nick, GO, phase .. "|" .. (payload or "")) end
+        local function say(phase, payload) players:SetPeerVarOf(nick, GO, phase .. "|" .. (payload or "")) end
         local function acked(phase)
-            local a
+            local answer
             t.wait_until(function()
-                a = p:GetPeerVarOf(nick, ACK)
-                return a:find("^" .. phase .. "|") ~= nil
+                answer = players:GetPeerVarOf(nick, ACK)
+                return answer:find("^" .. phase .. "|") ~= nil
             end, 60, "the peer's " .. phase)
-            local verdict = a:sub(#phase + 2)
+            local verdict = answer:sub(#phase + 2)
             t.check(verdict == "ok", "peer: " .. phase, verdict)
         end
 
@@ -119,23 +119,23 @@ return {
 
         say("end", "")
         t.peers_done()
-        p:SetPeerVarOf(nick, GO, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local function wait_go(phase)
             local payload
             t.wait_until(function()
-                payload = p:GetPeerVar(GO):match("^" .. phase .. "|(.*)$")
+                payload = players:GetPeerVar(GO):match("^" .. phase .. "|(.*)$")
                 return payload ~= nil
             end, 120, "the host's " .. phase)
             return payload
         end
         local function ack(phase, ok, detail)
             t.check(ok, phase, detail)
-            p:SetPeerVar(ACK, phase .. "|" .. (ok and "ok" or tostring(detail)))
+            players:SetPeerVar(ACK, phase .. "|" .. (ok and "ok" or tostring(detail)))
         end
 
         local host_sched = wait_go("emission")
@@ -145,8 +145,8 @@ return {
         -- The host skips the campfire phase on a level without one.
         local cf_payload
         t.wait_until(function()
-            cf_payload = p:GetPeerVar(GO):match("^campfire|(.*)$")
-            return cf_payload ~= nil or p:GetPeerVar(GO):match("^backpack|") ~= nil
+            cf_payload = players:GetPeerVar(GO):match("^campfire|(.*)$")
+            return cf_payload ~= nil or players:GetPeerVar(GO):match("^backpack|") ~= nil
         end, 120, "the host's campfire or backpack")
         if cf_payload then
             local id, want = cf_payload:match("^(%d+)|(%a+)$")
@@ -174,17 +174,17 @@ return {
 
         wait_go("use")
         XrrWorld():SendUseIntent(VERB, 0, 1, "")
-        p:SetPeerVar(ACK, "use|ok")
+        players:SetPeerVar(ACK, "use|ok")
 
         wait_go("end")
-        p:SetPeerVar(ACK, "")
+        players:SetPeerVar(ACK, "")
 
         -- A layer for a zone this world lacks stays queued; its retry runs every 2 s,
         -- not every frame. The queue's own TTL drops the entry after 120 s.
         local before = pending_lines(t)
         OnAnomalyZoneLayer(65000, 1)
         t.wait(10)
-        local n = pending_lines(t) - before
-        t.check(n >= 3 and n <= 7, "zone-layer retry runs on a 2 s cadence", n .. " retries in 10 s")
+        local count = pending_lines(t) - before
+        t.check(count >= 3 and count <= 7, "zone-layer retry runs on a 2 s cadence", count .. " retries in 10 s")
     end,
 }

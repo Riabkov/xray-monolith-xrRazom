@@ -6,20 +6,20 @@ local function callback_order(t, tag)
     AddScriptCallback(name)
     local seen = {}
     local function mark(id) return function() seen[#seen + 1] = id end end
-    local a, b, c, e = mark("a"), mark("b"), mark("c"), mark("e")
-    RegisterScriptCallback(name, a)
-    RegisterScriptCallbackPost(name, c)
-    RegisterScriptCallback(name, e, a)        -- e before a
-    RegisterScriptCallbackPre(name, b)
+    local normal, pre, post, constrained = mark("a"), mark("b"), mark("c"), mark("e")
+    RegisterScriptCallback(name, normal)
+    RegisterScriptCallbackPost(name, post)
+    RegisterScriptCallback(name, constrained, normal)        -- e before a
+    RegisterScriptCallbackPre(name, pre)
     SendScriptCallback(name)
     local got = table.concat(seen, ",")
     t.check(got == "b,e,a,c", "callback tiers and constraints", got)
-    for _, f in ipairs({ a, b, c, e }) do UnregisterScriptCallback(name, f) end
+    for _, callback in ipairs({ normal, pre, post, constrained }) do UnregisterScriptCallback(name, callback) end
 end
 
 local function create_on_level_here()
-    local a = db.actor
-    return alife():create_on_level("medkit", level.name(), a:position(), a:level_vertex_id())
+    local actor = db.actor
+    return alife():create_on_level("medkit", level.name(), actor:position(), actor:level_vertex_id())
 end
 
 return {

@@ -9,18 +9,18 @@ local DONE = "xrr_t_done"
 local POSES = { "stand", "stand_wpn", "aim", "crouch_wpn", "crouch_aim" }
 local SAMPLES = 20
 
-local function frame(v, dir)
-    local h = vector():set(dir.x, 0, dir.z)
-    local len = math.sqrt(h.x * h.x + h.z * h.z)
-    if len < 1e-4 then return v.y, 0, 0 end
-    h.x, h.z = h.x / len, h.z / len
-    return v.x * h.x + v.z * h.z, v.x * h.z - v.z * h.x, v.y   -- fwd, lat, up
+local function frame(offset, dir)
+    local flat = vector():set(dir.x, 0, dir.z)
+    local len = math.sqrt(flat.x * flat.x + flat.z * flat.z)
+    if len < 1e-4 then return offset.y, 0, 0 end
+    flat.x, flat.z = flat.x / len, flat.z / len
+    return offset.x * flat.x + offset.z * flat.z, offset.x * flat.z - offset.z * flat.x, offset.y   -- fwd, lat, up
 end
 
-local function fmt3(f, l, u) return string.format("%.3f,%.3f,%.3f", f, l, u) end
-local function parse3(s)
-    local a, b, c = s:match("^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$")
-    return tonumber(a), tonumber(b), tonumber(c)
+local function fmt3(forward, lateral, up) return string.format("%.3f,%.3f,%.3f", forward, lateral, up) end
+local function parse3(text)
+    local first, second, third = text:match("^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$")
+    return tonumber(first), tonumber(second), tonumber(third)
 end
 
 local function crouched() return IsMoveState("mcCrouch") end
@@ -61,9 +61,9 @@ local function set_zoom(t, on)
 end
 
 local function first_weapon_slot()
-    for _, s in ipairs({ 2, 3, 1 }) do
-        local it = db.actor:item_in_slot(s)
-        if it and IsWeapon(it) and not IsMelee(it) then return s end
+    for _, slot in ipairs({ 2, 3, 1 }) do
+        local it = db.actor:item_in_slot(slot)
+        if it and IsWeapon(it) and not IsMelee(it) then return slot end
     end
 end
 
@@ -80,59 +80,59 @@ local function take_pose(t, pose)
     wait_ticks(t, 1.5)
 end
 
-local function add(acc, v, dir)
-    local f, l, u = frame(v, dir)
-    acc[1], acc[2], acc[3] = acc[1] + f, acc[2] + l, acc[3] + u
+local function add(acc, offset, dir)
+    local forward, lateral, up = frame(offset, dir)
+    acc[1], acc[2], acc[3] = acc[1] + forward, acc[2] + lateral, acc[3] + up
 end
 
 -- Averages over SAMPLES ticks: eye camera, head bone and eye_right bone relative to
 -- the body origin in the body's frame, plus eye camera minus head bone in the camera's frame.
 local function sample_self(t)
-    local e, h, r, d = { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }
+    local eye_rel, head_rel, eye_bone_rel, eye_head_rel = { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }
     for _ = 1, SAMPLES do
         local pos = db.actor:position()
         local eye = device().cam_pos
         local head = db.actor:bone_position("bip01_head")
         local body = db.actor:direction()
-        add(e, vector():sub(eye, pos), body)
-        add(h, vector():sub(head, pos), body)
-        add(r, vector():sub(db.actor:bone_position("eye_right"), pos), body)
-        add(d, vector():sub(eye, head), device().cam_dir)
+        add(eye_rel, vector():sub(eye, pos), body)
+        add(head_rel, vector():sub(head, pos), body)
+        add(eye_bone_rel, vector():sub(db.actor:bone_position("eye_right"), pos), body)
+        add(eye_head_rel, vector():sub(eye, head), device().cam_dir)
         tick(t)
     end
-    for _, v in ipairs({ e, h, r, d }) do for i = 1, 3 do v[i] = v[i] / SAMPLES end end
-    return e, h, r, d
+    for _, rel in ipairs({ eye_rel, head_rel, eye_bone_rel, eye_head_rel }) do for i = 1, 3 do rel[i] = rel[i] / SAMPLES end end
+    return eye_rel, head_rel, eye_bone_rel, eye_head_rel
 end
 
 local function sample_avatar(t, av)
-    local h, r = { 0, 0, 0 }, { 0, 0, 0 }
+    local head_rel, eye_bone_rel = { 0, 0, 0 }, { 0, 0, 0 }
     for _ = 1, SAMPLES do
         local pos, dir = av:position(), av:direction()
-        add(h, vector():sub(av:bone_position("bip01_head"), pos), dir)
-        add(r, vector():sub(av:bone_position("eye_right"), pos), dir)
+        add(head_rel, vector():sub(av:bone_position("bip01_head"), pos), dir)
+        add(eye_bone_rel, vector():sub(av:bone_position("eye_right"), pos), dir)
         t.wait(0.02)
     end
-    for i = 1, 3 do h[i], r[i] = h[i] / SAMPLES, r[i] / SAMPLES end
-    return h, r
+    for i = 1, 3 do head_rel[i], eye_bone_rel[i] = head_rel[i] / SAMPLES, eye_bone_rel[i] / SAMPLES end
+    return head_rel, eye_bone_rel
 end
 
-local function dist(a, b)
-    return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+local function dist(first, second)
+    return math.sqrt((first[1] - second[1]) ^ 2 + (first[2] - second[2]) ^ 2 + (first[3] - second[3]) ^ 2)
 end
 
-local function log_self(t, who, pose, e, h, r, d)
+local function log_self(t, who, pose, eye_rel, head_rel, eye_bone_rel, eye_head_rel)
     t.log(string.format(
         "%s %-10s mstate=%d zoom=%s eye_rel=(%s) head_rel=(%s) eye_bone_rel=(%s) "
         .. "eye-head cam-frame=(%s) |eye-head|=%.3f |eye-eye_bone|=%.3f",
-        who, pose, level.actor_moving_state(), tostring(zoomed()), fmt3(e[1], e[2], e[3]),
-        fmt3(h[1], h[2], h[3]), fmt3(r[1], r[2], r[3]), fmt3(d[1], d[2], d[3]),
-        dist(e, h), dist(e, r)))
+        who, pose, level.actor_moving_state(), tostring(zoomed()), fmt3(eye_rel[1], eye_rel[2], eye_rel[3]),
+        fmt3(head_rel[1], head_rel[2], head_rel[3]), fmt3(eye_bone_rel[1], eye_bone_rel[2], eye_bone_rel[3]), fmt3(eye_head_rel[1], eye_head_rel[2], eye_head_rel[3]),
+        dist(eye_rel, head_rel), dist(eye_rel, eye_bone_rel)))
 end
 
 local function peer_entry()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i) end
     end
 end
 
@@ -150,8 +150,8 @@ return {
         end
         set_zoom(t, false); set_crouch(t, false); hold_crouch = false
 
-        local p = XrrPlayers()
-        if p:GetPeerCount() == 0 then
+        local players = XrrPlayers()
+        if players:GetPeerCount() == 0 then
             t.check(true, "host-only measurement done")
             return
         end
@@ -162,48 +162,48 @@ return {
         end, 90, "the peer's avatar")
         local av = level.object_by_id(avatar)
         for _, pose in ipairs(POSES) do
-            p:SetPeerVarOf(nick, POSE, pose)
-            t.wait_until(function() return p:GetPeerVarOf(nick, AT):find("^" .. pose .. "|") end,
+            players:SetPeerVarOf(nick, POSE, pose)
+            t.wait_until(function() return players:GetPeerVarOf(nick, AT):find("^" .. pose .. "|") end,
                          60, "peer in pose " .. pose)
             -- The avatar trails the peer by the stream's delay; let it settle.
             t.wait(1.0)
-            local h, r = sample_avatar(t, av)
-            local _, eye_s, head_s = p:GetPeerVarOf(nick, AT):match("^([^|]+)|([^|]+)|([^|]+)$")
+            local head_rel, eye_bone_rel = sample_avatar(t, av)
+            local _, eye_s, head_s = players:GetPeerVarOf(nick, AT):match("^([^|]+)|([^|]+)|([^|]+)$")
             local pe = { parse3(eye_s) }
             local ph = { parse3(head_s) }
             t.log(string.format(
                 "avatar %-10s head_rel=(%s) eye_bone_rel=(%s) peer eye_rel=(%s) peer head_rel=(%s) "
                 .. "|avatar head - peer eye|=%.3f |avatar eye_bone - peer eye|=%.3f "
                 .. "|avatar head - peer head|=%.3f",
-                pose, fmt3(h[1], h[2], h[3]), fmt3(r[1], r[2], r[3]), eye_s, head_s,
-                dist(h, pe), dist(r, pe), dist(h, ph)))
+                pose, fmt3(head_rel[1], head_rel[2], head_rel[3]), fmt3(eye_bone_rel[1], eye_bone_rel[2], eye_bone_rel[3]), eye_s, head_s,
+                dist(head_rel, pe), dist(eye_bone_rel, pe), dist(head_rel, ph)))
         end
-        p:SetPeerVarOf(nick, POSE, "end")
-        t.wait_until(function() return p:GetPeerVarOf(nick, DONE) == "1" end, 30, "peer done")
-        for _, k in ipairs({ POSE, AT, DONE }) do p:SetPeerVarOf(nick, k, "") end
+        players:SetPeerVarOf(nick, POSE, "end")
+        t.wait_until(function() return players:GetPeerVarOf(nick, DONE) == "1" end, 30, "peer done")
+        for _, key in ipairs({ POSE, AT, DONE }) do players:SetPeerVarOf(nick, key, "") end
         t.check(true, "host + avatar measurement done")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local last = ""
         while true do
             local pose = ""
             t.wait_until(function()
-                pose = p:GetPeerVar(POSE)
+                pose = players:GetPeerVar(POSE)
                 return pose ~= "" and pose ~= last
             end, 120, "the host's next pose")
             last = pose
             if pose == "end" then break end
             take_pose(t, pose)
-            local e, h, r, d = sample_self(t)
-            log_self(t, "peer", pose, e, h, r, d)
-            p:SetPeerVar(AT, pose .. "|" .. fmt3(e[1], e[2], e[3]) .. "|" .. fmt3(h[1], h[2], h[3]))
+            local eye_rel, head_rel, eye_bone_rel, eye_head_rel = sample_self(t)
+            log_self(t, "peer", pose, eye_rel, head_rel, eye_bone_rel, eye_head_rel)
+            players:SetPeerVar(AT, pose .. "|" .. fmt3(eye_rel[1], eye_rel[2], eye_rel[3]) .. "|" .. fmt3(head_rel[1], head_rel[2], head_rel[3]))
             -- Hold the pose while the host samples the avatar.
             wait_ticks(t, 3.0)
         end
         set_zoom(t, false); set_crouch(t, false); hold_crouch = false
-        p:SetPeerVar(DONE, "1")
+        players:SetPeerVar(DONE, "1")
         t.wait(3)
     end,
 }

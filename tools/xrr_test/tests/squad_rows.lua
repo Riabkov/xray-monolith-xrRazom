@@ -16,29 +16,29 @@ local INVALID = 65535
 
 local function obj(id) return id and level.object_by_id(id) end
 
-local function split_ids(s)
+local function split_ids(text)
     local ids = {}
-    for n in (s or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(n) end
+    for id_text in (text or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(id_text) end
     return ids
 end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function host_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) then return p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) then return players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function member_ids(squad)
     local ids = {}
-    for k in squad:squad_members() do ids[#ids + 1] = k.id end
+    for member in squad:squad_members() do ids[#ids + 1] = member.id end
     table.sort(ids)
     return ids
 end
@@ -72,8 +72,8 @@ local function far_point(from_obj, dist)
         local se = alife_object(id)
         if se and gg:vertex(se.m_game_vertex_id):level_id() == here then
             local pos = level.vertex_position(se.m_level_vertex_id)
-            local d = pos:distance_to(from_obj:position())
-            if d >= dist and (not best_d or d < best_d) then best, best_d = pos, d end
+            local distance = pos:distance_to(from_obj:position())
+            if distance >= dist and (not best_d or distance < best_d) then best, best_d = pos, distance end
         end
     end
     return best
@@ -82,21 +82,21 @@ end
 -- Host
 
 local function host_phase(t, nick, name, payload, timeout)
-    local p = XrrPlayers()
-    p:SetPeerVarOf(nick, RESULT, "")
-    p:SetPeerVarOf(nick, PHASE, name .. "|" .. (payload or ""))
+    local players = XrrPlayers()
+    players:SetPeerVarOf(nick, RESULT, "")
+    players:SetPeerVarOf(nick, PHASE, name .. "|" .. (payload or ""))
     t.wait_until(function()
-        return p:GetPeerVarOf(nick, RESULT):find("^" .. name .. "|") ~= nil
+        return players:GetPeerVarOf(nick, RESULT):find("^" .. name .. "|") ~= nil
     end, timeout or 90, "the peer's verdict on " .. name)
-    local verdict = p:GetPeerVarOf(nick, RESULT)
+    local verdict = players:GetPeerVarOf(nick, RESULT)
     t.check(verdict == name .. "|ok", "peer: " .. name, verdict)
 end
 
 local function host_online_squads()
     local out = {}
     for id, squad in pairs(SIMBOARD.squads) do
-        local s = alife_object(id)
-        if s and s.online and s:npc_count() > 0 then out[#out + 1] = id end
+        local se_obj = alife_object(id)
+        if se_obj and se_obj.online and se_obj:npc_count() > 0 then out[#out + 1] = id end
     end
     return out
 end
@@ -106,9 +106,9 @@ end
 local function peer_wait_phase(t, name, timeout)
     local payload
     t.wait_until(function()
-        local v = XrrPlayers():GetPeerVar(PHASE)
-        local n, rest = v:match("^([^|]+)|(.*)$")
-        if n == name then payload = rest return true end
+        local message = XrrPlayers():GetPeerVar(PHASE)
+        local phase_name, rest = message:match("^([^|]+)|(.*)$")
+        if phase_name == name then payload = rest return true end
         return false
     end, timeout or 180, "the host's " .. name .. " phase")
     return payload
@@ -127,14 +127,14 @@ local function check_linked(t, sid, want, what)
     local have = member_ids(squad)
     ok = t.check(table.concat(have, ",") == table.concat(want, ","), what .. ": member list",
         "have " .. table.concat(have, ",") .. " want " .. table.concat(want, ",")) and ok
-    for _, m in ipairs(want) do
-        local se = alife_object(m)
-        ok = t.check(se and se.group_id == sid, what .. ": member " .. m .. " group_id",
+    for _, member in ipairs(want) do
+        local se = alife_object(member)
+        ok = t.check(se and se.group_id == sid, what .. ": member " .. member .. " group_id",
             tostring(se and se.group_id)) and ok
-        local o = obj(m)
-        if o then
-            local s = get_object_squad(o)
-            ok = t.check(s and s.id == sid, what .. ": get_object_squad(" .. m .. ")", tostring(s and s.id)) and ok
+        local object = obj(member)
+        if object then
+            local member_squad = get_object_squad(object)
+            ok = t.check(member_squad and member_squad.id == sid, what .. ": get_object_squad(" .. member .. ")", tostring(member_squad and member_squad.id)) and ok
         end
     end
     ok = t.check(squad:commander_id() == want[1], what .. ": commander", tostring(squad:commander_id())) and ok
@@ -147,12 +147,12 @@ return {
 
     host = function(t)
         t.cmd("xrr_rpc_stats 1")
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
-            local o = obj(avatar)
-            return o and t.flat_distance(o:position(), db.actor:position()) < 15
+            local object = obj(avatar)
+            return object and t.flat_distance(object:position(), db.actor:position()) < 15
         end, 120, "the peer's avatar next to the host")
 
         -- bulk: the join bulk and the edges since.
@@ -161,21 +161,21 @@ return {
         host_phase(t, nick, "bulk", table.concat(online, ","), 120)
 
         -- spawn: a fresh squad, its online edge after the join.
-        local a = db.actor
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 8)
-        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        local actor = db.actor
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 8)
+        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         if not sq then t.fail("squad create failed") end
-        sq:create_npc(nil, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        sq:create_npc(nil, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         local sid = sq.id
         local members = member_ids(sq)
         t.check(#members >= 2, "host squad has members", tostring(#members))
         t.wait_until(function()
-            for _, m in ipairs(members) do if not obj(m) then return false end end
+            for _, member in ipairs(members) do if not obj(member) then return false end end
             return sq.online
         end, 60, "the squad online on the host")
-        for _, m in ipairs(members) do
-            obj(m):force_set_goodwill(5000, db.actor)
-            obj(m):force_set_goodwill(5000, obj(avatar))
+        for _, member in ipairs(members) do
+            obj(member):force_set_goodwill(5000, db.actor)
+            obj(member):force_set_goodwill(5000, obj(avatar))
         end
         local payload = sid .. ":" .. table.concat(members, ",")
         host_phase(t, nick, "spawn", payload)
@@ -188,10 +188,10 @@ return {
         -- the walk inside the level.
         local switch_was = alife():switch_distance()
         alife():set_switch_distance(40)
-        local away = far_point(a, 120)
+        local away = far_point(actor, 120)
         if not away then t.fail("no point 120 m away") end
-        local home = vector():set(a:position())
-        local function at(v) return string.format("%f,%f,%f", v.x, v.y, v.z) end
+        local home = vector():set(actor:position())
+        local function at(pos) return string.format("%f,%f,%f", pos.x, pos.y, pos.z) end
         db.actor:set_actor_position(away)
         host_phase(t, nick, "leave", at(away))
         t.wait_until(function() return not sq.online end, 90, "the squad offline on the host")
@@ -216,17 +216,17 @@ return {
         t.wait_until(function() return alife_object(sid) == nil end, 30, "the squad released on the host")
         host_phase(t, nick, "release", payload .. ":" .. victim)
 
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, RESULT, "")
-        p:SetPeerVarOf(nick, "xrr_sq_away", "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, RESULT, "")
+        players:SetPeerVarOf(nick, "xrr_sq_away", "")
         t.wait(6)
     end,
 
     peer = function(t)
         t.cmd("xrr_rpc_stats 1")
-        local h = host_avatar()
-        t.check(h ~= nil, "host avatar found", tostring(h))
-        t.cmd("xrr_goto " .. h)
+        local host_avatar_id = host_avatar()
+        t.check(host_avatar_id ~= nil, "host avatar found", tostring(host_avatar_id))
+        t.cmd("xrr_goto " .. host_avatar_id)
 
         do
             local list = split_ids(peer_wait_phase(t, "bulk", 180))
@@ -257,9 +257,9 @@ return {
         do
             local sid, members = parse(peer_wait_phase(t, "spawn"))
             t.wait_until(function()
-                local s = alife_object(sid)
-                if not (s and s:npc_count() == #members) then return false end
-                for _, m in ipairs(members) do if not obj(m) then return false end end
+                local squad = alife_object(sid)
+                if not (squad and squad:npc_count() == #members) then return false end
+                for _, member in ipairs(members) do if not obj(member) then return false end end
                 return true
             end, 60, "the squad and its member mirrors here")
             local ok = check_linked(t, sid, members, "spawn")
@@ -297,14 +297,14 @@ return {
             t.wait(2)
             squad = alife_object(sid)
             ok = t.check(squad ~= nil and squad:npc_count() == #members, "gates: squad intact after a teleport") and ok
-            for _, m in ipairs(members) do
-                local se = alife_object(m)
-                ok = t.check(se and se.online, "gates: member " .. m .. " still online") and ok
+            for _, member in ipairs(members) do
+                local se = alife_object(member)
+                ok = t.check(se and se.online, "gates: member " .. member .. " still online") and ok
             end
-            local c = obj(squad:commander_id())
-            if c then
-                local d = squad.position:distance_to(c:position())
-                ok = t.check(d < 10, "gates: online squad follows its commander", string.format("%.1f m", d)) and ok
+            local commander = obj(squad:commander_id())
+            if commander then
+                local distance = squad.position:distance_to(commander:position())
+                ok = t.check(distance < 10, "gates: online squad follows its commander", string.format("%.1f m", distance)) and ok
             end
             peer_report("gates", ok)
         end
@@ -318,7 +318,7 @@ return {
         go("leave")
         do
             local sid, members = parse(peer_wait_phase(t, "offline"))
-            t.wait_until(function() local s = alife_object(sid) return s and not s.online end, 30,
+            t.wait_until(function() local squad = alife_object(sid) return squad and not squad.online end, 30,
                 "the squad offline here")
             peer_report("offline", check_linked(t, sid, members, "offline"))
         end
@@ -327,9 +327,9 @@ return {
         do
             local sid, members = parse(peer_wait_phase(t, "online"))
             t.wait_until(function()
-                local s = alife_object(sid)
-                if not (s and s.online) then return false end
-                for _, m in ipairs(members) do if not obj(m) then return false end end
+                local squad = alife_object(sid)
+                if not (squad and squad.online) then return false end
+                for _, member in ipairs(members) do if not obj(member) then return false end end
                 return true
             end, 90, "the squad online here again")
             peer_report("online", check_linked(t, sid, members, "online"))
@@ -338,15 +338,15 @@ return {
         do
             local sid, left, victim = parse(peer_wait_phase(t, "death"))
             t.wait_until(function()
-                local s = alife_object(sid)
-                return s and s:npc_count() == #left
+                local squad = alife_object(sid)
+                return squad and squad:npc_count() == #left
             end, 30, "the dead member unlinked here")
             local ok = check_linked(t, sid, left, "death")
             local se = alife_object(victim)
             ok = t.check(not se or se.group_id == INVALID, "death: the corpse names no squad",
                 tostring(se and se.group_id)) and ok
-            local o = obj(victim)
-            ok = t.check(not o or get_object_squad(o) == nil, "death: the corpse has no squad") and ok
+            local object = obj(victim)
+            ok = t.check(not object or get_object_squad(object) == nil, "death: the corpse has no squad") and ok
             peer_report("death", ok)
         end
 
@@ -355,14 +355,14 @@ return {
             t.wait_until(function() return alife_object(sid) == nil end, 30, "the squad released here")
             local ok = t.check(alife_object(sid) == nil, "release: squad record gone")
             t.wait_until(function()
-                for _, m in ipairs(members) do
-                    if m ~= victim and alife_object(m) then return false end
+                for _, member in ipairs(members) do
+                    if member ~= victim and alife_object(member) then return false end
                 end
                 return true
             end, 30, "the members released here")
-            for _, m in ipairs(members) do
-                local se = alife_object(m)
-                ok = t.check(not se or se.group_id ~= sid, "release: member " .. m .. " names no squad",
+            for _, member in ipairs(members) do
+                local se = alife_object(member)
+                ok = t.check(not se or se.group_id ~= sid, "release: member " .. member .. " names no squad",
                     tostring(se and se.group_id)) and ok
             end
             peer_report("release", ok)

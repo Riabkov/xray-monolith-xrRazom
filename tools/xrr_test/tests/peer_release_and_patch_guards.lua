@@ -5,17 +5,17 @@ local ITEM = "xrr_test_item"     -- host -> peer: id of an item spawned beside t
 local GONE = "xrr_test_gone"     -- peer -> host: "ok" or "fail"
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 local function upvalue(fn, name)
     for i = 1, 64 do
-        local n, v = debug.getupvalue(fn, i)
-        if not n then return nil end
-        if n == name then return v end
+        local upvalue_name, value = debug.getupvalue(fn, i)
+        if not upvalue_name then return nil end
+        if upvalue_name == name then return value end
     end
 end
 
@@ -30,9 +30,9 @@ end
 
 -- Each wrap's captured original must be a function other than the wrap itself.
 local function check_weather_wraps(t, methods)
-    local S = surge_manager.CSurgeManager
+    local surge_class = surge_manager.CSurgeManager
     for field, local_name in pairs(methods) do
-        local wrap = S[field]
+        local wrap = surge_class[field]
         local orig = upvalue(wrap, local_name)
         t.check(type(orig) == "function" and orig ~= wrap,
                 "surge " .. field .. " wraps a captured original", tostring(orig))
@@ -53,7 +53,7 @@ return {
         check_weather_wraps(t, { start = "_orig_surge_start", end_surge = "_orig_surge_stop",
                                  update = "_orig_surge_update" })
 
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_nick(); return nick and nick ~= "" end, 90, "the peer's nickname")
 
@@ -63,15 +63,15 @@ return {
         if not se then t.fail("medkit not created") end
         local id = se.id
         t.log("spawned medkit " .. id)
-        p:SetPeerVarOf(nick, ITEM, tostring(id))
+        players:SetPeerVarOf(nick, ITEM, tostring(id))
 
         t.wait_until(function() return alife_object(id) == nil end, 60, "the host releases the item")
         t.check(alife_object(id) == nil, "item released on the host")
-        t.wait_until(function() return p:GetPeerVarOf(nick, GONE) ~= "" end, 60, "the peer's verdict")
-        t.check(p:GetPeerVarOf(nick, GONE) == "ok", "item gone on the peer")
+        t.wait_until(function() return players:GetPeerVarOf(nick, GONE) ~= "" end, 60, "the peer's verdict")
+        t.check(players:GetPeerVarOf(nick, GONE) == "ok", "item gone on the peer")
 
-        p:SetPeerVarOf(nick, ITEM, "")
-        p:SetPeerVarOf(nick, GONE, "")
+        players:SetPeerVarOf(nick, ITEM, "")
+        players:SetPeerVarOf(nick, GONE, "")
     end,
 
     peer = function(t)
@@ -82,9 +82,9 @@ return {
         check_weather_wraps(t, { start = "_orig_surge_start", update = "_orig_surge_update",
                                  new_surge_time = "_orig_surge_newt" })
 
-        local p = XrrPlayers()
-        t.wait_until(function() return p:GetPeerVar(ITEM) ~= "" end, 90, "the host's item")
-        local id = tonumber(p:GetPeerVar(ITEM))
+        local players = XrrPlayers()
+        t.wait_until(function() return players:GetPeerVar(ITEM) ~= "" end, 90, "the host's item")
+        local id = tonumber(players:GetPeerVar(ITEM))
         t.wait_until(function() return level.object_by_id(id) ~= nil end, 30, "the item online here")
 
         alife_release_client_id(id)
@@ -92,7 +92,7 @@ return {
                      30, "the item gone here")
         local gone = level.object_by_id(id) == nil and alife_object(id) == nil
         t.check(gone, "item gone on the peer")
-        p:SetPeerVar(GONE, gone and "ok" or "fail")
+        players:SetPeerVar(GONE, gone and "ok" or "fail")
         t.wait(3)
     end,
 }

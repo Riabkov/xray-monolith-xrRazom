@@ -11,14 +11,14 @@ local function log_lines(t)
     flush()
     t.wait(1)
     local path = getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log")
-    local f, err = io.open(path, "r")
-    if not f then
+    local file, err = io.open(path, "r")
+    if not file then
         t.log("cannot read " .. tostring(path) .. ": " .. tostring(err))
         return {}
     end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
@@ -36,10 +36,10 @@ local function test_nil_use(t)
 end
 
 local function test_world_entry(t)
-    local m = alife_storage_manager.get_state()
+    local state = alife_storage_manager.get_state()
     -- Each scan sets its flag when it runs.
-    t.check(m.duty_medic_fix == nil, "ZCP's bar medic scan did not run")
-    t.check(m.darkscape_phys_fix == nil, "ZCP's Darkscape scan did not run")
+    t.check(state.duty_medic_fix == nil, "ZCP's bar medic scan did not run")
+    t.check(state.darkscape_phys_fix == nil, "ZCP's Darkscape scan did not run")
     local lines = log_lines(t)
     local refused = matching(lines, 0, "![xrRazom][release]")
     t.check(#refused == 0, "the world entry asked for no release the host owns",
@@ -86,7 +86,7 @@ local function test_peer_nap(t)
     local rolls = 0
     local roll = ui_sleep_dialog.get_immersive_sleep_hours
     if roll then
-        ui_sleep_dialog.get_immersive_sleep_hours = function(h) rolls = rolls + 1; return roll(h) end
+        ui_sleep_dialog.get_immersive_sleep_hours = function(hours) rolls = rolls + 1; return roll(hours) end
     end
     local from = #log_lines(t)
     ui_sleep_dialog.GUI.forced = 2

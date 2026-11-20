@@ -17,10 +17,10 @@ local function obj(id) return id and level.object_by_id(id) end
 
 -- The roster calls are 1-based.
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
@@ -30,22 +30,22 @@ end
 local function discarded_reports(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return 0 end
-    local n = 0
-    for l in f:lines() do
-        local c = tonumber(l:match("(%d+) reports from the discarded timeline were dropped"))
-        if c and c > n then n = c end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return 0 end
+    local largest = 0
+    for line in file:lines() do
+        local count = tonumber(line:match("(%d+) reports from the discarded timeline were dropped"))
+        if count and count > largest then largest = count end
     end
-    f:close()
-    return n
+    file:close()
+    return largest
 end
 
 local function read_sidecar(save)
-    local f = io.open(getFS():update_path("$game_saves$", "") .. save .. ".xrr_peers", "rb")
-    if not f then return nil end
-    local data = f:read("*a")
-    f:close()
+    local file = io.open(getFS():update_path("$game_saves$", "") .. save .. ".xrr_peers", "rb")
+    if not file then return nil end
+    local data = file:read("*a")
+    file:close()
     return data
 end
 
@@ -56,20 +56,20 @@ return {
     reloads      = true,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
             return nick and nick ~= "" and obj(avatar)
         end, 120, "the peer's avatar")
 
-        if p:GetPeerVarOf(nick, PHASE) ~= "saved" then
-            t.wait_until(function() return p:GetPeerVarOf(nick, STEP) == "key1" end, 60, "the peer's KEY1")
+        if players:GetPeerVarOf(nick, PHASE) ~= "saved" then
+            t.wait_until(function() return players:GetPeerVarOf(nick, STEP) == "key1" end, 60, "the peer's KEY1")
             t.wait(12)   -- past the peer's 5 s pstor report period
-            p:SetPeerVarOf(nick, PHASE, "saved")
+            players:SetPeerVarOf(nick, PHASE, "saved")
             t.cmd("save " .. SAVE_CUT)
-            p:SetPeerVarOf(nick, GO, "1")
-            t.wait_until(function() return p:GetPeerVarOf(nick, STEP) == "key2" end, 60, "the peer's KEY2")
+            players:SetPeerVarOf(nick, GO, "1")
+            t.wait_until(function() return players:GetPeerVarOf(nick, STEP) == "key2" end, 60, "the peer's KEY2")
             t.log("loading " .. SAVE_CUT .. " with KEY2 unreported")
             t.cmd("load " .. SAVE_CUT)
             t.wait(1e6)   -- this VM dies with the load
@@ -87,31 +87,31 @@ return {
             t.check(data:find(KEY2, 1, true) == nil, "discarded KEY2 not stored over the loaded record")
         end
 
-        p:SetPeerVarOf(nick, CHECK, "1")
-        t.wait_until(function() return p:GetPeerVarOf(nick, DONE) ~= "" end, 90, "the peer's verdict")
-        t.check(p:GetPeerVarOf(nick, DONE) == "ok", "peer's pstor follows the loaded save", p:GetPeerVarOf(nick, DONE))
-        for _, k in ipairs({ PHASE, STEP, GO, CHECK, DONE }) do p:SetPeerVarOf(nick, k, "") end
+        players:SetPeerVarOf(nick, CHECK, "1")
+        t.wait_until(function() return players:GetPeerVarOf(nick, DONE) ~= "" end, 90, "the peer's verdict")
+        t.check(players:GetPeerVarOf(nick, DONE) == "ok", "peer's pstor follows the loaded save", players:GetPeerVarOf(nick, DONE))
+        for _, key in ipairs({ PHASE, STEP, GO, CHECK, DONE }) do players:SetPeerVarOf(nick, key, "") end
     end,
 
     -- KEY1 tells the entries apart: the fixture lacks it, the loaded save restores it.
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         if load_var(db.actor, KEY1) == nil then
             save_var(db.actor, KEY1, "a")
-            p:SetPeerVar(STEP, "key1")
-            t.wait_until(function() return p:GetPeerVar(GO) == "1" end, 120, "the host's save")
+            players:SetPeerVar(STEP, "key1")
+            t.wait_until(function() return players:GetPeerVar(GO) == "1" end, 120, "the host's save")
             save_var(db.actor, KEY2, "b")
-            p:SetPeerVar(STEP, "key2")
+            players:SetPeerVar(STEP, "key2")
             t.wait(1e6)   -- the host loads; this VM dies with the DETACH
         end
 
-        t.wait_until(function() return p:GetPeerVar(CHECK) == "1" end, 120, "the host's post-load check")
+        t.wait_until(function() return players:GetPeerVar(CHECK) == "1" end, 120, "the host's post-load check")
         local v1, v2 = load_var(db.actor, KEY1), load_var(db.actor, KEY2)
         local verdict = (v1 == "a" and v2 == nil) and "ok"
             or string.format("KEY1=%s KEY2=%s", tostring(v1), tostring(v2))
         t.check(verdict == "ok", "peer restored from the loaded save", verdict)
         save_var(db.actor, KEY1, nil)
-        p:SetPeerVar(DONE, verdict)
+        players:SetPeerVar(DONE, verdict)
         t.wait(3)
     end,
 }

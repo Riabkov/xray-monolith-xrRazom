@@ -41,8 +41,8 @@ return {
         if #xrr_item_mdata.manifest == 0 then
             return t.fail("no ItemMData key declared: the prime never fires save_state")
         end
-        local m = alife_storage_manager.get_state()
-        local from = m[LEG]
+        local state = alife_storage_manager.get_state()
+        local from = state[LEG]
         if not from then
             change_level(t, level.name() == "jupiter" and "zat_b40_smart_terrain" or "jup_b1")
         end
@@ -52,6 +52,6 @@ return {
         t.check(seen.primed_first, "the prime ran before DAO's dispatcher (the order the bug needs)")
         t.check(seen.stamp == from, "the prime left DAO's previous level alone", tostring(seen.stamp))
         t.check(seen.updates > 0, "DAO's dispatcher took the new-level branch", seen.updates .. " update calls")
-        m[LEG] = nil
+        state[LEG] = nil
     end,
 }

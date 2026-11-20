@@ -12,37 +12,37 @@ local ACK = "xrr_t_sl_ack"   -- peer -> host: the phase it finished
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
 local function hits(t, from, needle)
-    local lines, n = log_lines(t), 0
+    local lines, count = log_lines(t), 0
     for i = from + 1, #lines do
-        if lines[i]:find(needle, 1, true) then n = n + 1 end
+        if lines[i]:find(needle, 1, true) then count = count + 1 end
     end
-    return n
+    return count
 end
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
-local function onoff(b) return b and "on" or "off" end
+local function onoff(enabled) return enabled and "on" or "off" end
 
 return {
     save    = "29",
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_nick(); return nick and nick ~= "" end, 120, "the peer")
         local saved_allow = get_console_cmd(1, "xrr_allow_peer_save_load")
@@ -50,8 +50,8 @@ return {
 
         local function run(phase)
             local mark = #log_lines(t)
-            p:SetPeerVarOf(nick, GO, phase)
-            t.wait_until(function() return p:GetPeerVarOf(nick, ACK) == phase end, 60, "the peer's " .. phase)
+            players:SetPeerVarOf(nick, GO, phase)
+            t.wait_until(function() return players:GetPeerVarOf(nick, ACK) == phase end, 60, "the peer's " .. phase)
             t.wait(2)
             return mark
         end
@@ -80,15 +80,15 @@ return {
         end)
         UnregisterScriptCallback("on_before_save_input", veto_save)
         t.cmd("xrr_allow_peer_save_load " .. onoff(saved_allow))
-        p:SetPeerVarOf(nick, GO, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, ACK, "")
         if not ok then error(err, 0) end
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local function phase(name)
-            t.wait_until(function() return p:GetPeerVar(GO) == name end, 120, "the host's " .. name)
+            t.wait_until(function() return players:GetPeerVar(GO) == name end, 120, "the host's " .. name)
         end
 
         phase("load")
@@ -100,7 +100,7 @@ return {
         local open = { ret = false }
         SendScriptCallback("on_before_load_input", 0, 0, open)
         t.check(open.ret == true, "load: the co-op handler claims an unvetoed F9")
-        p:SetPeerVar(ACK, "load")
+        players:SetPeerVar(ACK, "load")
 
         phase("save")
         local refusals = 0
@@ -119,12 +119,12 @@ return {
         actor_menu.set_msg = orig_msg
         if not ok then error(err, 0) end
         t.check(refusals == 2, "save: both refusals came back to this peer", refusals .. " shown")
-        p:SetPeerVar(ACK, "save")
+        players:SetPeerVar(ACK, "save")
 
         phase("accept")
         t.cmd("save xrr_t_sl_c")
         t.cmd("save xrr_t_sl_d")
-        p:SetPeerVar(ACK, "accept")
+        players:SetPeerVar(ACK, "accept")
         t.wait(4)
     end,
 }

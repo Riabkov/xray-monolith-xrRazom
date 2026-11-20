@@ -7,7 +7,7 @@ local RADIUS_OFF = 135                 -- distinctive, so the overlay read is un
 local RADIUS_ON  = 3                   -- the peer stands farther off than this
 local TP_NO_DIR  = 1.0e10
 
-local function onoff(b) return b and "on" or "off" end
+local function onoff(enabled) return enabled and "on" or "off" end
 
 local function own_rules()
     return get_console_cmd(1, "xrr_sync_teleport") and true or false,
@@ -30,28 +30,28 @@ end
 local function applied_count(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return 0 end
-    local n = 0
-    for l in f:lines() do
-        if l:find("[xrRazom][tp] applied", 1, true) then n = n + 1 end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return 0 end
+    local count = 0
+    for line in file:lines() do
+        if line:find("[xrRazom][tp] applied", 1, true) then count = count + 1 end
     end
-    f:close()
-    return n
+    file:close()
+    return count
 end
 
 -- The roster calls are 1-based.
 local function guest_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 local function host_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) then return level.object_by_id(p:GetPeerLocalIdAt(i)) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) then return level.object_by_id(players:GetPeerLocalIdAt(i)) end
     end
 end
 
@@ -67,7 +67,7 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function()
             nick = guest_nick()
@@ -81,36 +81,36 @@ return {
             set_rules(t, false, RADIUS_OFF)
             push_rules()
             local before = vector():set(db.actor:position())
-            p:SetPeerVarOf(nick, PHASE, string.format("1|%s|%s",
+            players:SetPeerVarOf(nick, PHASE, string.format("1|%s|%s",
                 onoff(get_console_cmd(1, "xrr_friendly_fire")),
                 onoff(get_console_cmd(1, "xrr_allow_peer_save_load"))))
-            t.wait_until(function() return p:GetPeerVarOf(nick, ACK) == "1" end, 90, "the peer's phase 1")
-            local n = applied_count(t) - base
-            t.check(n == 0, "host stayed out of a request while its sync teleport is off",
-                    n .. " applies")
+            t.wait_until(function() return players:GetPeerVarOf(nick, ACK) == "1" end, 90, "the peer's phase 1")
+            local applies = applied_count(t) - base
+            t.check(applies == 0, "host stayed out of a request while its sync teleport is off",
+                    applies .. " applies")
             local moved = db.actor:position():distance_to(before)
             t.check(moved < 0.5, "host did not move", string.format("moved %.2f m", moved))
 
             set_rules(t, true, RADIUS_ON)
             push_rules()
-            p:SetPeerVarOf(nick, PHASE, "2")
-            t.wait_until(function() return p:GetPeerVarOf(nick, ACK) == "2" end, 90, "the peer's phase 2")
-            n = applied_count(t) - base
-            t.check(n == 1, "host applied a request once its sync teleport is on",
-                    n .. " applies")
-            p:SetPeerVarOf(nick, PHASE, "end")
+            players:SetPeerVarOf(nick, PHASE, "2")
+            t.wait_until(function() return players:GetPeerVarOf(nick, ACK) == "2" end, 90, "the peer's phase 2")
+            applies = applied_count(t) - base
+            t.check(applies == 1, "host applied a request once its sync teleport is on",
+                    applies .. " applies")
+            players:SetPeerVarOf(nick, PHASE, "end")
         end, function()
             set_rules(t, saved_sync, saved_radius or 30)
             push_rules()
         end)
         -- Clearing PHASE earlier could overwrite "end" before the peer reads it.
         t.peers_done()
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local rule = xrr_travel_settings_authority.session_rule
         local saved_sync, saved_radius = own_rules()
         local saved_ff = get_console_cmd(1, "xrr_friendly_fire")
@@ -123,7 +123,7 @@ return {
 
             local ff, sl
             t.wait_until(function()
-                ff, sl = p:GetPeerVar(PHASE):match("^1|(%a+)|(%a+)$")
+                ff, sl = players:GetPeerVar(PHASE):match("^1|(%a+)|(%a+)$")
                 return ff ~= nil
             end, 90, "the host's phase 1")
             t.cmd("xrr_friendly_fire " .. (ff == "on" and "off" or "on"))
@@ -144,13 +144,13 @@ return {
             end, 30, "the host's avatar")
             -- vertex_in_direction stops at the navmesh edge, so try until one lands clear.
             local dirs = {}
-            for a = 0, 315, 45 do dirs[#dirs + 1] = vector_rotate_y(vector():set(1, 0, 0), a) end
+            for angle = 0, 315, 45 do dirs[#dirs + 1] = vector_rotate_y(vector():set(1, 0, 0), angle) end
             for _, step in ipairs({ 12, 25, 50 }) do
                 for _, dir in ipairs(dirs) do
                     if db.actor:position():distance_to(host:position()) >= 8 then break end
-                    local v = level.vertex_in_direction(host:level_vertex_id(), dir, step)
-                    if level.vertex_position(v):distance_to(host:position()) >= 8 then
-                        db.actor:set_actor_position(level.vertex_position(v))
+                    local vertex = level.vertex_in_direction(host:level_vertex_id(), dir, step)
+                    if level.vertex_position(vertex):distance_to(host:position()) >= 8 then
+                        db.actor:set_actor_position(level.vertex_position(vertex))
                         t.wait(1)
                     end
                 end
@@ -159,32 +159,32 @@ return {
             t.check(dist > 5 and dist < RADIUS_OFF, "peer stands clear of the host",
                     string.format("%.1f m", dist))
 
-            local o, here = host:position(), db.actor:position()
-            p:SendTeleportRequest(here.x, here.y, here.z, TP_NO_DIR,
-                                  o.x, o.y, o.z, db.actor:game_vertex_id())
+            local host_pos, here = host:position(), db.actor:position()
+            players:SendTeleportRequest(here.x, here.y, here.z, TP_NO_DIR,
+                                  host_pos.x, host_pos.y, host_pos.z, db.actor:game_vertex_id())
             t.wait(3)
-            local n = applied_count(t) - base
-            t.check(n == 1, "the requester alone moved while the host's sync teleport is off",
-                    n .. " applies")
-            p:SetPeerVar(ACK, "1")
+            local applies = applied_count(t) - base
+            t.check(applies == 1, "the requester alone moved while the host's sync teleport is off",
+                    applies .. " applies")
+            players:SetPeerVar(ACK, "1")
 
-            t.wait_until(function() return p:GetPeerVar(PHASE) == "2" end, 90, "the host's phase 2")
+            t.wait_until(function() return players:GetPeerVar(PHASE) == "2" end, 90, "the host's phase 2")
             t.wait_until(function()
                 return rule("sync_teleport") == true and rule("teleport_radius") == RADIUS_ON
             end, 30, "the host's phase 2 rules on the overlay")
-            o = host:position()
-            p:SendTeleportRequest(o.x, o.y, o.z, TP_NO_DIR, o.x, o.y, o.z, db.actor:game_vertex_id())
+            host_pos = host:position()
+            players:SendTeleportRequest(host_pos.x, host_pos.y, host_pos.z, TP_NO_DIR, host_pos.x, host_pos.y, host_pos.z, db.actor:game_vertex_id())
             t.wait(3)
-            n = applied_count(t) - base
-            t.check(n == 1, "host's radius gated the echo, not the peer's own 0",
-                    (n - 1) .. " new applies")
-            p:SetPeerVar(ACK, "2")
-            t.wait_until(function() return p:GetPeerVar(PHASE) == "end" end, 90, "the host's end")
+            applies = applied_count(t) - base
+            t.check(applies == 1, "host's radius gated the echo, not the peer's own 0",
+                    (applies - 1) .. " new applies")
+            players:SetPeerVar(ACK, "2")
+            t.wait_until(function() return players:GetPeerVar(PHASE) == "end" end, 90, "the host's end")
         end, function()
             set_rules(t, saved_sync, saved_radius or 30)
             t.cmd("xrr_friendly_fire " .. onoff(saved_ff))
             t.cmd("xrr_allow_peer_save_load " .. onoff(saved_sl))
         end)
-        p:SetPeerVar(ACK, "")
+        players:SetPeerVar(ACK, "")
     end,
 }

@@ -10,12 +10,12 @@ local ACK   = "xrr_t_stream_ack"     -- peer -> host: the phase it entered, or "
 
 -- Every joined peer's nickname, or nil until each one has a name.
 local function peer_nicks()
-    local p, nicks = XrrPlayers(), {}
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local n = p:GetPeerNicknameAt(i)
-            if n == "" then return nil end
-            nicks[#nicks + 1] = n
+    local players, nicks = XrrPlayers(), {}
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local nickname = players:GetPeerNicknameAt(i)
+            if nickname == "" then return nil end
+            nicks[#nicks + 1] = nickname
         end
     end
     return #nicks > 0 and nicks or nil
@@ -23,14 +23,14 @@ end
 
 -- Walks the AI grid, so the spot is reachable ground whatever the terrain height.
 local function grid_walk(vid, dir, dist)
-    local v = level.vertex_in_direction(vid, dir, dist)
-    return level.vertex_position(v), v
+    local vertex = level.vertex_in_direction(vid, dir, dist)
+    return level.vertex_position(vertex), vertex
 end
 
 local function rotated(dir, deg)
-    local r = math.rad(deg)
-    local c, s = math.cos(r), math.sin(r)
-    return vector():set(dir.x * c - dir.z * s, 0, dir.x * s + dir.z * c)
+    local radians = math.rad(deg)
+    local cosine, sine = math.cos(radians), math.sin(radians)
+    return vector():set(dir.x * cosine - dir.z * sine, 0, dir.x * sine + dir.z * cosine)
 end
 
 -- smarts_by_names spans every level.
@@ -40,9 +40,9 @@ local function on_this_level(sm)
 end
 
 local function population(sm)
-    local n = 0
-    for _ in pairs(sm.npc_info or {}) do n = n + 1 end
-    return n
+    local count = 0
+    for _ in pairs(sm.npc_info or {}) do count = count + 1 end
+    return count
 end
 
 -- Off the Great Swamp (a GAMMA -Save fixture): this level's smart terrains, populated
@@ -54,9 +54,9 @@ local function level_smarts(pos)
             list[#list + 1] = { sm = sm, pop = population(sm), d = sm.position:distance_to(pos) }
         end
     end
-    table.sort(list, function(a, b)
-        if (a.pop > 0) ~= (b.pop > 0) then return a.pop > 0 end
-        return a.d < b.d
+    table.sort(list, function(first, second)
+        if (first.pop > 0) ~= (second.pop > 0) then return first.pop > 0 end
+        return first.d < second.d
     end)
     return list
 end
@@ -75,59 +75,59 @@ local STRESS_GROUPS = {
 local function stress_new(sm, dir)
     local side = vector():set(-dir.z, 0, dir.x)
     local _, far_v = grid_walk(sm.m_level_vertex_id, vector():set(-dir.x, 0, -dir.z), 40)
-    local s = { sm = sm, dir = dir, ids = {}, centers = {}, spawned = 0 }
-    for g, off in ipairs({ -25, 25, 0 }) do
-        local _, v = grid_walk(far_v, off < 0 and vector():set(-side.x, 0, -side.z) or side, math.abs(off))
-        s.centers[g] = v
+    local stress = { sm = sm, dir = dir, ids = {}, centers = {}, spawned = 0 }
+    for group, off in ipairs({ -25, 25, 0 }) do
+        local _, vertex = grid_walk(far_v, off < 0 and vector():set(-side.x, 0, -side.z) or side, math.abs(off))
+        stress.centers[group] = vertex
     end
-    return s
+    return stress
 end
 
-local function stress_alive(s)
-    local sim, n = alife(), 0
-    for _, id in ipairs(s.ids) do
+local function stress_alive(stress)
+    local sim, count = alife(), 0
+    for _, id in ipairs(stress.ids) do
         local se = sim:object(id)
-        if se and se:alive() then n = n + 1 end
+        if se and se:alive() then count = count + 1 end
     end
-    return n
+    return count
 end
 
 -- Fights end in seconds, so the load is held by replacing the dead, up to 4x STRESS.
-local function stress_top_up(s)
-    for _ = stress_alive(s) + 1, STRESS do
-        if s.spawned >= 4 * STRESS then return end
-        s.spawned = s.spawned + 1
-        local g = (s.spawned - 1) % #STRESS_GROUPS + 1
-        local secs = STRESS_GROUPS[g]
+local function stress_top_up(stress)
+    for _ = stress_alive(stress) + 1, STRESS do
+        if stress.spawned >= 4 * STRESS then return end
+        stress.spawned = stress.spawned + 1
+        local group = (stress.spawned - 1) % #STRESS_GROUPS + 1
+        local secs = STRESS_GROUPS[group]
         local sec = secs[math.random(#secs)]
         if ini_sys:section_exist(sec) then
-            local pos, v = grid_walk(s.centers[g], rotated(s.dir, math.random(0, 359)), math.random(2, 15))
-            local se = alife_create(sec, pos, v, s.sm.m_game_vertex_id)
-            if se then s.ids[#s.ids + 1] = se.id end
+            local pos, vertex = grid_walk(stress.centers[group], rotated(stress.dir, math.random(0, 359)), math.random(2, 15))
+            local se = alife_create(sec, pos, vertex, stress.sm.m_game_vertex_id)
+            if se then stress.ids[#stress.ids + 1] = se.id end
         end
     end
 end
 
 -- Waits sec, topping the creatures up every 5 s when stressing.
-local function stress_wait(t, s, sec)
-    if not s then return t.wait(sec) end
+local function stress_wait(t, stress, sec)
+    if not stress then return t.wait(sec) end
     for _ = 1, math.ceil(sec / 5) do
-        stress_top_up(s)
+        stress_top_up(stress)
         t.wait(5)
     end
-    t.log(string.format("stress: %d alive, %d spawned so far", stress_alive(s), s.spawned))
+    t.log(string.format("stress: %d alive, %d spawned so far", stress_alive(stress), stress.spawned))
 end
 
-local function stress_release(t, s)
+local function stress_release(t, stress)
     local sim, left = alife(), 0
-    for _, id in ipairs(s.ids) do
+    for _, id in ipairs(stress.ids) do
         local se = sim:object(id)
         if se then
             if se:alive() then left = left + 1 end
             sim:release(se, true)
         end
     end
-    t.log(string.format("stress: released %d, %d still alive", #s.ids, left))
+    t.log(string.format("stress: released %d, %d still alive", #stress.ids, left))
 end
 
 local function zoom_key() return bind_to_dik(key_bindings.kWPN_ZOOM) end
@@ -138,9 +138,9 @@ local function zoom_key() return bind_to_dik(key_bindings.kWPN_ZOOM) end
 local BASE_SAVE = "pumpstation debug accepted"
 local FIXTURE   = "xrr_test_pump"
 local function have_fixture()
-    local f = io.open(getFS():update_path("$game_saves$", "") .. FIXTURE .. ".xrr_peers", "rb")
-    if f then f:close() end
-    return f ~= nil
+    local file = io.open(getFS():update_path("$game_saves$", "") .. FIXTURE .. ".xrr_peers", "rb")
+    if file then file:close() end
+    return file ~= nil
 end
 local LOADED = have_fixture() and FIXTURE or BASE_SAVE
 
@@ -149,7 +149,7 @@ return {
     timeout = 480,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nicks
         t.cmd("xrr_perf_probe 1")   -- [xrr-frame] lines: the host frame-time gate
         t.wait_until(function() nicks = peer_nicks() return nicks end, 120, "the peers' avatars")
@@ -172,26 +172,26 @@ return {
         -- The first smart terrain, and bearing off the host's line, whose grid walk
         -- gets at least 80 m out.
         local sm, pump, dir, base, base_v
-        for _, c in ipairs(cands) do
-            local at = c.sm.position
+        for _, candidate in ipairs(cands) do
+            local at = candidate.sm.position
             local reach = 0
             local line = vector():set(hp.x - at.x, 0, hp.z - at.z)
             if line:magnitude() < 1 then line = vector():set(1, 0, 0) end
             line:normalize()
             for _, deg in ipairs({ 0, 30, -30, 60, -60, 90, -90, 135, -135, 180 }) do
-                local spot, v = grid_walk(c.sm.m_level_vertex_id, rotated(line, deg), SPOT_DIST)
+                local spot, vertex = grid_walk(candidate.sm.m_level_vertex_id, rotated(line, deg), SPOT_DIST)
                 reach = math.max(reach, spot:distance_to(at))
                 if spot:distance_to(at) >= SPOT_DIST - 40 then
-                    sm, pump, dir, base, base_v = c.sm, at, rotated(line, deg), spot, v
+                    sm, pump, dir, base, base_v = candidate.sm, at, rotated(line, deg), spot, vertex
                     break
                 end
             end
             if sm then
                 t.log(string.format("host at %.1f %.1f %.1f, %.0f m from %s (%d npcs) on %s",
-                                    hp.x, hp.y, hp.z, hp:distance_to(pump), sm:name(), c.pop, level.name()))
+                                    hp.x, hp.y, hp.z, hp:distance_to(pump), sm:name(), candidate.pop, level.name()))
                 break
             end
-            t.log(string.format("%s: the longest grid walk reached %.0f m", c.sm:name(), reach))
+            t.log(string.format("%s: the longest grid walk reached %.0f m", candidate.sm:name(), reach))
         end
         if not sm then
             t.log(string.format("%d candidates; %s %s", #cands, PUMP_SMART,
@@ -218,38 +218,38 @@ return {
         end
 
         for _, ph in ipairs({ "noz", "zoom" }) do
-            for _, nick in ipairs(nicks) do p:SetPeerVarOf(nick, PHASE, heads[nick] .. "|" .. ph) end
+            for _, nick in ipairs(nicks) do players:SetPeerVarOf(nick, PHASE, heads[nick] .. "|" .. ph) end
             for _, nick in ipairs(nicks) do
                 t.wait_until(function()
-                    local a = p:GetPeerVarOf(nick, ACK)
-                    return a == ph or a:find("^nozoom")
+                    local answer = players:GetPeerVarOf(nick, ACK)
+                    return answer == ph or answer:find("^nozoom")
                 end, 30, nick .. " to enter " .. ph)
-                t.log("PHASE " .. ph .. " " .. nick .. " ack " .. p:GetPeerVarOf(nick, ACK))
+                t.log("PHASE " .. ph .. " " .. nick .. " ack " .. players:GetPeerVarOf(nick, ACK))
             end
             t.log("PHASE " .. ph .. " begin")
             stress_wait(t, stress, PHASE_SEC)
             t.log("PHASE " .. ph .. " end")
         end
         if stress then stress_release(t, stress) end
-        for _, nick in ipairs(nicks) do p:SetPeerVarOf(nick, PHASE, "done") end
+        for _, nick in ipairs(nicks) do players:SetPeerVarOf(nick, PHASE, "done") end
         t.wait(2)
         for _, nick in ipairs(nicks) do
-            p:SetPeerVarOf(nick, PHASE, "")
-            p:SetPeerVarOf(nick, ACK, "")
+            players:SetPeerVarOf(nick, PHASE, "")
+            players:SetPeerVarOf(nick, ACK, "")
         end
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local seen = ""
         while true do
-            local v
-            t.wait_until(function() v = p:GetPeerVar(PHASE) return v ~= "" and v ~= seen end,
+            local message
+            t.wait_until(function() message = players:GetPeerVar(PHASE) return message ~= "" and message ~= seen end,
                          180, "the host's next phase")
-            seen = v
-            if v == "done" then break end
+            seen = message
+            if message == "done" then break end
 
-            local x, y, z, fx, fz, ph = v:match("^([^,]+),([^,]+),([^,]+),([^,]+),([^|]+)|(%a+)$")
+            local x, y, z, fx, fz, ph = message:match("^([^,]+),([^,]+),([^,]+),([^,]+),([^|]+)|(%a+)$")
             local spot = vector():set(tonumber(x), tonumber(y), tonumber(z))
             local face = vector():set(tonumber(fx), 0, tonumber(fz))
             db.actor:set_actor_position(spot)
@@ -274,7 +274,7 @@ return {
                     ack = "nozoom:no weapon or binoculars"
                 end
             end
-            p:SetPeerVar(ACK, ack)
+            players:SetPeerVar(ACK, ack)
             t.log("PHASE " .. ph .. " at " .. string.format("%.1f %.1f %.1f", db.actor:position().x,
                   db.actor:position().y, db.actor:position().z))
         end

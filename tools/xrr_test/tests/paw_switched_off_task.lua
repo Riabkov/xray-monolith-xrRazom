@@ -6,8 +6,8 @@ local TASK = "task_placeable_waypoint"
 
 local function online_stalker()
     for id, st in pairs(db.storage) do
-        local o = st.object
-        if id ~= 0 and o and IsStalker(o) and o:alive() then return o end
+        local stalker = st.object
+        if id ~= 0 and stalker and IsStalker(stalker) and stalker:alive() then return stalker end
     end
 end
 
@@ -41,18 +41,18 @@ return {
         twp.paw_enabled = false
 
         local ti = task_info()
-        local f = task_functor.waypoint_task_text_functor
-        t.check(f(TASK, "title", nil, ti) == title, "switched-off functor returns the saved title")
-        t.check(f(TASK, "descr", nil, ti) == descr, "switched-off functor returns the saved descr")
+        local text_functor = task_functor.waypoint_task_text_functor
+        t.check(text_functor(TASK, "title", nil, ti) == title, "switched-off functor returns the saved title")
+        t.check(text_functor(TASK, "descr", nil, ti) == descr, "switched-off functor returns the saved descr")
 
         -- Wait for check_task itself to run the switched-off functor, not a clock.
         local calls = 0
         task_functor.waypoint_task_text_functor = function(...)
             calls = calls + 1
-            return f(...)
+            return text_functor(...)
         end
         t.wait_until(function() return calls >= 6 end, 60, "check_task passes over the task")
-        task_functor.waypoint_task_text_functor = f
+        task_functor.waypoint_task_text_functor = text_functor
         t.log("check_task title/descr calls: " .. calls)
         ti = task_info()
         t.check(ti and ti.current_title == title, "current_title unchanged", tostring(ti and ti.current_title))

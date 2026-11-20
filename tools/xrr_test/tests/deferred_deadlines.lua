@@ -29,29 +29,29 @@ local DROP_LINES = {
 
 local function obj(id) return id and level.object_by_id(id) end
 
-local function split_ids(s)
+local function split_ids(text)
     local ids = {}
-    for n in (s or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(n) end
+    for digits in (text or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(digits) end
     return ids
 end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function host_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) then return p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) then return players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function member_ids(squad)
     local ids = {}
-    for k in squad:squad_members() do ids[#ids + 1] = k.id end
+    for member in squad:squad_members() do ids[#ids + 1] = member.id end
     table.sort(ids)
     return ids
 end
@@ -66,8 +66,8 @@ local function far_point(from_obj, dist)
         local se = alife_object(id)
         if se and gg:vertex(se.m_game_vertex_id):level_id() == here then
             local pos = level.vertex_position(se.m_level_vertex_id)
-            local d = pos:distance_to(from_obj:position())
-            if d >= dist and (not best_d or d < best_d) then best, best_d = pos, d end
+            local distance = pos:distance_to(from_obj:position())
+            if distance >= dist and (not best_d or distance < best_d) then best, best_d = pos, distance end
         end
     end
     return best
@@ -78,19 +78,19 @@ end
 local function log_lines(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return {} end
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return {} end
     local out = {}
-    for l in f:lines() do out[#out + 1] = l end
-    f:close()
+    for line in file:lines() do out[#out + 1] = line end
+    file:close()
     return out
 end
 
 local function check_no_drops(t, lines)
     for _, needle in ipairs(DROP_LINES) do
         local hit
-        for _, l in ipairs(lines) do
-            if l:find("[xrRazom]", 1, true) and l:find(needle, 1, true) then hit = l break end
+        for _, line in ipairs(lines) do
+            if line:find("[xrRazom]", 1, true) and line:find(needle, 1, true) then hit = line break end
         end
         t.check(hit == nil, "logs: no '" .. needle .. "'", hit)
     end
@@ -107,13 +107,13 @@ end
 -- Host
 
 local function host_phase(t, nick, name, payload, timeout)
-    local p = XrrPlayers()
-    p:SetPeerVarOf(nick, RESULT, "")
-    p:SetPeerVarOf(nick, PHASE, name .. "|" .. (payload or ""))
+    local players = XrrPlayers()
+    players:SetPeerVarOf(nick, RESULT, "")
+    players:SetPeerVarOf(nick, PHASE, name .. "|" .. (payload or ""))
     t.wait_until(function()
-        return p:GetPeerVarOf(nick, RESULT):find("^" .. name .. "|") ~= nil
+        return players:GetPeerVarOf(nick, RESULT):find("^" .. name .. "|") ~= nil
     end, timeout or 90, "the peer's verdict on " .. name)
-    local verdict = p:GetPeerVarOf(nick, RESULT)
+    local verdict = players:GetPeerVarOf(nick, RESULT)
     t.check(verdict == name .. "|ok", "peer: " .. name, verdict)
 end
 
@@ -124,9 +124,9 @@ local function peer_wait_phase(t, name, timeout, each_poll)
     local payload
     t.wait_until(function()
         if each_poll then each_poll() end
-        local v = XrrPlayers():GetPeerVar(PHASE)
-        local n, rest = v:match("^([^|]+)|(.*)$")
-        if n == name then payload = rest return true end
+        local phase_var = XrrPlayers():GetPeerVar(PHASE)
+        local phase_name, rest = phase_var:match("^([^|]+)|(.*)$")
+        if phase_name == name then payload = rest return true end
         return false
     end, timeout or 180, "the host's " .. name .. " phase")
     return payload
@@ -141,37 +141,37 @@ return {
     timeout = 900,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
-            local o = obj(avatar)
-            return o and t.flat_distance(o:position(), db.actor:position()) < 15
+            local object = obj(avatar)
+            return object and t.flat_distance(object:position(), db.actor:position()) < 15
         end, 120, "the peer's avatar next to the host")
 
         -- gear: the materialize ran for this avatar.
         do
             local needle, landed = "avatar " .. avatar .. " (", false
-            for _, l in ipairs(log_lines(t)) do
-                if l:find(needle, 1, true) and l:find("given a real inventory", 1, true) then landed = true end
+            for _, line in ipairs(log_lines(t)) do
+                if line:find(needle, 1, true) and line:find("given a real inventory", 1, true) then landed = true end
             end
             t.check(landed, "gear: the avatar was given a real inventory")
         end
 
-        local a = db.actor
-        local lvid = level.vertex_in_direction(a:level_vertex_id(), a:direction(), 8)
-        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        local actor = db.actor
+        local lvid = level.vertex_in_direction(actor:level_vertex_id(), actor:direction(), 8)
+        local sq = alife_create(SQUAD_SECTION, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         if not sq then t.fail("squad create failed") end
-        sq:create_npc(nil, level.vertex_position(lvid), lvid, a:game_vertex_id())
+        sq:create_npc(nil, level.vertex_position(lvid), lvid, actor:game_vertex_id())
         local members = member_ids(sq)
         t.check(#members >= 2, "host squad has two members", tostring(#members))
         t.wait_until(function()
-            for _, m in ipairs(members) do if not obj(m) then return false end end
+            for _, member_id in ipairs(members) do if not obj(member_id) then return false end end
             return sq.online
         end, 60, "the squad online on the host")
-        for _, m in ipairs(members) do
-            obj(m):force_set_goodwill(5000, db.actor)
-            obj(m):force_set_goodwill(5000, obj(avatar))
+        for _, member_id in ipairs(members) do
+            obj(member_id):force_set_goodwill(5000, db.actor)
+            obj(member_id):force_set_goodwill(5000, obj(avatar))
         end
         local keep, cancel = members[1], members[2]
         local payload = keep .. "," .. cancel
@@ -186,10 +186,10 @@ return {
         -- Both players leave; a short switch distance keeps the walk inside the level.
         local switch_was = alife():switch_distance()
         alife():set_switch_distance(40)
-        local away = far_point(a, 120)
+        local away = far_point(actor, 120)
         if not away then t.fail("no point 120 m away") end
-        local home = vector():set(a:position())
-        local function at(v) return string.format("%f,%f,%f", v.x, v.y, v.z) end
+        local home = vector():set(actor:position())
+        local function at(point) return string.format("%f,%f,%f", point.x, point.y, point.z) end
         db.actor:set_actor_position(away)
         host_phase(t, nick, "leave", at(away))
         t.wait_until(function() return not sq.online end, 90, "the squad offline on the host")
@@ -220,15 +220,15 @@ return {
         check_no_drops(t, log_lines(t))
         host_phase(t, nick, "logs", "", 60)
 
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, RESULT, "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, RESULT, "")
         t.wait(6)
     end,
 
     peer = function(t)
-        local h = host_avatar()
-        t.check(h ~= nil, "host avatar found", tostring(h))
-        t.cmd("xrr_goto " .. h)
+        local host_avatar_id = host_avatar()
+        t.check(host_avatar_id ~= nil, "host avatar found", tostring(host_avatar_id))
+        t.cmd("xrr_goto " .. host_avatar_id)
 
         local function pair(name, timeout)
             local ids = split_ids(peer_wait_phase(t, name, timeout))

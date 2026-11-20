@@ -4,23 +4,23 @@
 local DIR = command_line():match("%-xrr_repl%s+\"([^\"]+)\"")
 
 local function read_file(path)
-    local f = io.open(path, "r")
-    if not f then return nil end
-    local s = f:read("*a")
-    f:close()
-    return s
+    local file = io.open(path, "r")
+    if not file then return nil end
+    local text = file:read("*a")
+    file:close()
+    return text
 end
 
-local function show(v, depth)
-    if type(v) == "string" then return string.format("%q", v) end
-    if type(v) ~= "table" or depth >= 3 then return tostring(v) end
+local function show(value, depth)
+    if type(value) == "string" then return string.format("%q", value) end
+    if type(value) ~= "table" or depth >= 3 then return tostring(value) end
     local keys = {}
-    for k in pairs(v) do keys[#keys + 1] = k end
-    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for key in pairs(value) do keys[#keys + 1] = key end
+    table.sort(keys, function(first, second) return tostring(first) < tostring(second) end)
     local parts = {}
-    for i, k in ipairs(keys) do
+    for i, key in ipairs(keys) do
         if i > 50 then parts[#parts + 1] = "..." break end
-        parts[#parts + 1] = tostring(k) .. "=" .. show(v[k], depth + 1)
+        parts[#parts + 1] = tostring(key) .. "=" .. show(value[key], depth + 1)
     end
     return "{" .. table.concat(parts, ", ") .. "}"
 end
@@ -30,22 +30,22 @@ local function pack(...) return { n = select("#", ...), ... } end
 local function run(t, src, env)
     local lines = {}
     env.print = function(...)
-        local p = pack(...)
-        for i = 1, p.n do p[i] = tostring(p[i]) end
-        lines[#lines + 1] = table.concat(p, "\t")
+        local packed = pack(...)
+        for i = 1, packed.n do packed[i] = tostring(packed[i]) end
+        lines[#lines + 1] = table.concat(packed, "\t")
     end
     -- An expression returns its value; a block needs no "return".
     local chunk, err = loadstring("return " .. src, "=repl")
     if not chunk then chunk, err = loadstring(src, "=repl") end
     if not chunk then return false, err, lines end
     setfenv(chunk, env)
-    local r = pack(xpcall(chunk, function(e)
-        if type(e) == "table" then return "test failure (FAIL line in the log)" end
-        return debug.traceback(tostring(e), 2)
+    local result = pack(xpcall(chunk, function(failure)
+        if type(failure) == "table" then return "test failure (FAIL line in the log)" end
+        return debug.traceback(tostring(failure), 2)
     end))
-    if not r[1] then return false, r[2], lines end
+    if not result[1] then return false, result[2], lines end
     local vals = {}
-    for i = 2, r.n do vals[#vals + 1] = show(r[i], 0) end
+    for i = 2, result.n do vals[#vals + 1] = show(result[i], 0) end
     if #vals > 0 then lines[#lines + 1] = "=> " .. table.concat(vals, ", ") end
     return true, nil, lines
 end
@@ -62,15 +62,15 @@ local function serve(t)
         if id then
             -- Consumed before it runs: a chunk that rebuilds the VM (level change, save
             -- load) never replies, and the next world must not run it again.
-            local c = io.open(cmd_path, "w")
-            if c then c:close() end
+            local cmd_file = io.open(cmd_path, "w")
+            if cmd_file then cmd_file:close() end
             t.log("repl #" .. id .. " " .. (src:match("\n([^\r\n]*)") or ""))
             local ok, err, lines = run(t, src, env)
             t.log("repl #" .. id .. (ok and " ok" or (" error: " .. tostring(err))))
             if not ok then lines[#lines + 1] = tostring(err) end
-            local f = io.open(reply_path, "w")
-            f:write("--id=" .. id .. "\n" .. (ok and "ok" or "error") .. "\n" .. table.concat(lines, "\n") .. "\n--end\n")
-            f:close()
+            local reply_file = io.open(reply_path, "w")
+            reply_file:write("--id=" .. id .. "\n" .. (ok and "ok" or "error") .. "\n" .. table.concat(lines, "\n") .. "\n--end\n")
+            reply_file:close()
         end
         t.wait(0.2)
     end

@@ -9,11 +9,11 @@ local PHASE = "xrr_t_phase"   -- peer -> host: "stand" | "crouch" | "fired"
 local ACK   = "xrr_t_ack"     -- host -> peer: the phase it has checked
 
 local function peer_entry()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            local obj = level.object_by_id(p:GetPeerLocalIdAt(i))
-            if obj then return p:GetPeerNicknameAt(i), obj end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            local obj = level.object_by_id(players:GetPeerLocalIdAt(i))
+            if obj then return players:GetPeerNicknameAt(i), obj end
         end
     end
 end
@@ -42,14 +42,14 @@ end
 local function upvalue(fn, name)
     local i = 1
     while true do
-        local n, v = debug.getupvalue(fn, i)
-        if not n then return nil end
-        if n == name then return v end
+        local upvalue_name, value = debug.getupvalue(fn, i)
+        if not upvalue_name then return nil end
+        if upvalue_name == name then return value end
         i = i + 1
     end
 end
 
-local function close(a, b) return math.abs(a - b) <= 0.02 * math.max(math.abs(a), math.abs(b), 1e-6) end
+local function close(first, second) return math.abs(first - second) <= 0.02 * math.max(math.abs(first), math.abs(second), 1e-6) end
 
 return {
     save    = "test_place",
@@ -58,16 +58,16 @@ return {
     host = function(t)
         if not (stealth_mcm and visual_memory_manager) then t.fail("Stealth Overhaul is not loaded") end
         local vmm = visual_memory_manager
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, av
         t.wait_until(function() nick, av = peer_entry() return av ~= nil end, 120, "the peer's avatar")
 
         local npc, best
         for i = 1, 65534 do
-            local o = level.object_by_id(i)
-            if o and IsStalker(o) and o:alive() and i ~= av:id() then
-                local d = o:position():distance_to_sqr(av:position())
-                if not best or d < best then npc, best = o, d end
+            local object = level.object_by_id(i)
+            if object and IsStalker(object) and object:alive() and i ~= av:id() then
+                local dist_sqr = object:position():distance_to_sqr(av:position())
+                if not best or dist_sqr < best then npc, best = object, dist_sqr end
             end
         end
         if not npc then t.fail("no online stalker") end
@@ -87,7 +87,7 @@ return {
         RegisterScriptCallback("avatar_on_weapon_fired", on_fired)
 
         local function at(phase)
-            t.wait_until(function() return p:GetPeerVarOf(nick, PHASE) == phase end, 90, "peer " .. phase)
+            t.wait_until(function() return players:GetPeerVarOf(nick, PHASE) == phase end, 90, "peer " .. phase)
             t.wait(1)
         end
 
@@ -100,24 +100,24 @@ return {
             peer_stand, peer_hc, host_stand, host_hc))
         t.check(not close(host_stand, host_hc), "the host's crouch moves the host's own value")
         t.check(close(peer_stand, peer_hc), "the host's crouch leaves the peer's value")
-        p:SetPeerVarOf(nick, ACK, "stand")
+        players:SetPeerVarOf(nick, ACK, "stand")
 
         at("crouch")
         local peer_crouch = vis(av)
         t.log(string.format("peer crouched %.4f", peer_crouch))
         t.check(peer_crouch < peer_stand and not close(peer_crouch, peer_stand),
             "the peer's crouch lowers its value")
-        p:SetPeerVarOf(nick, ACK, "crouch")
+        players:SetPeerVarOf(nick, ACK, "crouch")
 
         local firing
         t.wait_until(function()
-            firing = p:GetPeerVarOf(nick, PHASE)
+            firing = players:GetPeerVarOf(nick, PHASE)
             return firing:find("^firing") ~= nil
         end, 90, "peer firing")
         local silenced = firing == "firing:silenced"
         local peak = 0
         local stop = time_global() + 5000
-        while p:GetPeerVarOf(nick, PHASE) ~= "fired" and time_global() < stop do
+        while players:GetPeerVarOf(nick, PHASE) ~= "fired" and time_global() < stop do
             peak = math.max(peak, vis(av))
             tick(t)
         end
@@ -131,7 +131,7 @@ return {
         else
             t.check(peak > quiet and not close(peak, quiet), "a peer's shot raises its value inside the window")
         end
-        p:SetPeerVarOf(nick, ACK, "fired")
+        players:SetPeerVarOf(nick, ACK, "fired")
         UnregisterScriptCallback("avatar_on_weapon_fired", on_fired)
 
         t.check(upvalue(vmm.slot_in_out, "jacketmult") == host_jacket
@@ -140,17 +140,17 @@ return {
         local outfit = av:item_in_slot(7)
         t.log("peer outfit " .. (outfit and outfit:section() or "none") .. ", host jacketmult " .. tostring(host_jacket))
         t.wait(3)
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local function phase(name)
-            p:SetPeerVar(PHASE, name)
+            players:SetPeerVar(PHASE, name)
             local stop = time_global() + 90000
-            while p:GetPeerVar(ACK) ~= name and time_global() < stop do tick(t) end
-            t.check(p:GetPeerVar(ACK) == name, "host checked " .. name)
+            while players:GetPeerVar(ACK) ~= name and time_global() < stop do tick(t) end
+            t.check(players:GetPeerVar(ACK) == name, "host checked " .. name)
         end
 
         crouch(t, false)
@@ -164,19 +164,19 @@ return {
         wait_ticks(t, 1)
 
         local slot, silenced
-        for _, s in ipairs({ 1, 2, 3 }) do
-            local it = db.actor:item_in_slot(s)
-            t.log("slot " .. s .. ": " .. (it and it:section() or "empty")
+        for _, slot_id in ipairs({ 1, 2, 3 }) do
+            local it = db.actor:item_in_slot(slot_id)
+            t.log("slot " .. slot_id .. ": " .. (it and it:section() or "empty")
                 .. (it and IsWeapon(it) and it:weapon_is_silencer() and " (silenced)" or ""))
             if it and IsWeapon(it) and not IsMelee(it) then
                 local s_sil = it:weapon_is_silencer()
-                if not slot or (silenced and not s_sil) then slot, silenced = s, s_sil end
+                if not slot or (silenced and not s_sil) then slot, silenced = slot_id, s_sil end
             end
         end
         if not slot then t.fail("no firearm in slots 1-3") end
         db.actor:activate_slot(slot)
         wait_ticks(t, 3)
-        p:SetPeerVar(PHASE, silenced and "firing:silenced" or "firing")
+        players:SetPeerVar(PHASE, silenced and "firing:silenced" or "firing")
         wait_ticks(t, 1)
         local fire = bind_to_dik(key_bindings.kWPN_FIRE)
         level.press_action(fire)

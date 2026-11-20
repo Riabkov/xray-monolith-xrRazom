@@ -19,61 +19,61 @@ local STATE = logs_path("xrr_prof_state_" .. RUN .. ".txt")
 
 -- The game's Lua has no os.remove: an empty state file is a cleared one.
 local function read_state()
-    local f, s = io.open(STATE, "r"), {}
-    if not f then return s end
-    for l in f:lines() do
-        local k, v = l:match("^([^=]+)=(.*)$")
-        if k then s[k] = v end
+    local file, state = io.open(STATE, "r"), {}
+    if not file then return state end
+    for line in file:lines() do
+        local key, value = line:match("^([^=]+)=(.*)$")
+        if key then state[key] = value end
     end
-    f:close()
-    return s
+    file:close()
+    return state
 end
 
-local function write_state(s)
-    local f = io.open(STATE, "w")
-    for k, v in pairs(s) do f:write(k, "=", v, "\n") end
-    f:close()
+local function write_state(state)
+    local file = io.open(STATE, "w")
+    for k, v in pairs(state) do file:write(k, "=", v, "\n") end
+    file:close()
 end
 
 local function exists(path)
-    local f = io.open(path, "r")
-    if f then f:close() end
-    return f ~= nil
+    local file = io.open(path, "r")
+    if file then file:close() end
+    return file ~= nil
 end
 
 -- Frame count, mean and worst frame (ms) over sec: the predicate runs once per actor update.
 local function frame_stats(t, sec)
     local last = time_global()
-    local stop, n, worst = last + sec * 1000, 0, 0
+    local stop, count, worst = last + sec * 1000, 0, 0
     t.wait_until(function()
         local now = time_global()
-        n, worst = n + 1, math.max(worst, now - last)
+        count, worst = count + 1, math.max(worst, now - last)
         last = now
         return now >= stop
     end, sec + 60, "the frame window")
-    return n, sec * 1000 / math.max(n, 1), worst
+    return count, sec * 1000 / math.max(count, 1), worst
 end
 
 local function creatures_online()
-    local n = 0
-    level.iterate_nearest(db.actor:position(), 1000, function(o)
-        if (IsStalker(o) or IsMonster(o)) and o:alive() and o:id() ~= 0 then n = n + 1 end
+    local count = 0
+    level.iterate_nearest(db.actor:position(), 1000, function(object)
+        if (IsStalker(object) or IsMonster(object)) and object:alive() and object:id() ~= 0 then count = count + 1 end
     end)
-    return n
+    return count
 end
 
 local function grid_walk(vid, dir, dist)
-    local v = level.vertex_in_direction(vid, dir, dist)
-    return level.vertex_position(v), v
+    local vertex = level.vertex_in_direction(vid, dir, dist)
+    return level.vertex_position(vertex), vertex
 end
 
 local function rotated(dir, deg)
-    local r = math.rad(deg)
-    local c, s = math.cos(r), math.sin(r)
-    return vector():set(dir.x * c - dir.z * s, 0, dir.x * s + dir.z * c)
+    local radians = math.rad(deg)
+    local cosine, sine = math.cos(radians), math.sin(radians)
+    return vector():set(dir.x * cosine - dir.z * sine, 0, dir.x * sine + dir.z * cosine)
 end
 
-local function flat(v) return vector():set(v.x, 0, v.z):normalize() end
+local function flat(direction) return vector():set(direction.x, 0, direction.z):normalize() end
 
 local function on_this_level(sm)
     local gg = game_graph()
@@ -83,21 +83,21 @@ end
 -- Close by: a grid step beside the host. Farther: the smart terrain on this level nearest to
 -- dist, preferring one at or beyond it; a grid walk stops at the first obstacle.
 local function spot_at(dist)
-    local a = db.actor
+    local actor = db.actor
     if dist < 20 then
-        local pos = grid_walk(a:level_vertex_id(), rotated(flat(a:direction()), 90), dist)
-        return pos, pos:distance_to(a:position()), "grid"
+        local pos = grid_walk(actor:level_vertex_id(), rotated(flat(actor:direction()), 90), dist)
+        return pos, pos:distance_to(actor:position()), "grid"
     end
     local best, best_err, name
-    for n, sm in pairs(SIMBOARD.smarts_by_names) do
+    for smart_name, sm in pairs(SIMBOARD.smarts_by_names) do
         if on_this_level(sm) then
             local pos = level.vertex_position(sm.m_level_vertex_id)
-            local d = pos:distance_to(a:position())
-            local err = d >= dist and d - dist or (dist - d) * 3
-            if not best_err or err < best_err then best, best_err, name = pos, err, n end
+            local distance = pos:distance_to(actor:position())
+            local err = distance >= dist and distance - dist or (dist - distance) * 3
+            if not best_err or err < best_err then best, best_err, name = pos, err, smart_name end
         end
     end
-    return best, best:distance_to(a:position()), name
+    return best, best:distance_to(actor:position()), name
 end
 
 -- Extra creatures 40 m ahead of the host, in three groups, kept topped up to STRESS alive.
@@ -111,36 +111,36 @@ local GROUPS = {
 local stress = { ids = {}, spawned = 0 }
 
 local function stress_centers()
-    local a = db.actor
-    local fwd = flat(a:direction())
-    local _, mid = grid_walk(a:level_vertex_id(), fwd, 40)
+    local actor = db.actor
+    local fwd = flat(actor:direction())
+    local _, mid = grid_walk(actor:level_vertex_id(), fwd, 40)
     local side = vector():set(-fwd.z, 0, fwd.x)
     local centers = {}
-    for g, off in ipairs({ -25, 25, 0 }) do
-        local _, v = grid_walk(mid, off < 0 and vector():set(-side.x, 0, -side.z) or side, math.abs(off))
-        centers[g] = v
+    for group_index, off in ipairs({ -25, 25, 0 }) do
+        local _, vertex = grid_walk(mid, off < 0 and vector():set(-side.x, 0, -side.z) or side, math.abs(off))
+        centers[group_index] = vertex
     end
     return centers
 end
 
 local function stress_alive()
-    local n = 0
+    local count = 0
     for _, id in ipairs(stress.ids) do
         local se = alife():object(id)
-        if se and se:alive() then n = n + 1 end
+        if se and se:alive() then count = count + 1 end
     end
-    return n
+    return count
 end
 
 local function stress_top_up()
     for _ = stress_alive() + 1, STRESS do
         if stress.spawned >= 4 * STRESS then return end
         stress.spawned = stress.spawned + 1
-        local g = (stress.spawned - 1) % #GROUPS + 1
-        local sec = GROUPS[g][math.random(#GROUPS[g])]
+        local group_index = (stress.spawned - 1) % #GROUPS + 1
+        local sec = GROUPS[group_index][math.random(#GROUPS[group_index])]
         if ini_sys:section_exist(sec) then
-            local pos, v = grid_walk(stress.centers[g], rotated(vector():set(1, 0, 0), math.random(0, 359)), math.random(2, 15))
-            local se = alife_create(sec, pos, v, db.actor:game_vertex_id())
+            local pos, vertex = grid_walk(stress.centers[group_index], rotated(vector():set(1, 0, 0), math.random(0, 359)), math.random(2, 15))
+            local se = alife_create(sec, pos, vertex, db.actor:game_vertex_id())
             if se then stress.ids[#stress.ids + 1] = se.id end
         end
     end
@@ -155,18 +155,18 @@ local function stress_wait(t, sec)
 end
 
 local function stress_release(t)
-    local sim, n = alife(), 0
+    local sim, count = alife(), 0
     for _, id in ipairs(stress.ids) do
         local se = sim:object(id)
-        if se then sim:release(se, true); n = n + 1 end
+        if se then sim:release(se, true); count = count + 1 end
     end
-    t.log("stress: released " .. n .. " of " .. #stress.ids)
+    t.log("stress: released " .. count .. " of " .. #stress.ids)
 end
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
@@ -176,12 +176,12 @@ local function measure(t, name, ctl)
     local req = logs_path("xrr_prof_req_" .. RUN .. "_" .. name)
     local started = logs_path("xrr_prof_started_" .. RUN .. "_" .. name)
     local done = logs_path("xrr_prof_done_" .. RUN .. "_" .. name)
-    local f = io.open(req, "w"); f:write(name); f:close()
+    local file = io.open(req, "w"); file:write(name); file:close()
     t.wait_until(function() return exists(started) end, 60, "the capture of " .. name .. " to start")
     if ctl then ctl.send("measure|" .. name) end
-    local n, mean, worst = frame_stats(t, WINDOW)
+    local count, mean, worst = frame_stats(t, WINDOW)
     t.log(string.format("MEASURE %s host frames %d mean %.2f ms worst %d ms creatures %d lua_heap_kb %d",
-                        name, n, mean, worst, creatures_online(), collectgarbage("count")))
+                        name, count, mean, worst, creatures_online(), collectgarbage("count")))
     t.wait_until(function() return exists(done) end, 240, "the capture of " .. name .. " to be saved")
     if ctl then
         ctl.wait_ack(120)
@@ -191,36 +191,36 @@ end
 
 -- Host -> peer commands, each acknowledged by its sequence number.
 local function peer_control(t)
-    local p, nick = XrrPlayers(), nil
+    local players, nick = XrrPlayers(), nil
     t.wait_until(function() nick = peer_nick() return nick ~= nil and nick ~= "" end, 120, "the peer's name")
     local seq = 0
     local ctl = { nick = nick }
     function ctl.send(cmd)
         seq = seq + 1
-        p:SetPeerVarOf(nick, PHASE, seq .. "|" .. cmd)
+        players:SetPeerVarOf(nick, PHASE, seq .. "|" .. cmd)
     end
     function ctl.wait_ack(sec)
-        t.wait_until(function() return p:GetPeerVarOf(nick, ACK) == tostring(seq) end, sec, "the peer's ack " .. seq)
+        t.wait_until(function() return players:GetPeerVarOf(nick, ACK) == tostring(seq) end, sec, "the peer's ack " .. seq)
     end
     function ctl.clear()
-        for _, k in ipairs({ PHASE, ACK, RES }) do p:SetPeerVarOf(nick, k, "") end
+        for _, key in ipairs({ PHASE, ACK, RES }) do players:SetPeerVarOf(nick, key, "") end
     end
     ctl.clear()
     return ctl
 end
 
 local function place_peer(t, ctl, dist)
-    local spot, d, where = spot_at(dist)
+    local spot, distance, where = spot_at(dist)
     local face = flat(vector():set(db.actor:position().x - spot.x, 0, db.actor:position().z - spot.z))
     ctl.send(string.format("go|%.2f,%.2f,%.2f,%.3f,%.3f", spot.x, spot.y, spot.z, face.x, face.z))
     ctl.wait_ack(60)
-    t.log(string.format("peer placed %.0f m from the host (asked %d) at %s", d, dist, where))
+    t.log(string.format("peer placed %.0f m from the host (asked %d) at %s", distance, dist, where))
 end
 
-local function change_level(t, s, pos, lvid, gvid, label)
-    s.changed_at = tostring(time_global())
-    s.ids = table.concat(stress.ids, ",")
-    write_state(s)
+local function change_level(t, state, pos, lvid, gvid, label)
+    state.changed_at = tostring(time_global())
+    state.ids = table.concat(stress.ids, ",")
+    write_state(state)
     t.log("changing level for " .. label)
     ChangeLevel(pos, lvid, gvid, vector():set(0, 0, 0))
     t.wait(1e6)   -- this VM dies with the load
@@ -234,9 +234,9 @@ local function god_mode(t)
     t.log("god mode " .. ((ok and on) and "on" or "NOT available"))
 end
 
-local function arrival(t, s, ctl, name)
+local function arrival(t, state, ctl, name)
     t.log(string.format("ARRIVAL %s on %s: %.1f s from the level change to the peer joined",
-                        name, level.name(), (time_global() - tonumber(s.changed_at)) / 1000))
+                        name, level.name(), (time_global() - tonumber(state.changed_at)) / 1000))
     measure(t, name, ctl)
 end
 
@@ -248,29 +248,29 @@ return {
     solo = function(t)
         god_mode(t)
         if read_state().step then return end   -- a later level entry: P0 was taken on the first
-        local a = db.actor
-        local s = {
+        local actor = db.actor
+        local state = {
             step = "coop",
             home_level = level.name(),
-            home = string.format("%.2f,%.2f,%.2f,%d,%d", a:position().x, a:position().y, a:position().z,
-                                 a:level_vertex_id(), a:game_vertex_id()),
+            home = string.format("%.2f,%.2f,%.2f,%d,%d", actor:position().x, actor:position().y, actor:position().z,
+                                 actor:level_vertex_id(), actor:game_vertex_id()),
         }
         stress.centers = stress_centers()
         stress_wait(t, SETTLE)
         t.log(string.format("stress: %d alive near the host on %s", stress_alive(), level.name()))
         measure(t, "P0_solo", nil)
-        s.ids = table.concat(stress.ids, ",")
-        write_state(s)
+        state.ids = table.concat(stress.ids, ",")
+        write_state(state)
     end,
 
     host = function(t)
-        local s = read_state()
+        local state = read_state()
         if #stress.ids == 0 then
-            for id in (s.ids or ""):gmatch("%d+") do stress.ids[#stress.ids + 1] = tonumber(id) end
+            for id in (state.ids or ""):gmatch("%d+") do stress.ids[#stress.ids + 1] = tonumber(id) end
         end
         local ctl = peer_control(t)
 
-        if s.step == "coop" then
+        if state.step == "coop" then
             for _, ph in ipairs({ { "P1_near", 4 }, { "P2_150m", 150 }, { "P3_far", 600 } }) do
                 place_peer(t, ctl, ph[2])
                 stress_wait(t, SETTLE)
@@ -280,18 +280,18 @@ return {
             local smart = SIMBOARD.smarts_by_names[AWAY]
             local se = smart and alife_object(smart.id)
             if not se then return t.fail("no " .. AWAY .. " smart terrain") end
-            s.step = "away"
-            change_level(t, s, se.position, se.m_level_vertex_id, se.m_game_vertex_id, "P4a")
-        elseif s.step == "away" then
-            arrival(t, s, ctl, "P4a_arrive_" .. level.name())
+            state.step = "away"
+            change_level(t, state, se.position, se.m_level_vertex_id, se.m_game_vertex_id, "P4a")
+        elseif state.step == "away" then
+            arrival(t, state, ctl, "P4a_arrive_" .. level.name())
             ctl.clear()
             t.wait(SETTLE)
-            local x, y, z, lvid, gvid = s.home:match("^([^,]+),([^,]+),([^,]+),(%d+),(%d+)$")
-            s.step = "back"
-            change_level(t, s, vector():set(tonumber(x), tonumber(y), tonumber(z)), tonumber(lvid), tonumber(gvid), "P4b")
-        elseif s.step == "back" then
-            t.check(level.name() == s.home_level, "back on the home level", level.name())
-            arrival(t, s, ctl, "P4b_arrive_" .. level.name())
+            local x, y, z, lvid, gvid = state.home:match("^([^,]+),([^,]+),([^,]+),(%d+),(%d+)$")
+            state.step = "back"
+            change_level(t, state, vector():set(tonumber(x), tonumber(y), tonumber(z)), tonumber(lvid), tonumber(gvid), "P4b")
+        elseif state.step == "back" then
+            t.check(level.name() == state.home_level, "back on the home level", level.name())
+            arrival(t, state, ctl, "P4b_arrive_" .. level.name())
             stress_release(t)
             ctl.send("done")
             ctl.wait_ack(60)
@@ -304,14 +304,14 @@ return {
 
     peer = function(t)
         god_mode(t)
-        local p, seen = XrrPlayers(), ""
+        local players, seen = XrrPlayers(), ""
         while true do
-            local v
-            t.wait_until(function() v = p:GetPeerVar(PHASE) return v ~= "" and v ~= seen end, 900, "the host's next step")
-            seen = v
-            local seq, cmd, arg = v:match("^(%d+)|(%a+)|?(.*)$")
+            local phase_var
+            t.wait_until(function() phase_var = players:GetPeerVar(PHASE) return phase_var ~= "" and phase_var ~= seen end, 900, "the host's next step")
+            seen = phase_var
+            local seq, cmd, arg = phase_var:match("^(%d+)|(%a+)|?(.*)$")
             if cmd == "done" then
-                p:SetPeerVar(ACK, seq)
+                players:SetPeerVar(ACK, seq)
                 break
             elseif cmd == "go" then
                 local x, y, z, fx, fz = arg:match("^([^,]+),([^,]+),([^,]+),([^,]+),([^,]+)$")
@@ -319,13 +319,13 @@ return {
                 db.actor:set_actor_direction(-vector():set(tonumber(fx), 0, tonumber(fz)):getH())
                 t.wait(2)
             elseif cmd == "measure" then
-                local n, mean, worst = frame_stats(t, WINDOW)
+                local count, mean, worst = frame_stats(t, WINDOW)
                 local res = string.format("%s|frames %d|mean %.2f ms|worst %d ms|creatures %d|lua_heap_kb %d",
-                                          arg, n, mean, worst, creatures_online(), collectgarbage("count"))
+                                          arg, count, mean, worst, creatures_online(), collectgarbage("count"))
                 t.log("MEASURE " .. res)
-                p:SetPeerVar(RES, res)
+                players:SetPeerVar(RES, res)
             end
-            p:SetPeerVar(ACK, seq)
+            players:SetPeerVar(ACK, seq)
         end
     end,
 }

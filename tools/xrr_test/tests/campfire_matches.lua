@@ -6,23 +6,23 @@ local ACK = "xrr_t_cfm_ack"   -- peer -> host: "ok" or what failed
 local TRIES = 8               -- rain_pass can fail a strike; each try costs one match
 
 local function guest()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i), p:GetPeerNetidAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i), players:GetPeerNetidAt(i) end
     end
 end
 
 local function match_count()
-    local n = 0
+    local count = 0
     db.actor:iterate_inventory(function(_, item)
-        if item:section() == "matches" then n = n + 1 end
+        if item:section() == "matches" then count = count + 1 end
     end, db.actor)
-    return n
+    return count
 end
 
 local function campfire(id)
-    local o = level.object_by_id(id)
-    return o and o:get_campfire()
+    local obj = level.object_by_id(id)
+    return obj and obj:get_campfire()
 end
 
 -- Within bind_campfire's 2 m² reach of the fire. The actor can settle short of the spot
@@ -44,10 +44,10 @@ local function light(t, id)
     local each_used = true
     for _ = 1, TRIES do
         local before = match_count()
-        local m = db.actor:object("matches")
-        if not m then break end
-        local mid = m:id()
-        bind_campfire.campfire_go_on(m)
+        local match_item = db.actor:object("matches")
+        if not match_item then break end
+        local mid = match_item:id()
+        bind_campfire.campfire_go_on(match_item)
         local deadline = time_global() + 10000
         while match_count() == before and time_global() < deadline do t.wait(0.2) end
         t.log(string.format("strike match %d: %d -> %d, object %s, lit %s", mid, before, match_count(),
@@ -63,7 +63,7 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, netid
         t.wait_until(function()
             nick, netid = guest()
@@ -86,11 +86,11 @@ return {
         t.check(used, "each host strike used up one match")
 
         campfire(id):turn_off()
-        for _ = 1, TRIES do p:SendGiftSection(netid, "matches", 1) end
-        p:SetPeerVarOf(nick, GO, tostring(id))
+        for _ = 1, TRIES do players:SendGiftSection(netid, "matches", 1) end
+        players:SetPeerVarOf(nick, GO, tostring(id))
         local ack
         t.wait_until(function()
-            ack = p:GetPeerVarOf(nick, ACK)
+            ack = players:GetPeerVarOf(nick, ACK)
             return ack ~= ""
         end, 120, "the peer's strike")
         t.check(ack == "ok", "peer lit its campfire with a match", ack)
@@ -99,15 +99,15 @@ return {
 
         campfire(id):turn_off()
         t.peers_done()
-        p:SetPeerVarOf(nick, GO, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, GO, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local id
         t.wait_until(function()
-            id = tonumber(p:GetPeerVar(GO))
+            id = tonumber(players:GetPeerVar(GO))
             return id ~= nil
         end, 120, "the host's campfire")
         t.wait_until(function() return match_count() >= TRIES end, 30, "the gifted matches")
@@ -115,8 +115,8 @@ return {
         stand_at(t, id)
         local lit, used = light(t, id)
         t.check(used, "each peer strike used up one match")
-        p:SetPeerVar(ACK, lit and used and "ok" or ("lit=" .. tostring(lit) .. " used=" .. tostring(used)))
+        players:SetPeerVar(ACK, lit and used and "ok" or ("lit=" .. tostring(lit) .. " used=" .. tostring(used)))
         t.wait(3)
-        p:SetPeerVar(ACK, "")
+        players:SetPeerVar(ACK, "")
     end,
 }

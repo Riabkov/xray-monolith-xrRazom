@@ -14,33 +14,33 @@ local FIXTURES = {
 }
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 local function count_item(sec)
-    local n = 0
-    db.actor:iterate_inventory(function(_, o) if o:section() == sec then n = n + 1 end end)
-    return n
+    local count = 0
+    db.actor:iterate_inventory(function(_, item) if item:section() == sec then count = count + 1 end end)
+    return count
 end
 
 local function box_items(box)
     local ids = {}
-    box:iterate_inventory_box(function(_, o) ids[#ids + 1] = o:id() end)
+    box:iterate_inventory_box(function(_, item) ids[#ids + 1] = item:id() end)
     return ids
 end
 
 -- Sends are counted, not made.
 local function count_sends(fn)
-    local n = 0
+    local count = 0
     local real = _G.XrrWorld
-    _G.XrrWorld = function() return { SendUseIntent = function() n = n + 1 end } end
+    _G.XrrWorld = function() return { SendUseIntent = function() count = count + 1 end } end
     local ok, err = pcall(fn)
     _G.XrrWorld = real
     if not ok then error(err, 0) end
-    return n
+    return count
 end
 
 local function host_fixture(t, fx, phase)
@@ -71,8 +71,8 @@ local function host_fixture(t, fx, phase)
 
     for _, item_id in ipairs(box and box_items(box) or {}) do alife_release_id(item_id) end
     t.wait_until(function()
-        local b = level.object_by_id(box_id)
-        return b and b:is_inv_box_empty()
+        local found_box = level.object_by_id(box_id)
+        return found_box and found_box:is_inv_box_empty()
     end, 10, "the box emptied")
 
     phase("emptied|" .. id .. "|" .. box_id .. "|" .. item_sec, "picked")
@@ -89,8 +89,8 @@ end
 local function peer_fixture(t, wait_phase, ack)
     local step, id, box_id, item_sec = wait_phase("stocked")
     t.wait_until(function()
-        local b = level.object_by_id(box_id)
-        return b and not b:is_inv_box_empty()
+        local found_box = level.object_by_id(box_id)
+        return found_box and not found_box:is_inv_box_empty()
     end, 30, "the stocked box on the peer")
 
     -- The radial / hold-F entry: a subclass's copied pickup never sees the base wrap.
@@ -106,8 +106,8 @@ local function peer_fixture(t, wait_phase, ack)
     local before = count_item(item_sec)
     wait_phase("emptied")
     t.wait_until(function()
-        local b = level.object_by_id(box_id)
-        return not b or b:is_inv_box_empty()
+        local found_box = level.object_by_id(box_id)
+        return not found_box or found_box:is_inv_box_empty()
     end, 20, "the emptied box on the peer")
     placeable_furniture.pickup_obj(level.object_by_id(id))
     t.wait_until(function() return count_item(item_sec) == before + 1 end, 20, "the gifted " .. item_sec)
@@ -119,33 +119,33 @@ return {
     timeout = 420,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_nick(); return nick and nick ~= "" end, 120, "the peer")
         local function phase(value, step)
-            p:SetPeerVarOf(nick, PHASE, value)
-            t.wait_until(function() return p:GetPeerVarOf(nick, ACK) == step end, 90, "peer ack " .. step)
+            players:SetPeerVarOf(nick, PHASE, value)
+            t.wait_until(function() return players:GetPeerVarOf(nick, ACK) == step end, 90, "peer ack " .. step)
         end
         for _, fx in ipairs(FIXTURES) do
             t.log("fixture " .. fx.sec)
             host_fixture(t, fx, phase)
         end
         phase("end|0|0|", "end")
-        p:SetPeerVarOf(nick, PHASE, "")
-        p:SetPeerVarOf(nick, ACK, "")
+        players:SetPeerVarOf(nick, PHASE, "")
+        players:SetPeerVarOf(nick, ACK, "")
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local function wait_phase(step)
             local parts
             t.wait_until(function()
-                parts = str_explode(p:GetPeerVar(PHASE) or "", "|", true)
+                parts = str_explode(players:GetPeerVar(PHASE) or "", "|", true)
                 return parts[1] == step
             end, 150, "phase " .. step)
             return parts[1], tonumber(parts[2]), tonumber(parts[3]), parts[4]
         end
-        local function ack(step) p:SetPeerVar(ACK, step) end
+        local function ack(step) players:SetPeerVar(ACK, step) end
         for _ = 1, #FIXTURES do peer_fixture(t, wait_phase, ack) end
         wait_phase("end")
         ack("end")

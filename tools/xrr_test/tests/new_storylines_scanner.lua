@@ -10,15 +10,15 @@ local GO = "xrr_ns_go"   -- host -> peer: the save's later story state is cleare
 local SURVIVED = "xrr_ns_survived"   -- peer -> host: a scanner period in the crash state
 
 local function peer_nick()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 local function in_window()
-    local h = level.get_time_hours()
-    return h >= 21 and h < 23
+    local hours = level.get_time_hours()
+    return hours >= 21 and hours < 23
 end
 
 local function has_task(id)
@@ -57,18 +57,18 @@ return {
         local alive0, dead0 = informers()
 
         local now = level.get_time_hours() * 60 + level.get_time_minutes()
-        local d = (WINDOW_START_MIN - now) % 1440
-        level.change_game_time(0, math.floor(d / 60), d % 60)
+        local delay = (WINDOW_START_MIN - now) % 1440
+        level.change_game_time(0, math.floor(delay / 60), delay % 60)
         t.check(in_window(), "host clock in the informer window", tostring(level.get_time_hours()))
 
         -- The host's scanner waits until the peer has sat in the crash state.
         local scanner = operacia_monolith.actor_on_update
         UnregisterScriptCallback("actor_on_update", scanner)
         if not has_alife_info("cs_story_task0_done") then db.actor:give_info_portion("cs_story_task0_done") end
-        local p = XrrPlayers()
-        p:SetPeerVarOf(nick, SURVIVED, "")
-        p:SetPeerVarOf(nick, GO, "1")
-        t.wait_until(function() return p:GetPeerVarOf(nick, SURVIVED) == "1" end, 150, "the peer's crash-state period")
+        local players = XrrPlayers()
+        players:SetPeerVarOf(nick, SURVIVED, "")
+        players:SetPeerVarOf(nick, GO, "1")
+        t.wait_until(function() return players:GetPeerVarOf(nick, SURVIVED) == "1" end, 150, "the peer's crash-state period")
         t.check(not has_alife_info("cs_task1_start"), "nobody took the informer branch meanwhile")
         RegisterScriptCallback("actor_on_update", scanner)
 
@@ -86,15 +86,15 @@ return {
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         t.wait_until(function()
-            return p:GetPeerVar(GO) == "1" and has_alife_info("cs_story_task0_done")
+            return players:GetPeerVar(GO) == "1" and has_alife_info("cs_story_task0_done")
                and not has_alife_info("cs_task1_start") and in_window()
         end, 120, "the crash state: info, no cs_task1_start, clock in the window")
         -- One full scanner period in that state: the unmuted peer copy crashed here.
         t.wait(15)
         t.check(not has_alife_info("cs_task1_start"), "peer survived a scanner period in the crash state")
-        p:SetPeerVar(SURVIVED, "1")
+        players:SetPeerVar(SURVIVED, "1")
         t.wait_until(function() return has_alife_info("cs_task1_start") and has_task("cs_story_task1") end,
             60, "cs_story_task1 from the host")
 

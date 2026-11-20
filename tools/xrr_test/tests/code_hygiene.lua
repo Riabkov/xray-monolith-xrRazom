@@ -11,10 +11,10 @@ local RANK_GAIN = 37
 local SPOT      = "treasure"
 
 local function avatar_slot(want_host)
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) == want_host then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) == want_host then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
@@ -40,14 +40,14 @@ return {
     timeout = 300,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = avatar_slot(false)
             return nick and nick ~= "" and avatar and avatar ~= 0 and level.object_by_id(avatar)
         end, 90, "the peer's avatar")
-        local function say(k, v) p:SetPeerVarOf(nick, k, v) end
-        local function hear(k) return p:GetPeerVarOf(nick, k) end
+        local function say(key, value) players:SetPeerVarOf(nick, key, value) end
+        local function hear(key) return players:GetPeerVarOf(nick, key) end
 
         check_avatar(t, avatar, "peer's")
 
@@ -71,13 +71,13 @@ return {
         t.check(hear(STASH_OK) == "ok", "stash spot reached the peer", hear(STASH_OK))
         level.map_remove_object_spot(box, SPOT)
 
-        for _, k in ipairs({ GO_RANK, RANK_DONE, STASH, STASH_OK }) do say(k, "") end
+        for _, key in ipairs({ GO_RANK, RANK_DONE, STASH, STASH_OK }) do say(key, "") end
         t.wait(2)
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
-        local function hear(k) return p:GetPeerVar(k) end
+        local players = XrrPlayers()
+        local function hear(key) return players:GetPeerVar(key) end
 
         local _, host_avatar
         t.wait_until(function()
@@ -96,7 +96,7 @@ return {
         local se = alife():actor()
         t.check(se and se:rank() == now, "peer SE rank matches its actor",
                 string.format("se=%s actor=%d", se and tostring(se:rank()) or "nil", now))
-        p:SetPeerVar(RANK_DONE, tostring(now))
+        players:SetPeerVar(RANK_DONE, tostring(now))
 
         -- stash
         t.wait_until(function() return tonumber(hear(STASH)) ~= nil end, 90, "the host's stash id")
@@ -105,7 +105,7 @@ return {
         while level.map_has_object_spot(box, SPOT) == 0 and time_global() < deadline do t.wait(0.5) end
         local got = level.map_has_object_spot(box, SPOT) ~= 0
         t.check(got, "stash spot on the peer's map", "box " .. box)
-        p:SetPeerVar(STASH_OK, got and "ok" or "fail")
+        players:SetPeerVar(STASH_OK, got and "ok" or "fail")
         t.wait(3)
     end,
 }

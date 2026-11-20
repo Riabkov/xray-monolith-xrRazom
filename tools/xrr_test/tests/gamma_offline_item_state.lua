@@ -14,30 +14,30 @@ local TOL    = 0.01
 local WANT = { near = { 0.37, 0.42, 1 }, far = { 0.33, 0.44, 1 } }
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
 
 local function multi_section()
-    for _, s in ipairs(MULTIS) do
-        if ini_sys:section_exist(s) and (ini_sys:r_float_ex(s, "max_uses") or 1) >= 2 then return s end
+    for _, section in ipairs(MULTIS) do
+        if ini_sys:section_exist(section) and (ini_sys:r_float_ex(section, "max_uses") or 1) >= 2 then return section end
     end
 end
 
 -- A vertex beyond the switch radius, or nil.
 local function far_spot(min_d)
-    local a = db.actor:position()
-    for _, r in ipairs({ 450, 350, 260 }) do
+    local pos = db.actor:position()
+    for _, radius in ipairs({ 450, 350, 260 }) do
         for i = 0, 15 do
             local ang = i * math.pi / 8
-            local lv = level.vertex_id(vector():set(a.x + r * math.cos(ang), a.y, a.z + r * math.sin(ang)))
+            local lv = level.vertex_id(vector():set(pos.x + radius * math.cos(ang), pos.y, pos.z + radius * math.sin(ang)))
             if lv and lv < 4294967295 then
                 local vp = level.vertex_position(lv)
-                if vp:distance_to(a) > min_d then return vp, lv end
+                if vp:distance_to(pos) > min_d then return vp, lv end
             end
         end
     end
@@ -46,20 +46,20 @@ end
 local function rebaked_in_log(t)
     flush()
     t.wait(1)
-    local f = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not f then return -1 end
-    local n = -1
-    for l in f:lines() do
-        local c = tonumber(l:match("(%d+) stale item conditions re%-baked"))
-        if c then n = c end   -- the last cut: this load's
+    local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
+    if not file then return -1 end
+    local count = -1
+    for line in file:lines() do
+        local line_count = tonumber(line:match("(%d+) stale item conditions re%-baked"))
+        if line_count then count = line_count end   -- the last cut: this load's
     end
-    f:close()
-    return n
+    file:close()
+    return count
 end
 
 local function fill_near(t, multi)
-    local a = db.actor:position()
-    local box = alife_create("inventory_box", vector():set(a.x + 1.5, a.y, a.z),
+    local pos = db.actor:position()
+    local box = alife_create("inventory_box", vector():set(pos.x + 1.5, pos.y, pos.z),
                              db.actor:level_vertex_id(), db.actor:game_vertex_id())
     if not box then t.fail("near box not created") end
     local ids = {}
@@ -100,7 +100,7 @@ local function fill_far(t, multi)
     return ids
 end
 
-local function near(a, b) return a and b and math.abs(a - b) <= TOL end
+local function near(first, second) return first and second and math.abs(first - second) <= TOL end
 
 local function read_state(id)
     local obj = level.object_by_id(id)
@@ -108,8 +108,8 @@ local function read_state(id)
     local cond = obj and obj:condition() or (se and se.condition)
     local uses = obj and obj:get_remaining_uses()
     if not uses then
-        local t = alife_storage_manager.get_state().item_remaining_uses
-        uses = t and t[id]
+        local remaining = alife_storage_manager.get_state().item_remaining_uses
+        uses = remaining and remaining[id]
     end
     return cond, uses, obj ~= nil
 end
@@ -121,7 +121,7 @@ return {
     reloads      = true,
 
     host = function(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
@@ -131,67 +131,67 @@ return {
         if load_var(db.actor, PHASE) ~= "saved" then
             -- The host counts the peer joined before its world is live, and a save
             -- load is refused until it is.
-            t.wait_until(function() return p:GetPeerVarOf(nick, "live") == "1" end, 180, "the peer live")
+            t.wait_until(function() return players:GetPeerVarOf(nick, "live") == "1" end, 180, "the peer live")
             if not (bind_item.item_condition and bind_item.item_uses and item_device.dev_condition) then
                 t.fail("bind_item / item_device tables not unlocalized")
             end
             local multi = multi_section()
             if not multi then t.fail("no multi-use section among " .. table.concat(MULTIS, ",")) end
             t.log("multi-use section: " .. multi)
-            local n = fill_near(t, multi)
-            local f = fill_far(t, multi)
+            local near_ids = fill_near(t, multi)
+            local far_ids = fill_far(t, multi)
             t.wait(4)   -- binders write the near items' tables on update
-            save_var(db.actor, IDS, table.concat(n, ",") .. ";" .. (f and table.concat(f, ",") or ""))
+            save_var(db.actor, IDS, table.concat(near_ids, ",") .. ";" .. (far_ids and table.concat(far_ids, ",") or ""))
             save_var(db.actor, PHASE, "saved")
-            for _, k in ipairs({ "live", "verdict" }) do p:SetPeerVarOf(nick, k, "") end
+            for _, key in ipairs({ "live", "verdict" }) do players:SetPeerVarOf(nick, key, "") end
             t.cmd("save " .. SAVE)
             t.log("loading " .. SAVE)
             t.cmd("load " .. SAVE)
             t.wait(1e6)   -- this VM dies with the load
         end
 
-        t.wait_until(function() return p:GetPeerVarOf(nick, "live") == "1" end, 300, "the peer live again")
+        t.wait_until(function() return players:GetPeerVarOf(nick, "live") == "1" end, 300, "the peer live again")
         local rebaked = rebaked_in_log(t)
         t.check(rebaked >= 2, "the load's cut re-baked stale conditions", tostring(rebaked))
 
-        p:SetPeerVarOf(nick, "ids", load_var(db.actor, IDS))
-        t.wait_until(function() return p:GetPeerVarOf(nick, "verdict") ~= "" end, 120, "the peer's verdict")
-        local v = p:GetPeerVarOf(nick, "verdict")
-        t.check(v == "ok", "the peer reads the host's condition and uses", v)
+        players:SetPeerVarOf(nick, "ids", load_var(db.actor, IDS))
+        t.wait_until(function() return players:GetPeerVarOf(nick, "verdict") ~= "" end, 120, "the peer's verdict")
+        local verdict = players:GetPeerVarOf(nick, "verdict")
+        t.check(verdict == "ok", "the peer reads the host's condition and uses", verdict)
         save_var(db.actor, PHASE, nil)
         save_var(db.actor, IDS, nil)
-        for _, k in ipairs({ "ids", "verdict" }) do p:SetPeerVarOf(nick, k, "") end
+        for _, key in ipairs({ "ids", "verdict" }) do players:SetPeerVarOf(nick, key, "") end
     end,
 
     peer = function(t)
-        local p = XrrPlayers()
-        p:SetPeerVar("live", "1")
+        local players = XrrPlayers()
+        players:SetPeerVar("live", "1")
         -- First run: the host loads and this VM dies with the DETACH before ids arrive.
-        t.wait_until(function() return p:GetPeerVar("ids") ~= "" end, 500, "the host's ids")
+        t.wait_until(function() return players:GetPeerVar("ids") ~= "" end, 500, "the host's ids")
         t.wait_until(xrr_item_mdata_ready, 60, "this machine's ItemMData prime")
         t.wait(8)   -- the cut's deferred riders flush once the world settles
 
-        local n_s, f_s = p:GetPeerVar("ids"):match("^([^;]*);(.*)$")
+        local n_s, f_s = players:GetPeerVar("ids"):match("^([^;]*);(.*)$")
         local bad = {}
-        for name, s in pairs({ near = n_s, far = f_s }) do
-            if s and s ~= "" then
+        for name, ids_text in pairs({ near = n_s, far = f_s }) do
+            if ids_text and ids_text ~= "" then
                 local ids = {}
-                for id in s:gmatch("%d+") do ids[#ids + 1] = tonumber(id) end
-                local w = WANT[name]
+                for id in ids_text:gmatch("%d+") do ids[#ids + 1] = tonumber(id) end
+                local want = WANT[name]
                 local c1, _, live1 = read_state(ids[1])
                 local c2, _, live2 = read_state(ids[2])
                 local _, u3, live3 = read_state(ids[3])
                 t.log(string.format("%s: knife %s (%s), detector %s (%s), uses %s (%s)", name,
                     tostring(c1), live1 and "live" or "cse", tostring(c2), live2 and "live" or "cse",
                     tostring(u3), live3 and "live" or "rider"))
-                if not near(c1, w[1]) then bad[#bad + 1] = name .. " knife " .. tostring(c1) end
-                if not near(c2, w[2]) then bad[#bad + 1] = name .. " detector " .. tostring(c2) end
-                if u3 ~= w[3] then bad[#bad + 1] = name .. " uses " .. tostring(u3) end
+                if not near(c1, want[1]) then bad[#bad + 1] = name .. " knife " .. tostring(c1) end
+                if not near(c2, want[2]) then bad[#bad + 1] = name .. " detector " .. tostring(c2) end
+                if u3 ~= want[3] then bad[#bad + 1] = name .. " uses " .. tostring(u3) end
             end
         end
         local verdict = #bad == 0 and "ok" or table.concat(bad, "; ")
         t.check(verdict == "ok", "host condition and uses on the peer", verdict)
-        p:SetPeerVar("verdict", verdict)
+        players:SetPeerVar("verdict", verdict)
         t.wait(3)
     end,
 }

@@ -5,16 +5,16 @@
 local MEAT = "meat_dog"
 
 local function peer_slot()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then return p:GetPeerNicknameAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then return players:GetPeerNicknameAt(i) end
     end
 end
 
 -- Read through the mod's module global, not m_data: the prime must have adopted it.
 local function mark(id)
-    local e = id and meat_spoiling.expiration_table[id]
-    return e and e.xrr_t
+    local entry = id and meat_spoiling.expiration_table[id]
+    return entry and entry.xrr_t
 end
 
 local function need_mod(t)
@@ -42,11 +42,11 @@ return {
 
     host = function(t)
         need_mod(t)
-        local p = XrrPlayers()
+        local players = XrrPlayers()
         local nick
         t.wait_until(function() nick = peer_slot(); return nick and nick ~= "" end, 90, "the peer")
-        local function say(k, v) p:SetPeerVarOf(nick, k, v) end
-        local function hear(k) return p:GetPeerVarOf(nick, k) end
+        local function say(key, value) players:SetPeerVarOf(nick, key, value) end
+        local function hear(key) return players:GetPeerVarOf(nick, key) end
         -- The host counts the peer joined before its world is live.
         t.wait_until(function() return hear("live") == "1" end, 120, "the peer live")
 
@@ -61,19 +61,19 @@ return {
         local id = tonumber(hear("peer_meat"))
         t.check(wait_mark(t, id, "peer", 20), "the peer's mark reached the host's mod table", tostring(mark(id)))
         say("done", "1")
-        for _, k in ipairs({ "live", "host_meat", "host_ok", "peer_meat" }) do say(k, "") end
+        for _, key in ipairs({ "live", "host_meat", "host_ok", "peer_meat" }) do say(key, "") end
     end,
 
     peer = function(t)
         need_mod(t)
-        local p = XrrPlayers()
-        p:SetPeerVar("live", "1")
+        local players = XrrPlayers()
+        players:SetPeerVar("live", "1")
 
-        t.wait_until(function() return p:GetPeerVar("host_meat") ~= "" end, 90, "the host's meat")
-        local id = tonumber(p:GetPeerVar("host_meat"))
+        t.wait_until(function() return players:GetPeerVar("host_meat") ~= "" end, 90, "the host's meat")
+        local id = tonumber(players:GetPeerVar("host_meat"))
         local ok = wait_mark(t, id, "host", 20)
         t.check(ok, "the host's mark reached our mod table", tostring(mark(id)))
-        p:SetPeerVar("host_ok", ok and "ok" or ("mark " .. tostring(mark(id))))
+        players:SetPeerVar("host_ok", ok and "ok" or ("mark " .. tostring(mark(id))))
 
         -- A peer's Lua create is blocked outside the chain window; inside it mints from the lease.
         XrrNet():SetPeerChainWindow(true)
@@ -81,8 +81,8 @@ return {
         XrrNet():SetPeerChainWindow(false)
         if not (made and se) then t.fail("could not mint our " .. MEAT) end
         mark_own_meat(t, se.id, "peer")
-        p:SetPeerVar("peer_meat", tostring(se.id))
-        t.wait_until(function() return p:GetPeerVar("done") == "1" end, 60, "the host's read")
-        p:SetPeerVar("done", "")
+        players:SetPeerVar("peer_meat", tostring(se.id))
+        t.wait_until(function() return players:GetPeerVar("done") == "1" end, 60, "the host's read")
+        players:SetPeerVar("done", "")
     end,
 }

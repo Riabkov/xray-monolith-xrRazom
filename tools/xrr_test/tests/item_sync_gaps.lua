@@ -12,43 +12,43 @@ local AMMO_COUNT = 7
 local function obj(id) return id and level.object_by_id(id) end
 
 local function peer_nick_and_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if not p:IsPeerHostAt(i) then
-            return p:GetPeerNicknameAt(i), p:GetPeerLocalIdAt(i)
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if not players:IsPeerHostAt(i) then
+            return players:GetPeerNicknameAt(i), players:GetPeerLocalIdAt(i)
         end
     end
 end
 
 local function host_avatar()
-    local p = XrrPlayers()
-    for i = 1, p:GetPeerCount() do
-        if p:IsPeerHostAt(i) then return p:GetPeerLocalIdAt(i) end
+    local players = XrrPlayers()
+    for i = 1, players:GetPeerCount() do
+        if players:IsPeerHostAt(i) then return players:GetPeerLocalIdAt(i) end
     end
 end
 
 local function spawn_ahead(section, dist, angle)
-    local a = db.actor
-    local dir = vector_rotate_y(a:direction(), angle)
-    local lvid = level.vertex_in_direction(a:level_vertex_id(), dir, dist)
-    local se = alife():create(section, level.vertex_position(lvid), lvid, a:game_vertex_id())
+    local actor = db.actor
+    local dir = vector_rotate_y(actor:direction(), angle)
+    local lvid = level.vertex_in_direction(actor:level_vertex_id(), dir, dist)
+    local se = alife():create(section, level.vertex_position(lvid), lvid, actor:game_vertex_id())
     return se and se.id
 end
 
 local function held_bolt(id)
-    local o = obj(id)
-    if not o then return end
+    local object = obj(id)
+    if not object then return end
     local found
-    o:iterate_inventory(function(_, item)
+    object:iterate_inventory(function(_, item)
         if not found and item:section() == "bolt" then found = item:id() end
-    end, o)
+    end, object)
     return found
 end
 
 local function parent_id(id)
-    local o = obj(id)
-    local p = o and o:parent()
-    return p and p:id()
+    local object = obj(id)
+    local parent = object and object:parent()
+    return parent and parent:id()
 end
 
 return {
@@ -59,8 +59,8 @@ return {
         local nick, avatar
         t.wait_until(function()
             nick, avatar = peer_nick_and_avatar()
-            local o = obj(avatar)
-            return o and t.flat_distance(o:position(), db.actor:position()) < 15
+            local object = obj(avatar)
+            return object and t.flat_distance(object:position(), db.actor:position()) < 15
         end, 90, "the peer's avatar next to the host")
 
         local npc = spawn_ahead("sim_default_stalker_0", 6, 0)
@@ -79,9 +79,9 @@ return {
         t.wait_until(function() return obj(npc) and not obj(npc):alive() end, 10, "the kill")
         t.wait(2)
 
-        local p = parent_id(bolt)
-        t.log("bolt " .. bolt .. " parent after death: " .. tostring(p))
-        if p == npc then obj(npc):drop_item(obj(bolt)) end
+        local parent = parent_id(bolt)
+        t.log("bolt " .. bolt .. " parent after death: " .. tostring(parent))
+        if parent == npc then obj(npc):drop_item(obj(bolt)) end
         t.wait_until(function() return obj(bolt) ~= nil and parent_id(bolt) == nil end, 10, "the bolt on the ground here")
 
         local ammo
@@ -90,24 +90,24 @@ return {
             return ammo ~= nil
         end, 60, "the peer's window create")
         t.wait_until(function() return obj(ammo) ~= nil end, 15, "the peer's ammo box on the host")
-        local o = obj(ammo)
-        t.check(o:section() == AMMO, "the promoted entity is the peer's section", o:section())
+        local object = obj(ammo)
+        t.check(object:section() == AMMO, "the promoted entity is the peer's section", object:section())
         t.check(parent_id(ammo) == npc, "the promoted box sits in the corpse", tostring(parent_id(ammo)))
-        t.check(o:ammo_get_count() == AMMO_COUNT, "the promoted box keeps its count", tostring(o:ammo_get_count()))
+        t.check(object:ammo_get_count() == AMMO_COUNT, "the promoted box keeps its count", tostring(object:ammo_get_count()))
 
         XrrPlayers():SetPeerVarOf(nick, VAR, "")
         XrrPlayers():SetPeerVarOf(nick, DONE, "")
     end,
 
     peer = function(t)
-        local h = host_avatar()
-        t.check(h ~= nil, "host avatar found", tostring(h))
-        t.cmd("xrr_goto " .. h)
+        local host_avatar_id = host_avatar()
+        t.check(host_avatar_id ~= nil, "host avatar found", tostring(host_avatar_id))
+        t.cmd("xrr_goto " .. host_avatar_id)
 
         local npc, bolt
         t.wait_until(function()
-            local a, b = XrrPlayers():GetPeerVar(VAR):match("^(%d+),(%d+)$")
-            npc, bolt = tonumber(a), tonumber(b)
+            local npc_digits, bolt_digits = XrrPlayers():GetPeerVar(VAR):match("^(%d+),(%d+)$")
+            npc, bolt = tonumber(npc_digits), tonumber(bolt_digits)
             return npc ~= nil
         end, 150, "the host's stalker and bolt ids")
 
@@ -118,11 +118,11 @@ return {
             "the dropped bolt on the ground here")
         t.check(true, "the host's dropped bolt left the corpse here")
 
-        local c = obj(npc)
-        t.check(c ~= nil and not c:alive(), "the corpse is here")
+        local corpse = obj(npc)
+        t.check(corpse ~= nil and not corpse:alive(), "the corpse is here")
         XrrNet():SetPeerChainWindow(true)
-        local ok, se = pcall(alife().create_ammo, alife(), AMMO, c:position(), c:level_vertex_id(),
-                             c:game_vertex_id(), npc, AMMO_COUNT)
+        local ok, se = pcall(alife().create_ammo, alife(), AMMO, corpse:position(), corpse:level_vertex_id(),
+                             corpse:game_vertex_id(), npc, AMMO_COUNT)
         XrrNet():SetPeerChainWindow(false)
         t.check(ok and se ~= nil, "the window create went through", tostring(se))
         if not (ok and se) then return end
