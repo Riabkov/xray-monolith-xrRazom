@@ -56,8 +56,8 @@ end
 local function peer_harvester_after_move(case_id, item, mode, bag_from)
     local harvester_id = case_id and _peer_box_harvester[case_id]
     if not (harvester_id and item and mode == "loot" and IsArtefact(item)) then return end
-    local L = EDDListType
-    if not (bag_from == L.iActorBag or bag_from == L.iActorSlot or bag_from == L.iActorBelt) then
+    local list_type = EDDListType
+    if not (bag_from == list_type.iActorBag or bag_from == list_type.iActorSlot or bag_from == list_type.iActorBelt) then
         return
     end
     xrr_use_intent.request{
@@ -80,16 +80,16 @@ local function encode_displays(case_id)
     local case = guns[case_id]
     if not case then return "" end
     local cslots, csecs = slots[case_id] or {}, secs[case_id] or {}
-    local f = {}
+    local parts = {}
     for item_id, world_id in pairs(case) do
         local slot = ""
-        for s, id in pairs(cslots) do
-            if id == world_id then slot = tostring(s) break end
+        for slot_index, id in pairs(cslots) do
+            if id == world_id then slot = tostring(slot_index) break end
         end
-        f[#f + 1] = tostring(item_id) .. ":" .. tostring(world_id) .. ":"
+        parts[#parts + 1] = tostring(item_id) .. ":" .. tostring(world_id) .. ":"
             .. slot .. ":" .. (csecs[item_id] or "")
     end
-    return table.concat(f, "|")
+    return table.concat(parts, "|")
 end
 
 local function apply_displays(case_id, blob)
@@ -98,18 +98,18 @@ local function apply_displays(case_id, blob)
         guns[case_id], slots[case_id], secs[case_id] = nil, nil, nil
         return
     end
-    local g, sl, sc = {}, {}, {}
+    local case_guns, sl, sc = {}, {}, {}
     for _, entry in ipairs(str_explode(blob, "|", true)) do
-        local f = str_explode(entry, ":", true)
-        local item_id, world_id = tonumber(f[1]), tonumber(f[2])
+        local parts = str_explode(entry, ":", true)
+        local item_id, world_id = tonumber(parts[1]), tonumber(parts[2])
         if item_id and world_id then
-            g[item_id] = world_id
-            local slot = tonumber(f[3])
+            case_guns[item_id] = world_id
+            local slot = tonumber(parts[3])
             if slot then sl[slot] = world_id end
-            if f[4] and f[4] ~= "" then sc[item_id] = f[4] end
+            if parts[4] and parts[4] ~= "" then sc[item_id] = parts[4] end
         end
     end
-    guns[case_id], slots[case_id], secs[case_id] = g, sl, sc
+    guns[case_id], slots[case_id], secs[case_id] = case_guns, sl, sc
 end
 
 -- Applying inside the resolve is the point: while a request is pending, the poll
@@ -160,9 +160,9 @@ end
 
 local function resweep_displays(pos, radius)
     local cases = weapon_showcase.valid_stash or {}
-    level.iterate_nearest(pos, radius, function(o)
-        if not (o and cases[o:section()]) then return false end
-        local id   = o:id()
+    level.iterate_nearest(pos, radius, function(obj)
+        if not (obj and cases[obj:section()]) then return false end
+        local id   = obj:id()
         local blob = se_load_var(id, nil, DKEY)
         if blob ~= nil and blob ~= _seen_display_blob[id] then
             _seen_display_blob[id] = blob
@@ -256,15 +256,15 @@ end
 -- state: 1 mount, 0 unmount. obj_id is the ITEM so two mounts onto one case in
 -- quick succession don't dedupe against each other.
 local function host_showcase_mount(item_id, state, args, sender_netid)
-    local f = str_explode(args or "", "|", true)
-    local case_id = tonumber(f[1])
+    local parts = str_explode(args or "", "|", true)
+    local case_id = tonumber(parts[1])
     if not case_id then
         printe("![xrRazom][use] hf:showcase_mount item=%s: bad args '%s' — refused",
             tostring(item_id), tostring(args))
         return
     end
     if state ~= 0 then
-        local sec = (f[2] and f[2] ~= "") and f[2] or nil
+        local sec = (parts[2] and parts[2] ~= "") and parts[2] or nil
         _orig_spawn_display(case_id, item_id, nil, sec)
     else
         local guns = weapon_showcase.weapon_displays or {}

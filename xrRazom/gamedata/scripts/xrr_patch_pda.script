@@ -46,21 +46,21 @@ local _orig_on_select_msg = ui_pda_npc_tab.pda_npc_tab
     and ui_pda_npc_tab.pda_npc_tab.OnSelectMessage
 
 -- Binary blob helpers
-local function blob_w_u8(t, v)   t[#t+1] = string.char(v) end
-local function blob_w_u16(t, v)  t[#t+1] = string.char(v % 256, math.floor(v / 256) % 256) end
-local function blob_w_u32(t, v)
-    t[#t+1] = string.char(v % 256, math.floor(v / 256) % 256,
-                           math.floor(v / 65536) % 256, math.floor(v / 16777216) % 256)
+local function blob_w_u8(list, value)   list[#list+1] = string.char(value) end
+local function blob_w_u16(list, value)  list[#list+1] = string.char(value % 256, math.floor(value / 256) % 256) end
+local function blob_w_u32(list, value)
+    list[#list+1] = string.char(value % 256, math.floor(value / 256) % 256,
+                                 math.floor(value / 65536) % 256, math.floor(value / 16777216) % 256)
 end
-local function blob_w_i16(t, v)
-    if v < 0 then v = v + 65536 end
-    blob_w_u16(t, v)
+local function blob_w_i16(list, value)
+    if value < 0 then value = value + 65536 end
+    blob_w_u16(list, value)
 end
-local function blob_w_str(t, s)
-    s = s or ""
-    local len = #s
-    blob_w_u16(t, len)
-    if len > 0 then t[#t+1] = s end
+local function blob_w_str(list, text)
+    text = text or ""
+    local len = #text
+    blob_w_u16(list, len)
+    if len > 0 then list[#list+1] = text end
 end
 
 local _blob_pos = 1
@@ -71,9 +71,9 @@ local function blob_r_init(data)
     _blob_pos = 1
 end
 local function blob_r_u8()
-    local v = string.byte(_blob_data, _blob_pos)
+    local value = string.byte(_blob_data, _blob_pos)
     _blob_pos = _blob_pos + 1
-    return v
+    return value
 end
 local function blob_r_u16()
     local lo = string.byte(_blob_data, _blob_pos)
@@ -90,33 +90,33 @@ local function blob_r_u32()
     return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
 end
 local function blob_r_i16()
-    local v = blob_r_u16()
-    if v >= 32768 then v = v - 65536 end
-    return v
+    local value = blob_r_u16()
+    if value >= 32768 then value = value - 65536 end
+    return value
 end
 local function blob_r_str()
     local len = blob_r_u16()
     if len == 0 then return "" end
-    local s = string.sub(_blob_data, _blob_pos, _blob_pos + len - 1)
+    local text = string.sub(_blob_data, _blob_pos, _blob_pos + len - 1)
     _blob_pos = _blob_pos + len
-    return s
+    return text
 end
 
 local function pack_ranking_response(actor_place, entries)
-    local t = {}
-    blob_w_u16(t, actor_place)
-    blob_w_u8(t, #entries)
+    local list = {}
+    blob_w_u16(list, actor_place)
+    blob_w_u8(list, #entries)
     for i = 1, #entries do
-        local e = entries[i]
-        blob_w_str(t, e.name)
-        blob_w_u32(t, e.rank)
-        blob_w_str(t, e.comm)
-        blob_w_i16(t, e.rep)
-        blob_w_str(t, e.icon)
-        blob_w_str(t, e.rank_name)
-        blob_w_str(t, e.rep_name)
+        local entry = entries[i]
+        blob_w_str(list, entry.name)
+        blob_w_u32(list, entry.rank)
+        blob_w_str(list, entry.comm)
+        blob_w_i16(list, entry.rep)
+        blob_w_str(list, entry.icon)
+        blob_w_str(list, entry.rank_name)
+        blob_w_str(list, entry.rep_name)
     end
-    return table.concat(t)
+    return table.concat(list)
 end
 
 local function unpack_ranking_response(blob)
@@ -147,8 +147,8 @@ function on_game_start()
         vanilla_calculate_rankings()
         _host_actor_place = nil
         local players = XrrPlayers()
-        local n = players:GetPeerCount()
-        if n == 0 then return end
+        local peer_count = players:GetPeerCount()
+        if peer_count == 0 then return end
         local list = host_ranking_list()
         if type(list) ~= "table" then return end
         local size = pda.get_rankings_array_size() or 100
@@ -163,33 +163,33 @@ function on_game_start()
 
         -- The list holds every ranked stalker; size+1 is overwritten with the actor.
         local actor_place = size + 1
-        local k = 1
-        while list[k] ~= nil do
-            if k ~= size + 1 and list[k] == AC_ID then actor_place = k break end
-            k = k + 1
+        local slot = 1
+        while list[slot] ~= nil do
+            if slot ~= size + 1 and list[slot] == AC_ID then actor_place = slot break end
+            slot = slot + 1
         end
 
         local actor_rank = rank_of(AC_ID)
         local above = 0
         local ids = {}
-        for k = 1, size do
-            if list[k] == nil then break end
-            ids[k] = list[k]
+        for slot = 1, size do
+            if list[slot] == nil then break end
+            ids[slot] = list[slot]
         end
-        for i = 1, n do
+        for i = 1, peer_count do
             local cid = players:GetPeerLocalIdAt(i)
             local obj = cid and cid > 0 and cid ~= 65535 and level.object_by_id(cid) or nil
             if obj and obj:alive() then
-                local r = obj:character_rank() or 0
-                if r > actor_rank then above = above + 1 end
+                local rank = obj:character_rank() or 0
+                if rank > actor_rank then above = above + 1 end
                 local pos = #ids + 1
-                for k = 1, #ids do
-                    if r > rank_of(ids[k]) then pos = k break end
+                for slot = 1, #ids do
+                    if rank > rank_of(ids[slot]) then pos = slot break end
                 end
                 if pos <= size then table.insert(ids, pos, cid) end
             end
         end
-        for k = 1, size do list[k] = ids[k] end
+        for slot = 1, size do list[slot] = ids[slot] end
         if above > 0 then _host_actor_place = actor_place + above end
     end
 
@@ -244,18 +244,18 @@ function on_game_start()
         if index == max_top + 1 then
             return strformat("%s. %s", _ranking_place, db.actor and db.actor:character_name() or "")
         end
-        local e = _ranking_cache[index]
-        if not e then return "" end
-        return strformat("%s. %s", index, e.name)
+        local entry = _ranking_cache[index]
+        if not entry then return "" end
+        return strformat("%s. %s", index, entry.name)
     end
 
     pda.coc_rankings_set_description = function(index)
         local max_top = pda.get_rankings_array_size()
-        local e
+        local entry
         if XrrOwnsWorld then
             local av = host_avatar_row(index)
             if not av then return _orig_coc_set_desc(index) end
-            e = {
+            entry = {
                 rank      = av:character_rank(),
                 rank_name = ranks.get_obj_rank_name(av),
                 rep       = av:character_reputation(),
@@ -264,7 +264,7 @@ function on_game_start()
             }
         elseif index == max_top + 1 then
             if not db.actor then return "" end
-            e = {
+            entry = {
                 rank      = db.actor:character_rank(),
                 rank_name = ranks.get_obj_rank_name(db.actor),
                 rep       = db.actor:character_reputation(),
@@ -272,22 +272,22 @@ function on_game_start()
                 comm      = db.actor:character_community(),
             }
         else
-            e = _ranking_cache[index]
+            entry = _ranking_cache[index]
         end
-        if not e then return "" end
+        if not entry then return "" end
         local my_comm = db.actor and db.actor:character_community() or "stalker"
-        local fc = game_relations.is_factions_enemies(my_comm, e.comm) and "%c[255,255,1,1]"
-               or game_relations.is_factions_friends(my_comm, e.comm) and "%c[255,1,255,1]"
+        local fc = game_relations.is_factions_enemies(my_comm, entry.comm) and "%c[255,255,1,1]"
+               or game_relations.is_factions_friends(my_comm, entry.comm) and "%c[255,1,255,1]"
                or "%c[255,255,255,1]"
-        local rc = (e.rep or 0) <= -500 and "%c[255,255,1,1]"
-               or (e.rep or 0) >= 500 and "%c[255,1,255,1]"
+        local rc = (entry.rep or 0) <= -500 and "%c[255,255,1,1]"
+               or (entry.rep or 0) >= 500 and "%c[255,1,255,1]"
                or "%c[255,255,255,1]"
-        local rn = e.rank_name or "novice"
-        local rpn = e.rep_name or "neutral"
+        local rn = entry.rank_name or "novice"
+        local rpn = entry.rep_name or "neutral"
         return strformat([[ %s \n %s \n %s]],
-            game.translate_string("ui_st_community") .. ": " .. fc .. game.translate_string(e.comm or "stalker") .. "%c[default]",
+            game.translate_string("ui_st_community") .. ": " .. fc .. game.translate_string(entry.comm or "stalker") .. "%c[default]",
             game.translate_string("ui_st_rank") .. ": %c[255,215,215,215]" .. game.translate_string("st_rank_" .. rn)
-                .. " %c[255,110,110,255]" .. (e.rank or 0) .. "%c[default]",
+                .. " %c[255,110,110,255]" .. (entry.rank or 0) .. "%c[default]",
             game.translate_string("ui_st_reputation") .. ": " .. rc .. game.translate_string("st_reputation_" .. rpn) .. "%c[default]")
     end
 
@@ -310,8 +310,8 @@ function on_game_start()
         if index == max_top + 1 then
             return db.actor and db.actor:character_icon() or "ui\\ui_noise"
         end
-        local e = _ranking_cache[index]
-        return e and e.icon or "ui\\ui_noise"
+        local entry = _ranking_cache[index]
+        return entry and entry.icon or "ui\\ui_noise"
     end
 
     pda.coc_rankings_show_border = function(index)
@@ -330,8 +330,8 @@ function on_game_start()
             if self.message_list and self.message_list:GetSize() > 0 then
                 local item = self.message_list:GetSelectedItem()
                 local indx = item and item.indx
-                local m = indx and self.msg and self.msg[indx]
-                if m and m.stash and not m.stash_read then msg = m end
+                local message = indx and self.msg and self.msg[indx]
+                if message and message.stash and not message.stash_read then msg = message end
             end
             _orig_on_select_msg(self)
             if not (msg and msg.stash_read) then return end

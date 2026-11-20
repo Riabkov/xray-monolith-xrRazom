@@ -3,10 +3,10 @@
 
 local function collect_anomaly_zone_states()
     local result = {}
-    local n = 0
+    local cursor = 0
 
     local zone_count = 0
-    n = n + 1; result[n] = 0
+    cursor = cursor + 1; result[cursor] = 0
 
     local anomalies = db.anomaly_by_name
     if anomalies then
@@ -16,8 +16,8 @@ local function collect_anomaly_zone_states()
                     string.find(binder.cur_layer, "_") + 1))
                 if layer_num and binder.object then
                     zone_count = zone_count + 1
-                    n = n + 1; result[n] = binder.object:id()
-                    n = n + 1; result[n] = layer_num
+                    cursor = cursor + 1; result[cursor] = binder.object:id()
+                    cursor = cursor + 1; result[cursor] = layer_num
                 end
             end
         end
@@ -112,10 +112,10 @@ end
 
 local function collect_artifact_paths()
     local result = {}
-    local n = 0
+    local cursor = 0
     local count = 0
 
-    n = n + 1; result[n] = 0
+    cursor = cursor + 1; result[cursor] = 0
 
     local ways = bind_anomaly_zone.artefact_ways_by_id
     local points = bind_anomaly_zone.artefact_points_by_id
@@ -127,11 +127,11 @@ local function collect_artifact_paths()
             local zone = zones and zones[id]
             if obj and zone then
                 count = count + 1
-                n = n + 1; result[n] = id
-                n = n + 1; result[n] = path_name
-                n = n + 1; result[n] = points[id] or 0
-                n = n + 1; result[n] = zone.applying_force_xz or 0
-                n = n + 1; result[n] = zone.applying_force_y or 0
+                cursor = cursor + 1; result[cursor] = id
+                cursor = cursor + 1; result[cursor] = path_name
+                cursor = cursor + 1; result[cursor] = points[id] or 0
+                cursor = cursor + 1; result[cursor] = zone.applying_force_xz or 0
+                cursor = cursor + 1; result[cursor] = zone.applying_force_y or 0
             end
         end
     end
@@ -221,11 +221,11 @@ local function dyn_update_peer_aware()
     end
 
     local lvl = level.name()
-    local t = bind_anomaly_field.dyn_anomalies[lvl]
-    if not t then return true end
+    local level_anomalies = bind_anomaly_field.dyn_anomalies[lvl]
+    if not level_anomalies then return true end
 
     local skipped = 0
-    for id, state in pairs(t) do
+    for id, state in pairs(level_anomalies) do
         local obj = level.object_by_id(id)
         if obj and xrr_patch_common.nearest_player_dist_sqr(obj:position()) > DYN_SAFE_DIST_SQR then
             obj:enable_anomaly()
@@ -386,38 +386,38 @@ local function pa_hit(particle_pos)
 
     if distance < PA_p_hit_distance then
         hit_power = math.cos(distance * math.pi / PA_p_hit_distance) + 1
-        local h = hit()
-        h.type = hit.telepatic
+        local hit_data = hit()
+        hit_data.type = hit.telepatic
         if (level_environment.is_actor_immune() or dialogs_yantar.actor_has_psi_helmet()) then
-            h.power = 0
+            hit_data.power = 0
         else
-            h.power = surge_manager.SurgeManager:hit_power(hit_power, h.type)
+            hit_data.power = surge_manager.SurgeManager:hit_power(hit_power, hit_data.type)
         end
-        h.impulse = 0
-        h.direction = VEC_Z
-        h.draftsman = db.actor
-        db.actor:hit(h)
+        hit_data.impulse = 0
+        hit_data.direction = VEC_Z
+        hit_data.draftsman = db.actor
+        db.actor:hit(hit_data)
         level.remove_pp_effector(666)
         level.add_pp_effector("psi_fade.ppe", 666, false)
-        level.set_pp_effector_factor(666, h.power)
+        level.set_pp_effector_factor(666, hit_data.power)
     end
 
     if distance < PA_e_hit_distance then
         hit_power = math.cos(distance * math.pi / PA_e_hit_distance) + 1
-        local h = hit()
-        h.type = hit.shock
+        local hit_data = hit()
+        hit_data.type = hit.shock
         if (level_environment.is_actor_immune()) then
-            h.power = 0
+            hit_data.power = 0
         else
-            h.power = surge_manager.SurgeManager:hit_power(hit_power, h.type)
+            hit_data.power = surge_manager.SurgeManager:hit_power(hit_power, hit_data.type)
         end
-        h.impulse = 0
-        h.direction = VEC_Z
-        h.draftsman = db.actor
-        db.actor:hit(h)
+        hit_data.impulse = 0
+        hit_data.direction = VEC_Z
+        hit_data.draftsman = db.actor
+        db.actor:hit(hit_data)
         level.remove_pp_effector(667)
         level.add_pp_effector("electro_fade.ppe", 667, false)
-        level.set_pp_effector_factor(667, h.power)
+        level.set_pp_effector_factor(667, hit_data.power)
     end
 
     return true
@@ -436,10 +436,10 @@ local function do_pulse(particle_pos)
     pa_pfx:play_at_pos(particle_pos)
 
     pa_seq = pa_seq + 1
-    local s = tostring(pa_seq)
-    CreateTimeEvent(0, "xrr_pulse_snd_" .. s, PA_snd_delay,       pa_sound,     particle_pos)
-    CreateTimeEvent(0, "xrr_pulse_hit_" .. s, PA_hit_delay,       pa_hit,       particle_pos)
-    CreateTimeEvent(0, "xrr_pulse_lgt_" .. s, PA_hit_delay + 0.5, pa_light_dim)
+    local seq_text = tostring(pa_seq)
+    CreateTimeEvent(0, "xrr_pulse_snd_" .. seq_text, PA_snd_delay,       pa_sound,     particle_pos)
+    CreateTimeEvent(0, "xrr_pulse_hit_" .. seq_text, PA_hit_delay,       pa_hit,       particle_pos)
+    CreateTimeEvent(0, "xrr_pulse_lgt_" .. seq_text, PA_hit_delay + 0.5, pa_light_dim)
 end
 
 local function emit_pulse(particle_pos)

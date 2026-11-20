@@ -30,12 +30,12 @@ local function drag_party(pos0, gvid0, lvl0)
         or not xrr_travel_settings_authority.session_rule("sync_teleport") then
         return
     end
-    local d = db.actor:position()
+    local dest = db.actor:position()
     if XrrOwnsWorld then
-        XrrPlayers():SendTeleportAll(d.x, d.y, d.z, TP_NO_DIR,
+        XrrPlayers():SendTeleportAll(dest.x, dest.y, dest.z, TP_NO_DIR,
                                      pos0.x, pos0.y, pos0.z, gvid0)
     else
-        XrrPlayers():SendTeleportRequest(d.x, d.y, d.z, TP_NO_DIR,
+        XrrPlayers():SendTeleportRequest(dest.x, dest.y, dest.z, TP_NO_DIR,
                                          pos0.x, pos0.y, pos0.z, gvid0)
     end
 end
@@ -75,13 +75,13 @@ end
 local function call_armed(arm, fn, ...)
     if not arm then return fn(...) end
     XrrWorld():ArmTimeForward(REASON_FAST_TRAVEL)
-    local ok, r = pcall(fn, ...)
+    local ok, result = pcall(fn, ...)
     XrrWorld():DisarmTimeForward()
     if not ok then
-        printf("[xrRazom] fast-travel: wrapped call raised: %s", tostring(r))
+        printf("[xrRazom] fast-travel: wrapped call raised: %s", tostring(result))
         return
     end
-    return r
+    return result
 end
 
 local function property_box_clicked_wrapper(property_ui)
@@ -98,10 +98,10 @@ local function property_box_clicked_wrapper(property_ui)
     local gvid0 = db.actor:game_vertex_id()
     local lvl0  = level.name()
 
-    local r = call_armed(vanilla and XrrPeering,
+    local result = call_armed(vanilla and XrrPeering,
                          _orig_property_box_clicked, property_ui)
     drag_party(pos0, gvid0, lvl0)
-    return r
+    return result
 end
 
 local function on_try_fast_travel(trip)

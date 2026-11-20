@@ -56,18 +56,18 @@ local function clear_peer_crime() peer_crime = {}; logged = {} end
 
 function on_game_start()
     if orig_friendly then return end  -- a VM that outlives a load must not re-wrap
-    local m = gameplay_peace_zone
-    if not m then return end
-    if not (type(m.npcs_friendly_to_community) == "function"
-        and type(m.level_is_bar) == "function") then
+    local peace_zone = gameplay_peace_zone
+    if not peace_zone then return end
+    if not (type(peace_zone.npcs_friendly_to_community) == "function"
+        and type(peace_zone.level_is_bar) == "function") then
         printe("![xrRazom][rostok] gameplay_peace_zone changed shape — peace-zone crimes stay shared")
         return
     end
 
-    mod, orig_friendly = m, m.npcs_friendly_to_community
+    mod, orig_friendly = peace_zone, peace_zone.npcs_friendly_to_community
     -- False for a peer keeps the mod's own crime bit and on_enemy_eval off peers;
     -- both of its call sites pass the player second.
-    m.npcs_friendly_to_community = function(npc_1, npc_2, com)
+    peace_zone.npcs_friendly_to_community = function(npc_1, npc_2, com)
         if peer_key(npc_2) then return false end
         return orig_friendly(npc_1, npc_2, com)
     end

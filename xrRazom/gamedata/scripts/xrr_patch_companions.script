@@ -77,10 +77,10 @@ local function leader_object(nick)
     if now >= next_refresh then
         next_refresh = now + REFRESH_MS
         avatar_by_nick = {}
-        local p = XrrPlayers()
-        for i = 1, p:GetPeerCount() do
-            local nk  = p:GetPeerNicknameAt(i)
-            local aid = p:PeerAvatarId(p:GetPeerNetidAt(i))
+        local players = XrrPlayers()
+        for i = 1, players:GetPeerCount() do
+            local nk  = players:GetPeerNicknameAt(i)
+            local aid = players:PeerAvatarId(players:GetPeerNetidAt(i))
             local obj = nk and nk ~= "" and aid ~= -1 and level.object_by_id(aid)
             if obj then avatar_by_nick[string.lower(nk)] = { id = aid, section = obj:section() } end
         end
@@ -97,7 +97,7 @@ end
 local function squad_member_ids(npc)
     local ids, squad = {}, get_object_squad(npc)
     if squad then
-        for k in squad:squad_members() do ids[#ids + 1] = k.id end
+        for squad_member in squad:squad_members() do ids[#ids + 1] = squad_member.id end
     else
         ids[1] = npc:id()
     end
@@ -112,7 +112,7 @@ local function assign_leader(npc, nick)
     else
         for _, squad in pairs(axr_companions.companion_squads) do
             if squad and squad.commander_id then
-                for k in squad:squad_members() do ids[#ids + 1] = k.id end
+                for squad_member in squad:squad_members() do ids[#ids + 1] = squad_member.id end
             end
         end
     end
@@ -179,9 +179,9 @@ local function install_follow_tracking()
     end
 
     local orig_dlg_follow = dialogs_axr_companion.set_companion_to_follow_state
-    dialogs_axr_companion.set_companion_to_follow_state = function(a, b)
-        orig_dlg_follow(a, b)
-        assign_leader(dialogs.who_is_npc(a, b), issuer)
+    dialogs_axr_companion.set_companion_to_follow_state = function(first, second)
+        orig_dlg_follow(first, second)
+        assign_leader(dialogs.who_is_npc(first, second), issuer)
     end
 
     local orig_remove = axr_companions.remove_from_actor_squad
@@ -217,8 +217,8 @@ local function is_setter(name)
 end
 
 local function is_squad_kind(kind)
-    for _, k in ipairs(SQUAD_KINDS) do
-        if k == kind then return true end
+    for _, squad_kind in ipairs(SQUAD_KINDS) do
+        if squad_kind == kind then return true end
     end
     return false
 end
@@ -227,14 +227,14 @@ end
 local function move_all_to(lvid)
     for _, squad in pairs(axr_companions.companion_squads) do
         if squad and squad.commander_id then
-            for k in squad:squad_members() do
-                local st     = db.storage[k.id]
+            for squad_member in squad:squad_members() do
+                local st     = db.storage[squad_member.id]
                 local member = st and st.object
                 if member and member:alive() then
                     axr_companions.set_companion_to_follow_state(member)
                     save_var(member, "fight_from_point", lvid)
                 end
-                if k.id == squad:commander_id() and not axr_task_manager.hostages_by_id[k.id]
+                if squad_member.id == squad:commander_id() and not axr_task_manager.hostages_by_id[squad_member.id]
                    and st and st.beh then
                     st.beh.rally_lvid = lvid
                 end
@@ -251,8 +251,8 @@ function register_op(name, fn, needs_npc)
     ops[name] = { fn = fn, needs_npc = needs_npc }
 end
 
-register_op("set", function(npc, f)
-    local name = f[2]
+register_op("set", function(npc, fields)
+    local name = fields[2]
     if not is_setter(name) then
         printe("![xrRazom][companion] order: '%s' is not a companion setter — refused", tostring(name))
         return
@@ -261,22 +261,22 @@ register_op("set", function(npc, f)
     if name == "set_companion_to_follow_state" then assign_leader(npc, issuer) end
 end, true)
 
-register_op("squad", function(npc, f)
-    local mode = tonumber(f[3])
-    if is_squad_kind(f[2]) and mode then
-        axr_companions["set_companion_squad_" .. f[2] .. "_mode"](mode, npc)
+register_op("squad", function(npc, fields)
+    local mode = tonumber(fields[3])
+    if is_squad_kind(fields[2]) and mode then
+        axr_companions["set_companion_squad_" .. fields[2] .. "_mode"](mode, npc)
     end
 end, true)
 
 -- The peer sends the state it showed; without one the host cycles its own.
-register_op("cycle", function(_, f)
-    if is_squad_kind(f[2]) then
-        axr_companions["cycle_companions_" .. f[2] .. "_mode"](tonumber(f[3]), true)
+register_op("cycle", function(_, fields)
+    if is_squad_kind(fields[2]) then
+        axr_companions["cycle_companions_" .. fields[2] .. "_mode"](tonumber(fields[3]), true)
     end
 end, false)
 
-register_op("move", function(_, f)
-    local lvid = tonumber(f[2])
+register_op("move", function(_, fields)
+    local lvid = tonumber(fields[2])
     if lvid and lvid >= 0 then move_all_to(lvid) end
 end, false)
 
@@ -289,8 +289,8 @@ register_op("wp_clear", function(npc)
 end, true)
 
 local function on_order(obj_id, state, args, sender)
-    local f  = str_explode(args, "|")
-    local op = ops[f[1]]
+    local fields = str_explode(args, "|")
+    local op     = ops[fields[1]]
     if not op then
         printe("![xrRazom][companion] order '%s' unknown — dropped", tostring(args))
         return
@@ -317,7 +317,7 @@ local function on_order(obj_id, state, args, sender)
     local orig_msg = actor_menu.set_msg
     actor_menu.set_msg = NOOP
     applying, issuer = true, nick_of_netid(sender)
-    local ok, err = pcall(op.fn, npc, f, avatar)
+    local ok, err = pcall(op.fn, npc, fields, avatar)
     applying, issuer = false, nil
     actor_menu.set_msg = orig_msg
 
@@ -356,12 +356,12 @@ function peer_roster()
     if now < roster_until then return roster end
     roster_until = now + ROSTER_MS
 
-    local m, t = XrrMirrors(), {}
-    for i = 0, m:CompanionCount() - 1 do
-        local obj = level.object_by_id(m:CompanionIdAt(i))
-        if obj and obj:alive() then t[#t + 1] = obj end
+    local mirrors, list = XrrMirrors(), {}
+    for i = 0, mirrors:CompanionCount() - 1 do
+        local obj = level.object_by_id(mirrors:CompanionIdAt(i))
+        if obj and obj:alive() then list[#list + 1] = obj end
     end
-    roster = t
+    roster = list
     return roster
 end
 
@@ -439,8 +439,8 @@ local function install_peer_inventory()
         return prev_assigned(npc_id, item_id)
     end
 
-    axr_companions.is_assigned_companion = function(a, b)
-        local npc = a:id() > 0 and a or b
+    axr_companions.is_assigned_companion = function(first, second)
+        local npc = first:id() > 0 and first or second
         return npc and #assigned_items_of(npc) > 0 or false
     end
 
@@ -522,11 +522,11 @@ local function install_peer_orders()
     -- Useful Idiots disables vanilla move-to-point and patches its own.
     if not package.loaded["illish.lib.npc"] then
         local orig_move = axr_companions.move_to_point
-        axr_companions.move_to_point = function(p)
-            orig_move(p)
-            if p == 1 or p == 2 then return end
-            local r    = level.get_target_dist and level.get_target_dist()
-            local lvid = r and level.vertex_in_direction(level.vertex_id(device().cam_pos), device().cam_dir, r)
+        axr_companions.move_to_point = function(point)
+            orig_move(point)
+            if point == 1 or point == 2 then return end
+            local target_dist = level.get_target_dist and level.get_target_dist()
+            local lvid        = target_dist and level.vertex_in_direction(level.vertex_id(device().cam_pos), device().cam_dir, target_dist)
             if lvid then forward("move|" .. lvid, nil) end
         end
     end
@@ -632,10 +632,10 @@ function apply()
     end
 
     local specials = {}
-    for _, d in ipairs(SPECIAL_DIALOGS) do
-        local module, name = _G[d[1]], d[2]
+    for _, dialog in ipairs(SPECIAL_DIALOGS) do
+        local module, name = _G[dialog[1]], dialog[2]
         if type(module[name]) == "function" then
-            local pseudo_id = "__companion_dlg:" .. d[1] .. "." .. name
+            local pseudo_id = "__companion_dlg:" .. dialog[1] .. "." .. name
             _G.xrr_story_quest_handlers[pseudo_id] = function(npc_host_id)
                 local npc = npc_host_id and level.object_by_id(npc_host_id)
                 if npc then module[name](db.actor, npc) end
@@ -664,16 +664,16 @@ function apply()
     axr_companions.add_to_actor_squad      = dialogs_axr_companion.become_actor_companion
     axr_companions.remove_from_actor_squad = dialogs_axr_companion.remove_companions_from_squad
 
-    for _, s in ipairs(specials) do
-        s.module[s.name] = function() forward_quest(s.pseudo_id) end
+    for _, special in ipairs(specials) do
+        special.module[special.name] = function() forward_quest(special.pseudo_id) end
     end
 
     for days = 1, 2 do
         local name = "take_guard_money_" .. days
         local orig = txr_paid_companions[name]
-        txr_paid_companions[name] = function(a, b)
+        txr_paid_companions[name] = function(first, second)
             paid_days = days
-            return orig(a, b)
+            return orig(first, second)
         end
     end
     txr_paid_companions.register_paid_companion = function()

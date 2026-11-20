@@ -13,48 +13,48 @@ local function vec_args(pos)
     return string.format("%.2f|%.2f|%.2f", pos.x, pos.y, pos.z)
 end
 
-local function vec_of(f)
-    local x, y, z = tonumber(f[2]), tonumber(f[3]), tonumber(f[4])
+local function vec_of(fields)
+    local x, y, z = tonumber(fields[2]), tonumber(fields[3]), tonumber(fields[4])
     return x and y and z and vector():set(x, y, z)
 end
 
 local function register_host_ops()
-    local C = xrr_patch_companions
+    local patch_companions = xrr_patch_companions
 
-    C.register_op("idiots", function(npc, f)
+    patch_companions.register_op("idiots", function(npc, fields)
         local NPC = lib()
-        if NPC and NPC.isStateful(f[2], f[3]) then
-            NPC.setState(npc, f[2], f[3], f[4] == "1")
+        if NPC and NPC.isStateful(fields[2], fields[3]) then
+            NPC.setState(npc, fields[2], fields[3], fields[4] == "1")
         end
     end, false)
 
-    C.register_op("idiots_move", function(npc, f)
-        local pos = vec_of(f)
+    patch_companions.register_op("idiots_move", function(npc, fields)
+        local pos = vec_of(fields)
         if pos then lib().moveToPoint(npc, pos) end
     end, true)
 
-    C.register_op("idiots_look", function(npc, f)
-        local pos = vec_of(f)
+    patch_companions.register_op("idiots_look", function(npc, fields)
+        local pos = vec_of(fields)
         if pos then lib().lookAtPoint(npc, pos) end
     end, true)
 
     -- Steps away from the requester, not from the host.
-    C.register_op("idiots_away", function(npc, _, avatar)
+    patch_companions.register_op("idiots_away", function(npc, _, avatar)
         XrrPlayerIdentityCall(avatar, lib().moveOutOfTheWay, npc)
     end, true)
 
-    C.register_op("idiots_reload", function(npc, f)
-        local w, e = tonumber(f[2]), tonumber(f[3])
-        if w and e then lib().setReloadModes(npc, w, e) end
+    patch_companions.register_op("idiots_reload", function(npc, fields)
+        local first_mode, second_mode = tonumber(fields[2]), tonumber(fields[3])
+        if first_mode and second_mode then lib().setReloadModes(npc, first_mode, second_mode) end
     end, true)
 
-    C.register_op("idiots_reset", function(npc)
+    patch_companions.register_op("idiots_reset", function(npc)
         local NPC = lib()
         NPC.setStates(npc, NPC.GLOBAL_STATE)
     end, true)
 
     -- The wheel's "unstick" button, which teleports the NPC in place.
-    C.register_op("idiots_unstick", function(npc)
+    patch_companions.register_op("idiots_unstick", function(npc)
         local NPC, BEH = lib(), package.loaded["illish.lib.beh"]
         local data = a_idiots_mdata.initStorage()
         data.companionStates[npc:id()] = NPC.getAllStates(npc)
@@ -70,17 +70,17 @@ local in_order = false
 local function as_order(fn)
     return function(...)
         in_order = true
-        local ok, r = pcall(fn, ...)
+        local ok, result = pcall(fn, ...)
         in_order = false
-        if not ok then error(r, 0) end
-        return r
+        if not ok then error(result, 0) end
+        return result
     end
 end
 
 local function install_host(NPC)
     local orig_set = NPC.setState
     NPC.setState = function(npc, group, action, enabled)
-        local r = orig_set(npc, group, action, enabled)
+        local result = orig_set(npc, group, action, enabled)
         if group == "movement" and action == "follow" and enabled
            and (in_order or xrr_patch_companions.applying_order()) then
             -- A stale id must not fall through to nil, which means every companion.
@@ -88,7 +88,7 @@ local function install_host(NPC)
             if type(npc) == "number" then target = NPC.getCompanion(npc) end
             if target or npc == nil then xrr_patch_companions.assign_follow_leader(target) end
         end
-        return r
+        return result
     end
 
     if idiots_keybinds and idiots_keybinds.onKeybindEvent then
@@ -103,12 +103,12 @@ end
 -- Nothing runs locally: the mirror's db.storage has no beh state, and the
 -- states come back as replicated npcx_ infos.
 local function install_peer(NPC)
-    local C = xrr_patch_companions
+    local patch_companions = xrr_patch_companions
 
     -- Rebuilt only when the cached roster is.
     local source, companions = nil, {}
     NPC.getCompanions = function()
-        local current = C.peer_roster()
+        local current = patch_companions.peer_roster()
         if current ~= source then
             source, companions = current, {}
             for _, obj in ipairs(current) do
@@ -127,14 +127,14 @@ local function install_peer(NPC)
             return
         end
         if npc == nil then
-            local g = NPC.ACTIONS_KEYED[group]
-            if not g.cycle then
+            local group_def = NPC.ACTIONS_KEYED[group]
+            if not group_def.cycle then
                 NPC.GLOBAL_STATE[group][action] = enabled
             elseif enabled then
-                for other in pairs(g.actions) do NPC.GLOBAL_STATE[group][other] = (other == action) end
+                for other in pairs(group_def.actions) do NPC.GLOBAL_STATE[group][other] = (other == action) end
             end
         end
-        C.forward("idiots|" .. group .. "|" .. action .. "|" .. (enabled and "1" or "0"), npc)
+        patch_companions.forward("idiots|" .. group .. "|" .. action .. "|" .. (enabled and "1" or "0"), npc)
     end
 
     -- The peer's GLOBAL_STATE never sees the host's global orders, so a
@@ -142,17 +142,17 @@ local function install_peer(NPC)
     local orig_set_states = NPC.setStates
     NPC.setStates = function(npc, states)
         if states == NPC.GLOBAL_STATE then
-            C.forward("idiots_reset", npc)
+            patch_companions.forward("idiots_reset", npc)
             return
         end
         return orig_set_states(npc, states)
     end
 
-    NPC.moveToPoint     = function(npc, pos) C.forward("idiots_move|" .. vec_args(pos), npc) end
-    NPC.lookAtPoint     = function(npc, pos) C.forward("idiots_look|" .. vec_args(pos), npc) end
-    NPC.moveOutOfTheWay = function(npc) C.forward("idiots_away", npc) end
-    NPC.setReloadModes  = function(npc, w, e)
-        C.forward("idiots_reload|" .. tostring(w or 0) .. "|" .. tostring(e or 0), npc)
+    NPC.moveToPoint     = function(npc, pos) patch_companions.forward("idiots_move|" .. vec_args(pos), npc) end
+    NPC.lookAtPoint     = function(npc, pos) patch_companions.forward("idiots_look|" .. vec_args(pos), npc) end
+    NPC.moveOutOfTheWay = function(npc) patch_companions.forward("idiots_away", npc) end
+    NPC.setReloadModes  = function(npc, first_mode, second_mode)
+        patch_companions.forward("idiots_reload|" .. tostring(first_mode or 0) .. "|" .. tostring(second_mode or 0), npc)
     end
 
     -- A peer's teleport_object would move only its own mirror.
@@ -161,7 +161,7 @@ local function install_peer(NPC)
         local orig_click = wheel.OnClickButton
         wheel.OnClickButton = function(self, group, action)
             if action == "unstick" then
-                if self.ID then C.forward("idiots_unstick", self.ID) end
+                if self.ID then patch_companions.forward("idiots_unstick", self.ID) end
                 return
             end
             return orig_click(self, group, action)

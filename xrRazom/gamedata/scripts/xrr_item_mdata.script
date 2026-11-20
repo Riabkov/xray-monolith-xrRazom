@@ -10,19 +10,19 @@
 manifest = {}
 
 function declare(key, opts)
-    for _, d in ipairs(manifest) do
-        if d.key == key then
-            d.apply = (opts and opts.apply) or d.apply
-            d.get   = (opts and opts.get) or d.get
+    for _, declaration in ipairs(manifest) do
+        if declaration.key == key then
+            declaration.apply = (opts and opts.apply) or declaration.apply
+            declaration.get   = (opts and opts.get) or declaration.get
             return
         end
     end
     manifest[#manifest + 1] = { key = key, apply = opts and opts.apply, get = opts and opts.get }
 end
 
-local function outgoing(d, tbl, id)
+local function outgoing(declaration, tbl, id)
     local stored = tbl and tbl[id]
-    if d.get then return d.get(id, stored) end
+    if declaration.get then return declaration.get(id, stored) end
     return stored
 end
 
@@ -37,52 +37,52 @@ local warned   = {}    -- undeclared inbound keys already named
 local _applied = false
 
 local function by_key(key)
-    for _, d in ipairs(manifest) do
-        if d.key == key then return d end
+    for _, declaration in ipairs(manifest) do
+        if declaration.key == key then return declaration end
     end
 end
 
 -- Content, not identity: Powered Exos mutates the table it just stored.
 -- Order-sensitive, which costs at worst a spurious voice, never a missed one.
-local function sig(v, depth)
-    if type(v) ~= "table" then return tostring(v) end
+local function sig(value, depth)
+    if type(value) ~= "table" then return tostring(value) end
     if depth <= 0 then return "#" end
-    local n = #v
-    if n > 0 and next(v, n) == nil then
+    local count = #value
+    if count > 0 and next(value, count) == nil then
         local plain = true
-        for i = 1, n do
-            local t = type(v[i])
-            if t ~= "string" and t ~= "number" then plain = false; break end
+        for i = 1, count do
+            local kind = type(value[i])
+            if kind ~= "string" and kind ~= "number" then plain = false; break end
         end
-        if plain then return table.concat(v, ",") end
+        if plain then return table.concat(value, ",") end
     end
     local acc = {}
-    for k, sub in pairs(v) do
+    for k, sub in pairs(value) do
         acc[#acc + 1] = tostring(k) .. "=" .. sig(sub, depth - 1)
     end
     return table.concat(acc, ";")
 end
 
-local function store(m, d, id, value)
-    local tbl = m[d.key]
+local function store(state, declaration, id, value)
+    local tbl = state[declaration.key]
     if tbl then
         tbl[id] = value
     elseif value ~= nil then
         -- Never minted to hold a nil: a declaration whose mod is absent here
         -- would otherwise gain an empty orphan table in this machine's save.
-        m[d.key] = { [id] = value }
+        state[declaration.key] = { [id] = value }
     end
-    if d.apply then
-        local ok, err = pcall(d.apply, id, value)
+    if declaration.apply then
+        local ok, err = pcall(declaration.apply, id, value)
         if not ok then
-            printe("![xrRazom][ItemMData] apply hook for %s failed: %s", d.key, tostring(err))
+            printe("![xrRazom][ItemMData] apply hook for %s failed: %s", declaration.key, tostring(err))
         end
     end
     -- Seeded even for an item outside this inventory: a stored set is what the
     -- other side holds, and voicing it back could only overwrite a newer one.
-    local b = baseline[id]
-    if not b then b = {}; baseline[id] = b end
-    b[d.key] = sig(value, MAX_DEPTH)
+    local item_baseline = baseline[id]
+    if not item_baseline then item_baseline = {}; baseline[id] = item_baseline end
+    item_baseline[declaration.key] = sig(value, MAX_DEPTH)
 end
 
 local function primed()
@@ -91,45 +91,45 @@ end
 
 -- Over the manifest, not over `set`: the set is the item's complete declared
 -- state, so a key the sender omitted is written as nil — the delete.
-local function apply_set(m, id, set)
-    for _, d in ipairs(manifest) do
-        local v = set[d.key]
-        if v ~= nil then v = xrr_mdata_decode(v, MAX_DEPTH) end
-        store(m, d, id, v)
+local function apply_set(state, id, set)
+    for _, declaration in ipairs(manifest) do
+        local value = set[declaration.key]
+        if value ~= nil then value = xrr_mdata_decode(value, MAX_DEPTH) end
+        store(state, declaration, id, value)
     end
 end
 
 -- Adopts the live table each mod publishes at save_state, carrying inbound
 -- entries into it. Fired into a scratch table: mods read save_state as "a save
 -- is happening" and stamp m_data (DAO records the level here).
-local function prime(m)
+local function prime(state)
     local pub = {}
     SendScriptCallback("save_state", pub)
-    primed_for = m
+    primed_for = state
     rebuild = true
 
     local merged = 0
-    for _, d in ipairs(manifest) do
-        local ours, live = m[d.key], pub[d.key]
+    for _, declaration in ipairs(manifest) do
+        local ours, live = state[declaration.key], pub[declaration.key]
         if live ~= nil and live ~= ours then
             if ours then
                 for id, v in pairs(ours) do live[id] = v; merged = merged + 1 end
             end
-            m[d.key] = live
+            state[declaration.key] = live
         end
     end
 
     -- Logged here, not at declare(), so a solo game stays silent.
     local keys = {}
-    for _, d in ipairs(manifest) do keys[#keys + 1] = d.key end
+    for _, declaration in ipairs(manifest) do keys[#keys + 1] = declaration.key end
     printf("[xrRazom][ItemMData] primed on [%s]%s", table.concat(keys, ", "),
         merged > 0 and strformat("; %s pre-prime entries merged", tostring(merged)) or "")
 end
 
 -- Call before a load_state fire, so each mod aliases a table the riders reach.
-function xrr_item_mdata_ensure_tables(m)
-    for _, d in ipairs(manifest) do
-        if m[d.key] == nil then m[d.key] = {} end
+function xrr_item_mdata_ensure_tables(state)
+    for _, declaration in ipairs(manifest) do
+        if state[declaration.key] == nil then state[declaration.key] = {} end
     end
 end
 
@@ -148,9 +148,9 @@ function xrr_item_mdata_capture(id, for_cut)
     end
     local out = {}
     local any = false
-    for _, d in ipairs(manifest) do
-        local v = outgoing(d, src[d.key], id)
-        if v ~= nil then out[d.key] = v; any = true end
+    for _, declaration in ipairs(manifest) do
+        local value = outgoing(declaration, src[declaration.key], id)
+        if value ~= nil then out[declaration.key] = value; any = true end
     end
     if for_cut and not any then return nil end
     return out
@@ -175,20 +175,20 @@ function xrr_item_mdata_ready()
     return #manifest == 0 or primed()
 end
 
-local function poll(m)
+local function poll(state)
     local silent = rebuild
     rebuild = false
     db.actor:iterate_inventory(function(_, item)
         local id = item:id()
-        local b = baseline[id]
+        local item_baseline = baseline[id]
         -- No baseline means no set was ever stored: this machine's own creation,
         -- or an item served before the sender's prime. First sight is a voice.
-        if not b then b = {}; baseline[id] = b end
+        if not item_baseline then item_baseline = {}; baseline[id] = item_baseline end
         local changed = false
-        for _, d in ipairs(manifest) do
-            local s = sig(outgoing(d, m[d.key], id), MAX_DEPTH)
-            if b[d.key] ~= s then
-                b[d.key] = s
+        for _, declaration in ipairs(manifest) do
+            local signature = sig(outgoing(declaration, state[declaration.key], id), MAX_DEPTH)
+            if item_baseline[declaration.key] ~= signature then
+                item_baseline[declaration.key] = signature
                 changed = true
             end
         end
@@ -204,9 +204,9 @@ function actor_on_update()
     if tg < next_poll then return end
     next_poll = tg + POLL_MS
 
-    local m = alife_storage_manager.get_state()
+    local state = alife_storage_manager.get_state()
     -- The prime's save_state fire needs a live world (db.actor, surge manager).
-    if m ~= primed_for then prime(m) end
+    if state ~= primed_for then prime(state) end
 
     -- A listening host with nobody connected has nobody to voice to; the join
     -- walk serves current blobs, so the first pass after a join rebuilds silently.
@@ -214,23 +214,23 @@ function actor_on_update()
         rebuild = true
         return
     end
-    poll(m)
+    poll(state)
 end
 
 -- m_data's copy until the binder's load_state aliases it (a cut runs before that);
 -- the module's own table in a game never saved or loaded.
-local function binder_entry(m, key, own, id)
-    local t = m[key] or own
-    return t and t[id]
+local function binder_entry(state, key, own, id)
+    local list = state[key] or own
+    return list and list[id]
 end
 
 -- The condition bind_item / item_device restore at the item's first update.
 -- item_condition first: an old save can leave a device_condition entry for it.
 function xrr_item_saved_condition(id)
-    local m = alife_storage_manager.get_state()
-    local c = binder_entry(m, "item_condition", bind_item.item_condition, id)
-    if c ~= nil then return c end
-    return binder_entry(m, "device_condition", item_device.dev_condition, id)
+    local state = alife_storage_manager.get_state()
+    local condition = binder_entry(state, "item_condition", bind_item.item_condition, id)
+    if condition ~= nil then return condition end
+    return binder_entry(state, "device_condition", item_device.dev_condition, id)
 end
 
 -- Ids recycle and the mods prune their tables here directly, bypassing every

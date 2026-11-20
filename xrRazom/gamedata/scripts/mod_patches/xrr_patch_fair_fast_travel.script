@@ -59,9 +59,9 @@ local function blocked_text(ft, tt)
     end
     if ft.travel_cooldown_enabled(tt) and ft.travel_on_cooldown(tt) then
         local secs = math.floor(ft.travel_cooldown_remaining(tt) / 6)
-        local h, m = math.floor(secs / 3600), math.floor(secs / 60) % 60
-        local left = (h > 0 and (h .. " " .. gts("st_fft_hours") .. ", ") or "")
-            .. math.max(m, 1) .. " " .. gts("st_fft_minutes")
+        local hours, minutes = math.floor(secs / 3600), math.floor(secs / 60) % 60
+        local left = (hours > 0 and (hours .. " " .. gts("st_fft_hours") .. ", ") or "")
+            .. math.max(minutes, 1) .. " " .. gts("st_fft_minutes")
         return string.format(gts("st_fftd_notyet"), gts("ui_mcm_menu_" .. tt .. "cfg"), left)
     end
 end

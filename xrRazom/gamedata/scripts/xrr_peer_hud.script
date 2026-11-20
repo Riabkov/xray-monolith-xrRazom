@@ -75,13 +75,13 @@ end
 
 -- The widest piece: a HUD restyle (GAMMA's Minimalist companion UI) can shrink
 -- `background` inside the slot bounds.
-local function slot_width(s)
-    local w = 0
-    for _, ele in pairs(s) do
-        local r = ele:GetWndPos().x + ele:GetWidth()
-        if r > w then w = r end
+local function slot_width(slot)
+    local width = 0
+    for _, ele in pairs(slot) do
+        local right = ele:GetWndPos().x + ele:GetWidth()
+        if right > width then width = right end
     end
-    return w
+    return width
 end
 
 -- Not a CUIScriptWnd: the engine would call its Lua Update every frame.
@@ -125,40 +125,40 @@ function UIPeerList:InitControls()
     self.dialog = hud_xml:InitStatic("companion_list", self.wnd)
 
     for i = 1, MAX_SLOTS do
-        local s = {}
-        s.base       = hud_xml:InitStatic     ("companion_list:slot",            self.dialog)
-        s.background = hud_xml:InitStatic     ("companion_list:slot:background", s.base)
-        s.icon       = hud_xml:InitStatic     ("companion_list:slot:icon",       s.base)
-        s.distance   = hud_xml:InitTextWnd    ("companion_list:slot:distance",   s.base)
-        s.hp         = hud_xml:InitProgressBar("companion_list:slot:health",     s.base)
-        s.name_bg = xml:InitStatic ("peer_list:nameplate_bg", s.base)
-        s.name    = xml:InitTextWnd("peer_list:nameplate",    s.base)
+        local slot = {}
+        slot.base       = hud_xml:InitStatic     ("companion_list:slot",            self.dialog)
+        slot.background = hud_xml:InitStatic     ("companion_list:slot:background", slot.base)
+        slot.icon       = hud_xml:InitStatic     ("companion_list:slot:icon",       slot.base)
+        slot.distance   = hud_xml:InitTextWnd    ("companion_list:slot:distance",   slot.base)
+        slot.hp         = hud_xml:InitProgressBar("companion_list:slot:health",     slot.base)
+        slot.name_bg = xml:InitStatic ("peer_list:nameplate_bg", slot.base)
+        slot.name    = xml:InitTextWnd("peer_list:nameplate",    slot.base)
         -- The shadow is created first so it draws behind the marker.
-        s.role_shadow = hud_xml:InitStatic("companion_list:slot:team_role", s.base)
-        s.role        = hud_xml:InitStatic("companion_list:slot:team_role", s.base)
+        slot.role_shadow = hud_xml:InitStatic("companion_list:slot:team_role", slot.base)
+        slot.role        = hud_xml:InitStatic("companion_list:slot:team_role", slot.base)
 
-        for _, ele in pairs(s) do
+        for _, ele in pairs(slot) do
             utils_xml.correct_ratio(ele)
         end
 
-        s.distance:SetFont(GetFontSmall())
+        slot.distance:SetFont(GetFontSmall())
         -- The nameplate occupies the distance strip.
-        s.distance:Show(false)
+        slot.distance:Show(false)
         -- Same font as vanilla's companion text (axr_companions); the XML letterica
         -- font has no 2160 atlas, so it stays small at 4K.
-        s.name:SetFont(GetFontSmall())
-        s.name:SetEllipsis(true)
+        slot.name:SetFont(GetFontSmall())
+        slot.name:SetEllipsis(true)
 
-        local rp = s.role:GetWndPos()
-        s.role_shadow:SetWndPos(vector2():set(rp.x + 1, rp.y + 2))
-        s.role_shadow:SetTextureColor(GetARGB(255, 0, 0, 0))
+        local rp = slot.role:GetWndPos()
+        slot.role_shadow:SetWndPos(vector2():set(rp.x + 1, rp.y + 2))
+        slot.role_shadow:SetTextureColor(GetARGB(255, 0, 0, 0))
 
         -- The companion column's bottom-up stacking, so the rows line up.
-        local h = s.background:GetHeight()
-        s.base:SetWndPos(vector2():set(0, (8 - i) * (h + 10)))
-        s.base:Show(false)
+        local height = slot.background:GetHeight()
+        slot.base:SetWndPos(vector2():set(0, (8 - i) * (height + 10)))
+        slot.base:Show(false)
 
-        self.slots[i] = s
+        self.slots[i] = slot
     end
 
     -- Slots are pixel-sized after correct_ratio, but the container's XML x is
@@ -170,20 +170,20 @@ function UIPeerList:InitControls()
 end
 
 -- By index: the nick-keyed GetPeerFaction is host-only.
-function UIPeerList:ResolveFaction(i)
-    local fac = XrrPlayers():GetPeerFactionAt(i) or ""
+function UIPeerList:ResolveFaction(peer_index)
+    local fac = XrrPlayers():GetPeerFactionAt(peer_index) or ""
     return (string.gsub(fac, "^actor_", ""))
 end
 
 -- Mirrors vanilla's outfit_portrait mechanism: outfit → faction → neutral.
-function UIPeerList:ResolvePortrait(i, faction)
-    local outfit = XrrPlayers():GetPeerOutfitAt(i)
+function UIPeerList:ResolvePortrait(peer_index, faction)
+    local outfit = XrrPlayers():GetPeerOutfitAt(peer_index)
     local icon = self.portraits[outfit]
     if icon == nil then
         icon = false
         if outfit ~= "" and ini_sys:section_exist(outfit) then
-            local p = ini_sys:r_string_ex(outfit, "character_portrait")
-            if p and p ~= "" then icon = p end
+            local portrait = ini_sys:r_string_ex(outfit, "character_portrait")
+            if portrait and portrait ~= "" then icon = portrait end
         end
         self.portraits[outfit] = icon
     end
@@ -227,42 +227,42 @@ function UIPeerList:Repaint()
         local nick = XrrPlayers():GetPeerNicknameAt(i)
         if nick ~= "" then
             shown = shown + 1
-            local s  = self.slots[shown]
+            local slot = self.slots[shown]
             local hp = clamp(XrrPlayers():GetPeerHealthAt(i), 0, 1)
             local faction = self:ResolveFaction(i)
 
             local icon = self:ResolvePortrait(i, faction)
-            if s._icon ~= icon then
-                s.icon:InitTexture(icon)
-                s._icon = icon
+            if slot._icon ~= icon then
+                slot.icon:InitTexture(icon)
+                slot._icon = icon
             end
             -- hp 0 is also reported before the avatar resolves.
             local state = hp <= 0 and "dead" or XrrPlayers():IsPeerWoundedAt(i) and "wounded" or "ok"
-            if s._state ~= state then
-                s.icon:SetTextureColor(self.icon_clr[state])
-                s.name:SetTextColor(self.name_clr[state])
-                s._state = state
+            if slot._state ~= state then
+                slot.icon:SetTextureColor(self.icon_clr[state])
+                slot.name:SetTextColor(self.name_clr[state])
+                slot._state = state
             end
-            if s._nick ~= nick then
-                s.name:SetText(nick)
-                s._nick = nick
+            if slot._nick ~= nick then
+                slot.name:SetText(nick)
+                slot._nick = nick
             end
-            if s._hp ~= hp then
-                s.hp:SetProgressPos(hp)
-                s._hp = hp
+            if slot._hp ~= hp then
+                slot.hp:SetProgressPos(hp)
+                slot._hp = hp
             end
             local mark = XrrPlayers():IsPeerHostAt(i) and "ui_minimap_squad_leader" or "ui_minimap_point"
-            if s._mark ~= mark then
-                s.role:InitTexture(mark)
-                s.role_shadow:InitTexture(mark)
-                s._mark = mark
+            if slot._mark ~= mark then
+                slot.role:InitTexture(mark)
+                slot.role_shadow:InitTexture(mark)
+                slot._mark = mark
             end
-            if s._faction ~= faction then
-                s.role:SetTextureColor(self.clr_list[faction] or self.clr_list.def)
-                s._faction = faction
+            if slot._faction ~= faction then
+                slot.role:SetTextureColor(self.clr_list[faction] or self.clr_list.def)
+                slot._faction = faction
             end
 
-            s.base:Show(true)
+            slot.base:Show(true)
         end
     end
 

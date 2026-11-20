@@ -24,8 +24,8 @@ local function logic_can_reach_nil(ini)
     local reachable = false
     ini:section_for_each(function(sec)
         if reachable then return end
-        local n = ini:line_count(sec) or 0
-        for i = 0, n - 1 do
+        local count = ini:line_count(sec) or 0
+        for i = 0, count - 1 do
             local res, key, value = ini:r_line(sec, i, "", "")
             if value and string.find(value, "%f[%w]nil%f[%W]") then
                 reachable = true

@@ -18,9 +18,9 @@ local _orig_eject, _orig_unload_ammo, _orig_fast_unload, _orig_fast_load, _orig_
 local _orig_ground_eject
 
 local function container_of(obj)
-    local p = obj and obj:parent()
-    if not p or p:id() == AC_ID then return nil end
-    return p
+    local parent = obj and obj:parent()
+    if not parent or parent:id() == AC_ID then return nil end
+    return parent
 end
 
 -- 0 = inventory box, 1 = corpse; nil (live NPC, avatar, host actor) is refused.
@@ -68,9 +68,9 @@ end
 -- magazine's creation reaches the peers before it fires; run it inline instead.
 local function with_eject_timer_inline(fn, ...)
     local orig_cte = magazines.create_time_event
-    magazines.create_time_event = function(ev, act, delay, f, ...)
-        if f == magazines.timer_eject_magazine then return f(...) end
-        return orig_cte(ev, act, delay, f, ...)
+    magazines.create_time_event = function(ev, act, delay, callback, ...)
+        if callback == magazines.timer_eject_magazine then return callback(...) end
+        return orig_cte(ev, act, delay, callback, ...)
     end
     local ok, err = pcall(fn, ...)
     magazines.create_time_event = orig_cte
@@ -225,13 +225,13 @@ local next_reconcile = 0
 
 local function in_own_inventory(id)
     local obj = level.object_by_id(id)
-    local p = obj and obj:parent()
-    return p ~= nil and p:id() == AC_ID
+    local parent = obj and obj:parent()
+    return parent ~= nil and parent:id() == AC_ID
 end
 
 local function vested_table()
-    local m = alife_storage_manager.get_state()
-    return m and m.xrr_vested
+    local state = alife_storage_manager.get_state()
+    return state and state.xrr_vested
 end
 
 -- The mod's carried_mags means "in THIS machine's vest", so it never rides as
@@ -243,8 +243,8 @@ end
 local function vested_get(id, stored)
     if XrrHosting then
         local obj = level.object_by_id(id)
-        local p = obj and obj:parent()
-        if p and p:id() ~= AC_ID and XrrPlayers():IsPlayerDummy(p:id()) then return stored end
+        local parent = obj and obj:parent()
+        if parent and parent:id() ~= AC_ID and XrrPlayers():IsPlayerDummy(parent:id()) then return stored end
         if stored ~= nil then vested_table()[id] = nil end
         return nil
     end
@@ -253,8 +253,8 @@ local function vested_get(id, stored)
 end
 
 -- A received nil has nothing to restore: a peer's vest starts empty and is its own.
-local function vested_apply(id, v)
-    if v and not XrrHosting then carried_target[id] = {} end
+local function vested_apply(id, flag)
+    if flag and not XrrHosting then carried_target[id] = {} end
 end
 
 -- Holds each target for CARRIED_RETRY_MS, then drops it matched or not: the
@@ -305,18 +305,18 @@ local function mags_server_entity_on_unregister(se_obj)
     local id = se_obj and se_obj.id
     if type(id) ~= "number" then return end
     carried_target[id] = nil
-    local t = vested_table()
-    if t then t[id] = nil end
+    local vested = vested_table()
+    if vested then vested[id] = nil end
 end
 
 -- Avatar items are never saved, so a host save keeps flags with no entity behind
 -- them and no unregister coming.
 local function prune_vested()
     if XrrPeering then return end   -- a peer's flags arrive with its join
-    local t = vested_table()
-    if not t then return end
-    for id in pairs(t) do
-        if not alife_object(id) then t[id] = nil end
+    local vested = vested_table()
+    if not vested then return end
+    for id in pairs(vested) do
+        if not alife_object(id) then vested[id] = nil end
     end
 end
 
@@ -361,7 +361,7 @@ local function install()
     -- set_data is the mod's own setter: it re-aliases carried_mags[id] when the
     -- magazine is in the vest, and a nil is what the mod itself passes on delete.
     xrr_item_mdata.declare("mags_storage", {
-        apply = function(id, v) magazine_binder.set_data(id, v) end,
+        apply = function(id, data) magazine_binder.set_data(id, data) end,
     })
 
     xrr_item_mdata.declare("xrr_vested", { get = vested_get, apply = vested_apply })

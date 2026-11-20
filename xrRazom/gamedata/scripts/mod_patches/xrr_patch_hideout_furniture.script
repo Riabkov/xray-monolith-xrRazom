@@ -121,48 +121,48 @@ local _place_item = nil
 -- Frame: section|x|y|z|ax|ay|az|lvid|gvid, then one "key=Tvalue" field per hf_data
 -- entry, T in b/n/s.
 local function encode_place(section, loc, ang, lvid, gvid, data)
-    local f = {
+    local fields = {
         section,
         tostring(loc.x), tostring(loc.y), tostring(loc.z),
         tostring(ang.x), tostring(ang.y), tostring(ang.z),
         tostring(lvid), tostring(gvid),
     }
     for k, v in pairs(data) do
-        local t = type(v)
-        if t == "boolean" then
-            f[#f + 1] = k .. "=b" .. (v and "1" or "0")
-        elseif t == "number" then
-            f[#f + 1] = k .. "=n" .. tostring(v)
-        elseif t == "string" and not string.find(v, "|", 1, true) then
-            f[#f + 1] = k .. "=s" .. v
+        local value_type = type(v)
+        if value_type == "boolean" then
+            fields[#fields + 1] = k .. "=b" .. (v and "1" or "0")
+        elseif value_type == "number" then
+            fields[#fields + 1] = k .. "=n" .. tostring(v)
+        elseif value_type == "string" and not string.find(v, "|", 1, true) then
+            fields[#fields + 1] = k .. "=s" .. v
         else
             printe("![xrRazom][use] hf:place: hf_data['%s'] (%s) not encodable — dropped",
-                tostring(k), t)
+                tostring(k), value_type)
         end
     end
-    return table.concat(f, "|")
+    return table.concat(fields, "|")
 end
 
 local function decode_place(args)
-    local f = str_explode(args or "", "|", true)
-    if #f < 9 then return nil end
-    local section = f[1]
-    local lvid, gvid = tonumber(f[8]), tonumber(f[9])
+    local fields = str_explode(args or "", "|", true)
+    if #fields < 9 then return nil end
+    local section = fields[1]
+    local lvid, gvid = tonumber(fields[8]), tonumber(fields[9])
     if section == "" or not (lvid and gvid) then return nil end
 
-    local loc = vector():set(tonumber(f[2]) or 0, tonumber(f[3]) or 0, tonumber(f[4]) or 0)
-    local ang = vector():set(tonumber(f[5]) or 0, tonumber(f[6]) or 0, tonumber(f[7]) or 0)
+    local loc = vector():set(tonumber(fields[2]) or 0, tonumber(fields[3]) or 0, tonumber(fields[4]) or 0)
+    local ang = vector():set(tonumber(fields[5]) or 0, tonumber(fields[6]) or 0, tonumber(fields[7]) or 0)
     local data = {}
-    for i = 10, #f do
-        local k, tv = string.match(f[i], "^([^=]+)=(.*)$")
-        if k then
+    for i = 10, #fields do
+        local key, tv = string.match(fields[i], "^([^=]+)=(.*)$")
+        if key then
             local tag, raw = string.sub(tv, 1, 1), string.sub(tv, 2)
             if tag == "b" then
-                data[k] = (raw == "1")
+                data[key] = (raw == "1")
             elseif tag == "n" then
-                data[k] = tonumber(raw)
+                data[key] = tonumber(raw)
             elseif tag == "s" then
-                data[k] = raw
+                data[key] = raw
             end
         end
     end
@@ -190,8 +190,8 @@ local function peer_place(section, location, rotation, lvid, gvid, item_id)
     local pos = vector():set(location)
     -- Only an id absent at request time counts as the answer.
     local known = {}
-    level.iterate_nearest(pos, PLACE_SEARCH_R, function(o)
-        if o and o:section() == section then known[o:id()] = true end
+    level.iterate_nearest(pos, PLACE_SEARCH_R, function(obj)
+        if obj and obj:section() == section then known[obj:id()] = true end
         return false
     end)
 
@@ -200,9 +200,9 @@ local function peer_place(section, location, rotation, lvid, gvid, item_id)
         args = encode_place(section, pos, angle, lvid, gvid, data),
         resolve = function()
             local hit
-            level.iterate_nearest(pos, PLACE_SEARCH_R, function(o)
-                if o and o:section() == section and not known[o:id()] then
-                    hit = o:id()
+            level.iterate_nearest(pos, PLACE_SEARCH_R, function(obj)
+                if obj and obj:section() == section and not known[obj:id()] then
+                    hit = obj:id()
                     return true
                 end
                 return false

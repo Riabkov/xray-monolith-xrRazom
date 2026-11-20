@@ -3,9 +3,9 @@
   point, so each site is wrapped and its output rewritten (idempotently).
 ]]
 
-local function rebrand(s)
-    if type(s) ~= "string" then return s end
-    return (s:gsub(" RU", " " .. xrr_currency.suffix()))
+local function rebrand(text)
+    if type(text) ~= "string" then return text end
+    return (text:gsub(" RU", " " .. xrr_currency.suffix()))
 end
 
 local function restamp(wnd)
@@ -14,9 +14,9 @@ end
 
 -- For free-form prose (item descriptions), where a bare " RU" would also eat
 -- the start of a capitalised word. Only a unit trailing a number is money.
-local function rebrand_amount(s)
-    if type(s) ~= "string" then return s end
-    return (s:gsub("(%d) RU%f[%A]", "%1 " .. xrr_currency.suffix()))
+local function rebrand_amount(text)
+    if type(text) ~= "string" then return text end
+    return (text:gsub("(%d) RU%f[%A]", "%1 " .. xrr_currency.suffix()))
 end
 
 -- In-game screens
@@ -52,11 +52,11 @@ function on_game_start()
     if utils_ui.UICellItem then
         local _Check_TradeMode = utils_ui.UICellItem.Check_TradeMode
         function utils_ui.UICellItem:Check_TradeMode(obj, sec)
-            local r = _Check_TradeMode(self, obj, sec)
+            local result = _Check_TradeMode(self, obj, sec)
             if self.flags then
                 self.flags.value_str = rebrand(self.flags.value_str)
             end
-            return r
+            return result
         end
     end
 

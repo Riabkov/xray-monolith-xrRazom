@@ -143,8 +143,8 @@ function OnPeerQuicksaveRequest(requester_netid)
         flist:Sort(FS.FS_sort_by_modif_down)
         for it = 0, f_cnt - 1 do
             local file_name = flist:GetAt(it):NameFull():sub(0, -6):lower()
-            local d = tonumber(string.match(file_name, "quicksave_(%d+)"))
-            if d then inc = d break end
+            local save_number = tonumber(string.match(file_name, "quicksave_(%d+)"))
+            if save_number then inc = save_number break end
         end
     end
 
@@ -207,8 +207,8 @@ function xrr_on_stash_cleaned(host_id, peer_netid)
     local m_data = alife_storage_manager.get_state()
     local section = ""
     if m_data.player_created_stashes then
-        local s = m_data.player_created_stashes[host_id]
-        if type(s) == "string" and s ~= "" then section = s end
+        local stash_section = m_data.player_created_stashes[host_id]
+        if type(stash_section) == "string" and stash_section ~= "" then section = stash_section end
         m_data.player_created_stashes[host_id] = nil
     end
     local tents = item_tent.get_spawned_tents and item_tent.get_spawned_tents()
@@ -224,9 +224,9 @@ function xrr_on_stash_cleaned(host_id, peer_netid)
     end
     xrr_patch_radio.host_clear_stash(host_id)
     if section == "" and was_treasure then
-        local s = game_statistics.actor_statistics["stashes_found"]
+        local stat = game_statistics.actor_statistics["stashes_found"]
         if peer_netid and peer_netid ~= "0" then
-            XrrPda():SendStatIncrement(peer_netid, "stashes_found", 1, s and s.rank or 0, s and s.rept or 0)
+            XrrPda():SendStatIncrement(peer_netid, "stashes_found", 1, stat and stat.rank or 0, stat and stat.rept or 0)
         end
         xrr_with_news_broadcast(news_manager.send_treasure, 1)
     end

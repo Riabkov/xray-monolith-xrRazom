@@ -41,10 +41,10 @@ end
 local function resolve(path)
     local best, best_len = nil, -1
     for prefix, authority in pairs(AUTHORITY) do
-        local n = prefix:len()
-        if n > best_len and path:sub(1, n) == prefix
-           and (path:len() == n or path:sub(n + 1, n + 1) == "/") then
-            best, best_len = authority, n
+        local prefix_len = prefix:len()
+        if prefix_len > best_len and path:sub(1, prefix_len) == prefix
+           and (path:len() == prefix_len or path:sub(prefix_len + 1, prefix_len + 1) == "/") then
+            best, best_len = authority, prefix_len
         end
     end
     return best
@@ -138,16 +138,16 @@ local function walk(gr, prefix, out)
 end
 
 function push_authored(getter, path, key)
-    local ok, v = pcall(getter, path)
+    local ok, value = pcall(getter, path)
     if not ok then return false end
     local mcm = XrrMcm()
-    local t = type(v)
-    if t == "boolean" then
-        mcm:AuthoritySetBool(key, v)
-    elseif t == "number" then
-        mcm:AuthoritySetNumber(key, v)
-    elseif t == "string" then
-        mcm:AuthoritySetString(key, v)
+    local kind = type(value)
+    if kind == "boolean" then
+        mcm:AuthoritySetBool(key, value)
+    elseif kind == "number" then
+        mcm:AuthoritySetNumber(key, value)
+    elseif kind == "string" then
+        mcm:AuthoritySetString(key, value)
     else
         return false
     end
@@ -171,17 +171,17 @@ local function collect()
     walk(ui_mcm.options, "", found)
 
     local prev, now = _authored, {}
-    local n, skipped = 0, 0
+    local count, skipped = 0, 0
     for i = 1, #found do
-        local e = found[i]
-        if resolve(e.path) == "host" then
+        local entry = found[i]
+        if resolve(entry.path) == "host" then
             -- Overrides any declaration: key_bind is per-machine, and cmd-backed
             -- options live in user.ltx, which this must never touch.
-            if e.opt.type == "key_bind" or e.opt.cmd then
+            if entry.opt.type == "key_bind" or entry.opt.cmd then
                 skipped = skipped + 1
-            elseif push(e.path) then
-                now[e.path] = true
-                n = n + 1
+            elseif push(entry.path) then
+                now[entry.path] = true
+                count = count + 1
             end
         end
     end
@@ -198,7 +198,7 @@ local function collect()
     _authored = now
     _collected = true
     mcm:AuthorityFlush()
-    log("[xrRazom] mcm authority: collected " .. n .. " keys (" .. skipped ..
+    log("[xrRazom] mcm authority: collected " .. count .. " keys (" .. skipped ..
         " skipped key_bind/cmd)" .. (dropped > 0 and (", " .. dropped .. " un-declared") or ""))
 end
 
@@ -207,12 +207,12 @@ end
 -- One Apply fires this once with the changed-key set; no debounce needed.
 local function on_mcm_option_change(changed)
     if not (may_push() and type(changed) == "table") then return end
-    local n = 0
+    local count = 0
     for id in pairs(changed) do
-        if _authored[id] and push(id) then n = n + 1 end
+        if _authored[id] and push(id) then count = count + 1 end
     end
     -- No session check: the flush knows whether there is one to send to.
-    if n > 0 then XrrMcm():AuthorityFlush() end
+    if count > 0 then XrrMcm():AuthorityFlush() end
 end
 
 local function actor_on_update()

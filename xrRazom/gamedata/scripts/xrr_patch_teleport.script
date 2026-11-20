@@ -13,48 +13,48 @@ local _orig_teleport_actor = nil
 local TP_NO_DIR = 1.0e10
 
 -- A bad path name falls back to the original effect instead of half-applying.
-local function resolve_dest(p)
+local function resolve_dest(params)
     return pcall(function()
-        local point = patrol(p[1])
+        local point = patrol(params[1])
         local dest  = point:point(0)
-        if p[2] ~= nil then
-            local heading = -patrol(p[2]):point(0):sub(dest):getH()
+        if params[2] ~= nil then
+            local heading = -patrol(params[2]):point(0):sub(dest):getH()
             return dest, heading, true
         end
         return dest, 0, false
     end)
 end
 
-local function teleport_actor_wrapper(actor, npc, p)
+local function teleport_actor_wrapper(actor, npc, params)
     -- Ahead of the radius sync's toggle: the audience is not an option.
-    local mine = xrr_patch_restrictor_logic.deliver("teleport_actor", npc, p)
+    local mine = xrr_patch_restrictor_logic.deliver("teleport_actor", npc, params)
     if mine ~= nil then
-        if mine then return _orig_teleport_actor(actor, npc, p) end
+        if mine then return _orig_teleport_actor(actor, npc, params) end
         return
     end
 
     if not xrr_travel_settings_authority.session_rule("sync_teleport")
        or not XrrSessionActive
-       or not db.actor or not XrrPlayers() or not (p and p[1]) then
-        return _orig_teleport_actor(actor, npc, p)
+       or not db.actor or not XrrPlayers() or not (params and params[1]) then
+        return _orig_teleport_actor(actor, npc, params)
     end
 
-    local ok, dest, heading, has_dir = resolve_dest(p)
+    local ok, dest, heading, has_dir = resolve_dest(params)
     if not ok or not dest then
-        return _orig_teleport_actor(actor, npc, p)
+        return _orig_teleport_actor(actor, npc, params)
     end
 
     -- The pre-teleport position and level drive every recipient's radius gate.
-    local o       = db.actor:position()
+    local pos     = db.actor:position()
     local gvid    = db.actor:game_vertex_id()
     local send_h  = has_dir and heading or TP_NO_DIR
 
     if XrrOwnsWorld then
         XrrPlayers():SendTeleportAll(dest.x, dest.y, dest.z, send_h,
-                                        o.x, o.y, o.z, gvid)
+                                        pos.x, pos.y, pos.z, gvid)
     else
         XrrPlayers():SendTeleportRequest(dest.x, dest.y, dest.z, send_h,
-                                            o.x, o.y, o.z, gvid)
+                                            pos.x, pos.y, pos.z, gvid)
     end
     -- No _orig: the host's broadcast moves this actor too.
 end

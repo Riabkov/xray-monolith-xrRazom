@@ -49,9 +49,9 @@ local CRATE_FAMILY = {
 -- The items blob carries "@<effect>:<args>" and the peer's OnQuestReward runs its
 -- installed effect: the mod's formula, and the peer's own roll.
 local function relay_call(name)
-    return function(p)
+    return function(params)
         local parts = { "@" .. name }
-        for i = 1, #p do parts[#parts + 1] = tostring(p[i]) end
+        for i = 1, #params do parts[#parts + 1] = tostring(params[i]) end
         return 0, table.concat(parts, ":")
     end
 end
@@ -61,7 +61,7 @@ local function targets_actor(id)
     return id ~= nil and id == db.actor:id()
 end
 
--- (p, host_money_delta, npc) → (money, items_blob). Goodwill has no capture: the C++
+-- (params, host_money_delta, npc) → (money, items_blob). Goodwill has no capture: the C++
 -- goodwill setter hook shares the host's actual write.
 local REWARD_CAPTURE = {
     reward_money        = relay_call("reward_money"),
@@ -72,16 +72,16 @@ local REWARD_CAPTURE = {
     reward_exact_money  = relay_call("reward_exact_money"),
     reward_item         = relay_call("reward_item"),
     reward_random_item  = relay_call("reward_random_item"),
-    give_actor = function(p) return 0, table.concat(p, ",") end,
-    give_item  = function(p, _, npc)
+    give_actor = function(params) return 0, table.concat(params, ",") end,
+    give_item  = function(params, _, npc)
         local id
-        if p[2] ~= nil then id = get_story_object_id(p[2]) else id = npc and npc:id() end
+        if params[2] ~= nil then id = get_story_object_id(params[2]) else id = npc and npc:id() end
         if not targets_actor(id) then return 0, "" end
-        return 0, tostring(p[1] or "")
+        return 0, tostring(params[1] or "")
     end,
-    give_items = function(p, _, npc)
+    give_items = function(params, _, npc)
         if not targets_actor(npc and npc:id()) then return 0, "" end
-        return 0, table.concat(p, ",")
+        return 0, table.concat(params, ",")
     end,
     -- Each peer checks its own unlocked note, as vanilla checks the host's.
     give_letter = relay_call("give_letter"),
@@ -115,8 +115,8 @@ local function crate_should_fire()
     for i = 1, #cl do
         local checks = cl[i][2]
         if checks then
-            for j = 1, #checks do
-                local ip = checks[j]
+            for inner = 1, #checks do
+                local ip = checks[inner]
                 if ip[2] == 1 then
                     if local_o[ip[1]]  then any_local  = true end
                     if remote_o[ip[1]] then any_remote = true end
@@ -141,22 +141,22 @@ local function take_fetch_pay_relay()
 end
 
 -- Via _G: tasks_fetch resolves the bare global name.
-local function call_binding_pay(orig, task_id, actor, npc, p)
+local function call_binding_pay(orig, task_id, actor, npc, params)
     local orig_cte = _G.CreateTimeEvent
-    _G.CreateTimeEvent = function(ev_id, act_id, timer, f, ...)
-        if act_id == "delay_reward" and type(f) == "function" then
-            local pay = f
-            f = function(...)
+    _G.CreateTimeEvent = function(ev_id, act_id, timer, fn, ...)
+        if act_id == "delay_reward" and type(fn) == "function" then
+            local pay = fn
+            fn = function(...)
                 _frar_pay_tid = task_id
-                local ok, r = pcall(pay, ...)
+                local ok, result = pcall(pay, ...)
                 _frar_pay_tid = false
-                if not ok then error(r, 0) end
-                return r
+                if not ok then error(result, 0) end
+                return result
             end
         end
-        return orig_cte(ev_id, act_id, timer, f, ...)
+        return orig_cte(ev_id, act_id, timer, fn, ...)
     end
-    local ok, err = pcall(orig, actor, npc, p)
+    local ok, err = pcall(orig, actor, npc, params)
     _G.CreateTimeEvent = orig_cte
     if not ok then error(err, 0) end
 end
@@ -172,8 +172,8 @@ local function log_effect_err(name, err)
 end
 
 -- Runs at the error site, so the rethrown condlist error keeps its original stack.
-local function condlist_error_traceback(e)
-    return debug.traceback(e, 2)
+local function condlist_error_traceback(err)
+    return debug.traceback(err, 2)
 end
 
 function apply()
@@ -213,11 +213,11 @@ function apply()
     -- host spawns. C++ reads the flag.
     local _of_create_squad = xr_effects.create_squad
     if _of_create_squad then
-        xr_effects.create_squad = function(actor, npc, p)
+        xr_effects.create_squad = function(actor, npc, params)
             if XrrPeering and _G.xrr_in_condlist_effects then
                 _G.xrr_suppress_condlist_info_sync = true
             end
-            return _of_create_squad(actor, npc, p)
+            return _of_create_squad(actor, npc, params)
         end
     end
 
@@ -226,9 +226,9 @@ function apply()
         local orig = xr_effects[name]
         if orig then
             local capture = REWARD_CAPTURE[name]
-            xr_effects[name] = function(actor, npc, p)
+            xr_effects[name] = function(actor, npc, params)
                 if not (XrrPeering or XrrHosting) then
-                    return orig(actor, npc, p)  -- solo: vanilla verbatim (incl. throw semantics)
+                    return orig(actor, npc, params)  -- solo: vanilla verbatim (incl. throw semantics)
                 end
                 if XrrPeering and _G.xrr_in_condlist_effects then
                     return
@@ -242,19 +242,19 @@ function apply()
                 local captures = capture and not nested and XrrHosting and _G.xrr_in_condlist_effects
                 local money_before = captures and db.actor:money()
                 _G.xrr_in_reward_effect = true
-                local ok, err = pcall(orig, actor, npc, p)
+                local ok, err = pcall(orig, actor, npc, params)
                 _G.xrr_in_reward_effect = nested
                 if not ok then
                     log_effect_err(name, err)
                     return  -- effect didn't run on host: don't broadcast a reward
                 end
                 if fetch_tid then
-                    local _, blob = capture(p or {})
+                    local _, blob = capture(params or {})
                     printf("[xrRazom][quest] fetch pay relayed id=%s %s", fetch_tid, blob)
                     XrrAlife():SendQuestReward(fetch_tid, 0, blob)
                 end
                 if captures then
-                    local cok, money, items = pcall(capture, p or {}, db.actor:money() - money_before, npc)
+                    local cok, money, items = pcall(capture, params or {}, db.actor:money() - money_before, npc)
                     if not cok then
                         log_effect_err(name .. ":capture", money)
                     elseif _G.xrr_completing_task_id then
@@ -274,10 +274,10 @@ function apply()
         local _orig_frar = xr_effects.fetch_reward_and_remove
         if _orig_frar then
             _frar_wrapped = true
-            xr_effects.fetch_reward_and_remove = function(actor, npc, p)
+            xr_effects.fetch_reward_and_remove = function(actor, npc, params)
                 local task_id = XrrHosting and _G.xrr_completing_task_id
-                if not task_id then return _orig_frar(actor, npc, p) end
-                call_binding_pay(_orig_frar, task_id, actor, npc, p)
+                if not task_id then return _orig_frar(actor, npc, params) end
+                call_binding_pay(_orig_frar, task_id, actor, npc, params)
             end
         end
     end
@@ -287,14 +287,14 @@ function apply()
     for _, name in ipairs(CRATE_FAMILY) do
         local orig = xr_effects[name]
         if orig then
-            xr_effects[name] = function(actor, npc, p)
+            xr_effects[name] = function(actor, npc, params)
                 if not (XrrPeering or XrrHosting) then
-                    return orig(actor, npc, p)  -- solo: vanilla verbatim (incl. throw semantics)
+                    return orig(actor, npc, params)  -- solo: vanilla verbatim (incl. throw semantics)
                 end
                 if _G.xrr_in_condlist_effects and not crate_should_fire() then
                     return
                 end
-                local ok, err = pcall(orig, actor, npc, p)
+                local ok, err = pcall(orig, actor, npc, params)
                 if not ok then log_effect_err(name, err) end
             end
             crate_wrapped = crate_wrapped + 1

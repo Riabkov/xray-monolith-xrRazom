@@ -94,23 +94,23 @@ end
 
 -- All-zero when the manager has none: the wire's no-schedule sentinel (year 0).
 local function anchor_components(mgr, anchor)
-    local t = mgr and mgr[anchor]
-    if not t then return 0, 0, 0, 0, 0, 0 end
-    local Y, M, D, h, mi, s, ms = 0, 0, 0, 0, 0, 0, 0
-    Y, M, D, h, mi, s, ms = t:get(Y, M, D, h, mi, s, ms)
-    return Y, M, D, h, mi, s
+    local anchor_time = mgr and mgr[anchor]
+    if not anchor_time then return 0, 0, 0, 0, 0, 0 end
+    local year, month, day, hour, mi, second, ms = 0, 0, 0, 0, 0, 0, 0
+    year, month, day, hour, mi, second, ms = anchor_time:get(year, month, day, hour, mi, second, ms)
+    return year, month, day, hour, mi, second
 end
 
 -- start()/end_surge self-skip on invalid levels: trust mgr.started, not the call site.
 local function send_emission_state(is_psy, mgr)
     if not XrrHosting then return end
     local active = (mgr and mgr.started and mgr.inited_time) and true or false
-    local Y, M, D, h, mi, s, ms = 0, 0, 0, 0, 0, 0, 0
+    local year, month, day, hour, mi, second, ms = 0, 0, 0, 0, 0, 0, 0
     if active then
-        Y, M, D, h, mi, s, ms = mgr.inited_time:get(Y, M, D, h, mi, s, ms)
+        year, month, day, hour, mi, second, ms = mgr.inited_time:get(year, month, day, hour, mi, second, ms)
     end
     local aY, aM, aD, ah, ami, as = anchor_components(mgr, sched_anchor(is_psy))
-    XrrWorld():SendEmissionPsy(is_psy, active, Y, M, D, h, mi, s,
+    XrrWorld():SendEmissionPsy(is_psy, active, year, month, day, hour, mi, second,
                                (mgr and mgr._delta) or 0, aY, aM, aD, ah, ami, as)
 end
 
@@ -139,10 +139,10 @@ local function sched_peer_tick(mgr, is_psy, orig)
     local delta = mgr._delta
     local aY, aM, aD, ah, ami, as = anchor_components(mgr, anchor)
     orig(mgr)
-    local t = game.get_game_time()
-    t:set(aY, aM, aD, ah, ami, as, 0)
+    local anchor_time = game.get_game_time()
+    anchor_time:set(aY, aM, aD, ah, ami, as, 0)
     mgr._delta  = delta
-    mgr[anchor] = t
+    mgr[anchor] = anchor_time
 end
 
 -- No Lua caller; read engine-side. Flat array, two 14-field halves (surge then
@@ -151,11 +151,11 @@ function xrr_collect_emission_state()
     local out = {}
     local function pack(mgr, base, is_psy)
         if mgr and mgr.started and mgr.inited_time then
-            local Y, M, D, h, mi, s, ms = 0, 0, 0, 0, 0, 0, 0
-            Y, M, D, h, mi, s, ms = mgr.inited_time:get(Y, M, D, h, mi, s, ms)
+            local year, month, day, hour, mi, second, ms = 0, 0, 0, 0, 0, 0, 0
+            year, month, day, hour, mi, second, ms = mgr.inited_time:get(year, month, day, hour, mi, second, ms)
             out[base]     = 1
-            out[base + 1] = Y; out[base + 2] = M; out[base + 3] = D
-            out[base + 4] = h; out[base + 5] = mi; out[base + 6] = s
+            out[base + 1] = year; out[base + 2] = month; out[base + 3] = day
+            out[base + 4] = hour; out[base + 5] = mi; out[base + 6] = second
         else
             for i = 0, 6 do out[base + i] = 0 end
         end
@@ -180,16 +180,16 @@ local function ensure_initialized(mgr)
 end
 
 -- active=false is not an end: the peer's own timer drives finish() so the afterglow plays.
-local function xrr_apply_emission(mgr, is_psy, active, Y, M, D, h, mi, s,
+local function xrr_apply_emission(mgr, is_psy, active, year, month, day, hour, mi, second,
                                   delta, aY, aM, aD, ah, ami, as)
     if not mgr then return end
     ensure_initialized(mgr)
     if aY and aY > 0 then
         local anchor = sched_anchor(is_psy)
-        local t = game.get_game_time()
-        t:set(aY, aM, aD, ah, ami, as, 0)
+        local anchor_time = game.get_game_time()
+        anchor_time:set(aY, aM, aD, ah, ami, as, 0)
         mgr._delta  = delta
-        mgr[anchor] = t
+        mgr[anchor] = anchor_time
         printf("[xrRazom][Emission] schedule seeded is_psy=%s delta=%s pre-seed ticks skipped=%s",
             tostring(is_psy), tostring(delta), tostring(_sched_skipped[anchor]))
         _sched_seeded[anchor] = true
@@ -199,10 +199,10 @@ local function xrr_apply_emission(mgr, is_psy, active, Y, M, D, h, mi, s,
         mgr:start(true, true)
         if not mgr.started then return end  -- start() self-skipped (invalid level / option off)
     end
-    if Y and Y > 0 then
-        local t = game.get_game_time()
-        t:set(Y, M, D, h, mi, s, 0)
-        mgr.inited_time = t
+    if year and year > 0 then
+        local inited_time = game.get_game_time()
+        inited_time:set(year, month, day, hour, mi, second, 0)
+        mgr.inited_time = inited_time
     end
     -- start() captured the surge-rate factor; end_surge must restore the normal one.
     mgr.game_time_factor = NORMAL_TF
@@ -432,24 +432,24 @@ end
 -- Peer: the latest WEATHER_SYNC that arrived while its own emission held the weather.
 local _deferred_weather = false
 
-local function apply_weather(w)
-    if w.blend_from then
+local function apply_weather(weather)
+    if weather.blend_from then
         -- The same sequence the modded exes' persistent-weather restore uses.
-        level.set_weather(w.blend_from, true)
-        if w.blend_to ~= w.blend_from then level.set_weather_smooth(w.blend_to) end
-        if w.name ~= w.blend_to then level.set_weather(w.name, false) end
-        level.set_weather_weight(w.blend_weight)
-    elseif w.name and w.name ~= "" then
+        level.set_weather(weather.blend_from, true)
+        if weather.blend_to ~= weather.blend_from then level.set_weather_smooth(weather.blend_to) end
+        if weather.name ~= weather.blend_to then level.set_weather(weather.name, false) end
+        level.set_weather_weight(weather.blend_weight)
+    elseif weather.name and weather.name ~= "" then
         -- Not forced: on a synced clock the transition folds in at the host's env boundary.
-        level.set_weather(w.name, w.forced and true or false)
+        level.set_weather(weather.name, weather.forced and true or false)
     end
 end
 
 local function apply_deferred_weather()
     if not _deferred_weather or emission_active() or not level.present() then return end
-    local w = _deferred_weather
+    local weather = _deferred_weather
     _deferred_weather = false
-    apply_weather(w)
+    apply_weather(weather)
 end
 
 local function apply_peer()
@@ -572,24 +572,24 @@ end
 
 function OnWeatherChanged(forced, weather_name, blend_from, blend_to, blend_weight)
     if not level.present() then return end
-    local w = { forced = forced, name = weather_name, blend_from = blend_from,
+    local weather = { forced = forced, name = weather_name, blend_from = blend_from,
                 blend_to = blend_to, blend_weight = blend_weight }
     if emission_active() then
-        _deferred_weather = w
+        _deferred_weather = weather
         return
     end
     _deferred_weather = false
-    apply_weather(w)
+    apply_weather(weather)
 end
 
-function OnEmissionPsy(is_psy, active, Y, M, D, h, mi, s, delta, aY, aM, aD, ah, ami, as)
+function OnEmissionPsy(is_psy, active, year, month, day, hour, mi, second, delta, aY, aM, aD, ah, ami, as)
     local mgr
     if is_psy then
         mgr = psi_storm_manager.get_psi_storm_manager()
     else
         mgr = surge_manager.get_surge_manager()
     end
-    xrr_apply_emission(mgr, is_psy, active, Y, M, D, h, mi, s,
+    xrr_apply_emission(mgr, is_psy, active, year, month, day, hour, mi, second,
                        delta, aY, aM, aD, ah, ami, as)
 end
 
@@ -635,11 +635,11 @@ end
 
 -- `or`: a second apply() (only under -keep_lua) must not capture this file's own wraps.
 local function capture_originals()
-    local S = surge_manager.CSurgeManager
-    _orig_surge_start  = _orig_surge_start  or S.start
-    _orig_surge_stop   = _orig_surge_stop   or S.end_surge
-    _orig_surge_update = _orig_surge_update or S.update
-    _orig_surge_newt   = _orig_surge_newt   or S.new_surge_time
+    local surge_class = surge_manager.CSurgeManager
+    _orig_surge_start  = _orig_surge_start  or surge_class.start
+    _orig_surge_stop   = _orig_surge_stop   or surge_class.end_surge
+    _orig_surge_update = _orig_surge_update or surge_class.update
+    _orig_surge_newt   = _orig_surge_newt   or surge_class.new_surge_time
     _orig_dream2       = _orig_dream2       or ui_sleep_dialog.dream_callback2
     _orig_dream_cb     = _orig_dream_cb     or ui_sleep_dialog.dream_callback
     _orig_sleep_btn    = _orig_sleep_btn    or ui_sleep_dialog.UISleep.OnButtonSleep

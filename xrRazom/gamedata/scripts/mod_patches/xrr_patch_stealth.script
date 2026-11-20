@@ -19,9 +19,9 @@ local last_shot = {}  -- [avatar id] = time_global() of the last unsilenced shot
 local function upvalue_index(fn, name)
     local i = 1
     while true do
-        local n = debug.getupvalue(fn, i)
-        if not n then return nil end
-        if n == name then return i end
+        local upvalue_name = debug.getupvalue(fn, i)
+        if not upvalue_name then return nil end
+        if upvalue_name == name then return i end
         i = i + 1
     end
 end
@@ -31,8 +31,8 @@ end
 local function gear_of(vmm, orig, avatar)
     local outfit = avatar:item_in_slot(7)
     local oid = outfit and outfit:id() or -1
-    local g = gear[avatar:id()]
-    if g and g[1] == oid then return g end
+    local entry = gear[avatar:id()]
+    if entry and entry[1] == oid then return entry end
     local _, jm = debug.getupvalue(orig, i_jacket)
     local _, camo = debug.getupvalue(orig, i_camo)
     local a_jm, a_camo = 1, 0
@@ -42,9 +42,9 @@ local function gear_of(vmm, orig, avatar)
     end
     debug.setupvalue(orig, i_jacket, jm)
     debug.setupvalue(orig, i_camo, camo)
-    g = { oid, a_jm, a_camo }
-    gear[avatar:id()] = g
-    return g
+    entry = { oid, a_jm, a_camo }
+    gear[avatar:id()] = entry
+    return entry
 end
 
 local function on_avatar_weapon_fired(avatar, wpn)
@@ -82,13 +82,13 @@ function on_game_start()
 
         local _, jm, camo, pew
         if swap then
-            local g = gear_of(vmm, orig, who)
+            local entry = gear_of(vmm, orig, who)
             local shot = last_shot[who:id()]
             _, jm = debug.getupvalue(orig, i_jacket)
             _, camo = debug.getupvalue(orig, i_camo)
             _, pew = debug.getupvalue(orig, i_pew)
-            debug.setupvalue(orig, i_jacket, g[2])
-            debug.setupvalue(orig, i_camo, g[3])
+            debug.setupvalue(orig, i_jacket, entry[2])
+            debug.setupvalue(orig, i_camo, entry[3])
             debug.setupvalue(orig, i_pew, shot and time_global() - shot < SHOT_MS and SHOT_MULT or 0)
         end
         local ok, result = pcall(XrrPlayerIdentityCall, who, orig, npc, who, ...)

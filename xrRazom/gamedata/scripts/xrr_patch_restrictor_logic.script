@@ -159,15 +159,15 @@ end
 
 -- range_sqr nil = at any distance.
 local function sees_player(npc, pos, range_sqr)
-    local a = db.actor
-    if a:alive() and npc:see(a)
-       and (not range_sqr or a:position():distance_to_sqr(pos) <= range_sqr) then
+    local actor = db.actor
+    if actor:alive() and npc:see(actor)
+       and (not range_sqr or actor:position():distance_to_sqr(pos) <= range_sqr) then
         return true
     end
     local list = xrr_patch_common.alive_proxies()
     for i = 1, #list do
-        local p = list[i]
-        if npc:see(p) and (not range_sqr or p:position():distance_to_sqr(pos) <= range_sqr) then
+        local proxy = list[i]
+        if npc:see(proxy) and (not range_sqr or proxy:position():distance_to_sqr(pos) <= range_sqr) then
             return true
         end
     end
@@ -182,22 +182,22 @@ local function players_in_zone(name)
 end
 
 local function add_inside(zone, aud)
-    local a = db.actor
-    if a:alive() and zone:inside(a:position()) then aud[a:id()] = true end
+    local actor = db.actor
+    if actor:alive() and zone:inside(actor:position()) then aud[actor:id()] = true end
     local list = xrr_patch_common.alive_proxies()
     for i = 1, #list do
-        local p = list[i]
-        if zone:inside(p:position()) then aud[p:id()] = true end
+        local proxy = list[i]
+        if zone:inside(proxy:position()) then aud[proxy:id()] = true end
     end
 end
 
 local function add_within(pos, range_sqr, aud)
-    local a = db.actor
-    if a:alive() and a:position():distance_to_sqr(pos) <= range_sqr then aud[a:id()] = true end
+    local actor = db.actor
+    if actor:alive() and actor:position():distance_to_sqr(pos) <= range_sqr then aud[actor:id()] = true end
     local list = xrr_patch_common.alive_proxies()
     for i = 1, #list do
-        local p = list[i]
-        if p:position():distance_to_sqr(pos) <= range_sqr then aud[p:id()] = true end
+        local proxy = list[i]
+        if proxy:position():distance_to_sqr(pos) <= range_sqr then aud[proxy:id()] = true end
     end
 end
 
@@ -223,15 +223,15 @@ local function add_nearby(npc, aud)
     local range_sqr = range > 0 and range * range or math.huge
     local from = npc:position()
 
-    local a = db.actor
-    if a:alive() and not aud[a:id()] and near_any(a:position(), aud, from, range_sqr) then
-        aud[a:id()] = NEAR
+    local actor = db.actor
+    if actor:alive() and not aud[actor:id()] and near_any(actor:position(), aud, from, range_sqr) then
+        aud[actor:id()] = NEAR
     end
     local list = xrr_patch_common.alive_proxies()
     for i = 1, #list do
-        local p = list[i]
-        if not aud[p:id()] and near_any(p:position(), aud, from, range_sqr) then
-            aud[p:id()] = NEAR
+        local proxy = list[i]
+        if not aud[proxy:id()] and near_any(proxy:position(), aud, from, range_sqr) then
+            aud[proxy:id()] = NEAR
         end
     end
     -- Marked apart until here, so a player near a nearby one is not pulled in too.
@@ -240,8 +240,8 @@ local function add_nearby(npc, aud)
     end
 end
 
--- c = the arrival condition that fired: the players it matched start the audience.
-local function restart_audience(npc, st, c)
+-- condition = the arrival condition that fired: the players it matched start the audience.
+local function restart_audience(npc, st, condition)
     local aud = st.xrr_audience
     if aud then
         for id in pairs(aud) do aud[id] = nil end
@@ -249,10 +249,10 @@ local function restart_audience(npc, st, c)
         aud = {}
         st.xrr_audience = aud
     end
-    local zone = c.name == "on_actor_in_zone" and db.zone_by_name[c.v1] or nil
+    local zone = condition.name == "on_actor_in_zone" and db.zone_by_name[condition.v1] or nil
     st.xrr_trigger_zone = zone
-    if c.name == "on_actor_dist_le" or c.name == "on_actor_dist_le_nvis" then
-        add_within(npc:position(), c.v1 * c.v1, aud)
+    if condition.name == "on_actor_dist_le" or condition.name == "on_actor_dist_le_nvis" then
+        add_within(npc:position(), condition.v1 * condition.v1, aud)
     else
         add_inside(zone or npc, aud)
     end
@@ -260,55 +260,55 @@ local function restart_audience(npc, st, c)
 end
 
 -- st.logic is rebuilt on every set_scheme, so the verdict keys on its identity.
-local function has_actor_conds(st, l)
-    if st.xrr_logic_seen ~= l then
+local function has_actor_conds(st, logic)
+    if st.xrr_logic_seen ~= logic then
         local found = false
-        for _, c in pairs(l) do
-            if ACTOR_CONDS[c.name] then found = true break end
+        for _, condition in pairs(logic) do
+            if ACTOR_CONDS[condition.name] then found = true break end
         end
-        st.xrr_logic_seen, st.xrr_actor_conds = l, found
+        st.xrr_logic_seen, st.xrr_actor_conds = logic, found
     end
     return st.xrr_actor_conds
 end
 
 -- Vanilla's loop with the actor conditions read against every alive player.
-local function team_try_switch(npc, st, actor, l)
+local function team_try_switch(npc, st, actor, logic)
     local npc_id = npc:id()
     local pos, nd
     local switched = false
-    for _, c in pairs(l) do
-        local name, fire = c.name, false
+    for _, condition in pairs(logic) do
+        local name, fire = condition.name, false
         if name == "on_actor_dist_le" then
             pos = pos or npc:position()
-            fire = npc:alive() and sees_player(npc, pos, c.v1 * c.v1)
+            fire = npc:alive() and sees_player(npc, pos, condition.v1 * condition.v1)
         elseif name == "on_actor_dist_le_nvis" then
             pos = pos or npc:position()
             nd = nd or nearest_sqr(pos)
-            fire = nd <= c.v1 * c.v1
+            fire = nd <= condition.v1 * condition.v1
         elseif name == "on_actor_dist_ge" then
             pos = pos or npc:position()
             nd = nd or nearest_sqr(pos)
-            fire = nd > c.v1 * c.v1 and npc:alive() and sees_player(npc)
+            fire = nd > condition.v1 * condition.v1 and npc:alive() and sees_player(npc)
         elseif name == "on_actor_dist_ge_nvis" then
             pos = pos or npc:position()
             nd = nd or nearest_sqr(pos)
-            fire = nd > c.v1 * c.v1
+            fire = nd > condition.v1 * condition.v1
         elseif name == "on_signal" then
-            fire = st.signals and st.signals[c.v1]
+            fire = st.signals and st.signals[condition.v1]
         elseif name == "on_info" then
             fire = true
         elseif name == "on_timer" then
-            fire = time_global() >= db.storage[npc_id].activation_time + c.v1
+            fire = time_global() >= db.storage[npc_id].activation_time + condition.v1
         elseif name == "on_game_timer" then
-            fire = game.get_game_time():diffSec(db.storage[npc_id].activation_game_time) >= c.v1
+            fire = game.get_game_time():diffSec(db.storage[npc_id].activation_game_time) >= condition.v1
         elseif name == "on_actor_in_zone" then
-            fire = players_in_zone(c.v1)
+            fire = players_in_zone(condition.v1)
         elseif name == "on_actor_not_in_zone" then
-            fire = not players_in_zone(c.v1)
+            fire = not players_in_zone(condition.v1)
         elseif name == "on_npc_in_zone" then
-            fire = utils_obj.npc_in_zone(level.object_by_id(c.npc_id), db.zone_by_name[c.v2])
+            fire = utils_obj.npc_in_zone(level.object_by_id(condition.npc_id), db.zone_by_name[condition.v2])
         elseif name == "on_npc_not_in_zone" then
-            fire = not utils_obj.npc_in_zone(level.object_by_id(c.npc_id), db.zone_by_name[c.v2])
+            fire = not utils_obj.npc_in_zone(level.object_by_id(condition.npc_id), db.zone_by_name[condition.v2])
         elseif name == "on_actor_inside" then
             fire = XrrPlayers():AnyPlayerInside(npc_id)
         elseif name == "on_actor_outside" then
@@ -320,11 +320,11 @@ local function team_try_switch(npc, st, actor, l)
             -- Restarted only once the arrival delivers an effect or switches: one whose
             -- condlist picks nothing fires every tick and must keep the recorded audience.
             local ost = ARRIVAL_CONDS[name] and db.storage[npc_id]
-            if ost and ost.xrr_local == false then ost.xrr_arrival = c else ost = nil end
+            if ost and ost.xrr_local == false then ost.xrr_arrival = condition else ost = nil end
             switched = xr_logic.switch_to_section(npc, st.ini,
-                xr_logic.pick_section_from_condlist(actor, npc, c.condlist))
+                xr_logic.pick_section_from_condlist(actor, npc, condition.condlist))
             if ost and ost.xrr_arrival then
-                if switched == true and ost.active_section then restart_audience(npc, ost, c) end
+                if switched == true and ost.active_section then restart_audience(npc, ost, condition) end
                 ost.xrr_arrival = nil
             end
         end
@@ -336,11 +336,11 @@ end
 local function try_switch(npc, st, actor)
     if XrrSessionActive then
         if XrrHosting then
-            local l = st.logic
-            if actor and l and XrrPeerCount > 0 and has_actor_conds(st, l) then
+            local logic = st.logic
+            if actor and logic and XrrPeerCount > 0 and has_actor_conds(st, logic) then
                 local ost = db.storage[npc:id()]
                 if not (ost and ost.xrr_local) then
-                    return team_try_switch(npc, st, actor, l)
+                    return team_try_switch(npc, st, actor, logic)
                 end
             end
         else
@@ -357,8 +357,8 @@ local function determine_section(npc, ini, section_logic, actor)
     if st and st.stype == STYPE_RESTRICTOR then
         classify(npc, st, ini)
         if XrrPeering and st.xrr_local == false then
-            local s = xrr_patch_logic_section.take_pending(npc:id())
-            if s and (s == "nil" or ini:section_exist(s)) then return s end
+            local pending = xrr_patch_logic_section.take_pending(npc:id())
+            if pending and (pending == "nil" or ini:section_exist(pending)) then return pending end
             return "nil"
         end
     end
@@ -421,72 +421,72 @@ local function team_actor(actor)
 end
 
 local function all_inside_hold(zone, sec)
-    local n = 0
-    local a = db.actor
-    if a:alive() and zone:inside(a:position()) then
-        if not a:object(sec) then return false end
-        n = 1
+    local count = 0
+    local actor = db.actor
+    if actor:alive() and zone:inside(actor:position()) then
+        if not actor:object(sec) then return false end
+        count = 1
     end
     local list = xrr_patch_common.alive_proxies()
     for i = 1, #list do
-        local p = list[i]
-        if zone:inside(p:position()) then
-            if not p:object(sec) then return false end
-            n = n + 1
+        local proxy = list[i]
+        if zone:inside(proxy:position()) then
+            if not proxy:object(sec) then return false end
+            count = count + 1
         end
     end
-    return n > 0
+    return count > 0
 end
 
 local function patch_functors()
     local dist_le = xr_conditions.dist_to_actor_le
-    xr_conditions.dist_to_actor_le = function(actor, npc, p)
-        if team_actor(actor) and p[1] ~= nil and not is_local(npc) then
-            return nearest_sqr(npc:position()) <= tonumber(p[1]) ^ 2
+    xr_conditions.dist_to_actor_le = function(actor, npc, params)
+        if team_actor(actor) and params[1] ~= nil and not is_local(npc) then
+            return nearest_sqr(npc:position()) <= tonumber(params[1]) ^ 2
         end
-        return dist_le(actor, npc, p)
+        return dist_le(actor, npc, params)
     end
 
     local dist_ge = xr_conditions.dist_to_actor_ge
-    xr_conditions.dist_to_actor_ge = function(actor, npc, p)
-        if team_actor(actor) and p[1] ~= nil and not is_local(npc) then
-            return nearest_sqr(npc:position()) >= tonumber(p[1]) ^ 2
+    xr_conditions.dist_to_actor_ge = function(actor, npc, params)
+        if team_actor(actor) and params[1] ~= nil and not is_local(npc) then
+            return nearest_sqr(npc:position()) >= tonumber(params[1]) ^ 2
         end
-        return dist_ge(actor, npc, p)
+        return dist_ge(actor, npc, params)
     end
 
     local see = xr_conditions.actor_see_npc
-    xr_conditions.actor_see_npc = function(actor, npc, p)
-        local r = see(actor, npc, p)
-        if r or not hosting_peers() or is_local(npc) then return r end
+    xr_conditions.actor_see_npc = function(actor, npc, params)
+        local result = see(actor, npc, params)
+        if result or not hosting_peers() or is_local(npc) then return result end
         local list = xrr_patch_common.alive_proxies()
         for i = 1, #list do
             if list[i]:see(npc) then return true end
         end
-        return r
+        return result
     end
 
     local near_smart = xr_conditions.actor_near_smart
-    xr_conditions.actor_near_smart = function(actor, npc, p)
-        if not (hosting_peers() and db.actor and p and p[1]) or is_local(npc) then
-            return near_smart(actor, npc, p)
+    xr_conditions.actor_near_smart = function(actor, npc, params)
+        if not (hosting_peers() and db.actor and params and params[1]) or is_local(npc) then
+            return near_smart(actor, npc, params)
         end
-        local smart = SIMBOARD.smarts_by_names[p[1]]
+        local smart = SIMBOARD.smarts_by_names[params[1]]
         if not (smart and smart.online and SIMBOARD.smarts[smart.id]) then return false end
-        local dist = p[2] and tonumber(p[2]) or 50
+        local dist = params[2] and tonumber(params[2]) or 50
         return nearest_sqr(smart.position) < dist * dist
     end
 
     -- Already party-wide for every caller (xrr_patch_quests); a local restrictor
     -- needs the host's own inventory back, and a kill gate judges those inside.
     local has_item = xr_conditions.actor_has_item
-    xr_conditions.actor_has_item = function(actor, npc, p)
-        if hosting_peers() and p and p[1] ~= nil then
+    xr_conditions.actor_has_item = function(actor, npc, params)
+        if hosting_peers() and params and params[1] ~= nil then
             local st = storage_of(npc)
-            if st and st.xrr_local then return db.actor:object(p[1]) ~= nil end
-            if st and st.xrr_kill_gate == p[1] then return all_inside_hold(npc, p[1]) end
+            if st and st.xrr_local then return db.actor:object(params[1]) ~= nil end
+            if st and st.xrr_kill_gate == params[1] then return all_inside_hold(npc, params[1]) end
         end
-        return has_item(actor, npc, p)
+        return has_item(actor, npc, params)
     end
 end
 
@@ -514,8 +514,8 @@ local function audience(zone, st)
     return aud
 end
 
-local function args_of(p)
-    return p and table.concat(p, ":") or ""
+local function args_of(params)
+    return params and table.concat(params, ":") or ""
 end
 
 local function relay_audience(aud, npc_id, code, args)
@@ -543,7 +543,7 @@ local replaying = false
 
 -- true = run the effect on this machine, false = skip it, nil = not a replicated
 -- restrictor's effect. A peer gets here from the relay or a scheme's own call.
-function deliver(name, npc, p)
+function deliver(name, npc, params)
     if replaying then return true end
     local st = XrrSessionActive and storage_of(npc)
     if not (st and st.xrr_local == false) then return nil end
@@ -553,7 +553,7 @@ function deliver(name, npc, p)
     local aud  = audience(npc, st)
     local mine = aud[db.actor:id()] == true
     if name ~= "kill_actor" then
-        relay_audience(aud, npc:id(), code, args_of(p))
+        relay_audience(aud, npc:id(), code, args_of(params))
         return mine or FX[code][2] == ALWAYS
     end
 
@@ -570,9 +570,9 @@ end
 local function wrap_effect(name)
     local orig = xr_effects[name]
     if type(orig) ~= "function" then return end
-    xr_effects[name] = function(actor, npc, p)
-        if deliver(name, npc, p) == false then return end
-        return orig(actor, npc, p)
+    xr_effects[name] = function(actor, npc, params)
+        if deliver(name, npc, params) == false then return end
+        return orig(actor, npc, params)
     end
 end
 
@@ -581,20 +581,20 @@ end
 local function wrap_moving(name)
     local orig = xr_effects[name]
     if type(orig) ~= "function" then return end
-    xr_effects[name] = function(actor, npc, p)
+    xr_effects[name] = function(actor, npc, params)
         local st = relayed_restrictor(npc)
-        if not st then return orig(actor, npc, p) end
+        if not st then return orig(actor, npc, params) end
 
-        local a    = db.actor
+        local host_actor = db.actor
         local aud  = audience(npc, st)
-        local from = vector():set(a:position())
-        orig(actor, npc, p)
-        local to = a:position()
+        local from = vector():set(host_actor:position())
+        orig(actor, npc, params)
+        local to = host_actor:position()
         if to:distance_to_sqr(from) < 0.01 then return end
 
         relay_audience(aud, npc:id(), CODE.move_actor,
             string.format("%.3f:%.3f:%.3f", to.x, to.y, to.z))
-        if not aud[a:id()] then a:set_actor_position(from) end
+        if not aud[host_actor:id()] then host_actor:set_actor_position(from) end
     end
 end
 
@@ -623,19 +623,19 @@ end
 -- section-less condlist calls these every tick.
 local function patch_sounds()
     local play = xr_effects.play_sound
-    xr_effects.play_sound = function(actor, npc, p)
+    xr_effects.play_sound = function(actor, npc, params)
         local st    = relayed_restrictor(npc)
-        local theme = st and p and sound_theme.theme[p[1]]
-        if not theme then return play(actor, npc, p) end
+        local theme = st and params and sound_theme.theme[params[1]]
+        if not theme then return play(actor, npc, params) end
 
         local was = theme.snd_obj
-        play(actor, npc, p)
+        play(actor, npc, params)
         local snd = theme.snd_obj
         -- rawequal: luabind raises on == between two sound objects.
         if not snd or rawequal(snd, was) then return end
 
         -- The sample leads the args, so a peer plays the host's line of a sequence.
-        local args = theme.played_id .. ":" .. args_of(p)
+        local args = theme.played_id .. ":" .. args_of(params)
         printf("[xrRazom][restr] %s started %s", npc:name(), args)
         if theme.class_id ~= "actor_sound" then
             return relay_all(npc:id(), CODE.play_sound, args)
@@ -647,29 +647,29 @@ local function patch_sounds()
     end
 
     local stop = xr_effects.stop_sound
-    xr_effects.stop_sound = function(actor, npc, p)
+    xr_effects.stop_sound = function(actor, npc, params)
         local id   = relayed_restrictor(npc) and npc:id()
         local busy = id and (xr_sound.sound_table[id] or xr_sound.looped_sound[id])
-        stop(actor, npc, p)
+        stop(actor, npc, params)
         if busy then relay_all(id, CODE.stop_sound, "") end
     end
 
     local loop = xr_effects.play_sound_looped
-    xr_effects.play_sound_looped = function(actor, npc, p)
-        if not (relayed_restrictor(npc) and p and p[1]) then return loop(actor, npc, p) end
-        local id, name = npc:id(), p[1]
-        local t   = xr_sound.looped_sound[id]
-        local was = t and t[name] and t[name]:is_playing(id)
-        loop(actor, npc, p)
-        t = xr_sound.looped_sound[id]
-        if not was and t and t[name] then relay_all(id, CODE.play_sound_looped, name) end
+    xr_effects.play_sound_looped = function(actor, npc, params)
+        if not (relayed_restrictor(npc) and params and params[1]) then return loop(actor, npc, params) end
+        local id, name = npc:id(), params[1]
+        local looped = xr_sound.looped_sound[id]
+        local was = looped and looped[name] and looped[name]:is_playing(id)
+        loop(actor, npc, params)
+        looped = xr_sound.looped_sound[id]
+        if not was and looped and looped[name] then relay_all(id, CODE.play_sound_looped, name) end
     end
 
     local unloop = xr_effects.stop_sound_looped
-    xr_effects.stop_sound_looped = function(actor, npc, p)
+    xr_effects.stop_sound_looped = function(actor, npc, params)
         local id   = relayed_restrictor(npc) and npc:id()
         local busy = id and xr_sound.looped_sound[id]
-        unloop(actor, npc, p)
+        unloop(actor, npc, params)
         if busy then relay_all(id, CODE.stop_sound_looped, "") end
     end
 end
@@ -711,9 +711,9 @@ end
 
 -- The host's guards let this start through; the peer's own, rolled apart, must not
 -- veto it. resume = a track the host is already in, which never cuts one playing here.
-local function replay_play_sound(actor, npc, p, resume)
-    local sample = table.remove(p, 1)
-    local theme  = sound_theme.theme[p[1]]
+local function replay_play_sound(actor, npc, params, resume)
+    local sample = table.remove(params, 1)
+    local theme  = sound_theme.theme[params[1]]
     local path   = theme and theme.sound[sample]
     if not path then return end
 
@@ -731,16 +731,16 @@ local function replay_play_sound(actor, npc, p, resume)
     -- One sample to choose from, so every shuffle mode lands on the host's.
     local all = theme.sound
     theme.sound, theme.played_id = { path }, nil
-    local ok, err = pcall(xr_effects.play_sound, actor, npc, p)
+    local ok, err = pcall(xr_effects.play_sound, actor, npc, params)
     theme.sound, theme.played_id = all, sample
     if not ok then error(err, 0) end
 end
 
 local REPLAY = {
     play_sound   = replay_play_sound,
-    resume_sound = function(actor, npc, p) return replay_play_sound(actor, npc, p, true) end,
-    move_actor   = function(actor, npc, p)
-        actor:set_actor_position(vector():set(p[1], p[2], p[3]))
+    resume_sound = function(actor, npc, params) return replay_play_sound(actor, npc, params, true) end,
+    move_actor   = function(actor, npc, params)
+        actor:set_actor_position(vector():set(params[1], params[2], params[3]))
     end,
 }
 
@@ -759,9 +759,9 @@ function _G.OnRestrictorEffect(id, code, args)
     end
 
     local run = REPLAY[name] or xr_effects[name]
-    local p   = args ~= "" and xr_logic.parse_func_params(args) or nil
+    local params = args ~= "" and xr_logic.parse_func_params(args) or nil
     replaying = true
-    local ok, err = pcall(run, db.actor, npc, p)
+    local ok, err = pcall(run, db.actor, npc, params)
     replaying = false
     if not ok then
         printf("![xrRazom] restrictor effect %s threw: id=%s err=%s", name, id, tostring(err))
@@ -791,7 +791,7 @@ function apply()
     patch_functors()
     patch_sounds()
     patch_pick_news()
-    table.sort(FX, function(a, b) return a[1] < b[1] end)
+    table.sort(FX, function(first, second) return first[1] < second[1] end)
     for code = 1, #FX do
         local name, mode = FX[code][1], FX[code][2]
         CODE[name] = code

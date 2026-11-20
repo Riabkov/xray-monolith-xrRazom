@@ -69,17 +69,17 @@ end
 
 -- Only dropper sections with a model: the verb cannot mint anything else.
 local function host_spawn(_, _, args, sender_netid)
-    local f = str_explode(args or "", "|", true)
-    local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
-    local lvid, gvid = tonumber(f[4]), tonumber(f[5])
+    local fields = str_explode(args or "", "|", true)
+    local x, y, z = tonumber(fields[1]), tonumber(fields[2]), tonumber(fields[3])
+    local lvid, gvid = tonumber(fields[4]), tonumber(fields[5])
     if not (x and y and z and lvid and gvid) then
         printe("![xrRazom][dropper] from %s: unparsable args '%s' — refused",
             tostring(sender_netid), tostring(args))
         return
     end
     local pos = vector():set(x, y, z)
-    for i = 6, #f do
-        local section = f[i]
+    for i = 6, #fields do
+        local section = fields[i]
         if section:find("^dropper_") and SYS_GetParam(0, section, "visual") then
             host_spawn_one(section, pos, lvid, gvid)
         end
@@ -101,8 +101,8 @@ local function host_clean()
 
     for id, origin in pairs(_dropped) do
         local near = false
-        for _, p in ipairs(players) do
-            if p:distance_to_sqr(origin) <= CLEAN_DIST then near = true; break end
+        for _, position in ipairs(players) do
+            if position:distance_to_sqr(origin) <= CLEAN_DIST then near = true; break end
         end
         if not near then
             -- Ids recycle: only a dropper is ours to release.
@@ -118,14 +118,14 @@ end
 -- The mod calls spawn_object through its module env, recursion included, so the wrap sees every call.
 function on_game_start()
     if _applied then return end
-    local M = model_dropper_mcm
-    if not (M and M.spawn_object and M.getActorPos and M.randomf and M.apply_force) then return end
+    local dropper = model_dropper_mcm
+    if not (dropper and dropper.spawn_object and dropper.getActorPos and dropper.randomf and dropper.apply_force) then return end
     _applied = true
 
     xrr_use_intent.register(VERB, host_spawn)
 
-    _orig_spawn = M.spawn_object
-    function M.spawn_object(item_sec, alted)
+    _orig_spawn = dropper.spawn_object
+    function dropper.spawn_object(item_sec, alted)
         if XrrPeering then return peer_spawn(item_sec, alted) end
         return _orig_spawn(item_sec, alted)
     end

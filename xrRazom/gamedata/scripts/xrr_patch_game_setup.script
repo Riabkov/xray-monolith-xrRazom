@@ -80,9 +80,9 @@ end
 local function apply_host()
     local orig = game_setup.try_spawn_world_item
     game_setup.try_spawn_world_item = function(...)
-        local r = orig(...)
+        local result = orig(...)
         bake_pending()
-        return r
+        return result
     end
     RegisterScriptCallback("actor_on_first_update", bake_pending)
 end

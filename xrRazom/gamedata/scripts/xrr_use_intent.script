@@ -51,11 +51,11 @@ local function join(entry, on_ready)
 end
 
 -- A waiter that threw left the poll queued with its entry gone: it ends on the next tick.
-local function settle(act_id, v)
+local function settle(act_id, value)
     local entry = inflight[act_id]
     if not entry then return end
     inflight[act_id] = nil
-    for _, fn in ipairs(entry.waiters) do fn(v) end
+    for _, fn in ipairs(entry.waiters) do fn(value) end
 end
 
 -- Resolve-or-request + poll. opts.resolve(obj_id) must be a PURE READ of
@@ -73,17 +73,17 @@ function request(opts)
     if resolve then
         local entry = inflight[act_id]
         local joins = entry and entry.args == args
-        local v = resolve(opts.obj_id)
-        if v ~= nil then
+        local value = resolve(opts.obj_id)
+        if value ~= nil then
             if not joins then
-                if opts.on_ready then opts.on_ready(v) end
+                if opts.on_ready then opts.on_ready(value) end
                 return
             end
             -- Never from inside the poll: the queue's own removal of a returned
             -- true would then count it twice.
             RemoveTimeEvent("xrr_use_intent", act_id)
             join(entry, opts.on_ready)
-            settle(act_id, v)
+            settle(act_id, value)
             return
         end
         if joins then
@@ -103,9 +103,9 @@ function request(opts)
     join(entry, opts.on_ready)
     inflight[act_id] = entry
     CreateTimeEvent("xrr_use_intent", act_id, poll_s, function()
-        local v = resolve(opts.obj_id)
-        if v ~= nil then
-            settle(act_id, v)
+        local value = resolve(opts.obj_id)
+        if value ~= nil then
+            settle(act_id, value)
             return true
         end
         if time_global() - t0 > timeout_ms then

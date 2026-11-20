@@ -64,10 +64,10 @@ end
 -- Never the same variant twice running, as the mod's shuffled queue ensures.
 local function step_variant(id)
     local last = _last_step[id]
-    local n = math.random(last and STEP_VARIANTS - 1 or STEP_VARIANTS)
-    if last and n >= last then n = n + 1 end
-    _last_step[id] = n
-    return n
+    local variant = math.random(last and STEP_VARIANTS - 1 or STEP_VARIANTS)
+    if last and variant >= last then variant = variant + 1 end
+    _last_step[id] = variant
+    return variant
 end
 
 local function play_step(avatar, material, mstate, volume)

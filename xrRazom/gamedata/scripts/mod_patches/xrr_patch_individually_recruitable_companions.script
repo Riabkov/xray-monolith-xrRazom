@@ -32,8 +32,8 @@ local function recruit_on_host(npc_host_id, days)
 end
 
 function on_game_start()
-    local m = individually_recruitable_companions
-    if not (m and stalker_cloning_utility) then return end
+    local recruitable = individually_recruitable_companions
+    if not (recruitable and stalker_cloning_utility) then return end
 
     _G.xrr_story_quest_handlers = _G.xrr_story_quest_handlers or {}
     _G.xrr_story_quest_handlers["__irc_recruit"] = function(id) recruit_on_host(id, nil) end
@@ -41,13 +41,13 @@ function on_game_start()
         _G.xrr_story_quest_handlers["__irc_recruit_paid:" .. days] = function(id) recruit_on_host(id, days) end
     end
 
-    local orig_join, orig_paid = m.become_actor_companion_individually,
-                                 m.become_paid_actor_companion_individually_and_register
-    m.become_actor_companion_individually = function(actor, npc)
+    local orig_join, orig_paid = recruitable.become_actor_companion_individually,
+                                 recruitable.become_paid_actor_companion_individually_and_register
+    recruitable.become_actor_companion_individually = function(actor, npc)
         if not XrrIsConnected() then return orig_join(actor, npc) end
         xrr_patch_companions.forward_quest("__irc_recruit")
     end
-    m.become_paid_actor_companion_individually_and_register = function(actor, npc)
+    recruitable.become_paid_actor_companion_individually_and_register = function(actor, npc)
         if not XrrIsConnected() then return orig_paid(actor, npc) end
         local days = xrr_patch_companions.take_paid_days()
         if days then xrr_patch_companions.forward_quest("__irc_recruit_paid:" .. days) end

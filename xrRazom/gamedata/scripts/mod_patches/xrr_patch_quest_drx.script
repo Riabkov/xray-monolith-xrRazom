@@ -128,7 +128,7 @@ function apply()
     -- (0) DRX xr_effects read actor pstor / A-Life honcho state a peer lacks: routed
     --     to the host, and skipped for a host-driven effect the host already ran.
     if type(xr_effects.drx_sl_meet_random_honcho) == "function" then
-        xr_effects.drx_sl_meet_random_honcho = function(actor, npc, p)
+        xr_effects.drx_sl_meet_random_honcho = function(actor, npc, params)
             if XrrOwnsWorld then return run_host_meet_gen() end
             if _G.xrr_host_driven_task_effect then
                 printf("[xrRazom][quest] drx_sl_meet_random_honcho PEER: host-driven task effect, skip (host owns meet-gen)")
@@ -146,14 +146,14 @@ function apply()
     --      host's actor; it goes to the peer that took the task, or nowhere.
     if type(xr_effects.drx_sl_change_factions) == "function" then
         local _orig_change_factions = xr_effects.drx_sl_change_factions
-        xr_effects.drx_sl_change_factions = function(actor, npc, p)
+        xr_effects.drx_sl_change_factions = function(actor, npc, params)
             local tid   = _G.xrr_completing_task_id
-            local owner = p and p[1] and take_cf_owner(tid)
-            if not owner then return _orig_change_factions(actor, npc, p) end
+            local owner = params and params[1] and take_cf_owner(tid)
+            if not owner then return _orig_change_factions(actor, npc, params) end
             if owner.netid and owner.netid ~= "0" and XrrPlayers():PeerNickByNetid(owner.netid) ~= "" then
                 printf("[xrRazom][quest] drx_sl_change_factions: cf task=%s owner=%s faction=%s -> redirect",
-                    tostring(tid), tostring(owner.nick), tostring(p[1]))
-                XrrAlife():SendFactionSetTo(owner.netid, p[1])
+                    tostring(tid), tostring(owner.nick), tostring(params[1]))
+                XrrAlife():SendFactionSetTo(owner.netid, params[1])
             else
                 printf("![xrRazom][quest] drx_sl_change_factions: cf task=%s owner=%s not connected -> dropped",
                     tostring(tid), tostring(owner.nick))
@@ -162,8 +162,8 @@ function apply()
     end
 
     if type(xr_effects.drx_sl_decrease_sl_tasks_count) == "function" then
-        xr_effects.drx_sl_decrease_sl_tasks_count = function(actor, npc, p)
-            if XrrOwnsWorld then return _orig_decrease_sl_count(actor, npc, p) end
+        xr_effects.drx_sl_decrease_sl_tasks_count = function(actor, npc, params)
+            if XrrOwnsWorld then return _orig_decrease_sl_count(actor, npc, params) end
             if _G.xrr_host_driven_task_effect then
                 printf("[xrRazom][quest] drx_sl_decrease_sl_tasks_count PEER: host-driven task effect, skip (host owns counter)")
                 return
@@ -180,12 +180,12 @@ function apply()
     --      peer only in join snapshots. Only DRX gives name a squad as giver, so an open
     --      task given by the squad is the counter, read live.
     local _orig_dont_has_npc_task = dialogs.drx_sl_dont_has_npc_task
-    dialogs.drx_sl_dont_has_npc_task = function(a, b)
-        if XrrOwnsWorld then return _orig_dont_has_npc_task(a, b) end
-        local npc = dialogs.who_is_npc(a, b)
+    dialogs.drx_sl_dont_has_npc_task = function(first_speaker, second_speaker)
+        if XrrOwnsWorld then return _orig_dont_has_npc_task(first_speaker, second_speaker) end
+        local npc = dialogs.who_is_npc(first_speaker, second_speaker)
         local se_obj = npc and alife_object(npc:id())
         local squad_id = se_obj and se_obj.group_id
-        if not squad_id or squad_id == 65535 then return _orig_dont_has_npc_task(a, b) end
+        if not squad_id or squad_id == 65535 then return _orig_dont_has_npc_task(first_speaker, second_speaker) end
         local tm_ = task_manager.get_task_manager()
         if not tm_ then return false end
         for task_id, tsk in pairs(tm_.task_info) do
@@ -200,12 +200,12 @@ function apply()
 
     -- (1) Text-precondition passthroughs. Cosmetic only — the peer-shown
     --     description may be wrong (A-Life-blind); the real task comes via (2).
-    dialogs.drx_sl_text_mechanic_has_ordered_task_to_give = function(a, b)
-        return _orig_drx_mc_text(a, b)
+    dialogs.drx_sl_text_mechanic_has_ordered_task_to_give = function(first_speaker, second_speaker)
+        return _orig_drx_mc_text(first_speaker, second_speaker)
     end
 
-    dialogs.drx_sl_text_honcho_has_storyline_task_to_give = function(a, b)
-        return _orig_drx_sl_text(a, b)
+    dialogs.drx_sl_text_honcho_has_storyline_task_to_give = function(first_speaker, second_speaker)
+        return _orig_drx_sl_text(first_speaker, second_speaker)
     end
 
     -- (2) Give-task pivot: the peer sends a pseudo-id; the host's OnQuestAccept
@@ -220,22 +220,22 @@ function apply()
         XrrAlife():SendQuestAccept(pseudo_id, host_id)
     end
 
-    dialogs.drx_sl_give_sl_task = function(a, b)
-        if XrrOwnsWorld then return _orig_drx_sl_give(a, b) end
+    dialogs.drx_sl_give_sl_task = function(first_speaker, second_speaker)
+        if XrrOwnsWorld then return _orig_drx_sl_give(first_speaker, second_speaker) end
         send_drx_pseudo("__drx_sl")
     end
 
-    dialogs.drx_sl_give_cf_task = function(a, b)
+    dialogs.drx_sl_give_cf_task = function(first_speaker, second_speaker)
         if XrrOwnsWorld then
             -- cf task ids are fixed per honcho: a failed peer's record would claim the host's.
             take_cf_owner(dialogs.last_task_id)
-            return _orig_drx_cf_give(a, b)
+            return _orig_drx_cf_give(first_speaker, second_speaker)
         end
         send_drx_pseudo("__drx_cf")
     end
 
-    dialogs.drx_sl_give_mechanic_task = function(a, b)
-        if XrrOwnsWorld then return _orig_drx_mc_give(a, b) end
+    dialogs.drx_sl_give_mechanic_task = function(first_speaker, second_speaker)
+        if XrrOwnsWorld then return _orig_drx_mc_give(first_speaker, second_speaker) end
         send_drx_pseudo("__drx_mc")
     end
 

@@ -76,7 +76,7 @@ local function wrap_task_functors()
         if type(v) == "function" then originals[k] = v end
     end
     for k, orig in pairs(originals) do
-        task_functor[k] = function(task_id, field, p, tsk, ...)
+        task_functor[k] = function(task_id, field, params, tsk, ...)
             -- A local task was given here, so this machine's functors are the authority.
             local local_tasks = _G.xrr_local_tasks
             if XrrPeering and not (local_tasks and local_tasks[task_id]) then
@@ -98,16 +98,16 @@ local function wrap_task_functors()
                     if synced ~= nil then return synced end
 
                     -- A throwing text functor must not abort the give.
-                    local ok, v = pcall(orig, task_id, field, p, tsk, ...)
+                    local ok, text = pcall(orig, task_id, field, params, tsk, ...)
                     if not ok then
                         local key = tostring(task_id) .. "|" .. field
                         if not _threw_logged[key] then
                             _threw_logged[key] = true
                             printf("![xrRazom][quest] %s functor threw for %s: %s",
-                                field, tostring(task_id), tostring(v))
+                                field, tostring(task_id), tostring(text))
                         end
-                    elseif v then
-                        return v
+                    elseif text then
+                        return text
                     end
 
                     -- Explicit per field: the `and`/`or` one-liner would return
@@ -123,7 +123,7 @@ local function wrap_task_functors()
                     return "st_xrr_task_no_descr"
                 end
             end
-            return orig(task_id, field, p, tsk, ...)
+            return orig(task_id, field, params, tsk, ...)
         end
     end
 end
@@ -133,13 +133,13 @@ local function install_host_after_hooks()
     -- current_target is what the peer's target fallback returns.
     local _orig_bounty = xr_effects.setup_bounty_task
     if type(_orig_bounty) == "function" then
-        xr_effects.setup_bounty_task = function(actor, npc, p)
+        xr_effects.setup_bounty_task = function(actor, npc, params)
             if XrrPeering then return true end
-            _orig_bounty(actor, npc, p)
-            if p and p[1] and axr_task_manager.bounties_by_id then
-                local tid = axr_task_manager.bounties_by_id[p[1]]
+            _orig_bounty(actor, npc, params)
+            if params and params[1] and axr_task_manager.bounties_by_id then
+                local tid = axr_task_manager.bounties_by_id[params[1]]
                 local tm = task_manager.get_task_manager()
-                local tsk = tm and tm.task_info and tm.task_info[p[1]]
+                local tsk = tm and tm.task_info and tm.task_info[params[1]]
                 if tsk and tid then tsk.current_target = tid end
             end
         end
@@ -149,12 +149,12 @@ local function install_host_after_hooks()
     -- inside the replay's combined QUEST_REWARD.
     local _orig_mf_remove = xr_effects.multifetch_remove
     if type(_orig_mf_remove) == "function" then
-        xr_effects.multifetch_remove = function(a, b, c)
+        xr_effects.multifetch_remove = function(actor, npc, params)
             if not (XrrHosting and _G.xrr_completing_task_id) then
-                return _orig_mf_remove(a, b, c)
+                return _orig_mf_remove(actor, npc, params)
             end
             local before = db.actor:money()
-            _orig_mf_remove(a, b, c)
+            _orig_mf_remove(actor, npc, params)
             xrr_quest_reward.accum_add(db.actor:money() - before, "")
         end
     end
@@ -197,8 +197,8 @@ local function install_enemy_spot_relay()
     _enemy_relay_installed = true
     local inner = task_functor.assault_task_target_functor
     if type(inner) ~= "function" then return end
-    task_functor.assault_task_target_functor = function(task_id, field, p, tsk, ...)
-        local r = inner(task_id, field, p, tsk, ...)
+    task_functor.assault_task_target_functor = function(task_id, field, params, tsk, ...)
+        local result = inner(task_id, field, params, tsk, ...)
         if field == "target" and XrrHosting then
             local ok, err = pcall(enemy_spot_tick, task_id)
             if not ok then
@@ -206,7 +206,7 @@ local function install_enemy_spot_relay()
                     tostring(task_id), tostring(err))
             end
         end
-        return r
+        return result
     end
 end
 
@@ -218,8 +218,8 @@ local BARRIER_SMART = "mil_smart_terrain_3_8"
 local function min_party_dist2d_sqr(pos)
     local best
     if db.actor and db.actor:alive() then
-        local a = db.actor:position()
-        best = (pos.x - a.x) ^ 2 + (pos.z - a.z) ^ 2
+        local actor_pos = db.actor:position()
+        best = (pos.x - actor_pos.x) ^ 2 + (pos.z - actor_pos.z) ^ 2
     end
     local players = XrrPlayers()
     for i = 1, players:GetPeerCount() do
@@ -227,9 +227,9 @@ local function min_party_dist2d_sqr(pos)
         if cid and cid > 0 and cid ~= 65535 then
             local obj = level.object_by_id(cid)
             if obj and obj:alive() then
-                local p = obj:position()
-                local d = (pos.x - p.x) ^ 2 + (pos.z - p.z) ^ 2
-                if not best or d < best then best = d end
+                local obj_pos = obj:position()
+                local dist_sqr = (pos.x - obj_pos.x) ^ 2 + (pos.z - obj_pos.z) ^ 2
+                if not best or dist_sqr < best then best = dist_sqr end
             end
         end
     end
@@ -238,9 +238,9 @@ end
 
 local function install_barrier_party_distance()
     if type(xr_conditions.distance_to_barrier) ~= "function" then return end
-    xr_conditions.distance_to_barrier = function(actor, npc, p)
+    xr_conditions.distance_to_barrier = function(actor, npc, params)
         if XrrPeering then return false end
-        if not (p and p[1] and p[2] and tonumber(p[2])) then
+        if not (params and params[1] and params[2] and tonumber(params[2])) then
             printf("![xrRazom] distance_to_barrier: bad args, expected (le|ge:number)")
             return false
         end
@@ -249,10 +249,10 @@ local function install_barrier_party_distance()
         if not sm then return false end
         local dist = min_party_dist2d_sqr(sm.position)
         if not dist then return false end   -- nobody alive to measure
-        local d = tonumber(p[2]) ^ 2
-        if p[1] == "le" then return dist <= d end
-        if p[1] == "ge" then return dist >= d end
-        printf("![xrRazom] distance_to_barrier: unknown comparison '%s'", tostring(p[1]))
+        local limit_sqr = tonumber(params[2]) ^ 2
+        if params[1] == "le" then return dist <= limit_sqr end
+        if params[1] == "ge" then return dist >= limit_sqr end
+        printf("![xrRazom] distance_to_barrier: unknown comparison '%s'", tostring(params[1]))
         return false
     end
 end
@@ -276,7 +276,7 @@ local function install_barrier_completion_share()
         local orig      = tasks_defense[fname]
 
         if type(orig) == "function" then
-            tasks_defense[fname] = function(a, b)
+            tasks_defense[fname] = function(actor, npc)
                 if XrrPeering then
                     -- Nothing locally: the reward comes back through OnQuestReward.
                     local host_id = xrr_pending_npc_lock_host_id()
@@ -287,7 +287,7 @@ local function install_barrier_completion_share()
                     end
                     return
                 end
-                orig(a, b)
+                orig(actor, npc)
                 if XrrHosting then
                     xrr_quest_reward.add_pending(task_id, reward.money, reward.items)
                 end

@@ -97,8 +97,8 @@ local _heli_proxy_t   = 0
 local function heli_drop_stale(seen)
     for cid in pairs(_heli_proxy_ids) do
         if not seen[cid] then
-            for j = #db.heli_enemies, 1, -1 do
-                if db.heli_enemies[j] == cid then table.remove(db.heli_enemies, j) end
+            for index = #db.heli_enemies, 1, -1 do
+                if db.heli_enemies[index] == cid then table.remove(db.heli_enemies, index) end
             end
             db.storage[cid] = nil
             _heli_proxy_ids[cid] = nil
@@ -113,9 +113,9 @@ local function heli_sync_proxy_targets()
     _heli_proxy_t = now
 
     local players = XrrPlayers()
-    local n = players:GetPeerCount()
+    local peer_count = players:GetPeerCount()
     local seen = {}
-    for i = 1, n do
+    for i = 1, peer_count do
         local cid = players:GetPeerLocalIdAt(i)
         if cid and cid > 0 and cid ~= 65535 then
             local obj = level.object_by_id(cid)
@@ -150,18 +150,18 @@ end
 local _fu_wrap = setmetatable({}, { __mode = "kv" })  -- raw fn -> pcall wrapper
 
 local function fu_wrapper(fn)
-    local w = _fu_wrap[fn]
-    if not w then
-        w = function(...)
+    local wrapper = _fu_wrap[fn]
+    if not wrapper then
+        wrapper = function(...)
             if not XrrSessionActive then return fn(...) end
             local ok, err = pcall(fn, ...)
             if not ok then
                 printe("![xrRazom] actor_on_first_update callback isolated: %s", tostring(err))
             end
         end
-        _fu_wrap[fn] = w
+        _fu_wrap[fn] = wrapper
     end
-    return w
+    return wrapper
 end
 
 -- Ordering constraints name raw functions; axr_main only knows their wrappers.

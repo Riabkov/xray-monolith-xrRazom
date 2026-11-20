@@ -31,17 +31,17 @@ function serialize_quest_vars(vars)
     if not vars or not next(vars) then return "" end
     local parts = {}
     for k, v in pairs(vars) do
-        local t = type(v)
-        if t == "string" then
+        local value_type = type(v)
+        if value_type == "string" then
             -- A newline would split the line, a \3 the whole quest blob.
             if v:find("[\n\3]") then
                 printf("![xrRazom][quest] quest var %s holds a line break, not sent", tostring(k))
             else
                 parts[#parts + 1] = tostring(k) .. "\ts\t" .. v
             end
-        elseif t == "number" then
+        elseif value_type == "number" then
             parts[#parts + 1] = tostring(k) .. "\tn\t" .. tostring(v)
-        elseif t == "boolean" then
+        elseif value_type == "boolean" then
             parts[#parts + 1] = tostring(k) .. "\tb\t" .. (v and "1" or "0")
         end
     end
@@ -70,9 +70,9 @@ end
 function serialize_quest_msgs(msgs)
     if not msgs or not next(msgs) then return "" end
     local parts = {}
-    for tid, m in pairs(msgs) do
+    for tid, message in pairs(msgs) do
         parts[#parts + 1] = table.concat({
-            tostring(tid), m.caption or "", m.text or "", m.icon or "", m.templ or ""
+            tostring(tid), message.caption or "", message.text or "", message.icon or "", message.templ or ""
         }, "\t")
     end
     return table.concat(parts, "\n")

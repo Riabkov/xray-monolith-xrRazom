@@ -25,16 +25,16 @@ local pending = {}
 
 function add_pending(task_id, money, items)
     if not task_id then return end
-    local p = pending[task_id] or { money = 0, items = {} }
-    p.money = p.money + (tonumber(money) or 0)
-    for _, sec in ipairs(items or {}) do p.items[#p.items + 1] = sec end
-    pending[task_id] = p
+    local entry = pending[task_id] or { money = 0, items = {} }
+    entry.money = entry.money + (tonumber(money) or 0)
+    for _, sec in ipairs(items or {}) do entry.items[#entry.items + 1] = sec end
+    pending[task_id] = entry
 end
 
 function take_pending(task_id)
-    local p = pending[task_id]
+    local entry = pending[task_id]
     pending[task_id] = nil
-    return p
+    return entry
 end
 
 -- Reward extraction
@@ -48,11 +48,11 @@ function on_game_start()
         local pick = xr_logic.pick_section_from_condlist
         local rec = { id = self.id }
         xr_logic.pick_section_from_condlist = function(obj, npc, cond)
-            local r = pick(obj, npc, cond)
+            local result = pick(obj, npc, cond)
             if cond and (cond == self.reward_money or cond == self.reward_item) and rec[cond] == nil then
-                rec[cond] = r or false
+                rec[cond] = result or false
             end
-            return r
+            return result
         end
         local ok, err = pcall(orig, self)
         xr_logic.pick_section_from_condlist = pick

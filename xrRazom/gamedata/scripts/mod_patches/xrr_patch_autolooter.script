@@ -19,10 +19,10 @@ local function host_is_looting(id)
     local gui = ui_inventory.GUI
     if gui and gui:IsShown() and gui.npc_id == id then return true end
     if lam2 and lam2.is_running and lam2.is_running() then
-        local a = lam2.get_current_action()
-        if a and a.obj_id == id then return true end
-        a = lam2.get_next_action and lam2.get_next_action()
-        if a and a.obj_id == id then return true end
+        local action = lam2.get_current_action()
+        if action and action.obj_id == id then return true end
+        action = lam2.get_next_action and lam2.get_next_action()
+        if action and action.obj_id == id then return true end
     end
     return false
 end
@@ -89,8 +89,8 @@ local function request_delete_when_settled(al, cont)
 
     local t0, last_key, quiet_since, looted = time_global(), nil, 0, false
     CreateTimeEvent("xrr_autolooter", "delete_" .. cont_id, SETTLE_POLL_S, function()
-        local c = level.object_by_id(cont_id)
-        if not c then
+        local container = level.object_by_id(cont_id)
+        if not container then
             pending_delete[cont_id] = nil
             return true
         end
@@ -100,7 +100,7 @@ local function request_delete_when_settled(al, cont)
             return true
         end
         local now   = time_global()
-        local items = al.collect_items(c)
+        local items = al.collect_items(container)
         local key   = contents_key(items)
         if key ~= last_key then last_key, quiet_since = key, now end
 
@@ -113,7 +113,7 @@ local function request_delete_when_settled(al, cont)
 
         -- Takes flush from XrrNetManager::update but the request sends inline,
         -- so the delete waits one poll to reach the host after the loot.
-        al.handle_loot(c)
+        al.handle_loot(container)
         looted = true
         ResetTimeEvent("xrr_autolooter", "delete_" .. cont_id, SETTLE_POLL_S)
         return false

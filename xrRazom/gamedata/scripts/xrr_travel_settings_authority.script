@@ -77,11 +77,11 @@ end
 local function push_session_rules()
     local mcm = XrrMcm()
     for id, kind in pairs(SESSION_RULES) do
-        local v = local_rule(id, kind)
+        local value = local_rule(id, kind)
         if kind == "bool" then
-            mcm:AuthoritySetBool(SESSION_PREFIX .. id, v)
-        elseif v then
-            mcm:AuthoritySetNumber(SESSION_PREFIX .. id, v)
+            mcm:AuthoritySetBool(SESSION_PREFIX .. id, value)
+        elseif value then
+            mcm:AuthoritySetNumber(SESSION_PREFIX .. id, value)
         end
     end
 end

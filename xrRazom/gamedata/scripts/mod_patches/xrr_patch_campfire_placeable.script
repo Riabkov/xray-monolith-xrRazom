@@ -30,9 +30,9 @@ end
 -- place_campfire's body, minus the actor read: the force nudge, then the mod's own
 -- anomaly spawn, which keeps se_anoms in the host's save.
 local function host_place(_, _, args, sender_netid)
-    local f = str_explode(args or "", "|", true)
-    local x, y, z = tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
-    local lvid, gvid = tonumber(f[4]), tonumber(f[5])
+    local fields = str_explode(args or "", "|", true)
+    local x, y, z = tonumber(fields[1]), tonumber(fields[2]), tonumber(fields[3])
+    local lvid, gvid = tonumber(fields[4]), tonumber(fields[5])
     if not (x and y and z and lvid and gvid) then
         printe("![xrRazom][campfire] from %s: unparsable args '%s' — refused",
             tostring(sender_netid), tostring(args))
@@ -61,14 +61,14 @@ end
 -- prepare_campfire schedules place_campfire through its module env, so the wrap sees every call.
 function on_game_start()
     if _applied then return end
-    local M = campfire_placeable
-    if not (M and M.place_campfire and M.spawn_anomaly_campfire) then return end
+    local campfire_module = campfire_placeable
+    if not (campfire_module and campfire_module.place_campfire and campfire_module.spawn_anomaly_campfire) then return end
     _applied = true
 
     xrr_use_intent.register(VERB, host_place)
 
-    _orig_place = M.place_campfire
-    function M.place_campfire()
+    _orig_place = campfire_module.place_campfire
+    function campfire_module.place_campfire()
         if XrrPeering then return peer_place() end
         return _orig_place()
     end

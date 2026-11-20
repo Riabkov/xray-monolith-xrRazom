@@ -69,8 +69,8 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
     if names then
         local parts = item_parts.get_parts_con(wpn)
         local held = {}
-        for _, n in ipairs(names) do
-            if parts and parts[n] and parts[n] ~= -1 then held[#held + 1] = n end
+        for _, name in ipairs(names) do
+            if parts and parts[name] and parts[name] ~= -1 then held[#held + 1] = name end
         end
         if #held == 0 then return end
         names = held
@@ -82,8 +82,8 @@ xrr_use_intent.register(VERB, function(obj_id, state, args, sender)
 
     local ok, err = true, nil
     if names then
-        for _, n in ipairs(names) do
-            ok, err = pcall(XrrPlayerIdentityCall, avatar, orig_fieldstrip, obj_id, n)
+        for _, name in ipairs(names) do
+            ok, err = pcall(XrrPlayerIdentityCall, avatar, orig_fieldstrip, obj_id, name)
             if not ok then break end
         end
     else
@@ -161,8 +161,8 @@ local function strip_landed(names)
         local parts = item_parts.get_parts_con(wpn)
         if not parts then return nil end
         if names then
-            for _, n in ipairs(names) do
-                if strippable(parts, n) then return nil end
+            for _, name in ipairs(names) do
+                if strippable(parts, name) then return nil end
             end
             return true
         end
@@ -211,13 +211,13 @@ local function take_then_replace(wpn, part, using_tool)
 
     local t0 = time_global()
     CreateTimeEvent("xrr_wpo", "take_" .. part_id, TAKE_POLL_S, function()
-        local p, w = level.object_by_id(part_id), level.object_by_id(wpn_id)
-        if not (p and w) then return true end
+        local live_part, live_weapon = level.object_by_id(part_id), level.object_by_id(wpn_id)
+        if not (live_part and live_weapon) then return true end
 
-        local owner = p:parent()
+        local owner = live_part:parent()
         if owner and owner:id() == db.actor:id() then
-            local parts = item_parts.get_parts_con(w)
-            if parts then routed_replace(w, parts, p, using_tool) end
+            local parts = item_parts.get_parts_con(live_weapon)
+            if parts then routed_replace(live_weapon, parts, live_part, using_tool) end
             return true
         end
         if time_global() - t0 > TAKE_TIMEOUT_MS then return true end
@@ -228,24 +228,24 @@ local function take_then_replace(wpn, part, using_tool)
 end
 
 local function install()
-    local w, j = wpo(), jamming()
-    if not w then return end   -- no WPO in this install: nothing to patch
-    if not (type(w.act_fieldstrip) == "function"
-            and j and type(j.try_replace_part) == "function") then
+    local wpo_module, jamming_module = wpo(), jamming()
+    if not wpo_module then return end   -- no WPO in this install: nothing to patch
+    if not (type(wpo_module.act_fieldstrip) == "function"
+            and jamming_module and type(jamming_module.try_replace_part) == "function") then
         log("[xrRazom][wpo] INSTALL WARNING: WPO's shape changed — not patched")
         return
     end
 
     -- Never restored: both wrappers fall through off-session.
-    orig_fieldstrip = w.act_fieldstrip
+    orig_fieldstrip = wpo_module.act_fieldstrip
 
     -- act_fieldstrip runs once per part in a loop, and request()'s in-flight guard
     -- keys on (verb, obj_id): a frame's calls go out as one request naming every part.
     local function flush_strip(id)
-        local p = pending_strips[id]
+        local pending = pending_strips[id]
         pending_strips[id] = nil
-        if not p then return true end
-        local names = (not p.all) and p.names or nil
+        if not pending then return true end
+        local names = (not pending.all) and pending.names or nil
         xrr_use_intent.request{
             verb     = VERB,
             obj_id   = id,
@@ -256,7 +256,7 @@ local function install()
         return true
     end
 
-    w.act_fieldstrip = function(id, part_name)
+    wpo_module.act_fieldstrip = function(id, part_name)
         -- A weapon on the ground routes too: a peer's parts write on a
         -- free-standing item never reaches the host.
         local wpn = level.object_by_id(id)
@@ -264,18 +264,18 @@ local function install()
         if not (ground or xrr_is_host_owned(id)) then
             return orig_fieldstrip(id, part_name)
         end
-        local p = pending_strips[id]
-        if not p then
-            p = { names = {} }
-            pending_strips[id] = p
+        local pending = pending_strips[id]
+        if not pending then
+            pending = { names = {} }
+            pending_strips[id] = pending
             CreateTimeEvent("xrr_wpo", "strip_" .. id, 0, function() return flush_strip(id) end)
         end
-        if part_name then p.names[#p.names + 1] = part_name else p.all = true end
+        if part_name then pending.names[#pending.names + 1] = part_name else pending.all = true end
     end
 
     -- The drop handler fires for ANY pair of bags, so the part can be the host's
     -- as well as the weapon.
-    orig_try_replace_part = j.try_replace_part
+    orig_try_replace_part = jamming_module.try_replace_part
     routed_replace = function(wpn, parts, part, using_tool)
         local part_theirs = part and xrr_is_host_owned(part:id())
         local wpn_theirs  = wpn and xrr_is_host_owned(wpn:id())
@@ -284,7 +284,7 @@ local function install()
         end
 
         local sec = part:section()
-        if j.is_barrel(sec) then
+        if jamming_module.is_barrel(sec) then
             tip("st_news_parts_barrel")   -- vanilla refuses barrels outright
             return
         end
@@ -308,7 +308,7 @@ local function install()
             on_ready = function() finish_replace(part_id, prev, sec) end,
         }
     end
-    j.try_replace_part = routed_replace
+    jamming_module.try_replace_part = routed_replace
 end
 
 -- At FILE SCOPE (pass 1), the reverse of the usual capture-late rule:

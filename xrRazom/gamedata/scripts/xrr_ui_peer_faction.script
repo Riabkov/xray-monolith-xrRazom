@@ -266,23 +266,23 @@ function UIPeerFaction:LoadLoadout()
 
     local t_inv, t_loadout, p_inv, p_loadout = {}, {}, {}, {}
     local size_inv, size_loadout = 0, 0
-    local n = ini_itm:line_count(self.selected_faction .. "_loadout") or 0
-    for i = 0, n - 1 do
+    local count = ini_itm:line_count(self.selected_faction .. "_loadout") or 0
+    for i = 0, count - 1 do
         local result, sec, value = ini_itm:r_line(self.selected_faction .. "_loadout", i, "", "")
         if ini_sys:section_exist(sec) then
-            local t = str_explode(value, ",")
-            if (not t[4]) or (t[4] and (tonumber(eco_idxs) <= tonumber(t[4]))) then
-                if t[1] == "false" then
-                    for j = 1, tonumber(t[2]) do
+            local fields = str_explode(value, ",")
+            if (not fields[4]) or (fields[4] and (tonumber(eco_idxs) <= tonumber(fields[4]))) then
+                if fields[1] == "false" then
+                    for copy = 1, tonumber(fields[2]) do
                         size_inv = size_inv + 1
                         t_inv[size_inv] = sec
                         p_inv[size_inv] = 0
                     end
-                elseif t[1] == "true" then
-                    for j = 1, tonumber(t[2]) do
+                elseif fields[1] == "true" then
+                    for copy = 1, tonumber(fields[2]) do
                         size_loadout = size_loadout + 1
                         t_loadout[size_loadout] = sec
-                        p_loadout[size_loadout] = tonumber(t[3])
+                        p_loadout[size_loadout] = tonumber(fields[3])
                     end
                 end
             end

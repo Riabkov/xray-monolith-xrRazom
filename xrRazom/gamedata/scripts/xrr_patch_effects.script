@@ -42,12 +42,12 @@ local SCENE_PORTIONS = {
 
 local function scene_active()
     for i = 1, #SCENE_PORTIONS do
-        local s = SCENE_PORTIONS[i]
-        if has_alife_info(s.start) then
+        local scene = SCENE_PORTIONS[i]
+        if has_alife_info(scene.start) then
             local ended = false
-            if s.stops then
-                for j = 1, #s.stops do
-                    if has_alife_info(s.stops[j]) then ended = true break end
+            if scene.stops then
+                for stop_index = 1, #scene.stops do
+                    if has_alife_info(scene.stops[stop_index]) then ended = true break end
                 end
             end
             if not ended then return true end
@@ -87,8 +87,8 @@ local _relayed_pp  = {}   -- [id] = true (looped) | end time_global
 local _relayed_cam = {}
 
 local function relay_live(relayed, id)
-    local v = relayed[id]
-    return v == true or (v and time_global() < v)
+    local expiry = relayed[id]
+    return expiry == true or (expiry and time_global() < expiry)
 end
 
 local function mark_relayed(relayed, id, looped, length_s)
@@ -109,13 +109,13 @@ function relay_sound(name)          bcast(K_SND, name) end
 function relay_cam(anm, id, loop)   bcast(K_CAM, anm, id, loop) end
 function relay_stop_cam(id)         bcast(K_STOPCAM, "", id) end
 
-local function run_orig(orig, a, b, c)
+local function run_orig(orig, first, second, third)
     if not XrrHosting then
-        orig(a, b, c)
+        orig(first, second, third)
         return
     end
     _in_wrap = true
-    local ok, err = pcall(orig, a, b, c)
+    local ok, err = pcall(orig, first, second, third)
     _in_wrap = false
     if not ok then printf("[xrRazom][effects] orig error: %s", tostring(err)) end
 end
@@ -123,70 +123,70 @@ end
 -- Tier 1: xr_effects entry-point wraps, always relayed
 local function apply_xr_effects_wraps()
     local _run_cam = xr_effects.run_cam_effector
-    xr_effects.run_cam_effector = function(actor, npc, p)
-        run_orig(_run_cam, actor, npc, p)
-        if p and p[1] then
+    xr_effects.run_cam_effector = function(actor, npc, params)
+        run_orig(_run_cam, actor, npc, params)
+        if params and params[1] then
             local num = 1000 + math.random(100)
-            if p[2] and type(p[2]) == "number" and p[2] > 0 then num = p[2] end
-            bcast(K_CAM, p[1], num, p[3] == "true", 0)
+            if params[2] and type(params[2]) == "number" and params[2] > 0 then num = params[2] end
+            bcast(K_CAM, params[1], num, params[3] == "true", 0)
         end
     end
 
     local _run_cam_g = xr_effects.run_cam_effector_global
-    xr_effects.run_cam_effector_global = function(actor, npc, p)
-        run_orig(_run_cam_g, actor, npc, p)
-        if p and p[1] then
+    xr_effects.run_cam_effector_global = function(actor, npc, params)
+        run_orig(_run_cam_g, actor, npc, params)
+        if params and params[1] then
             local num = 1000 + math.random(100)
-            if p[2] and type(p[2]) == "number" and p[2] > 0 then num = p[2] end
+            if params[2] and type(params[2]) == "number" and params[2] > 0 then num = params[2] end
             local fov = device().fov
-            if p[3] ~= nil and type(p[3]) == "number" then fov = p[3] end
-            bcast(K_CAM, p[1], num, false, fov)
+            if params[3] ~= nil and type(params[3]) == "number" then fov = params[3] end
+            bcast(K_CAM, params[1], num, false, fov)
         end
     end
 
     local _stop_cam = xr_effects.stop_cam_effector
-    xr_effects.stop_cam_effector = function(actor, npc, p)
-        run_orig(_stop_cam, actor, npc, p)
-        if p and p[1] and type(p[1]) == "number" and p[1] > 0 then
-            bcast(K_STOPCAM, "", p[1], false, 0)
+    xr_effects.stop_cam_effector = function(actor, npc, params)
+        run_orig(_stop_cam, actor, npc, params)
+        if params and params[1] and type(params[1]) == "number" and params[1] > 0 then
+            bcast(K_STOPCAM, "", params[1], false, 0)
         end
     end
 
     local _run_pp = xr_effects.run_postprocess
-    xr_effects.run_postprocess = function(actor, npc, p)
-        run_orig(_run_pp, actor, npc, p)
-        if p and p[1] and ini_sys:section_exist(p[1]) then
+    xr_effects.run_postprocess = function(actor, npc, params)
+        run_orig(_run_pp, actor, npc, params)
+        if params and params[1] and ini_sys:section_exist(params[1]) then
             local num = 2000 + math.random(100)
-            if p[2] and type(p[2]) == "number" and p[2] > 0 then num = p[2] end
-            bcast(K_COMPLEX, p[1], num, false, 0)
+            if params[2] and type(params[2]) == "number" and params[2] > 0 then num = params[2] end
+            bcast(K_COMPLEX, params[1], num, false, 0)
         end
     end
 
     local _stop_pp = xr_effects.stop_postprocess
-    xr_effects.stop_postprocess = function(actor, npc, p)
-        run_orig(_stop_pp, actor, npc, p)
-        if p and p[1] and type(p[1]) == "number" and p[1] > 0 then
-            bcast(K_RMCOMPLEX, "", p[1], false, 0)
+    xr_effects.stop_postprocess = function(actor, npc, params)
+        run_orig(_stop_pp, actor, npc, params)
+        if params and params[1] and type(params[1]) == "number" and params[1] > 0 then
+            bcast(K_RMCOMPLEX, "", params[1], false, 0)
         end
     end
 
     -- Raw sound_object on the actor — the CSoundPlayer SOUND hook never sees it.
     local _snd_actor = xr_effects.play_sound_on_actor
-    xr_effects.play_sound_on_actor = function(actor, obj, p)
-        run_orig(_snd_actor, actor, obj, p)
-        if p and p[1] then bcast(K_SND, p[1], 0, false, 0) end
+    xr_effects.play_sound_on_actor = function(actor, obj, params)
+        run_orig(_snd_actor, actor, obj, params)
+        if params and params[1] then bcast(K_SND, params[1], 0, false, 0) end
     end
 
     -- Quest cinematic black-screen fades.
     local _create_sts = xr_effects.create_special_task_squad
-    xr_effects.create_special_task_squad = function(actor, npc, p)
-        run_orig(_create_sts, actor, npc, p)
+    xr_effects.create_special_task_squad = function(actor, npc, params)
+        run_orig(_create_sts, actor, npc, params)
         bcast(K_PP, "black.ppe", 1500, false, 0)
     end
 
     local _remove_sts = xr_effects.remove_special_task_squad
-    xr_effects.remove_special_task_squad = function(actor, npc, p)
-        run_orig(_remove_sts, actor, npc, p)
+    xr_effects.remove_special_task_squad = function(actor, npc, params)
+        run_orig(_remove_sts, actor, npc, params)
         bcast(K_PP, "black.ppe", 1313, false, 0)
     end
 
@@ -217,8 +217,8 @@ local function apply_xr_effects_wraps()
     end
 
     local _warlab = xr_effects.warlab_stop_particle
-    xr_effects.warlab_stop_particle = function(actor, npc, p)
-        run_orig(_warlab, actor, npc, p)
+    xr_effects.warlab_stop_particle = function(actor, npc, params)
+        run_orig(_warlab, actor, npc, params)
         bcast(K_PARTICLE, "anomaly2\\control_monolit_holo|link", 0, false, 0)
     end
 end

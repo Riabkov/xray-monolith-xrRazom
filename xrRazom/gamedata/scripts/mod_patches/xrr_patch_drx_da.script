@@ -35,14 +35,14 @@ function host_apply_flash_time(zone_id, hours, minutes)
 end
 
 local function on_flash_time_intent(obj_id, state, args, sender_netid)
-    local h, m = string.match(tostring(args), "^(%d+):(%d+)$")
-    h, m = tonumber(h), tonumber(m)
-    if not (h and m) or h > 12 or m > 59 then
+    local hours, minutes = string.match(tostring(args), "^(%d+):(%d+)$")
+    hours, minutes = tonumber(hours), tonumber(minutes)
+    if not (hours and minutes) or hours > 12 or minutes > 59 then
         printe("![xrRazom][drx_da] flash_time from %s: bad args '%s' — dropped",
                tostring(sender_netid), tostring(args))
         return
     end
-    host_apply_flash_time(obj_id, h, m)
+    host_apply_flash_time(obj_id, hours, minutes)
 end
 
 -- DAO's zone_mine_flash with the clock block lifted out; the local actor effects

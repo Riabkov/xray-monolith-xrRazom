@@ -134,11 +134,11 @@ end
 -- as its first argument, so no closure is built; a taken slot allocates nothing.
 local function patch_time_events_inherit_news_share()
     local orig = _G.CreateTimeEvent
-    _G.CreateTimeEvent = function(ev_id, act_id, timer, f, ...)
-        if f and xrr_news_share_scope_open() then
-            return orig(ev_id, act_id, timer, xrr_with_news_broadcast, f, ...)
+    _G.CreateTimeEvent = function(ev_id, act_id, timer, fn, ...)
+        if fn and xrr_news_share_scope_open() then
+            return orig(ev_id, act_id, timer, xrr_with_news_broadcast, fn, ...)
         end
-        return orig(ev_id, act_id, timer, f, ...)
+        return orig(ev_id, act_id, timer, fn, ...)
     end
 end
 
@@ -170,8 +170,8 @@ local function patch_character_community_avatar()
     local orig = character_community
     _G.character_community = function(obj)
         if obj and obj:clsid() == AVATAR_CLSID then
-            local c = obj:character_community()
-            if c and c ~= "" then return c end
+            local community = obj:character_community()
+            if community and community ~= "" then return community end
         end
         return orig(obj)
     end
@@ -179,10 +179,10 @@ end
 
 -- One module-scope replacement swapped in at depth 0: this runs per NPC danger evaluation.
 local vanilla_IsStalker, swap_depth = nil, 0
-local function proxy_IsStalker(o, c)
-    if not c and o then c = o:clsid() end
-    if c and AVATAR_CLSID and c == AVATAR_CLSID then return true end
-    return vanilla_IsStalker(o, c)
+local function proxy_IsStalker(obj, cls)
+    if not cls and obj then cls = obj:clsid() end
+    if cls and AVATAR_CLSID and cls == AVATAR_CLSID then return true end
+    return vanilla_IsStalker(obj, cls)
 end
 local function call_with_proxy_isstalker(fn, ...)
     if swap_depth == 0 then
@@ -349,15 +349,15 @@ local function patch_combat_ignore_proxy_bypass()
     local orig_check_enemy_name = xr_conditions.check_enemy_name
     if orig_check_enemy_name then
         local player_name
-        xr_conditions.check_enemy_name = function(enemy, npc, p)
+        xr_conditions.check_enemy_name = function(enemy, npc, params)
             if AC_ID == 0 or not enemy or enemy:id() ~= AC_ID then
-                return orig_check_enemy_name(enemy, npc, p)
+                return orig_check_enemy_name(enemy, npc, params)
             end
             if not enemy:alive() then return false end
             -- The game object's: the actor CSE's name() is empty.
             player_name = player_name or level.object_by_id(0):name()
-            for _, v in pairs(p) do
-                if string.find(player_name, v) then return true end
+            for _, pattern in pairs(params) do
+                if string.find(player_name, pattern) then return true end
             end
             return false
         end
@@ -566,9 +566,9 @@ local function patch_arena_reward_all()
     local _capture = nil  -- nil except while an arena reward fn runs
     if type(dialogs.relocate_money_to_actor) == "function" then
         local _orig_relocate = dialogs.relocate_money_to_actor
-        dialogs.relocate_money_to_actor = function(fs, ss, m)
-            if _capture ~= nil then _capture = _capture + (tonumber(m) or 0) end
-            return _orig_relocate(fs, ss, m)
+        dialogs.relocate_money_to_actor = function(fs, ss, amount)
+            if _capture ~= nil then _capture = _capture + (tonumber(amount) or 0) end
+            return _orig_relocate(fs, ss, amount)
         end
     end
 
@@ -586,12 +586,12 @@ local function patch_arena_reward_all()
             if not (XrrHosting and XrrPeerCount > 0) then return fn(fs, ss) end
             _capture = 0
             local ok, err = pcall(fn, fs, ss)   -- host gets money (captured via relocate)
-            local m = _capture
+            local captured = _capture
             _capture = nil
             if not ok then error(err, 0) end
-            if m > 0 then
-                XrrAlife():SendQuestReward("__arena_reward", m, "")
-                printf("[xrRazom] arena: broadcast reward %s money to peers", tostring(m))
+            if captured > 0 then
+                XrrAlife():SendQuestReward("__arena_reward", captured, "")
+                printf("[xrRazom] arena: broadcast reward %s money to peers", tostring(captured))
             end
         end
         _G.xrr_story_quest_handlers = _G.xrr_story_quest_handlers or {}
@@ -619,9 +619,9 @@ end
 function upvalue(fn, name)
     local i = 1
     while fn do
-        local n, v = debug.getupvalue(fn, i)
-        if not n then return nil end
-        if n == name then return v, i end
+        local upvalue_name, upvalue_value = debug.getupvalue(fn, i)
+        if not upvalue_name then return nil end
+        if upvalue_name == name then return upvalue_value, i end
         i = i + 1
     end
 end
@@ -682,10 +682,10 @@ end
 
 -- A downed player still passes alive(), and vanilla IsWounded tests stalkers only.
 function player_downed(id)
-    local P = XrrPlayers()
-    if id == 0 then return P:IsLocalWounded() end
-    for i = 1, P:GetPeerCount() do
-        if P:GetPeerLocalIdAt(i) == id then return P:IsPeerWoundedAt(i) end
+    local players = XrrPlayers()
+    if id == 0 then return players:IsLocalWounded() end
+    for i = 1, players:GetPeerCount() do
+        if players:GetPeerLocalIdAt(i) == id then return players:IsPeerWoundedAt(i) end
     end
     return false
 end
@@ -694,8 +694,8 @@ function nearest_player_obj(pos)
     local best, best_d
     local players = alive_players()
     for i = 1, #players do
-        local d = players[i]:position():distance_to_sqr(pos)
-        if not best_d or d < best_d then best, best_d = players[i], d end
+        local dist = players[i]:position():distance_to_sqr(pos)
+        if not best_d or dist < best_d then best, best_d = players[i], dist end
     end
     return best
 end
@@ -704,22 +704,22 @@ end
 function player_holder_id(id)
     local se = id and alife_object(id)
     if not se then return nil end
-    local p = se.parent_id
-    if not p or p == 65535 then return nil end
-    if db.actor and p == db.actor:id() then return p end
+    local holder_id = se.parent_id
+    if not holder_id or holder_id == 65535 then return nil end
+    if db.actor and holder_id == db.actor:id() then return holder_id end
     local players = XrrPlayers()
     for i = 1, players:GetPeerCount() do
-        if players:GetPeerLocalIdAt(i) == p then return p end
+        if players:GetPeerLocalIdAt(i) == holder_id then return holder_id end
     end
     return nil
 end
 
 -- nil when the holder isn't online here; utils_item.has_item_by_id reads an offline item as absent.
 function player_holding(id)
-    local p = player_holder_id(id)
-    if not p then return nil end
-    if db.actor and p == db.actor:id() then return db.actor end
-    return level.object_by_id(p)
+    local holder_id = player_holder_id(id)
+    if not holder_id then return nil end
+    if db.actor and holder_id == db.actor:id() then return db.actor end
+    return level.object_by_id(holder_id)
 end
 
 -- Vanilla tests db.actor only; while hosting, any alive peer avatar counts too.
@@ -730,11 +730,11 @@ local function patch_actor_in_zone_team()
             log("[xrRazom][zone] INSTALL WARNING: xr_conditions." .. fname .. " missing")
             return
         end
-        xr_conditions[fname] = function(actor, npc, p)
-            if orig(actor, npc, p) then return true end
-            if XrrHosting and p then
-                for i = 1, #p do
-                    local zone = db.zone_by_name[p[i]]
+        xr_conditions[fname] = function(actor, npc, params)
+            if orig(actor, npc, params) then return true end
+            if XrrHosting and params then
+                for i = 1, #params do
+                    local zone = db.zone_by_name[params[i]]
                     if zone and XrrPlayers():AnyPlayerInside(zone:id()) then return true end
                 end
             end
@@ -821,7 +821,7 @@ local function patch_arena_gear_ownership()
     end
 
     local _orig_tp = xr_effects.bar_arena_teleport
-    xr_effects.bar_arena_teleport = function(actor, npc, p)
+    xr_effects.bar_arena_teleport = function(actor, npc, params)
         if db.actor and XrrSessionActive then
             _arena_deposit = {}
             local ids = {}
@@ -838,13 +838,13 @@ local function patch_arena_gear_ownership()
                 save_var(db.actor, "xrr_local_arena_deposit", csv)
             end
         end
-        return _orig_tp(actor, npc, p)
+        return _orig_tp(actor, npc, params)
     end
 
     local _orig_tp2 = xr_effects.bar_arena_teleport_2
-    xr_effects.bar_arena_teleport_2 = function(actor, npc, p)
+    xr_effects.bar_arena_teleport_2 = function(actor, npc, params)
         if not XrrSessionActive then
-            return _orig_tp2(actor, npc, p)
+            return _orig_tp2(actor, npc, params)
         end
         -- Vanilla body, except the restore is ownership-filtered and a peer never
         -- purges: that would release shared-id entities locally.
@@ -879,16 +879,16 @@ local function patch_arena_gear_ownership()
                     printf("[xrRazom] arena: deposit record recovered (%s)", csv)
                 end
             end
-            local mine, n = _arena_deposit, 0
-            box:iterate_inventory_box(function(b, item)
+            local mine, restored = _arena_deposit, 0
+            box:iterate_inventory_box(function(box_obj, item)
                 if mine[item:id()] then
                     mine[item:id()] = nil
-                    b:transfer_item(item, db.actor)
-                    n = n + 1
+                    box_obj:transfer_item(item, db.actor)
+                    restored = restored + 1
                 end
             end, box)
             printf("[xrRazom] arena: restored %s own item(s) from the gear box",
-                   tostring(n))
+                   tostring(restored))
         end
         _arena_deposit = {}
         if XrrIsConnected() then
@@ -915,8 +915,8 @@ local function patch_sleepbag_packup()
 
     local function nearest_deployed(section, dist)
         local found
-        level.iterate_nearest(db.actor:position(), dist, function(o)
-            if o and o:section() == section then found = o; return true end
+        level.iterate_nearest(db.actor:position(), dist, function(obj)
+            if obj and obj:section() == section then found = obj; return true end
             return false
         end)
         return found

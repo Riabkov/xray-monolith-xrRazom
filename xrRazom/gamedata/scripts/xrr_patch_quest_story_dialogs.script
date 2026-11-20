@@ -18,8 +18,8 @@ function on_game_start()
 
     -- Psi restrictors read the local inventory, so every player gets a helmet;
     -- the reward's "@effect" entry re-runs this on every peer.
-    xr_effects.xrr_give_psi_helmet = function(actor, npc, p)
-        local kind = (p and p[1] == "good") and "good" or "bad"
+    xr_effects.xrr_give_psi_helmet = function(actor, npc, params)
+        local kind = (params and params[1] == "good") and "good" or "bad"
         if self_bought[kind] then
             self_bought[kind] = nil
             return
@@ -42,10 +42,10 @@ function on_game_start()
         good = dialogs_yantar.give_player_good_psi_helmet,
     }
     for kind, orig in pairs(give_helmet) do
-        dialogs_yantar["give_player_" .. kind .. "_psi_helmet"] = function(a, b)
-            orig(a, b)
+        dialogs_yantar["give_player_" .. kind .. "_psi_helmet"] = function(actor, npc)
+            orig(actor, npc)
             share_psi_helmet(kind)
-            if XrrIsConnected() and a then
+            if XrrIsConnected() and actor then
                 local host_id = xrr_pending_npc_lock_host_id()
                 if host_id and host_id > 0 then
                     self_bought[kind] = true
@@ -73,8 +73,8 @@ function on_game_start()
     -- ISG storyline (Hernandez): free, so the host gives it and fans it out; the
     -- talking peer receives the fan-out copy like everyone else.
     local isg_give = dialogs_lostzone.give_actor_good_psi_helmet
-    dialogs_lostzone.give_actor_good_psi_helmet = function(a, b)
-        isg_give(a, b)
+    dialogs_lostzone.give_actor_good_psi_helmet = function(actor, npc)
+        isg_give(actor, npc)
         share_psi_helmet("good")
     end
     xrr_dialog_delegate.run_on_host("dialogs_lostzone", "give_actor_good_psi_helmet")

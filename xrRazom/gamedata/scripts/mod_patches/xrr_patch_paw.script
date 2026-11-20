@@ -41,13 +41,13 @@ end
 local function keep_saved_task_text()
     local orig = task_functor.waypoint_task_text_functor
     if type(orig) ~= "function" then return end
-    task_functor.waypoint_task_text_functor = function(task_id, field, p, tsk)
+    task_functor.waypoint_task_text_functor = function(task_id, field, params, tsk)
         if tsk and not tasks_placeable_waypoints.paw_enabled
            and (XrrWillHost() or XrrIsConnected()) then
             if field == "title" then return tsk.current_title end
             if field == "descr" then return tsk.current_descr end
         end
-        return orig(task_id, field, p, tsk)
+        return orig(task_id, field, params, tsk)
     end
 end
 

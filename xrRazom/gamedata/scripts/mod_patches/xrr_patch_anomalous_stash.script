@@ -79,9 +79,9 @@ end
 -- The host's pickup releases the box under the peer's still-playing smoke.
 local function peer_on_net_destroy(obj)
     if not XrrPeering then return end
-    local p = anomalous_stash.stash_particles[obj:id()]
-    if p then
-        p:stop()
+    local particle = anomalous_stash.stash_particles[obj:id()]
+    if particle then
+        particle:stop()
         anomalous_stash.stash_particles[obj:id()] = nil
     end
 end
@@ -112,33 +112,33 @@ end
 
 -- try_remove_anom_stash's body, with the backpack gifted to the requester.
 local function host_pickup(box_id, _, _, sender_netid)
-    local M = anomalous_stash
+    local stash_module = anomalous_stash
     if not sender_netid or sender_netid == "0" then
         printe("![xrRazom][anomstash] pickup %s: sender netid unresolved — refused", tostring(box_id))
         return
     end
-    if not M.anom_stashes[box_id] then
+    if not stash_module.anom_stashes[box_id] then
         printf("[xrRazom][anomstash] pickup %s: not a placed stash (already gone?) — no-op",
             tostring(box_id))
         return
     end
-    if size_table(M.anom_stashes) < 2 then
-        local hidden = M.hidden_stash and level.object_by_id(M.hidden_stash)
+    if size_table(stash_module.anom_stashes) < 2 then
+        local hidden = stash_module.hidden_stash and level.object_by_id(stash_module.hidden_stash)
         if not (hidden and hidden:is_inv_box_empty()) then
             printe("![xrRazom][anomstash] pickup %s: hidden stash %s offline or not empty host-side — refused",
-                tostring(box_id), tostring(M.hidden_stash))
+                tostring(box_id), tostring(stash_module.hidden_stash))
             return
         end
-        alife_release_id(M.hidden_stash)
-        M.hidden_stash = nil
+        alife_release_id(stash_module.hidden_stash)
+        stash_module.hidden_stash = nil
     end
     level.map_remove_object_spot(box_id, "anombp")
-    if M.stash_particles[box_id] then
-        M.stash_particles[box_id]:stop()
-        M.stash_particles[box_id] = nil
+    if stash_module.stash_particles[box_id] then
+        stash_module.stash_particles[box_id]:stop()
+        stash_module.stash_particles[box_id] = nil
     end
     alife_release_id(box_id)
-    M.anom_stashes[box_id] = nil
+    stash_module.anom_stashes[box_id] = nil
     XrrPlayers():SendGiftSection(sender_netid, "anomalous_backpack", 1)
     host_publish()
 end
@@ -148,8 +148,8 @@ end
 -- Runs after the mod's own on_game_start (alphabetical), so ui_inventory.start is its wrap.
 function on_game_start()
     if _applied then return end
-    local M = anomalous_stash
-    if not (M and M.UICreateStash and M.try_remove_anom_stash
+    local stash_module = anomalous_stash
+    if not (stash_module and stash_module.UICreateStash and stash_module.try_remove_anom_stash
             and ui_inventory.UIInventory.Anom_Pickup) then return end
     _applied = true
 
@@ -157,8 +157,8 @@ function on_game_start()
     xrr_use_intent.register(VERB_PICKUP, host_pickup)
     XrrPda():RegisterMapSpot("anombp", "stash")
 
-    xrr_world_mdata.on_apply("anomalous_hidden_stash", function(v) M.hidden_stash = v end)
-    xrr_world_mdata.on_apply("anomalous_stashes", function(v) M.anom_stashes = v or {} end)
+    xrr_world_mdata.on_apply("anomalous_hidden_stash", function(hidden_id) stash_module.hidden_stash = hidden_id end)
+    xrr_world_mdata.on_apply("anomalous_stashes", function(stashes) stash_module.anom_stashes = stashes or {} end)
 
     RegisterScriptCallback("game_object_on_net_destroy", peer_on_net_destroy)
 
@@ -168,15 +168,15 @@ function on_game_start()
         return _orig_start(mode, obj)
     end
 
-    _orig_accept = M.UICreateStash.OnAccept
-    function M.UICreateStash:OnAccept()
+    _orig_accept = stash_module.UICreateStash.OnAccept
+    function stash_module.UICreateStash:OnAccept()
         if XrrPeering then return peer_accept(self) end
         _orig_accept(self)
         host_publish()
     end
 
-    _orig_try_remove = M.try_remove_anom_stash
-    function M.try_remove_anom_stash(obj)
+    _orig_try_remove = stash_module.try_remove_anom_stash
+    function stash_module.try_remove_anom_stash(obj)
         _orig_try_remove(obj)
         host_publish()
     end

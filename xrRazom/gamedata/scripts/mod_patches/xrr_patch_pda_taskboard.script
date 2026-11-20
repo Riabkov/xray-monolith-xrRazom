@@ -58,14 +58,14 @@ local function get_details(task_info)
     if XrrPeering then
         -- A details_id is not proof the details arrived: the mod replays the
         -- stolen queue a frame later, and only while the PDA is still shown.
-        local d = task_info.details_id and _orig_get_details(task_info)
-        if d then return d end
-        local m = xrr_peer_task_offer_preview(task_info.task_id)
-        if m then
+        local details = task_info.details_id and _orig_get_details(task_info)
+        if details then return details end
+        local preview = xrr_peer_task_offer_preview(task_info.task_id)
+        if preview then
             return {
-                task_title   = m.caption,
-                task_details = m.text,
-                task_icon    = m.icon,
+                task_title   = preview.caption,
+                task_details = preview.text,
+                task_icon    = preview.icon,
             }
         end
         -- No host capture (igi tasks, categories that post no iconed message).

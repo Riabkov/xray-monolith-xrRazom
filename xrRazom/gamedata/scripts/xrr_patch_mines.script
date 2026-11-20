@@ -42,8 +42,8 @@ local function host_create_planted_mine(section, mode, delay, pos, lvid, gvid)
 
     -- Witnesses gate faction-relation attribution on the blast.
     local witnesses = {}
-    for i in pairs(db.OnlineStalkers) do
-        local id  = db.OnlineStalkers[i]
+    for index in pairs(db.OnlineStalkers) do
+        local id  = db.OnlineStalkers[index]
         local npc = level.object_by_id(id)
         if npc and IsStalker(npc) and npc:alive() and npc:see(db.actor) then
             witnesses[id] = now + math.random(MIN_FORGET_TIME, MAX_FORGET_TIME) * time_factor

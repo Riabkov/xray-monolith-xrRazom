@@ -52,8 +52,8 @@ sub_filter = {}
 -- Call from on_game_start: the engine reads the manifest when the sweep arms.
 -- `subs` nil means the key travels whole.
 function register(key, subs)
-    for _, k in ipairs(manifest) do
-        if k == key then
+    for _, known_key in ipairs(manifest) do
+        if known_key == key then
             if subs then sub_filter[key] = subs end
             return
         end
@@ -77,18 +77,18 @@ local MAX_DEPTH = 8
 -- encodes it as { __xrr_ctime = <CTime_to_table> }; rebuild it here.
 local CTIME_TAG = "__xrr_ctime"
 
-local function decode_value(v, depth)
-    if type(v) ~= "table" then
-        return v
+local function decode_value(value, depth)
+    if type(value) ~= "table" then
+        return value
     end
-    if v[CTIME_TAG] then
-        return utils_data.CTime_from_table(v[CTIME_TAG])
+    if value[CTIME_TAG] then
+        return utils_data.CTime_from_table(value[CTIME_TAG])
     end
     if depth <= 0 then
-        return v
+        return value
     end
     local out = {}
-    for k, sub in pairs(v) do
+    for k, sub in pairs(value) do
         out[k] = decode_value(sub, depth - 1)
     end
     return out
@@ -110,37 +110,37 @@ end
 -- No save_state fire here: at world-create those bodies would read a db.actor
 -- that does not exist yet.
 function xrr_peer_mdata_apply(surrogate)
-    local m = alife_storage_manager.get_state()
+    local state = alife_storage_manager.get_state()
 
-    local n = 0
+    local count = 0
     for _, key in ipairs(manifest) do
-        local v = surrogate[key]
-        if v ~= nil then
+        local value = surrogate[key]
+        if value ~= nil then
             local subs = sub_filter[key]
             if subs then
                 -- Merge, never replace: the rest of a filtered key is the half the peer
                 -- rebuilds locally (e.g. EF's nls_storage).
-                local live = m[key]
+                local live = state[key]
                 if type(live) ~= "table" then
                     live = {}
-                    m[key] = live
+                    state[key] = live
                 end
                 for _, sub in ipairs(subs) do
-                    if v[sub] ~= nil then
-                        live[sub] = decode_value(v[sub], MAX_DEPTH - 1)
+                    if value[sub] ~= nil then
+                        live[sub] = decode_value(value[sub], MAX_DEPTH - 1)
                     end
                 end
             else
-                m[key] = decode_value(v, MAX_DEPTH)
+                state[key] = decode_value(value, MAX_DEPTH)
             end
-            n = n + 1
+            count = count + 1
         end
     end
     -- Every declared rider key gets a table before load_state, so each mod aliases
     -- one the later riders reach.
-    if xrr_item_mdata_ensure_tables then xrr_item_mdata_ensure_tables(m) end
-    SendScriptCallback("load_state", m)
-    return n
+    if xrr_item_mdata_ensure_tables then xrr_item_mdata_ensure_tables(state) end
+    SendScriptCallback("load_state", state)
+    return count
 end
 
 _G.xrr_peer_mdata_apply    = xrr_peer_mdata_apply

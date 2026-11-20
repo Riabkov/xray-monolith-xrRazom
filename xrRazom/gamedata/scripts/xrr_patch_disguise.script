@@ -46,10 +46,10 @@ local function compute_item_factor()
         { gd.examinate_inventory(),   ui_options.get("gameplay/disguise/inventory_factor")   or 1 },
     }
     local fraction, sum = 0, 0
-    for _, p in ipairs(vals) do
-        if p[1] and p[1] > 0 then           -- examinate returns 0 only when its factor is disabled
+    for _, pair in ipairs(vals) do
+        if pair[1] and pair[1] > 0 then           -- examinate returns 0 only when its factor is disabled
             fraction = fraction + 1
-            sum = sum + p[1] * p[2]
+            sum = sum + pair[1] * pair[2]
         end
     end
     if fraction <= 0 then return 1 end
@@ -154,8 +154,8 @@ local function peer_hud_update()
     if hud_d == nil then
         hud:AddCustomStatic("bar_disguise", true)
         hud_d = hud:GetCustomStatic("bar_disguise")
-        local w = hud_d:wnd()
-        if w ~= nil then w:SetAutoDelete(true) end
+        local wnd = hud_d:wnd()
+        if wnd ~= nil then wnd:SetAutoDelete(true) end
     end
 
     local tg = time_global()

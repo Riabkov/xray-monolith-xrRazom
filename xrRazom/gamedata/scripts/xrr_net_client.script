@@ -317,33 +317,33 @@ function xrr_resolve_task_anchor(host_target_id,
     return nil
 end
 
--- t: { host_id, shadow_* }, re-resolved every tick. A failed shadow create backs off
--- 10 s through t.create_block_until.
-local function resolve_target_ladder(t)
-    local live = resolve_live_target(t.host_id, t.shadow_section)
+-- target: { host_id, shadow_* }, re-resolved every tick. A failed shadow create backs off
+-- 10 s through target.create_block_until.
+local function resolve_target_ladder(target)
+    local live = resolve_live_target(target.host_id, target.shadow_section)
     if live then
-        release_superseded_shadow(t.host_id, live)
+        release_superseded_shadow(target.host_id, live)
         return live
     end
 
     -- Squad targets carry the commander's id, which resolves to nothing off-bubble:
     -- the squad registry's live anchor beats a frozen shadow.
-    local sq = XrrAlife():SquadAnchor(t.host_id)
+    local sq = XrrAlife():SquadAnchor(target.host_id)
     if sq and sq ~= 65535 and alife_object(sq) then
-        release_superseded_shadow(t.host_id, sq)
+        release_superseded_shadow(target.host_id, sq)
         return sq
     end
 
-    local sec = t.shadow_section
+    local sec = target.shadow_section
     if sec and sec ~= "" then
-        if t.create_block_until and time_global() < t.create_block_until then
+        if target.create_block_until and time_global() < target.create_block_until then
             return nil
         end
-        local id = xrr_create_shadow_npc(t.host_id, sec,
-                                         t.shadow_x, t.shadow_y, t.shadow_z,
-                                         t.shadow_lvid, t.shadow_gvid)
+        local id = xrr_create_shadow_npc(target.host_id, sec,
+                                         target.shadow_x, target.shadow_y, target.shadow_z,
+                                         target.shadow_lvid, target.shadow_gvid)
         if id then return id end
-        t.create_block_until = time_global() + 10000
+        target.create_block_until = time_global() + 10000
     end
 
     return nil
@@ -358,10 +358,10 @@ end
 
 -- So the peer renders what the host rendered, instead of re-running the functor locally.
 function xrr_get_synced_task_text(task_id, field)
-    local t = _G.xrr_synced_task_text and _G.xrr_synced_task_text[task_id]
-    if not t then return nil end
-    if field == "title" then return t.title end
-    return t.descr
+    local entry = _G.xrr_synced_task_text and _G.xrr_synced_task_text[task_id]
+    if not entry then return nil end
+    if field == "title" then return entry.title end
+    return entry.descr
 end
 
 function xrr_create_shadow_npc(host_id, section, x, y, z, lvid, gvid)
@@ -610,19 +610,19 @@ end
 function OnMcmAuthorityDelta(keys_csv)
     if type(keys_csv) ~= "string" or keys_csv == "" then return end
 
-    local changed, n = {}, 0
+    local changed, count = {}, 0
     for _, id in ipairs(str_explode(keys_csv, ",")) do
         if id ~= "" then
             changed[id] = true
-            n = n + 1
+            count = count + 1
         end
     end
-    if n == 0 then return end
+    if count == 0 then return end
 
     -- mcm_option_change only exists once MCM has registered it.
     if ui_mcm then SendScriptCallback("mcm_option_change", changed) end
     if level.present() then SendScriptCallback("on_option_change", true) end
-    log("[xrRazom] mcm overlay: " .. n .. " keys changed — re-read callbacks fired")
+    log("[xrRazom] mcm overlay: " .. count .. " keys changed — re-read callbacks fired")
 end
 
 -- A mirror's trade_init reads its spawn [logic], often trade_generic.ltx. XrrTraderProfiles
@@ -870,28 +870,28 @@ _G.OnWarfareSpotApplied = function(id, spot_type)
         local clr_gr = utils_xml.get_color("ui_gray_1")
         local clr_w  = utils_xml.get_color("white")
 
-        local t = clr_o .. name .. " \\n"
-        t = t .. clr_o .. "................................\\n " .. clr_gr
+        local text = clr_o .. name .. " \\n"
+        text = text .. clr_o .. "................................\\n " .. clr_gr
         if faction ~= "empty" and faction ~= "target" then
-            t = t .. " \n" .. clr_gr .. game.translate_string("st_wrfr_prop_faction")
+            text = text .. " \n" .. clr_gr .. game.translate_string("st_wrfr_prop_faction")
                   .. ": " .. clr_w .. game.translate_string(faction) .. "\\n"
         end
-        local p = se.props
-        if p then
-            if (p.base or 0) > 0 then
-                t = t .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_base") .. " \\n"
+        local props = se.props
+        if props then
+            if (props.base or 0) > 0 then
+                text = text .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_base") .. " \\n"
             end
-            if (p.resource or 0) > 0 then
-                t = t .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_resource") .. " \\n"
+            if (props.resource or 0) > 0 then
+                text = text .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_resource") .. " \\n"
             end
-            if (p.territory or 0) > 0 then
-                t = t .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_territory") .. " \\n"
+            if (props.territory or 0) > 0 then
+                text = text .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_territory") .. " \\n"
             end
-            if (p.lair or 0) > 0 then
-                t = t .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_lair") .. " \\n"
+            if (props.lair or 0) > 0 then
+                text = text .. " \\n" .. clr_gr .. game.translate_string("st_wrfr_prop_lair") .. " \\n"
             end
         end
-        return t
+        return text
     end)
     if ok and hint then
         level.map_change_spot_hint(id, spot_type, hint)
@@ -908,9 +908,9 @@ end
 
 -- Peers have no save file, so the host persists this blob in PeerDb. Sorted keys keep it
 -- deterministic for the C++ change-gate: "<key>:<count>;...|<level>,...|<smart>,..."
-local function sorted_true_keys(t)
+local function sorted_true_keys(flags)
     local out = {}
-    for k, v in pairs(t) do
+    for k, v in pairs(flags) do
         if v == true then out[#out + 1] = k end
     end
     table.sort(out)
@@ -919,12 +919,12 @@ end
 
 function xrr_collect_stats_blob()
     local keys = {}
-    for k in pairs(game_statistics.actor_statistics) do keys[#keys + 1] = k end
+    for key in pairs(game_statistics.actor_statistics) do keys[#keys + 1] = key end
     table.sort(keys)
     local parts = {}
-    for _, k in ipairs(keys) do
-        local s = game_statistics.actor_statistics[k]
-        parts[#parts + 1] = k .. ":" .. tostring((s and s.count) or 0)
+    for _, key in ipairs(keys) do
+        local stat = game_statistics.actor_statistics[key]
+        parts[#parts + 1] = key .. ":" .. tostring((stat and stat.count) or 0)
     end
     return table.concat(parts, ";")
         .. "|" .. sorted_true_keys(game_statistics.actor_visited_levels)
@@ -937,9 +937,9 @@ function OnPeerStatsRestore(blob)
     -- A record saved before visited smarts were carried has no third field.
     local counts_str, lv_str, smarts_str = blob:match("^([^|]*)|([^|]*)|?(.*)$")
     if counts_str then
-        for k, c in counts_str:gmatch("([%w_]+):(%-?%d+)") do
-            local s = game_statistics.actor_statistics[k]
-            if s then s.count = tonumber(c) or 0 end
+        for stat_key, stat_count in counts_str:gmatch("([%w_]+):(%-?%d+)") do
+            local stat = game_statistics.actor_statistics[stat_key]
+            if stat then stat.count = tonumber(stat_count) or 0 end
         end
     end
     if lv_str then
@@ -1003,14 +1003,14 @@ function xrr_collect_condition_blob()
 
     local drink, sleep = 0, 0
     if actor_status_thirst.save_state then
-        local t = {}
-        actor_status_thirst.save_state(t)
-        if t.drink then drink = t.drink.last_drink or 0 end
+        local thirst_state = {}
+        actor_status_thirst.save_state(thirst_state)
+        if thirst_state.drink then drink = thirst_state.drink.last_drink or 0 end
     end
     if actor_status_sleep.save_state then
-        local t = {}
-        actor_status_sleep.save_state(t)
-        if t.sleep then sleep = t.sleep.last_sleep or 0 end
+        local sleep_state = {}
+        actor_status_sleep.save_state(sleep_state)
+        if sleep_state.sleep then sleep = sleep_state.sleep.last_sleep or 0 end
     end
 
     local base = string.format("sat:%.3f;drink:%d;sleep:%d",
@@ -1037,10 +1037,10 @@ function xrr_collect_condition_blob()
     -- Bleeding speed depends on TotalSize() alone, so the aggregate restores faithfully.
     local wounds = {}
     if cond then
-        cond:WoundForEach(function(w)
-            local sz = w:TotalSize()
+        cond:WoundForEach(function(wound)
+            local sz = wound:TotalSize()
             if sz and sz > 0.001 then
-                wounds[#wounds + 1] = string.format("%d,%.3f", w:GetBoneNum(), sz)
+                wounds[#wounds + 1] = string.format("%d,%.3f", wound:GetBoneNum(), sz)
             end
         end)
     end
@@ -1085,14 +1085,14 @@ function OnPeerConditionRestore(blob)
         cond = cond and cond:conditions()
         if cond then
             for entry in bstr:gmatch("[^|]+") do
-                local t, tm, v = entry:match("(%-?%d+),([%-%d%.]+),([%-%d%.]+)")
-                t, tm, v = tonumber(t), tonumber(tm), tonumber(v)
-                if t and tm and v and tm > 0 and v > 0 then
-                    local B = SBooster()
-                    B.m_type      = t
-                    B.fBoostTime  = tm
-                    B.fBoostValue = v
-                    cond:ApplyBooster(B, "")
+                local booster_type, tm, value = entry:match("(%-?%d+),([%-%d%.]+),([%-%d%.]+)")
+                booster_type, tm, value = tonumber(booster_type), tonumber(tm), tonumber(value)
+                if booster_type and tm and value and tm > 0 and value > 0 then
+                    local booster = SBooster()
+                    booster.m_type      = booster_type
+                    booster.fBoostTime  = tm
+                    booster.fBoostValue = value
+                    cond:ApplyBooster(booster, "")
                 end
             end
         end
@@ -1116,8 +1116,8 @@ function OnPeerConditionRestore(blob)
                         if bone and sz and sz > 0 then
                             -- AddWound randomizes its initial size: open at 0, then AddHit.
                             if bone >= 64 then bone = 0 end -- engine bone cap
-                            local w = cnd:AddWound(0, hit.wound, bone)
-                            if w then w:AddHit(sz, hit.wound) end
+                            local wound = cnd:AddWound(0, hit.wound, bone)
+                            if wound then wound:AddHit(sz, hit.wound) end
                         end
                     end
                 end

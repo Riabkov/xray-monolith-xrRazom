@@ -29,13 +29,13 @@ local function orig_wait_fade_suppressed(obj)
             return add_pp(name, id, ...)
         end
     end
-    local ok, r = pcall(_orig_wait, obj)
+    local ok, result = pcall(_orig_wait, obj)
     level.add_pp_effector = add_pp
     if not ok then
-        printf("[xrRazom] wait: orig error: %s", tostring(r))
+        printf("[xrRazom] wait: orig error: %s", tostring(result))
         return
     end
-    return r
+    return result
 end
 
 local function wrapped_wait(obj)
@@ -43,18 +43,18 @@ local function wrapped_wait(obj)
         if xrr_group_action.veto_if_ungathered() then return end
         if XrrPeering then
             XrrWorld():ArmTimeForward(REASON_WAIT_ITEM)
-            local r = orig_wait_fade_suppressed(obj)
+            local result = orig_wait_fade_suppressed(obj)
             XrrWorld():DisarmTimeForward()
-            return r
+            return result
         end
         -- Host reader: the mod fades the host itself; mirror to peers only
         -- when the clock actually jumped (wait() no-ops on non-book items).
         local t0 = game.get_game_time()
-        local r = _orig_wait(obj)
+        local result = _orig_wait(obj)
         if game.get_game_time():diffSec(t0) >= 60 then
             broadcast_party_fade()
         end
-        return r
+        return result
     end
     return _orig_wait(obj)
 end
@@ -69,14 +69,14 @@ local function on_time_advanced(minutes, reason)
 end
 
 function on_game_start()
-    local w = _G["wait"]   -- the FS lowercases script stems
-    if not (w and type(w.wait) == "function") then
+    local wait_module = _G["wait"]   -- the FS lowercases script stems
+    if not (wait_module and type(wait_module.wait) == "function") then
         log("[xrRazom] wait: Wait.script absent — skipped")
         return
     end
     if _orig_wait then return end
-    _orig_wait = w.wait
-    w.wait = wrapped_wait
+    _orig_wait = wait_module.wait
+    wait_module.wait = wrapped_wait
     RegisterScriptCallback("xrr_on_time_advanced", on_time_advanced)
     log("[xrRazom] wait: wrapped wait.wait (gather veto + peer time-forward + party fade)")
 end

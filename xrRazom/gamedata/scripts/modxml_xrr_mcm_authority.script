@@ -8,13 +8,13 @@
   reference only axr_main and the engine's Xrr* accessors.
 ]]
 
-local function authored(k)
-    if not k then return nil end
+local function authored(key)
+    if not key then return nil end
     local net = XrrNet()
     -- The map also holds the host's own authored values; only a peer may read them here.
     if not (net and net:IsConnected()) then return nil end
     local mcm = XrrMcm()
-    if mcm:OverlayTag(k) < 0 then return nil end
+    if mcm:OverlayTag(key) < 0 then return nil end
     return mcm
 end
 
@@ -32,16 +32,16 @@ local function install()
     local orig_w = cfg.w_value
 
     -- Session test before the concat: every axr_option read in the game passes here.
-    local function overlay_key(s, k)
-        if s == "mcm" then return k end
-        if s == "options" and XrrNet():IsConnected() then
-            return "options/" .. k
+    local function overlay_key(section, key)
+        if section == "mcm" then return key end
+        if section == "options" and XrrNet():IsConnected() then
+            return "options/" .. key
         end
         return nil
     end
 
-    cfg.r_value = function(self, s, k, typ, def)
-        local ok = overlay_key(s, k)
+    cfg.r_value = function(self, section, key, typ, def)
+        local ok = overlay_key(section, key)
         if ok then
             local mcm = authored(ok)
             if mcm then
@@ -54,16 +54,16 @@ local function install()
                 return mcm:OverlayString(ok)
             end
         end
-        return orig_r(self, s, k, typ, def)
+        return orig_r(self, section, key, typ, def)
     end
 
-    cfg.w_value = function(self, s, k, val, comment)
-        local ok = overlay_key(s, k)
+    cfg.w_value = function(self, section, key, val, comment)
+        local ok = overlay_key(section, key)
         if ok and authored(ok) then
             log("[xrRazom] mcm overlay: write to host-owned " .. ok .. " dropped")
             return
         end
-        return orig_w(self, s, k, val, comment)
+        return orig_w(self, section, key, val, comment)
     end
 end
 

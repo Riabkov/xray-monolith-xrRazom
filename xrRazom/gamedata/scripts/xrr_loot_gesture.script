@@ -86,11 +86,11 @@ local function monster_on_actor_use(obj, who)
 end
 
 local function loot_count(loot)
-    local n = 0
-    for _, t in pairs(loot or {}) do
-        n = n + (t.count or 0)
+    local total = 0
+    for _, entry in pairs(loot or {}) do
+        total = total + (entry.count or 0)
     end
-    return n
+    return total
 end
 
 -- Redone's auto_loot_all calls Loot on a UI it never registers, so no GUI_on_hide

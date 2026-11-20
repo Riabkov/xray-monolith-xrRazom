@@ -7,26 +7,26 @@
 ]]
 
 -- Binary blob helpers
-local function blob_w_u8(t, v)  t[#t+1] = string.char(v % 256) end
-local function blob_w_u16(t, v)
-    v = math.floor(v)
-    t[#t+1] = string.char(v % 256, math.floor(v / 256) % 256)
+local function blob_w_u8(list, value)  list[#list+1] = string.char(value % 256) end
+local function blob_w_u16(list, value)
+    value = math.floor(value)
+    list[#list+1] = string.char(value % 256, math.floor(value / 256) % 256)
 end
-local function blob_w_u32(t, v)
-    v = math.floor(v)
-    t[#t+1] = string.char(v % 256, math.floor(v / 256) % 256,
-                          math.floor(v / 65536) % 256, math.floor(v / 16777216) % 256)
+local function blob_w_u32(list, value)
+    value = math.floor(value)
+    list[#list+1] = string.char(value % 256, math.floor(value / 256) % 256,
+                                math.floor(value / 65536) % 256, math.floor(value / 16777216) % 256)
 end
-local function blob_w_str(t, s)
-    s = s or ""
-    blob_w_u16(t, #s)
-    if #s > 0 then t[#t+1] = s end
+local function blob_w_str(list, text)
+    text = text or ""
+    blob_w_u16(list, #text)
+    if #text > 0 then list[#list+1] = text end
 end
 
 local _bp, _bd = 1, ""
 local function blob_r_init(data) _bd = data; _bp = 1 end
 local function blob_r_u8()
-    local v = string.byte(_bd, _bp); _bp = _bp + 1; return v
+    local value = string.byte(_bd, _bp); _bp = _bp + 1; return value
 end
 local function blob_r_u16()
     local lo, hi = string.byte(_bd, _bp), string.byte(_bd, _bp + 1)
@@ -39,31 +39,31 @@ end
 local function blob_r_str()
     local len = blob_r_u16()
     if len == 0 then return "" end
-    local s = string.sub(_bd, _bp, _bp + len - 1)
-    _bp = _bp + len; return s
+    local text = string.sub(_bd, _bp, _bp + len - 1)
+    _bp = _bp + len; return text
 end
 
 -- stashes : { [level_name] = { [id] = freq } }   (nil = none)
 -- targets : { [id] = { freq = f, dist = d } }     (nil = none)
 -- removes : { host_id, ... }  target host ids to drop on the peer  (nil = none)
 local function pack_rf(is_bulk, stashes, targets, removes)
-    local t = {}
-    blob_w_u8(t, is_bulk and 1 or 0)
+    local list = {}
+    blob_w_u8(list, is_bulk and 1 or 0)
 
     local levels = {}
     if stashes then
         for lvl in pairs(stashes) do levels[#levels + 1] = lvl end
     end
-    blob_w_u8(t, #levels)
+    blob_w_u8(list, #levels)
     for _, lvl in ipairs(levels) do
-        blob_w_str(t, lvl)
+        blob_w_str(list, lvl)
         local ids = stashes[lvl]
         local cnt = 0
         for _ in pairs(ids) do cnt = cnt + 1 end
-        blob_w_u16(t, cnt)
+        blob_w_u16(list, cnt)
         for id, freq in pairs(ids) do
-            blob_w_u32(t, id)
-            blob_w_u16(t, freq)
+            blob_w_u32(list, id)
+            blob_w_u16(list, freq)
         end
     end
 
@@ -71,21 +71,21 @@ local function pack_rf(is_bulk, stashes, targets, removes)
     if targets then
         for id in pairs(targets) do tids[#tids + 1] = id end
     end
-    blob_w_u16(t, #tids)
+    blob_w_u16(list, #tids)
     for _, id in ipairs(tids) do
-        local v = targets[id]
-        blob_w_u32(t, id)
-        blob_w_u16(t, v.freq or 0)
-        blob_w_u16(t, v.dist or 200)
+        local target = targets[id]
+        blob_w_u32(list, id)
+        blob_w_u16(list, target.freq or 0)
+        blob_w_u16(list, target.dist or 200)
     end
 
     removes = removes or {}
-    blob_w_u16(t, #removes)
+    blob_w_u16(list, #removes)
     for _, id in ipairs(removes) do
-        blob_w_u32(t, id)
+        blob_w_u32(list, id)
     end
 
-    return table.concat(t)
+    return table.concat(list)
 end
 
 local function broadcast(blob)
@@ -148,9 +148,9 @@ local _pending = {}   -- [id] = { freq, dist }
 local _recon_tg = 0
 
 local function reconcile_targets()
-    for id, v in pairs(_pending) do
+    for id, target in pairs(_pending) do
         if alife_object(id) then
-            item_radio.RF_targets[id] = v
+            item_radio.RF_targets[id] = target
             _pending[id] = nil
         end
     end
@@ -205,8 +205,8 @@ function on_game_start()
     item_radio.add_target = function(id, freq, dist)
         _orig_add_target(id, freq, dist)
         if XrrHosting then
-            local v = item_radio.RF_targets[id]
-            if v then broadcast(pack_rf(false, nil, { [id] = v })) end
+            local target = item_radio.RF_targets[id]
+            if target then broadcast(pack_rf(false, nil, { [id] = target })) end
         end
     end
 

@@ -40,19 +40,19 @@ local SEEDS = {
 }
 
 local function seed_flags()
-    local m = alife_storage_manager.get_state()
-    for _, key in ipairs(SEEDS) do m[key] = true end
+    local state = alife_storage_manager.get_state()
+    for _, key in ipairs(SEEDS) do state[key] = true end
 end
 
 function on_game_start()
     if not XrrPeering then return end
     RegisterScriptCallback("on_game_load", seed_flags)
-    for _, e in ipairs(NOPS) do
-        local m = _G[e[1]]
-        if m and m[e[2]] then m[e[2]] = function() end end
+    for _, entry in ipairs(NOPS) do
+        local target_module = _G[entry[1]]
+        if target_module and target_module[entry[2]] then target_module[entry[2]] = function() end end
     end
-    for _, e in ipairs(CALLBACKS) do
-        local m = _G[e[1]]
-        if m and m[e[2]] then UnregisterScriptCallback(e[2], m[e[2]]) end
+    for _, entry in ipairs(CALLBACKS) do
+        local target_module = _G[entry[1]]
+        if target_module and target_module[entry[2]] then UnregisterScriptCallback(entry[2], target_module[entry[2]]) end
     end
 end

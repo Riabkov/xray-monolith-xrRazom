@@ -42,14 +42,14 @@ end
 -- Peer: replaced wholesale with no merge; a peer-local edit is meant to be
 -- overwritten on the next rotation.
 function xrr_world_mdata_apply(key, value)
-    local m = alife_storage_manager.get_state()
+    local state = alife_storage_manager.get_state()
     if value ~= nil then
-        m[key] = xrr_mdata_decode(value, MAX_DEPTH)
+        state[key] = xrr_mdata_decode(value, MAX_DEPTH)
     else
-        m[key] = nil
+        state[key] = nil
     end
     local fn = appliers[key]
-    if fn then fn(m[key]) end
+    if fn then fn(state[key]) end
 end
 
 _G.xrr_world_mdata_manifest = xrr_world_mdata_manifest

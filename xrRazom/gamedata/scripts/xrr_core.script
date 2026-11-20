@@ -113,9 +113,9 @@ _G.XrrDebugTasks               = _G.XrrDebugTasks or false
 -- as the engine opens its socket only once the actor is live.
 _G.XrrWillHost    = function() return XrrNet():WillHost() end
 
-_G.IsSquad = function(o, c)
-    c = c or (o and o:clsid())
-    return c == clsid.online_offline_group or c == clsid.online_offline_group_s
+_G.IsSquad = function(obj, cls)
+    cls = cls or (obj and obj:clsid())
+    return cls == clsid.online_offline_group or cls == clsid.online_offline_group_s
 end
 
 _G.alife_release = function(se_obj, msg)
@@ -195,8 +195,8 @@ _G.xrr_get_actor_pstor = function()
         local st = db.storage and db.storage[db.actor:id()]
         return st and st.pstor
     end
-    local m = alife_storage_manager.get_state()
-    local go = m and m.game_object and m.game_object[0]
+    local state = alife_storage_manager.get_state()
+    local go = state and state.game_object and state.game_object[0]
     return go and go.pstor_all
 end
 

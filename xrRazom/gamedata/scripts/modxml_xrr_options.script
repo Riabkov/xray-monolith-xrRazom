@@ -115,8 +115,8 @@ local function install_medkit_row_dependency(cls)
         end
     end
 
-    cls.Callback_Check = function(self, ctrl, path, opt, v)
-        clicked(self, ctrl, path, opt, v)
+    cls.Callback_Check = function(self, ctrl, path, opt, value)
+        clicked(self, ctrl, path, opt, value)
         if path == SESSION_PATH and opt == "rescue" then sync_medkit_row(self) end
     end
 end

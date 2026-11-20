@@ -18,13 +18,13 @@ end
 local function apply_medkit(bhs, section)
     local kit = section and bhs.medkits[section]
     if not kit then return end
-    for _, k in ipairs(PARTS) do
-        local bonus = kit[k]
+    for _, part in ipairs(PARTS) do
+        local bonus = kit[part]
         if bonus then
-            local room = bhs.maxhp[k] - bhs.health[k]
+            local room = bhs.maxhp[part] - bhs.health[part]
             local amount = bonus < room and bonus or room
-            bhs.health[k] = bhs.health[k] + amount
-            bhs.timedhp[k] = bhs.timedhp[k] + amount
+            bhs.health[part] = bhs.health[part] + amount
+            bhs.timedhp[part] = bhs.timedhp[part] + amount
         end
     end
     bhs.medkits.lastregen = time_global()
@@ -42,9 +42,9 @@ local function on_revived(reason, section)
     apply_medkit(bhs, section)
 
     -- SaveHealthStatus is local; these keys are what LoadHealthStatus reads.
-    for _, k in ipairs(PARTS) do
-        utils_obj.save_var(db.actor, "health." .. k, bhs.health[k])
-        utils_obj.save_var(db.actor, "timedhp." .. k, bhs.timedhp[k])
+    for _, part in ipairs(PARTS) do
+        utils_obj.save_var(db.actor, "health." .. part, bhs.health[part])
+        utils_obj.save_var(db.actor, "timedhp." .. part, bhs.timedhp[part])
     end
     printf("[xrRazom][bhs] revived (reason %s, %s): head=%s torso=%s",
         tostring(reason), tostring(section), tostring(bhs.health.head), tostring(bhs.health.torso))

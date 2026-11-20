@@ -245,8 +245,8 @@ function apply()
     _G.alife_create = function(sec, pos, lid, gid, id, state)
         -- item_tent's sleepbag branch derefs se_obj.id inline: forward it, stub id.
         if not id and sec == "ph_sleepbag" and db.actor then
-            local p = pos or db.actor:position()
-            XrrWorld():SendPeerStashDeploy(sec, p.x, p.y, p.z,
+            local position = pos or db.actor:position()
+            XrrWorld():SendPeerStashDeploy(sec, position.x, position.y, position.z,
                 lid or db.actor:level_vertex_id(), gid or db.actor:game_vertex_id(),
                 ui_item.get_sec_name("itm_sleepbag"), "ui_pda2_actor_sleep_location", "")
             return { id = XRR_SLEEPBAG_STUB_ID }
@@ -273,11 +273,11 @@ function apply()
     end
 
     -- The peer's own items spawn via xrr_spawn_actor_item instead of dying on the
-    -- block above; t.ammo lands as one box, not vanilla's split.
+    -- block above; params.ammo lands as one box, not vanilla's split.
     local _orig_create_item = _G.alife_create_item
-    _G.alife_create_item = function(section, owner, t)
+    _G.alife_create_item = function(section, owner, params)
         if not (section and owner_is_local_actor(owner)) then
-            return _orig_create_item(section, owner, t)
+            return _orig_create_item(section, owner, params)
         end
         local sec, uses = extract_uses(section)
         local id = xrr_spawn_actor_item(sec)
@@ -286,7 +286,7 @@ function apply()
             return
         end
         if uses then alife_process_item(sec, id, { uses = uses }) end
-        if t then alife_process_item(sec, id, t) end
+        if params then alife_process_item(sec, id, params) end
         return alife_object(id)
     end
 
@@ -314,18 +314,18 @@ function apply()
             return _orig_ac(sec, pos, lid, gid, id, state)
         end
 
-        xr_effects.bar_arena_teleport = function(actor, npc, p)
+        xr_effects.bar_arena_teleport = function(actor, npc, params)
             _capturing = {}
-            local ok, err = pcall(_orig_arena_tp, actor, npc, p)
+            local ok, err = pcall(_orig_arena_tp, actor, npc, params)
             local loadout = _capturing
             _capturing = nil
             if not ok then error(err, 0) end
-            local n = 0
+            local spawned = 0
             for _, sec in ipairs(loadout) do
-                if xrr_spawn_actor_item(sec) ~= -1 then n = n + 1 end
+                if xrr_spawn_actor_item(sec) ~= -1 then spawned = spawned + 1 end
             end
             printf("[xrRazom] arena: peer match loadout = %s/%s item(s) via client-spawn",
-                   tostring(n), tostring(#loadout))
+                   tostring(spawned), tostring(#loadout))
         end
     end
 
@@ -417,8 +417,8 @@ function apply()
     -- Traders bind as stype_trader and keep theirs.
     local _orig_try_switch = xr_logic.try_switch_to_another_section
     xr_logic.try_switch_to_another_section = function(npc, st, actor)
-        local s = npc and XrrIsConnected() and db.storage[npc:id()]
-        if s and (s.stype == modules.stype_stalker or s.stype == modules.stype_mobile) then
+        local npc_storage = npc and XrrIsConnected() and db.storage[npc:id()]
+        if npc_storage and (npc_storage.stype == modules.stype_stalker or npc_storage.stype == modules.stype_mobile) then
             return false
         end
         return _orig_try_switch(npc, st, actor)
@@ -483,12 +483,12 @@ function apply()
     -- Gear-gated scripted kills re-evaluate every tick, and a rejoin lands before
     -- the host's gear does. Deferred, not bypassed.
     local _kill_actor = xr_effects.kill_actor
-    xr_effects.kill_actor = function(actor, npc, p)
+    xr_effects.kill_actor = function(actor, npc, params)
         if XrrNet():JoinSettling() then
             printf("[xrRazom] kill_actor deferred — world/gear restore still in flight")
             return
         end
-        _kill_actor(actor, npc, p)
+        _kill_actor(actor, npc, params)
     end
 
     -- xrr_patch_anomalies captures this NOP under its own wrapper.
@@ -567,7 +567,7 @@ function apply()
         return orig_on_unregister(self)
     end
 
-    task_functor.spy_task_target_functor  = function(task_id, field, p, tsk)
+    task_functor.spy_task_target_functor  = function(task_id, field, params, tsk)
         if not (field == "target" and tsk and db.actor) then return end
         return tsk.current_target or tsk.task_giver_id
     end
@@ -575,8 +575,8 @@ function apply()
     -- No wounded scheme on a mirror; host wound state rides the pstor snapshot.
     local function pstor_wounded_state(npc_id)
         local st = db.storage[npc_id]
-        local s = st and st.pstor and st.pstor.wounded_state
-        return s ~= nil and tostring(s) or "nil"
+        local wounded_state = st and st.pstor and st.pstor.wounded_state
+        return wounded_state ~= nil and tostring(wounded_state) or "nil"
     end
     function xr_wounded.is_wounded(npc)
         return npc ~= nil and pstor_wounded_state(npc:id()) ~= "nil"
@@ -632,8 +632,8 @@ function apply()
         local pos = vector():set(actor:position())
         -- Older stashes on this spot must not swallow the transfer.
         local known = {}
-        level.iterate_nearest(pos, 2, function(o)
-            if o and o:section() == "inv_backpack" then known[o:id()] = true end
+        level.iterate_nearest(pos, 2, function(obj)
+            if obj and obj:section() == "inv_backpack" then known[obj:id()] = true end
             return false
         end)
 
@@ -651,9 +651,9 @@ function apply()
         local attempts = 0
         CreateTimeEvent("xrr_qr_backpack", my_seq, 0.25, function()
             local box
-            level.iterate_nearest(pos, 2, function(o)
-                if o and o:section() == "inv_backpack" and not known[o:id()] then
-                    box = o
+            level.iterate_nearest(pos, 2, function(obj)
+                if obj and obj:section() == "inv_backpack" and not known[obj:id()] then
+                    box = obj
                     return true
                 end
                 return false
@@ -688,12 +688,12 @@ function apply()
     xrr_register_cleanup(function() _phantom_sec_cache = {} end)  -- ids are per-session
     local function _phantom_section(npc)
         local id = npc:id()
-        local v = _phantom_sec_cache[id]
-        if v ~= nil then return v end
-        v = ini_sys:r_string_ex(npc:section(), "spawn_phantom")
-        if not v or v == "" then v = false end
-        _phantom_sec_cache[id] = v
-        return v
+        local phantom_section = _phantom_sec_cache[id]
+        if phantom_section ~= nil then return phantom_section end
+        phantom_section = ini_sys:r_string_ex(npc:section(), "spawn_phantom")
+        if not phantom_section or phantom_section == "" then phantom_section = false end
+        _phantom_sec_cache[id] = phantom_section
+        return phantom_section
     end
 
     -- Own throttle: a false-returning time event re-fires every frame once due,
@@ -784,8 +784,8 @@ function apply()
     -- and CTDs. Forwarded with the __no_spot sentinel; facing angle is dropped.
     if itms_manager.use_place then
         function itms_manager.use_place(obj)
-            local p = obj and obj:parent()
-            if not (db.actor and p and p:id() == AC_ID) then return end
+            local parent = obj and obj:parent()
+            if not (db.actor and parent and parent:id() == AC_ID) then return end
             local section = obj:section()
             alife_release_id(obj:id())
             local pos = db.actor:position()
@@ -913,8 +913,8 @@ end
 
 -- Engine-called while writing CLOSE.
 function xrr_get_mutant_close_table()
-    local t = _mutant_close_tbl
+    local close_table = _mutant_close_tbl
     _mutant_close_tbl = nil
-    return t
+    return close_table
 end
 _G.xrr_get_mutant_close_table = xrr_get_mutant_close_table

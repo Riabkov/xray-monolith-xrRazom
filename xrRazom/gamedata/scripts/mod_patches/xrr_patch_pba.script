@@ -385,8 +385,8 @@ end
 -- same rule is applied here. The NPC may go offline or be released mid-effect,
 -- so each cycle resolves it again.
 local function host_bleed(obj_id, _, args, sender_netid)
-    local f = str_explode(args or "", "|", true)
-    local amount, seconds = tonumber(f[1]), tonumber(f[2])
+    local fields = str_explode(args or "", "|", true)
+    local amount, seconds = tonumber(fields[1]), tonumber(fields[2])
     local victim = creature(obj_id)
     local avatar = xrr_use_intent.requester_avatar(sender_netid)
     if not (amount and seconds and amount < 0 and seconds > 0 and victim and avatar)

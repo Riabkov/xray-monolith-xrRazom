@@ -11,13 +11,13 @@
 -- returns they hold exactly the panel just rendered.
 local CTL_REGISTRIES = { "_Track", "_Check", "_List", "_Input", "_Radio" }
 
-local function disable_ctl(c)
-    local t = type(c)
-    if t == "userdata" then
-        if c.Enable then c:Enable(false) end
-    elseif t == "table" then
+local function disable_ctl(control)
+    local control_type = type(control)
+    if control_type == "userdata" then
+        if control.Enable then control:Enable(false) end
+    elseif control_type == "table" then
         -- _Track entries are tables of controls plus strings; recurse.
-        for _, sub in pairs(c) do disable_ctl(sub) end
+        for _, sub in pairs(control) do disable_ctl(sub) end
     end
 end
 
@@ -25,7 +25,7 @@ local function lock_panel_controls(dlg)
     for _, name in ipairs(CTL_REGISTRIES) do
         local reg = dlg[name]
         if type(reg) == "table" then
-            for _, c in pairs(reg) do disable_ctl(c) end
+            for _, control in pairs(reg) do disable_ctl(control) end
         end
     end
 end
@@ -52,11 +52,11 @@ local function capture_checks(cls)
         if not pcall(set_register, self, capture) then
             return orig(self, xml, handler, path, opt, ...)
         end
-        local ok, h = pcall(orig, self, xml, handler, path, opt, ...)
+        local ok, result = pcall(orig, self, xml, handler, path, opt, ...)
         -- Not nil: the instance slot must keep answering if a nil does not unshadow.
         set_register(self, register)
-        if not ok then error(h, 0) end
-        return h
+        if not ok then error(result, 0) end
+        return result
     end
 end
 

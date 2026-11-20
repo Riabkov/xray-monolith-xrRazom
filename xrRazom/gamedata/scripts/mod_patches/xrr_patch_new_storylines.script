@@ -9,33 +9,33 @@
   and the host's story scanner counts items peers carry.
 ]]
 
-local R = xrr_patch_restrictor_logic
+local restrictor_logic = xrr_patch_restrictor_logic
 
 -- utils_slht's own section and offset for the ambush mine.
 local MINE_SECTION  = "tch_ht_quest_mine_blow"
 local MINE_OFFSET_X = -1
 
-R.register_effect("ht_pri_b35_teleport_actor",         R.GATED)
-R.register_effect("ht_pri_a17_play_sound",             R.GATED)
-R.register_effect("ht_run_postprocess",                R.GATED)
-R.register_effect("ht_run_cam_effector_global",        R.GATED)
-R.register_effect("ht_stop_postprocess",               R.ALWAYS)
+restrictor_logic.register_effect("ht_pri_b35_teleport_actor",         restrictor_logic.GATED)
+restrictor_logic.register_effect("ht_pri_a17_play_sound",             restrictor_logic.GATED)
+restrictor_logic.register_effect("ht_run_postprocess",                restrictor_logic.GATED)
+restrictor_logic.register_effect("ht_run_cam_effector_global",        restrictor_logic.GATED)
+restrictor_logic.register_effect("ht_stop_postprocess",               restrictor_logic.ALWAYS)
 -- Teleports to the cutscene spot and spawns the spirit in one call.
-R.register_effect("ht_ds_domik_st_prestart_cut_scene", R.MOVES)
+restrictor_logic.register_effect("ht_ds_domik_st_prestart_cut_scene", restrictor_logic.MOVES)
 -- Vanilla, and already broadcast under a relayed id: the mod pairs it with its own
 -- ht_run_cam_effector_global, which a peer runs under the id the condlist names.
 -- Only with the mod installed, so base-game routing stays untouched without it.
 if getFS():exist("$game_scripts$", "utils_slht.script") then
-    R.register_effect("stop_cam_effector",             R.ALWAYS)
+    restrictor_logic.register_effect("stop_cam_effector",             restrictor_logic.ALWAYS)
 end
 
 -- Vanilla drops one mine beside db.actor, which here is the host wherever it stands.
 local function patch_add_mine()
     local orig = xr_effects.ht_add_mine
     if type(orig) ~= "function" then return end
-    xr_effects.ht_add_mine = function(actor, npc, p)
-        local aud = R.audience_of(npc)
-        if not aud then return orig(actor, npc, p) end
+    xr_effects.ht_add_mine = function(actor, npc, params)
+        local aud = restrictor_logic.audience_of(npc)
+        if not aud then return orig(actor, npc, params) end
         for id in pairs(aud) do
             local who = level.object_by_id(id)
             if who then
@@ -77,23 +77,23 @@ local function party_object(_, sec)
 end
 
 local actor_view = setmetatable({}, {
-    __index = function(_, k)
-        if k == "object" then return party_object end
-        local v = db.actor[k]
-        if type(v) == "function" then
-            return function(_, ...) return v(db.actor, ...) end
+    __index = function(_, key)
+        if key == "object" then return party_object end
+        local value = db.actor[key]
+        if type(value) == "function" then
+            return function(_, ...) return value(db.actor, ...) end
         end
-        return v
+        return value
     end,
-    __newindex = function(_, k, v) db.actor[k] = v end,
+    __newindex = function(_, key, value) db.actor[key] = value end,
 })
 
 local db_view = setmetatable({}, {
-    __index = function(_, k)
-        if k == "actor" and db.actor and XrrHosting then return actor_view end
-        return db[k]
+    __index = function(_, key)
+        if key == "actor" and db.actor and XrrHosting then return actor_view end
+        return db[key]
     end,
-    __newindex = function(_, k, v) db[k] = v end,
+    __newindex = function(_, key, value) db[key] = value end,
 })
 
 local function see_party_holdings(module_name, fn_name)

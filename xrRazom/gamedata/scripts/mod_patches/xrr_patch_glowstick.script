@@ -54,8 +54,8 @@ local function peer_on_key_press(key)
     -- The mod's reach and screen window, minus its table gate: that holds only the thrower's lamps.
     level.iterate_nearest(db.actor:position(), 2, function(obj)
         if not (obj and obj:section() == LAMP_SECTION) then return false end
-        local p = game.world2ui(obj:position())
-        if p.x < 350 or p.x > 750 or p.y < 250 or p.y > 500 then return false end
+        local pos = game.world2ui(obj:position())
+        if pos.x < 350 or pos.x > 750 or pos.y < 250 or pos.y > 500 then return false end
         if not obj:get_hanging_lamp():is_on() then return false end
         xrr_use_intent.request{ verb = PICKUP_VERB, obj_id = obj:id(), state = 1 }
         return true
@@ -74,13 +74,13 @@ end
 -- Host
 
 local function decode_throw(args)
-    local f = str_explode(args or "", "|", true)
-    if #f < 10 then return nil end
-    local lvid, gvid, cond = tonumber(f[8]), tonumber(f[9]), tonumber(f[10])
-    if f[1] == "" or not (lvid and gvid and cond) then return nil end
-    return f[1],
-        vector():set(tonumber(f[2]) or 0, tonumber(f[3]) or 0, tonumber(f[4]) or 0),
-        vector():set(tonumber(f[5]) or 0, tonumber(f[6]) or 0, tonumber(f[7]) or 0),
+    local fields = str_explode(args or "", "|", true)
+    if #fields < 10 then return nil end
+    local lvid, gvid, cond = tonumber(fields[8]), tonumber(fields[9]), tonumber(fields[10])
+    if fields[1] == "" or not (lvid and gvid and cond) then return nil end
+    return fields[1],
+        vector():set(tonumber(fields[2]) or 0, tonumber(fields[3]) or 0, tonumber(fields[4]) or 0),
+        vector():set(tonumber(fields[5]) or 0, tonumber(fields[6]) or 0, tonumber(fields[7]) or 0),
         lvid, gvid, cond
 end
 
@@ -122,11 +122,11 @@ local function host_create_lamp(section, pos, dir, lvid, gvid, con_d, throw)
         data.volumetric_distance  = ini_sys:r_float_ex(light_section, "volumetric_distance", 0.5)
     end
 
-    local c = str_explode(ini_sys:r_string_ex(light_section, "color_r2", "0.0,0.4,0.3,0.8"), ",")
-    for i = 1, #c do c[i] = clamp(round(tonumber(c[i]) * 255), 0, 255) end
-    data.main_color = bit_and(c[4], 0xff) * 2 ^ 24 + bit_and(c[1], 0xff) * 2 ^ 16
-                    + bit_and(c[2], 0xff) * 2 ^ 8 + bit_and(c[3], 0xff)
-    data.main_brightness = con_d <= 0.01 and 0 or (c[1] / 255 + c[2] / 255 + c[3] / 255) / 3 + 1
+    local color = str_explode(ini_sys:r_string_ex(light_section, "color_r2", "0.0,0.4,0.3,0.8"), ",")
+    for i = 1, #color do color[i] = clamp(round(tonumber(color[i]) * 255), 0, 255) end
+    data.main_color = bit_and(color[4], 0xff) * 2 ^ 24 + bit_and(color[1], 0xff) * 2 ^ 16
+                    + bit_and(color[2], 0xff) * 2 ^ 8 + bit_and(color[3], 0xff)
+    data.main_brightness = con_d <= 0.01 and 0 or (color[1] / 255 + color[2] / 255 + color[3] / 255) / 3 + 1
     data.main_color_animator = ini_sys:r_string_ex(light_section, "color_animator", "empty")
     data.main_bone  = ini_sys:r_string_ex(hud_section, "fire_bone", "light_bone_2")
     data.main_range = ini_sys:r_float_ex(light_section, "range_r2", 15)
@@ -136,7 +136,7 @@ local function host_create_lamp(section, pos, dir, lvid, gvid, con_d, throw)
 
     -- Per lamp, so quick throws keep their own force; bounded, since a lamp on
     -- another level never comes online here.
-    local f = throw and throw_force() or 100
+    local force = throw and throw_force() or 100
     local deadline = time_global() + 2000
     CreateTimeEvent("xrr_gs", "throw_" .. obj.id, 0, function(id, fx, fy, fz)
         local gl = level.object_by_id(id)
@@ -144,7 +144,7 @@ local function host_create_lamp(section, pos, dir, lvid, gvid, con_d, throw)
         if not sh then return time_global() > deadline end
         sh:apply_force(fx, fy, fz)
         return true
-    end, obj.id, dir.x * f, dir.y * f, dir.z * f)
+    end, obj.id, dir.x * force, dir.y * force, dir.z * force)
 
     return obj.id
 end

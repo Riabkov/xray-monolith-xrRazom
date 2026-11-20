@@ -13,7 +13,7 @@ local KIND_SESSION = 1
 -- the next transition (a delayed sound already reports playing()).
 local PEER_START_DELAY_S = 0.5
 
-local R      = nil  -- ui_pda_radio_tab
+local radio_tab = nil  -- ui_pda_radio_tab
 local _ready = false
 local _names = {}   -- [ch][kind] = { filename, ... }   index → name
 local _slots = {}   -- [ch][kind] = { [name] = index }
@@ -24,8 +24,8 @@ local function list_dir(path)
     local out = {}
     local fl = getFS():file_list_open("$game_sounds$", path,
                                       bit_or(FS.FS_ListFiles, FS.FS_RootOnly))
-    local n = fl and fl:Size() or 0
-    for i = 1, n do
+    local count = fl and fl:Size() or 0
+    for i = 1, count do
         out[i] = fl:GetAt(i - 1):sub(1, -5)   -- drop ".ogg", as vanilla does
     end
     return out
@@ -34,14 +34,14 @@ end
 -- Repeat vanilla's own listing to turn an index back into a filename — sound_object
 -- exposes no name. A count mismatch means the listing is not the table vanilla built.
 local function build_names()
-    for ch = 1, #R.radio_ch do
+    for ch = 1, #radio_tab.radio_ch do
         local tracks   = list_dir("radio\\_channel_" .. ch .. "\\")
         local sessions = list_dir("radio\\_channel_" .. ch .. "_session\\")
-        if #tracks == #R.radio_ch[ch] and #sessions == #R.radio_session[ch] then
+        if #tracks == #radio_tab.radio_ch[ch] and #sessions == #radio_tab.radio_session[ch] then
             _names[ch] = { [KIND_TRACK] = tracks, [KIND_SESSION] = sessions }
             _slots[ch] = { [KIND_TRACK] = {},     [KIND_SESSION] = {} }
-            for i, n in ipairs(tracks)   do _slots[ch][KIND_TRACK][n]   = i end
-            for i, n in ipairs(sessions) do _slots[ch][KIND_SESSION][n] = i end
+            for i, name in ipairs(tracks)   do _slots[ch][KIND_TRACK][name]   = i end
+            for i, name in ipairs(sessions) do _slots[ch][KIND_SESSION][name] = i end
         else
             log("[xrRazom][radio-fm] channel " .. ch .. ": listing mismatch — not synced")
         end
@@ -50,17 +50,17 @@ end
 
 -- get_playing_object's own precedence: a station ident masks the track.
 local function current(ch)
-    local s = R.radio_session[ch][R.radio_session_now[ch]]
-    if s and s:playing() then return KIND_SESSION, R.radio_session_now[ch] end
-    local t = R.radio_ch[ch][R.radio_now[ch]]
-    if t and t:playing() then return KIND_TRACK, R.radio_now[ch] end
+    local session = radio_tab.radio_session[ch][radio_tab.radio_session_now[ch]]
+    if session and session:playing() then return KIND_SESSION, radio_tab.radio_session_now[ch] end
+    local track = radio_tab.radio_ch[ch][radio_tab.radio_now[ch]]
+    if track and track:playing() then return KIND_TRACK, radio_tab.radio_now[ch] end
 end
 
 -- snd_source keeps its last-queried _out twin until that twin ends, so stopping
 -- the twins is what forces a re-query and locks the speakers to the clock.
 local function cut_speakers(ch)
-    for i = 1, #R.radio_ch_out[ch]      do R.radio_ch_out[ch][i]:stop()      end
-    for i = 1, #R.radio_session_out[ch] do R.radio_session_out[ch][i]:stop() end
+    for i = 1, #radio_tab.radio_ch_out[ch]      do radio_tab.radio_ch_out[ch][i]:stop()      end
+    for i = 1, #radio_tab.radio_session_out[ch] do radio_tab.radio_session_out[ch][i]:stop() end
 end
 
 -- Host: observe and broadcast
@@ -94,17 +94,17 @@ end
 -- Peer: apply
 local function force(ch, kind, idx)
     -- Vanilla starts a track the tick it picks it: only these two can be live.
-    R.radio_ch[ch][R.radio_now[ch]]:stop()
-    R.radio_session[ch][R.radio_session_now[ch]]:stop()
+    radio_tab.radio_ch[ch][radio_tab.radio_now[ch]]:stop()
+    radio_tab.radio_session[ch][radio_tab.radio_session_now[ch]]:stop()
     cut_speakers(ch)
 
     local obj
     if kind == KIND_SESSION then
-        R.radio_session_now[ch] = idx
-        obj = R.radio_session[ch][idx]
+        radio_tab.radio_session_now[ch] = idx
+        obj = radio_tab.radio_session[ch][idx]
     else
-        R.radio_now[ch] = idx
-        obj = R.radio_ch[ch][idx]
+        radio_tab.radio_now[ch] = idx
+        obj = radio_tab.radio_ch[ch][idx]
     end
 
     obj:play(db.actor, PEER_START_DELAY_S, sound_object.s2d)
@@ -130,9 +130,9 @@ local function on_update()
 end
 
 function on_game_start()
-    R = ui_pda_radio_tab
-    if not (R and R.radio_ch and R.radio_ch_out and R.radio_now
-            and R.radio_session and R.radio_session_out and R.radio_session_now) then
+    radio_tab = ui_pda_radio_tab
+    if not (radio_tab and radio_tab.radio_ch and radio_tab.radio_ch_out and radio_tab.radio_now
+            and radio_tab.radio_session and radio_tab.radio_session_out and radio_tab.radio_session_now) then
         log("[xrRazom][radio-fm] ui_pda_radio_tab clock is still local — radio sync "
             .. "disabled (unlocalizer_xrr_radio.ltx missing or not applied)")
         return

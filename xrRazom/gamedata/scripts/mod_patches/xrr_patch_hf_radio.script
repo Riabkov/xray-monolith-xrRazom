@@ -11,7 +11,7 @@ local KEY = "xrr_hf_radio"
 
 local KIND_TRACK, KIND_SESSION, KIND_NONE = 0, 1, 2
 
-local P, W                          -- placeable_radio, its wrapper class
+local radio_module, wrapper_class   -- placeable_radio, its wrapper class
 local orig = {}                     -- the wrapper methods we shadow
 local catalog                       -- [ch] = { program, intermission, [kind] = file list }
 local live = setmetatable({}, { __mode = "k" })   -- wrapper → our per-radio state
@@ -22,21 +22,21 @@ local function role()
     if XrrSessionActive then return "peer" end
 end
 
-local function clamp(v)
-    return math.max(0, math.min(1, tonumber(v) or 0.5))
+local function clamp(value)
+    return math.max(0, math.min(1, tonumber(value) or 0.5))
 end
 
-local function normalized(s)
-    return string.lower((string.gsub(s or "", "/", "\\")))
+local function normalized(text)
+    return string.lower((string.gsub(text or "", "/", "\\")))
 end
 
-local function state(w)
-    local m = live[w]
-    if not m then
-        m = { volume = tonumber(P.radio_vol) or 0.5, seq = 0 }
-        live[w] = m
+local function state(wrapper)
+    local own_state = live[wrapper]
+    if not own_state then
+        own_state = { volume = tonumber(radio_module.radio_vol) or 0.5, seq = 0 }
+        live[wrapper] = own_state
     end
-    return m
+    return own_state
 end
 
 -- Sound tables
@@ -47,21 +47,21 @@ local SOUNDS       = { "snd_radio_on", "snd_radio_off", "snd_white_noise_light",
                        "snd_white_noise_heavy", "snd_white_noise_heavy_start",
                        "snd_white_noise_heavy_end" }
 
-local function stop_music(w)
+local function stop_music(wrapper)
     for _, name in ipairs(CHANNELS) do
-        for _, channel in pairs(w[name] or {}) do
+        for _, channel in pairs(wrapper[name] or {}) do
             for _, snd in pairs(channel) do snd:stop() end
         end
     end
 end
 
-local function stop_all(w)
-    stop_music(w)
+local function stop_all(wrapper)
+    stop_music(wrapper)
     for _, name in ipairs(SOUND_LISTS) do
-        for _, snd in pairs(w[name] or {}) do snd:stop() end
+        for _, snd in pairs(wrapper[name] or {}) do snd:stop() end
     end
     for _, name in ipairs(SOUNDS) do
-        if w[name] then w[name]:stop() end
+        if wrapper[name] then wrapper[name]:stop() end
     end
 end
 
@@ -84,11 +84,11 @@ end
 
 local function build_catalog()
     local out = {}
-    for ch = 1, #P.path_radio_ch do
+    for ch = 1, #radio_module.path_radio_ch do
         out[ch] = {
-            program = P.path_radio_ch[ch], intermission = P.path_radio_session[ch],
-            [KIND_TRACK]   = file_names(P.path_radio_ch[ch]),
-            [KIND_SESSION] = file_names(P.path_radio_session[ch]),
+            program = radio_module.path_radio_ch[ch], intermission = radio_module.path_radio_session[ch],
+            [KIND_TRACK]   = file_names(radio_module.path_radio_ch[ch]),
+            [KIND_SESSION] = file_names(radio_module.path_radio_session[ch]),
         }
     end
     return out
@@ -104,32 +104,32 @@ local function channel_for(program, intermission)
     end
 end
 
-local function valid(w)
-    if not (w and w.object and w.radio_ch and w.radio_session and w.radio_now
-            and w.radio_session_now and w.radio_ch_out and w.radio_session_out) then return false end
-    local m = state(w)
-    if m.valid ~= nil then return m.valid end
-    m.valid = true
+local function valid(wrapper)
+    if not (wrapper and wrapper.object and wrapper.radio_ch and wrapper.radio_session and wrapper.radio_now
+            and wrapper.radio_session_now and wrapper.radio_ch_out and wrapper.radio_session_out) then return false end
+    local own_state = state(wrapper)
+    if own_state.valid ~= nil then return own_state.valid end
+    own_state.valid = true
     for ch, info in ipairs(catalog) do
-        if not (w.radio_ch[ch] and w.radio_session[ch])
-            or #w.radio_ch[ch] ~= #info[KIND_TRACK].names
-            or #w.radio_session[ch] ~= #info[KIND_SESSION].names then m.valid = false end
+        if not (wrapper.radio_ch[ch] and wrapper.radio_session[ch])
+            or #wrapper.radio_ch[ch] ~= #info[KIND_TRACK].names
+            or #wrapper.radio_session[ch] ~= #info[KIND_SESSION].names then own_state.valid = false end
     end
-    if not m.valid then
+    if not own_state.valid then
         printf("![xrRazom][hf-radio] %s: sound tables are not the ones we listed — not synced",
-               tostring(w.object:id()))
+               tostring(wrapper.object:id()))
     end
-    return m.valid
+    return own_state.valid
 end
 
 -- The mod's own precedence: a station ident masks the track.
-local function active(w)
-    local ch = w.radio_selected
+local function active(wrapper)
+    local ch = wrapper.radio_selected
     if not catalog[ch] then return end
-    local si, ti = w.radio_session_now[ch], w.radio_now[ch]
-    local snd = w.radio_session[ch][si]
+    local si, ti = wrapper.radio_session_now[ch], wrapper.radio_now[ch]
+    local snd = wrapper.radio_session[ch][si]
     if snd and snd:playing() then return KIND_SESSION, si, snd end
-    snd = w.radio_ch[ch][ti]
+    snd = wrapper.radio_ch[ch][ti]
     if snd and snd:playing() then return KIND_TRACK, ti, snd end
 end
 
@@ -137,13 +137,13 @@ end
 
 -- The host keeps the mod's own ladder, which tops out at 1.1; the wire carries
 -- at most 1.0, the ceiling the mod says is already audible full volume.
-local function encode(m, on, ch, kind, idx)
+local function encode(own_state, on, ch, kind, idx)
     local info = catalog[ch]
-    return table.concat({ "v1", m.seq, on and "1" or "0",
+    return table.concat({ "v1", own_state.seq, on and "1" or "0",
                           info and info.program or "", info and info.intermission or "",
                           kind or KIND_NONE,
                           (info and kind and info[kind].names[idx]) or "",
-                          math.floor(clamp(m.volume) * 1000 + 0.5) }, "|")
+                          math.floor(clamp(own_state.volume) * 1000 + 0.5) }, "|")
 end
 
 local function decode(blob)
@@ -158,14 +158,14 @@ end
 
 -- The mod's volume is file-global; hold it at this radio's own value for the
 -- duration of the native call, and restore even when that call raises.
-local function native(w, fn, arg, suppress_picker)
-    local m = state(w)
-    local volume, lock = P.radio_vol, P.safety_lock
-    P.radio_vol = m.volume
-    if suppress_picker then P.safety_lock = true end
-    local ok, result = pcall(fn, w, arg)
-    m.volume = tonumber(P.radio_vol) or m.volume
-    P.radio_vol, P.safety_lock = volume, lock
+local function native(wrapper, fn, arg, suppress_picker)
+    local own_state = state(wrapper)
+    local volume, lock = radio_module.radio_vol, radio_module.safety_lock
+    radio_module.radio_vol = own_state.volume
+    if suppress_picker then radio_module.safety_lock = true end
+    local ok, result = pcall(fn, wrapper, arg)
+    own_state.volume = tonumber(radio_module.radio_vol) or own_state.volume
+    radio_module.radio_vol, radio_module.safety_lock = volume, lock
     if not ok then error(result) end
     return result
 end
@@ -174,157 +174,157 @@ end
 
 -- Only seq survives a rebuilt binder; the rest starts at the mod's defaults, as
 -- vanilla does. A republished identical blob would read as no change to the peer.
-local function prepare_host(w)
-    local m = state(w)
-    if m.host_ready then return m end
-    m.host_ready = true
-    local saved = decode(se_load_var(w.object:id(), nil, KEY))
-    if saved then m.seq = saved.seq end
-    return m
+local function prepare_host(wrapper)
+    local own_state = state(wrapper)
+    if own_state.host_ready then return own_state end
+    own_state.host_ready = true
+    local saved = decode(se_load_var(wrapper.object:id(), nil, KEY))
+    if saved then own_state.seq = saved.seq end
+    return own_state
 end
 
 -- Encoding costs a concat and a table, so the per-frame gate is the scalar
 -- tuple; the blob is built only once it actually moves.
-local function publish(w, m, on, ch, kind, idx)
-    if on == m.p_on and ch == m.p_ch and kind == m.p_kind and idx == m.p_idx
-        and m.seq == m.p_seq and m.volume == m.p_volume then return end
-    m.p_on, m.p_ch, m.p_kind, m.p_idx = on, ch, kind, idx
-    m.p_seq, m.p_volume = m.seq, m.volume
-    local blob = encode(m, on, ch, kind, idx)
-    xrr_use_intent.host_bridge(w.object:id(), KEY, blob)
-    printf("[xrRazom][hf-radio] %s -> %s", tostring(w.object:id()), blob)
+local function publish(wrapper, own_state, on, ch, kind, idx)
+    if on == own_state.p_on and ch == own_state.p_ch and kind == own_state.p_kind and idx == own_state.p_idx
+        and own_state.seq == own_state.p_seq and own_state.volume == own_state.p_volume then return end
+    own_state.p_on, own_state.p_ch, own_state.p_kind, own_state.p_idx = on, ch, kind, idx
+    own_state.p_seq, own_state.p_volume = own_state.seq, own_state.volume
+    local blob = encode(own_state, on, ch, kind, idx)
+    xrr_use_intent.host_bridge(wrapper.object:id(), KEY, blob)
+    printf("[xrRazom][hf-radio] %s -> %s", tostring(wrapper.object:id()), blob)
 end
 
-local function host_update(w, delta)
-    local m = prepare_host(w)
-    local was_playing = active(w)
-    native(w, orig.update, delta)
+local function host_update(wrapper, delta)
+    local own_state = prepare_host(wrapper)
+    local was_playing = active(wrapper)
+    native(wrapper, orig.update, delta)
 
-    local kind, idx, snd = active(w)
-    local ch = w.radio_selected
-    if w.radio_state and kind then
-        if m.restart or not m.was_on or m.was_ch ~= ch then
+    local kind, idx, snd = active(wrapper)
+    local ch = wrapper.radio_selected
+    if wrapper.radio_state and kind then
+        if own_state.restart or not own_state.was_on or own_state.was_ch ~= ch then
             -- Power-on and a channel switch join a clip started long ago; restart it
             -- so the peer, which can only begin at the top, hears the same seconds.
-            w.radio_ch[ch][w.radio_now[ch]]:stop()
-            w.radio_session[ch][w.radio_session_now[ch]]:stop()
-            snd:play_at_pos(w.object, w.object:position(), 0, sound_object.s3d)
-            snd.volume = clamp(m.volume - (P.psi_vol or 0))
-            m.seq, m.restart = m.seq + 1, false
-        elseif was_playing == nil or kind ~= m.kind or idx ~= m.idx then
+            wrapper.radio_ch[ch][wrapper.radio_now[ch]]:stop()
+            wrapper.radio_session[ch][wrapper.radio_session_now[ch]]:stop()
+            snd:play_at_pos(wrapper.object, wrapper.object:position(), 0, sound_object.s3d)
+            snd.volume = clamp(own_state.volume - (radio_module.psi_vol or 0))
+            own_state.seq, own_state.restart = own_state.seq + 1, false
+        elseif was_playing == nil or kind ~= own_state.kind or idx ~= own_state.idx then
             -- seq, not the clip name: a station with one file repeats it, and
             -- the peer must hear that as a new play rather than a no-op.
-            m.seq = m.seq + 1
+            own_state.seq = own_state.seq + 1
         end
-    elseif not w.radio_state then
-        m.restart = false
+    elseif not wrapper.radio_state then
+        own_state.restart = false
     end
-    m.was_on, m.was_ch, m.kind, m.idx = w.radio_state, ch, kind, idx
+    own_state.was_on, own_state.was_ch, own_state.kind, own_state.idx = wrapper.radio_state, ch, kind, idx
 
     -- Off, the clock still cycles clips: publish nothing that would rebuild
     -- the blob for a change nobody can hear.
-    publish(w, m, w.radio_state, ch, w.radio_state and kind or nil, w.radio_state and idx or nil)
+    publish(wrapper, own_state, wrapper.radio_state, ch, wrapper.radio_state and kind or nil, wrapper.radio_state and idx or nil)
 end
 
-local function control(w, action, value)
-    local m = prepare_host(w)
-    local on, ch = w.radio_state, w.radio_selected
-    local result = native(w, orig[action], value)
-    if w.radio_state and (not on or ch ~= w.radio_selected) then m.restart = true end
+local function control(wrapper, action, value)
+    local own_state = prepare_host(wrapper)
+    local on, ch = wrapper.radio_state, wrapper.radio_selected
+    local result = native(wrapper, orig[action], value)
+    if wrapper.radio_state and (not on or ch ~= wrapper.radio_selected) then own_state.restart = true end
     return result
 end
 
 -- Reached only from a registered verb, which dispatch already gates to the host.
 local function host_wrapper(id)
-    local w = bind_hf_base.get_wrapper(id)
-    if valid(w) then return w end
+    local wrapper = bind_hf_base.get_wrapper(id)
+    if valid(wrapper) then return wrapper end
     printf("![xrRazom][hf-radio] control refused: %s is offline or not synced", tostring(id))
 end
 
 -- Peer
 
-local function peer_apply(w, blob)
-    local m = state(w)
-    if blob == m.seen then return end
-    m.seen = blob
+local function peer_apply(wrapper, blob)
+    local own_state = state(wrapper)
+    if blob == own_state.seen then return end
+    own_state.seen = blob
 
-    local d = decode(blob)
-    if not d then
+    local decoded = decode(blob)
+    if not decoded then
         printf("![xrRazom][hf-radio] %s: unreadable state, muted: %s",
-               tostring(w.object:id()), tostring(blob))
-        stop_all(w)
-        w.radio_state, m.token, m.sound, m.missing = false, nil, nil, true
+               tostring(wrapper.object:id()), tostring(blob))
+        stop_all(wrapper)
+        wrapper.radio_state, own_state.token, own_state.sound, own_state.missing = false, nil, nil, true
         return
     end
 
-    local ch = channel_for(d.program, d.intermission)
+    local ch = channel_for(decoded.program, decoded.intermission)
     local info = ch and catalog[ch]
-    local idx = info and info[d.kind] and info[d.kind].index[normalized(d.clip)]
+    local idx = info and info[decoded.kind] and info[decoded.kind].index[normalized(decoded.clip)]
     -- A station or clip this install does not have: stay silent rather than
     -- substitute something the host is not playing.
-    local missing = ch == nil or (d.on and d.kind ~= KIND_NONE and not idx)
+    local missing = ch == nil or (decoded.on and decoded.kind ~= KIND_NONE and not idx)
 
-    w.radio_state, w.radio_selected = d.on, ch or 0
-    m.volume, m.missing = d.volume, missing
+    wrapper.radio_state, wrapper.radio_selected = decoded.on, ch or 0
+    own_state.volume, own_state.missing = decoded.volume, missing
 
-    local token = table.concat({ d.seq, d.program, d.intermission, d.kind, d.clip }, "|")
-    if not d.on or d.kind == KIND_NONE or missing then
-        stop_all(w)
-        m.token, m.sound = nil, nil
-    elseif token ~= m.token then
-        stop_music(w)
-        if d.kind == KIND_SESSION then
-            w.radio_session_now[ch] = idx
-            m.sound = w.radio_session[ch][idx]
+    local token = table.concat({ decoded.seq, decoded.program, decoded.intermission, decoded.kind, decoded.clip }, "|")
+    if not decoded.on or decoded.kind == KIND_NONE or missing then
+        stop_all(wrapper)
+        own_state.token, own_state.sound = nil, nil
+    elseif token ~= own_state.token then
+        stop_music(wrapper)
+        if decoded.kind == KIND_SESSION then
+            wrapper.radio_session_now[ch] = idx
+            own_state.sound = wrapper.radio_session[ch][idx]
         else
-            w.radio_now[ch] = idx
-            m.sound = w.radio_ch[ch][idx]
+            wrapper.radio_now[ch] = idx
+            own_state.sound = wrapper.radio_ch[ch][idx]
         end
         -- Always starts from the top: sound_object cannot seek, so a late
         -- join misses whatever the host already played of this clip.
-        m.sound:play_at_pos(w.object, w.object:position(), 0, sound_object.s3d)
-        m.sound.volume = clamp(m.volume - (P.psi_vol or 0))
-        m.token = token
+        own_state.sound:play_at_pos(wrapper.object, wrapper.object:position(), 0, sound_object.s3d)
+        own_state.sound.volume = clamp(own_state.volume - (radio_module.psi_vol or 0))
+        own_state.token = token
     end
 
     -- Replay the host's switch sounds on transitions, but not for the first state a
     -- binder reads: that is a join or an online switch, not a press.
-    if m.heard then
-        if d.on ~= m.heard_on then
-            local snd = d.on and w.snd_radio_on or w.snd_radio_off
-            snd:play_at_pos(w.object, w.object:position(), 0, sound_object.s3d)
-        elseif d.on and ch ~= m.heard_ch then
-            local mix = w.snd_radio_mixdown
-            mix[math.random(#mix)]:play_at_pos(w.object, w.object:position(), 0, sound_object.s3d)
+    if own_state.heard then
+        if decoded.on ~= own_state.heard_on then
+            local snd = decoded.on and wrapper.snd_radio_on or wrapper.snd_radio_off
+            snd:play_at_pos(wrapper.object, wrapper.object:position(), 0, sound_object.s3d)
+        elseif decoded.on and ch ~= own_state.heard_ch then
+            local mix = wrapper.snd_radio_mixdown
+            mix[math.random(#mix)]:play_at_pos(wrapper.object, wrapper.object:position(), 0, sound_object.s3d)
         end
     end
-    m.heard, m.heard_on, m.heard_ch = true, d.on, ch
+    own_state.heard, own_state.heard_on, own_state.heard_ch = true, decoded.on, ch
 
     if missing then
         printf("![xrRazom][hf-radio] %s: station or clip absent here, muted: %s",
-               tostring(w.object:id()), blob)
+               tostring(wrapper.object:id()), blob)
     else
-        printf("[xrRazom][hf-radio] %s <- %s", tostring(w.object:id()), blob)
+        printf("[xrRazom][hf-radio] %s <- %s", tostring(wrapper.object:id()), blob)
     end
 end
 
-local function peer_update(w, delta)
-    local m = state(w)
-    if not m.peer_ready then
+local function peer_update(wrapper, delta)
+    local own_state = state(wrapper)
+    if not own_state.peer_ready then
         -- The binder starts its own programme before the first host blob lands.
-        stop_all(w)
-        w.radio_state, m.peer_ready, m.seen = false, true, nil
+        stop_all(wrapper)
+        wrapper.radio_state, own_state.peer_ready, own_state.seen = false, true, nil
     end
-    peer_apply(w, se_load_var(w.object:id(), nil, KEY))
+    peer_apply(wrapper, se_load_var(wrapper.object:id(), nil, KEY))
 
     -- Keep the native physics, white-noise and emission work; safety_lock is
     -- what shuts the picker block off, so the peer never chooses a programme.
-    local on = w.radio_state
-    if m.missing then w.radio_state = false end
-    native(w, orig.update, delta, true)
-    w.radio_state = on
-    if m.missing then stop_all(w) end
-    if m.sound then m.sound.volume = on and clamp(m.volume - (P.psi_vol or 0)) or 0 end
+    local on = wrapper.radio_state
+    if own_state.missing then wrapper.radio_state = false end
+    native(wrapper, orig.update, delta, true)
+    wrapper.radio_state = on
+    if own_state.missing then stop_all(wrapper) end
+    if own_state.sound then own_state.sound.volume = on and clamp(own_state.volume - (radio_module.psi_vol or 0)) or 0 end
 end
 
 -- UI
@@ -332,28 +332,28 @@ end
 -- A peer's action_radio_ch returns false, so the mod never moves the needle: follow
 -- the wrapper's real channel. The refresh flag keeps SetText from re-entering selection.
 local function install_ui()
-    local U = P.UIFurnitureRadio
-    if not (U and type(U.Update) == "function") then return end
+    local radio_ui = radio_module.UIFurnitureRadio
+    if not (radio_ui and type(radio_ui.Update) == "function") then return end
 
-    local orig_update, orig_select = U.Update, U.OnSelectChannel
+    local orig_update, orig_select = radio_ui.Update, radio_ui.OnSelectChannel
     if type(orig_select) == "function" then
-        U.OnSelectChannel = function(dlg)
+        radio_ui.OnSelectChannel = function(dlg)
             if dlg._xrr_ui_refresh then return end
             if role() then dlg._xrr_shown_ch = nil end
             return orig_select(dlg)
         end
     end
 
-    U.Update = function(dlg)
+    radio_ui.Update = function(dlg)
         if role() and dlg.obj_id then
-            local w = bind_hf_base.get_wrapper(dlg.obj_id)
-            local ch = w and w.radio_selected
+            local wrapper = bind_hf_base.get_wrapper(dlg.obj_id)
+            local ch = wrapper and wrapper.radio_selected
             -- Two scalars, not a built key: this runs every frame the dialog is up.
             local shown = dlg._xrr_shown_id == dlg.obj_id and dlg._xrr_shown_ch == ch
-            if ch and P.radio_frequencies[ch] and dlg.list_channel and not shown then
+            if ch and radio_module.radio_frequencies[ch] and dlg.list_channel and not shown then
                 dlg._xrr_ui_refresh = true
-                dlg:SwitchChannel(P.radio_frequencies[ch])
-                dlg.list_channel:SetText(game.translate_string(P.radio_ch_names[ch]))
+                dlg:SwitchChannel(radio_module.radio_frequencies[ch])
+                dlg.list_channel:SetText(game.translate_string(radio_module.radio_ch_names[ch]))
                 dlg._xrr_ui_refresh = false
                 dlg._xrr_shown_id, dlg._xrr_shown_ch = dlg.obj_id, ch
             end
@@ -375,26 +375,26 @@ local ACTIONS = {
 }
 
 local function usable()
-    if not (W and bind_hf_base
-            and type(P.path_radio_ch) == "table" and type(P.path_radio_session) == "table"
-            and type(P.radio_vol) == "number" and type(P.safety_lock) == "boolean"
-            and P.radio_frequencies and P.radio_ch_names and #P.path_radio_ch > 0) then
+    if not (wrapper_class and bind_hf_base
+            and type(radio_module.path_radio_ch) == "table" and type(radio_module.path_radio_session) == "table"
+            and type(radio_module.radio_vol) == "number" and type(radio_module.safety_lock) == "boolean"
+            and radio_module.radio_frequencies and radio_module.radio_ch_names and #radio_module.path_radio_ch > 0) then
         printf("![xrRazom][hf-radio] radio locals unavailable — not synced "
                .. "(unlocalizer_xrr_hf_radio.ltx missing, or the game was not restarted)")
         return false
     end
     for _, name in ipairs({ "update", "net_destroy", "action_radio_start", "action_radio_stop",
                             "action_radio_ch", "action_radio_v_up", "action_radio_v_down" }) do
-        if type(W[name]) ~= "function" then
+        if type(wrapper_class[name]) ~= "function" then
             printf("![xrRazom][hf-radio] radio method %s is missing — not synced", name)
             return false
         end
-        orig[name] = W[name]
+        orig[name] = wrapper_class[name]
     end
     -- The pipe is the blob's own separator, so a station path holding one would
     -- decode as a different station.
-    for ch = 1, #P.path_radio_ch do
-        local program, intermission = P.path_radio_ch[ch], P.path_radio_session[ch]
+    for ch = 1, #radio_module.path_radio_ch do
+        local program, intermission = radio_module.path_radio_ch[ch], radio_module.path_radio_session[ch]
         if type(program) ~= "string" or type(intermission) ~= "string"
             or program:find("|", 1, true) or intermission:find("|", 1, true) then
             printf("![xrRazom][hf-radio] station %s is not addressable — not synced", tostring(ch))
@@ -406,66 +406,66 @@ end
 
 function on_game_start()
     if _applied then return end
-    P = placeable_radio
-    W = P and P.placeable_radio_wrapper
-    if not (P and usable()) then return end
+    radio_module = placeable_radio
+    wrapper_class = radio_module and radio_module.placeable_radio_wrapper
+    if not (radio_module and usable()) then return end
 
     catalog = build_catalog()
     _applied = true
 
-    W.update = function(w, delta)
-        local r = role()
-        if not r then return orig.update(w, delta) end
-        if not valid(w) then
-            if r == "peer" then return stop_all(w) end
-            return orig.update(w, delta)
+    wrapper_class.update = function(wrapper, delta)
+        local role_name = role()
+        if not role_name then return orig.update(wrapper, delta) end
+        if not valid(wrapper) then
+            if role_name == "peer" then return stop_all(wrapper) end
+            return orig.update(wrapper, delta)
         end
-        if r == "host" then return host_update(w, delta) end
-        return peer_update(w, delta)
+        if role_name == "host" then return host_update(wrapper, delta) end
+        return peer_update(wrapper, delta)
     end
 
-    W.net_destroy = function(w)
-        if live[w] then stop_all(w); live[w] = nil end
-        return orig.net_destroy(w)
+    wrapper_class.net_destroy = function(wrapper)
+        if live[wrapper] then stop_all(wrapper); live[wrapper] = nil end
+        return orig.net_destroy(wrapper)
     end
 
     for name, spec in pairs(ACTIONS) do
         local verb, flag = spec[1], spec[2]
-        W[name] = function(w, value)
-            local r = role()
-            if not r then return orig[name](w, value) end
-            if not valid(w) then return false end
-            if r == "host" then return control(w, name, value) end
+        wrapper_class[name] = function(wrapper, value)
+            local role_name = role()
+            if not role_name then return orig[name](wrapper, value) end
+            if not valid(wrapper) then return false end
+            if role_name == "host" then return control(wrapper, name, value) end
             local args = ""
             if name == "action_radio_ch" then
                 local info = catalog[value]
                 if not info then return false end
                 args = info.program .. "|" .. info.intermission
             end
-            xrr_use_intent.request{ verb = verb, obj_id = w.object:id(), state = flag, args = args }
+            xrr_use_intent.request{ verb = verb, obj_id = wrapper.object:id(), state = flag, args = args }
             return false   -- the UI follows the host's state on the next update
         end
     end
 
     xrr_use_intent.register("hf:radio_power", function(id, flag)
-        local w = host_wrapper(id)
-        if w then control(w, flag ~= 0 and "action_radio_start" or "action_radio_stop") end
+        local wrapper = host_wrapper(id)
+        if wrapper then control(wrapper, flag ~= 0 and "action_radio_start" or "action_radio_stop") end
     end)
     xrr_use_intent.register("hf:radio_volume", function(id, flag)
-        local w = host_wrapper(id)
-        if w then control(w, flag ~= 0 and "action_radio_v_up" or "action_radio_v_down") end
+        local wrapper = host_wrapper(id)
+        if wrapper then control(wrapper, flag ~= 0 and "action_radio_v_up" or "action_radio_v_down") end
     end)
     xrr_use_intent.register("hf:radio_channel", function(id, _, args)
         if type(args) ~= "string" then return end
         local program, intermission = args:match("^([^|]+)|([^|]+)$")
         local ch = program and channel_for(program, intermission)
-        local w = ch and host_wrapper(id)
-        if w then control(w, "action_radio_ch", ch) end
+        local wrapper = ch and host_wrapper(id)
+        if wrapper then control(wrapper, "action_radio_ch", ch) end
     end)
 
     install_ui()
     xrr_register_cleanup(function()
-        for w in pairs(live) do stop_all(w) end
+        for wrapper in pairs(live) do stop_all(wrapper) end
         live = setmetatable({}, { __mode = "k" })
     end)
 end

@@ -196,8 +196,8 @@ function on_game_start()
 
         refresh_money_slots()
         local present = false
-        for _, s in pairs(_money_slots) do
-            if s.netid == slot.netid then present = true break end
+        for _, listed in pairs(_money_slots) do
+            if listed.netid == slot.netid then present = true break end
         end
         if not present then
             money_tip(game.translate_string("st_xrr_money_no_target"))

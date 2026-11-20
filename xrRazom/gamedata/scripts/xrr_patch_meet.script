@@ -31,8 +31,8 @@ local function nearest_player(pos)
         and db.actor:position():distance_to_sqr(pos) or math.huge
     local proxies = alive_proxies()
     for i = 1, #proxies do
-        local d = proxies[i]:position():distance_to_sqr(pos)
-        if d < best_d then best, best_d = proxies[i], d end
+        local dist = proxies[i]:position():distance_to_sqr(pos)
+        if dist < best_d then best, best_d = proxies[i], dist end
     end
     return best
 end
@@ -41,8 +41,8 @@ local function nearest_proxy_dist_sqr(pos)
     local best = math.huge
     local proxies = alive_proxies()
     for i = 1, #proxies do
-        local d = proxies[i]:position():distance_to_sqr(pos)
-        if d < best then best = d end
+        local dist = proxies[i]:position():distance_to_sqr(pos)
+        if dist < best then best = dist end
     end
     return best
 end
@@ -51,8 +51,8 @@ local function any_proxy_seen_or_near(npc, dist_sqr)
     local npc_pos = npc:position()
     local proxies = alive_proxies()
     for i = 1, #proxies do
-        local p = proxies[i]
-        if npc:see(p) or p:position():distance_to_sqr(npc_pos) <= dist_sqr then
+        local proxy = proxies[i]
+        if npc:see(proxy) or proxy:position():distance_to_sqr(npc_pos) <= dist_sqr then
             return true
         end
     end
@@ -111,31 +111,31 @@ local function mm_update(self)
     local in_combat = state_mgr.is_npc_in_combat(npc)
 
     for i = 1, #proxies do
-        local p = proxies[i]
-        local pid = p:id()
-        local dist = npc_pos:distance_to(p:position())
-        local visible = npc:see(p)
+        local proxy = proxies[i]
+        local pid = proxy:id()
+        local dist = npc_pos:distance_to(proxy:position())
+        local visible = npc:see(proxy)
         local fl = self.xrr_flags[pid]
         if not fl then fl = {}; self.xrr_flags[pid] = fl end
 
         if visible then
-            if dist <= pick_num(p, npc, self.a.close_snd_distance, 0) then
+            if dist <= pick_num(proxy, npc, self.a.close_snd_distance, 0) then
                 if not fl.hello then
                     fl.hello = true
                     if not in_combat then
                         local snd = self.a.close_snd_hello
-                            and xr_logic.pick_section_from_condlist(p, npc, self.a.close_snd_hello)
+                            and xr_logic.pick_section_from_condlist(proxy, npc, self.a.close_snd_hello)
                         if snd and snd ~= "nil" and snd ~= "" then
                             xr_sound.set_sound_play(npc:id(), snd)
                         end
                     end
                 end
-            elseif dist <= pick_num(p, npc, self.a.far_snd_distance, 0) then
+            elseif dist <= pick_num(proxy, npc, self.a.far_snd_distance, 0) then
                 if fl.hello and not fl.bye then
                     fl.bye = true
                     if not in_combat then
                         local snd = self.a.close_snd_bye
-                            and xr_logic.pick_section_from_condlist(p, npc, self.a.close_snd_bye)
+                            and xr_logic.pick_section_from_condlist(proxy, npc, self.a.close_snd_bye)
                         if snd and snd ~= "nil" and snd ~= "" then
                             xr_sound.set_sound_play(npc:id(), snd)
                         end
@@ -144,8 +144,8 @@ local function mm_update(self)
             end
         end
 
-        local is_close = visible and dist <= pick_num(p, npc, self.a.close_distance, 3)
-        local is_far   = visible and dist <= pick_num(p, npc, self.a.far_distance, 5)
+        local is_close = visible and dist <= pick_num(proxy, npc, self.a.close_distance, 3)
+        local is_far   = visible and dist <= pick_num(proxy, npc, self.a.far_distance, 5)
 
         if is_close then
             if focus_state ~= "close" or dist < focus_dist then
@@ -214,12 +214,12 @@ local function mm_set_start_distance(self)
 
     self.xrr_flags = self.xrr_flags or {}
     for i = 1, #proxies do
-        local p = proxies[i]
-        local pid = p:id()
-        local dist = npc_pos:distance_to(p:position())
-        local visible = npc:see(p)
-        local is_far   = visible and dist <= pick_num(p, npc, self.a.far_distance, 5)
-        local is_close = visible and dist <= pick_num(p, npc, self.a.close_distance, 3)
+        local proxy = proxies[i]
+        local pid = proxy:id()
+        local dist = npc_pos:distance_to(proxy:position())
+        local visible = npc:see(proxy)
+        local is_far   = visible and dist <= pick_num(proxy, npc, self.a.far_distance, 5)
+        local is_close = visible and dist <= pick_num(proxy, npc, self.a.close_distance, 3)
         local fl = self.xrr_flags[pid]
         if not fl then fl = {}; self.xrr_flags[pid] = fl end
         if is_close then
@@ -390,9 +390,9 @@ local DEF_SND_ON_USE = "{=is_wounded} nil, {!is_squad_commander} meet_use_no_tal
 -- NEVER the character_community() global on an avatar: its IsStalker test excludes
 -- XRRAVATR and answers "monster", enemy to every faction.
 local function player_faction(who)
-    local c = who:character_community() or ""
-    if c:sub(1, 6) == "actor_" then c = c:sub(7) end
-    return c ~= "" and c or "stalker"
+    local community = who:character_community() or ""
+    if community:sub(1, 6) == "actor_" then community = community:sub(7) end
+    return community ~= "" and community or "stalker"
 end
 
 local function is_enemy_for(npc, who)
@@ -412,9 +412,9 @@ local function peer_meet_condlists(npc, meet)
     if not ini then return nil end
 
     local id = npc:id()
-    local c = peer_meet_cache[id]
-    if not (c and c.ms == ms and c.ini == ini) then
-        c = {
+    local cached = peer_meet_cache[id]
+    if not (cached and cached.ms == ms and cached.ini == ini) then
+        cached = {
             ms           = ms,
             ini          = ini,
             use          = ini:r_string_to_condlist(ms, "use", DEF_USE),
@@ -422,9 +422,9 @@ local function peer_meet_condlists(npc, meet)
             use_explicit = ini:r_string_ex(ms, "use") ~= nil,
             snd_explicit = ini:r_string_ex(ms, "snd_on_use") ~= nil,
         }
-        peer_meet_cache[id] = c
+        peer_meet_cache[id] = cached
     end
-    return c
+    return cached
 end
 
 -- Mirrors xr_meet.notify_on_use so the threat reaction clears.
@@ -565,8 +565,8 @@ end
 local flags_next = {}
 
 local function eval_peer_flags(npc, who)
-    local t = can_peer_talk_eval(npc, who)   -- truncated to its first return
-    return t, declares_trade(npc)
+    local talk = can_peer_talk_eval(npc, who)   -- truncated to its first return
+    return talk, declares_trade(npc)
 end
 
 local function push_peer_npc_flags(npc)
@@ -580,8 +580,8 @@ local function push_peer_npc_flags(npc)
     local npc_pos = npc:position()
     local who, best = nil, math.huge
     for i = 1, #proxies do
-        local d = proxies[i]:position():distance_to_sqr(npc_pos)
-        if d < best then who, best = proxies[i], d end
+        local dist = proxies[i]:position():distance_to_sqr(npc_pos)
+        if dist < best then who, best = proxies[i], dist end
     end
     -- A modded condlist choking on a proxy actor must not abort the host's NPC binder
     -- tick; on error the last pushed flags stand.

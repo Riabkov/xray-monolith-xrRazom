@@ -10,10 +10,10 @@ local _orig_open_route = nil
 
 -- open_route's own test for a new route: one of its map spots is still missing.
 local function route_has_closed_spot(map1, map2)
-    local a = txr_routes.get_route(map1, map2)
-    if not a then return false end
-    for i = 1, #a do
-        if txr_routes.check_spot(txr_routes.get_route_info(a[i])) == false then return true end
+    local route = txr_routes.get_route(map1, map2)
+    if not route then return false end
+    for i = 1, #route do
+        if txr_routes.check_spot(txr_routes.get_route_info(route[i])) == false then return true end
     end
     return false
 end
@@ -41,15 +41,15 @@ end
 local function open_all_routes_local()
     if not _orig_open_route then return 0 end
     local couples = txr_routes.list_map(false, true, true) or {}
-    local n = 0
+    local count = 0
     for i = 1, #couples do
-        local a, b = couples[i][1], couples[i][2]
-        if a and b then
-            _orig_open_route(a, b, true)
-            n = n + 1
+        local map1, map2 = couples[i][1], couples[i][2]
+        if map1 and map2 then
+            _orig_open_route(map1, map2, true)
+            count = count + 1
         end
     end
-    return n
+    return count
 end
 
 -- The flag alone adds no PDA spots (se_restrictor:on_register already ran without
@@ -57,18 +57,18 @@ end
 function OnRouteBulk(opened, route_pairs)
     if opened then
         alife_storage_manager.get_state().opened_routes = true
-        local n = open_all_routes_local()
+        local count = open_all_routes_local()
         log("[xrRazom][routes] OnRouteBulk: opened_routes=true, opened all "
-            .. tostring(n) .. " route(s) for map display")
+            .. tostring(count) .. " route(s) for map display")
         return
     end
 
     local applied = 0
     if _orig_open_route and route_pairs then
         for i = 1, #route_pairs do
-            local p = route_pairs[i]
-            if p and p[1] and p[2] and p[1] ~= "" and p[2] ~= "" then
-                _orig_open_route(p[1], p[2], true)  -- silent
+            local pair = route_pairs[i]
+            if pair and pair[1] and pair[2] and pair[1] ~= "" and pair[2] ~= "" then
+                _orig_open_route(pair[1], pair[2], true)  -- silent
                 applied = applied + 1
             end
         end
@@ -87,12 +87,12 @@ function xrr_collect_open_routes()
     local couples = txr_routes.list_map(false, true, true) or {}
     local seen = {}
     for i = 1, #couples do
-        local a, b = couples[i][1], couples[i][2]
-        if a and b then
-            local key = (a < b) and (a .. "|" .. b) or (b .. "|" .. a)
-            if not seen[key] and txr_routes.is_route_discovered(a, b) then
+        local map1, map2 = couples[i][1], couples[i][2]
+        if map1 and map2 then
+            local key = (map1 < map2) and (map1 .. "|" .. map2) or (map2 .. "|" .. map1)
+            if not seen[key] and txr_routes.is_route_discovered(map1, map2) then
                 seen[key] = true
-                out.routes[#out.routes + 1] = { a, b }
+                out.routes[#out.routes + 1] = { map1, map2 }
             end
         end
     end

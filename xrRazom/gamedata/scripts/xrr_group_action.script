@@ -20,12 +20,12 @@ end
 -- sleep passes its own tighter radius and tip.
 function veto_if_ungathered(radius, msg_key)
     if not XrrSessionActive then return false end
-    local r = radius or gather_radius()
-    if not XrrPlayers():AnyPeerBeyond(r) then return false end
+    local effective_radius = radius or gather_radius()
+    if not XrrPlayers():AnyPeerBeyond(effective_radius) then return false end
     if db.actor then
         news_manager.send_tip(db.actor,
             string.format(game.translate_string(msg_key or "st_xrr_travel_peers_far"),
-                          math.floor(r + 0.5)), nil, nil, 4000)
+                          math.floor(effective_radius + 0.5)), nil, nil, 4000)
     end
     return true
 end

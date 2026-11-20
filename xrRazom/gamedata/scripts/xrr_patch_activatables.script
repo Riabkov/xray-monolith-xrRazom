@@ -22,13 +22,13 @@ function apply()
             for id, binder in pairs(bind_campfire.campfires_all) do
                 if binder.campfire then was_on[id] = binder.campfire:is_on() end
             end
-            local r = vanilla(...)
+            local result = vanilla(...)
             for id, on_before in pairs(was_on) do
                 local binder = bind_campfire.campfires_all[id]
                 local on = binder and binder.campfire and binder.campfire:is_on()
                 if binder and on ~= on_before then XrrWorld():SendInteract(id, 0, on) end
             end
-            return r
+            return result
         end
     end
     bind_campfire.campfire_go_on  = relay_flame(bind_campfire.campfire_go_on)
@@ -45,13 +45,13 @@ function apply()
                 track, snd = name, real(name, ...)
                 return snd
             end
-            local ok, r = pcall(vanilla, obj, ...)
+            local ok, result = pcall(vanilla, obj, ...)
             _G.sound_object = real
-            if not ok then error(r, 0) end
+            if not ok then error(result, 0) end
             if snd then
                 XrrPlayers():SendPeerAnimLoopItem(motion, snd:length() / 1000, track, obj:section())
             end
-            return r
+            return result
         end
     end
     itms_manager.use_guitar    = relay_track(itms_manager.use_guitar, "guitar_0")
@@ -66,12 +66,12 @@ function apply()
         storage.button_action = self
     end
     function button:use_callback(...)
-        local r = button_use(self, ...)
+        local result = button_use(self, ...)
         if XrrSessionActive then
             XrrPlayers():SendPeerAnim("knopka_0", 1.7, "")
             XrrWorld():SendInteract(self.object:id(), 2, true)
         end
-        return r
+        return result
     end
 
     -- Door: the xr_logic active section, not a bool: zone-driven section switches
@@ -79,26 +79,26 @@ function apply()
     -- the host reaches this through vanilla try_to_open_door / try_to_close_door.
     local door_use = ph_door.action_door.use_callback
     function ph_door.action_door:use_callback(...)
-        local r = door_use(self, ...)
+        local result = door_use(self, ...)
         if XrrSessionActive then
             local to = db.storage[self.object:id()]
             XrrWorld():SendLogicSection(self.object:id(), (to and to.active_section) or "")
         end
-        return r
+        return result
     end
 end
 
 -- Engine-called during join: a flat array of {id, type, state} triples.
 function xrr_collect_interactable_states()
     local result = {}
-    local n = 0
+    local count = 0
 
     if bind_campfire.campfires_all then
         for _, binder in pairs(bind_campfire.campfires_all) do
             if binder and binder.campfire and binder.object then
-                n = n + 1; result[n] = binder.object:id()
-                n = n + 1; result[n] = 0
-                n = n + 1; result[n] = binder.campfire:is_on()
+                count = count + 1; result[count] = binder.object:id()
+                count = count + 1; result[count] = 0
+                count = count + 1; result[count] = binder.campfire:is_on()
             end
         end
     end

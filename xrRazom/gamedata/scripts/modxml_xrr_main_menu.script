@@ -26,8 +26,8 @@ local function inject_list(xml_obj, list_name)
     if not list then return false end
 
     local pos, already_there
-    xml_obj:iterateChildren(list, function(v, i)
-        local el = xml_obj:getElement(v)
+    xml_obj:iterateChildren(list, function(child, i)
+        local el = xml_obj:getElement(child)
         local name = el and el.attr and el.attr.name
         if name == "btn_multiplayer" then
             already_there = true

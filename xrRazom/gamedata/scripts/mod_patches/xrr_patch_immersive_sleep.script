@@ -19,33 +19,33 @@ local _last_pushed   = nil   -- host: last KEY_PARTY value pushed
 local _last_pushed_n = 0     -- host: peer count at last push
 
 local function own_sleepiness()
-    local v = actor_status_sleep.get_last_sleep()
-    return type(v) == "number" and v or 0
+    local sleepiness = actor_status_sleep.get_last_sleep()
+    return type(sleepiness) == "number" and sleepiness or 0
 end
 
-local function quantize(v)
-    return math.floor(v / QUANT) * QUANT
+local function quantize(value)
+    return math.floor(value / QUANT) * QUANT
 end
 
 local function host_party_max()
-    local m = own_sleepiness()
+    local highest = own_sleepiness()
     local players = XrrPlayers()
     for i = 1, players:GetPeerCount() do
         local nick = players:GetPeerNicknameAt(i)
         if nick and nick ~= "" then
-            local v = tonumber(players:GetPeerVarOf(nick, KEY_SELF))
-            if v and v > m then m = v end
+            local peer_sleepiness = tonumber(players:GetPeerVarOf(nick, KEY_SELF))
+            if peer_sleepiness and peer_sleepiness > highest then highest = peer_sleepiness end
         end
     end
-    return m
+    return highest
 end
 
 -- The peer folds in its own value so a fresh local rise counts before the
 -- host's push comes back around.
 local function party_view()
     if XrrOwnsWorld then return host_party_max() end
-    local v = tonumber(XrrPlayers():GetPeerVar(KEY_PARTY))
-    return math.max(own_sleepiness(), v or 0)
+    local party_value = tonumber(XrrPlayers():GetPeerVar(KEY_PARTY))
+    return math.max(own_sleepiness(), party_value or 0)
 end
 
 -- Scoped swap so other get_last_sleep consumers (stat bars) never see `value`.
@@ -66,22 +66,22 @@ local function on_update()
     _next_tick = tg + TICK_MS
     local players = XrrPlayers()
     if XrrOwnsWorld then
-        local n = players:GetPeerCount()
-        local q = quantize(host_party_max())
-        if q ~= _last_pushed or n ~= _last_pushed_n then
-            _last_pushed, _last_pushed_n = q, n
-            for i = 1, n do
+        local peer_count = players:GetPeerCount()
+        local quantized = quantize(host_party_max())
+        if quantized ~= _last_pushed or peer_count ~= _last_pushed_n then
+            _last_pushed, _last_pushed_n = quantized, peer_count
+            for i = 1, peer_count do
                 local nick = players:GetPeerNicknameAt(i)
                 if nick and nick ~= "" then
-                    players:SetPeerVarOf(nick, KEY_PARTY, tostring(q))
+                    players:SetPeerVarOf(nick, KEY_PARTY, tostring(quantized))
                 end
             end
         end
     else
-        local q = quantize(own_sleepiness())
-        if q ~= _last_reported then
-            _last_reported = q
-            players:SetPeerVar(KEY_SELF, tostring(q))
+        local quantized = quantize(own_sleepiness())
+        if quantized ~= _last_reported then
+            _last_reported = quantized
+            players:SetPeerVar(KEY_SELF, tostring(quantized))
         end
     end
 end

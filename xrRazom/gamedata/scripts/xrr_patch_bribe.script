@@ -43,13 +43,13 @@ local function expire_bribes()
     local now = game.get_game_time()
     local ended = {}
     for netid, bribes in pairs(peer_bribes) do
-        for faction, b in pairs(bribes) do
-            if now:diffSec(utils_data.CTime_from_table(b.start)) > b.duration then
+        for faction, bribe in pairs(bribes) do
+            if now:diffSec(utils_data.CTime_from_table(bribe.start)) > bribe.duration then
                 ended[#ended + 1] = { netid, faction }
             end
         end
     end
-    for _, e in ipairs(ended) do end_bribe(e[1], e[2], true) end
+    for _, entry in ipairs(ended) do end_bribe(entry[1], entry[2], true) end
     if not next(peer_bribes) then return true end
     ResetTimeEvent("xrr_bribe", "expire", check_interval())
     return false
@@ -71,14 +71,14 @@ local function on_enemy_eval(npc, ene, flags)
     local bribes = netid and peer_bribes[netid]
     if not bribes then return end
     local faction = character_community(npc)
-    local b = bribes[faction]
-    if not (b and game_relations.is_factions_enemies(faction, character_community(ene))) then return end
+    local bribe = bribes[faction]
+    if not (bribe and game_relations.is_factions_enemies(faction, character_community(ene))) then return end
     local dist = ene:position():distance_to_sqr(npc:position())
-    if dist <= b.distance then
+    if dist <= bribe.distance then
         end_bribe(netid, faction, false)
         return
     end
-    if dist < b.distance + xr_bribe.WARNING_DISTANCE then warn(netid, faction) end
+    if dist < bribe.distance + xr_bribe.WARNING_DISTANCE then warn(netid, faction) end
     flags.override = true
     flags.result = false
 end
