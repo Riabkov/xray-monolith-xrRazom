@@ -225,7 +225,7 @@ return {
             t.wait_until(function() return se_load_var(bolt, nil, SE_PARKED) == "parked" end, 10,
                 "the parked se_object var on the landed copy")
             ok = t.check(se_load_var(bolt, nil, SE_BEFORE) == "before", "land: the pre-online se_object var landed",
-                tostring(se_load_var(bolt, nil, SE_BEFORE))) and ok
+                tostring((se_load_var(bolt, nil, SE_BEFORE)))) and ok
             local lines = log_lines(t)
             ok = t.check(not logged_since(lines, mark, "ItemState id=" .. bolt .. " ", "-> refused"),
                 "land: no ItemState for the bolt was refused") and ok
@@ -255,7 +255,7 @@ return {
             local ok = t.check(copy ~= nil and copy:section() == BOLT and copy:parent() == nil,
                 "online: the copy is still on the ground at the host's id")
             ok = t.check(se_load_var(bolt, nil, SE_OFFLINE) == "offline", "online: the var survived the online edge",
-                tostring(se_load_var(bolt, nil, SE_OFFLINE))) and ok
+                tostring((se_load_var(bolt, nil, SE_OFFLINE)))) and ok
             ok = t.check(not logged_since(log_lines(t), mark, "ItemState id=" .. bolt .. " ", "-> refused"),
                 "online: no ItemState for the bolt was refused") and ok
             peer_report("online", ok)

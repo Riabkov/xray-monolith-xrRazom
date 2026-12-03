@@ -4,6 +4,7 @@
 #include "../sync/xrr_peer_pstor.h"
 #include "../sync/xrr_peer_mdata.h"
 #include "../sync/xrr_possession.h"
+#include "../sync/xrr_item_se_data.h"
 #include "../core/xrr_item_wire.h"
 #include "../ai/xrr_ai_flags.h"
 #include "inventory_space.h"
@@ -199,6 +200,10 @@ void XrrPeerDb::on_item_add(pcstr nickname, u32 peer_item_id,
     if (xrr_section_is_untracked(item.section.c_str())) return;
     PeerInventoryItem stored = item;
     stored.peer_item_id = peer_item_id;
+    // A respawn's ADDs go out before the peer's m_data prime.
+    const auto prior = pd->inventory.find(peer_item_id);
+    if (prior != pd->inventory.end() && prior->second.section == item.section)
+        xrr_se_blob_keep_mdata(stored.se_data_blob, prior->second.se_data_blob);
     pd->inventory[peer_item_id] = std::move(stored);
 }
 
@@ -232,7 +237,13 @@ void XrrPeerDb::on_item_mutate(pcstr nickname, u32 peer_item_id,
     if (field_mask & INV_F_PLACE)          dst.place          = diff.place;
     if (field_mask & INV_F_REMAINING_USES) dst.remaining_uses = diff.remaining_uses;
     if (field_mask & INV_F_UPGRADES)       dst.upgrades       = diff.upgrades;
-    if (field_mask & INV_F_SE_DATA)        dst.se_data_blob   = diff.se_data_blob;
+    // An empty field states nothing; a clear arrives as a blob with the m_data pair.
+    if ((field_mask & INV_F_SE_DATA) && !diff.se_data_blob.empty())
+    {
+        xr_vector<u8> blob = diff.se_data_blob;
+        xrr_se_blob_keep_mdata(blob, dst.se_data_blob);
+        dst.se_data_blob = std::move(blob);
+    }
 }
 
 void XrrPeerDb::clear()

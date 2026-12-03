@@ -44,6 +44,9 @@ void peer_drop_pending();
 // A build's item blob, stored once xrr_se_data_ready().
 void defer_blob(u16 id, xr_vector<u8>&& blob);
 
+// A later blob stating the item's m_data set supersedes the build's.
+void forget_pending_blob(u16 id);
+
 // Called from STATIC_RELEASED for every id, even ones with no local entity: a
 // parked mutation must not land on the id's next tenant.
 void forget_pending_mutation(u16 id);

@@ -44,6 +44,7 @@
 #include "../sync/xrr_item_facts_host.h"
 #include "../sync/xrr_item_facts.h"
 #include "../sync/xrr_world_seed.h"
+#include "../sync/xrr_item_se_data.h"
 #include "../sync/xrr_world_mdata.h"
 #include "../sync/xrr_squad_sync.h"
 #include "../sync/xrr_news_i18n.h"
@@ -993,6 +994,8 @@ static void lua_alife_send_rf_bind(XrrAlifeFacade*, pcstr blob, u32 blob_len)
 // XrrWorld
 static void lua_world_begin_own_goodwill(XrrWorldFacade*) { xrr_own_goodwill_enter(); }
 static void lua_world_end_own_goodwill(XrrWorldFacade*)   { xrr_own_goodwill_leave(); }
+static void lua_world_begin_se_apply(XrrWorldFacade*)     { xrr_se_apply_enter(); }
+static void lua_world_end_se_apply(XrrWorldFacade*)       { xrr_se_apply_leave(); }
 
 static void lua_world_send_interact(XrrWorldFacade*, u16 obj_id, u8 type, bool state)
 { xrr_world_send_interact(obj_id, type, state); }
@@ -1370,6 +1373,8 @@ void xrr_script_register(lua_State* L)
         class_<XrrWorldFacade>("XrrWorldType")
             .def("BeginOwnGoodwill",         &lua_world_begin_own_goodwill)
             .def("EndOwnGoodwill",           &lua_world_end_own_goodwill)
+            .def("BeginSeApply",             &lua_world_begin_se_apply)
+            .def("EndSeApply",               &lua_world_end_se_apply)
             .def("SendInteract",             &lua_world_send_interact)
             .def("SendUseIntent",            &lua_world_send_use_intent)
             .def("SendLogicSection",         &lua_world_send_logic_section)

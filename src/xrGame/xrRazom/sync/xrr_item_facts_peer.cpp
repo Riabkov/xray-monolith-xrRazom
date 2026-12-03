@@ -777,6 +777,31 @@ static bool online_without_client(u16 id, CSE_Abstract* se)
     return !obj || obj->getDestroy();
 }
 
+// A parented park of another section than the entity at the id is the id's next tenant,
+// so, as a parked ground spawn, it is the id's newest fact.
+static bool parked_parented_other_tenant(u16 item_id)
+{
+    const CSE_Abstract* present = fact_entity(item_id);
+    if (!present) return false;
+    for (const auto& spawn : s_peer_level->pending_parented)
+        if (spawn.id == item_id)
+            return xr_strcmp(spawn.snap.section.c_str(), present->s_name.c_str()) != 0;
+    return false;
+}
+
+static bool merge_into_parked_parented(u16 item_id, u16 field_mask, const PeerInventoryItem& diff)
+{
+    if (field_mask == INV_F_FIXED) return false;   // a parented snapshot has nowhere to put a pin
+    for (auto& spawn : s_peer_level->pending_parented)
+    {
+        if (spawn.id != item_id) continue;
+        xrr_merge_inv_fields(field_mask, diff, spawn.snap);
+        ++s_state_parked;
+        return true;
+    }
+    return false;
+}
+
 // A parked spawn has no entity yet, so its state facts merge into it. The snapshot has
 // no pin field: a ground spawn takes the pin as its placement.
 static bool merge_into_parked(u16 item_id, u16 field_mask, const PeerInventoryItem& diff)
@@ -796,15 +821,7 @@ static bool merge_into_parked(u16 item_id, u16 field_mask, const PeerInventoryIt
         ++s_state_parked;
         return true;
     }
-    if (field_mask == INV_F_FIXED) return false;   // a parented snapshot has nowhere to put a pin
-    for (auto& spawn : s_peer_level->pending_parented)
-    {
-        if (spawn.id != item_id) continue;
-        xrr_merge_inv_fields(field_mask, diff, spawn.snap);
-        ++s_state_parked;
-        return true;
-    }
-    return false;
+    return merge_into_parked_parented(item_id, field_mask, diff);
 }
 
 // A host script freeze after the spawn. The anti-sink lift is dropped: it would
@@ -964,9 +981,9 @@ void xrr_handle_item_state(XrrReader& rd)
     PeerInventoryItem diff{};
     if (!xrr_read_inv_fields(rd, field_mask, diff)) return;
 
-    // A parked ground spawn is the id's newest fact, so it wins over an entity still at
-    // the id: that is the old tenant on its way out.
-    if ((!fact_entity(item_id) || parked_ground_spawn(item_id))
+    // A parked ground spawn, or a parented one of another section, is the id's newest fact,
+    // so it wins over an entity still at the id: that is the old tenant on its way out.
+    if ((!fact_entity(item_id) || parked_ground_spawn(item_id) || parked_parented_other_tenant(item_id))
         && merge_into_parked(item_id, field_mask, diff))
     {
         ++s_state_applied;
@@ -1000,6 +1017,9 @@ void xrr_handle_item_state(XrrReader& rd)
 
     // Never re-parents: parentage is the verb's alone.
     bool applied = xrr_apply_item_state(item_id, field_mask, diff);
+    // A parented spawn parked over the entity lands later with its own snapshot, which
+    // must not be older than this state.
+    if (applied) merge_into_parked_parented(item_id, field_mask, diff);
     const bool parked = !applied && merge_into_parked(item_id, field_mask, diff);
     if (parked) applied = true;
 

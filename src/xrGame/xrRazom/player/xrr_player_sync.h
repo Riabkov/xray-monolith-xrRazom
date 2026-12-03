@@ -135,6 +135,9 @@ void xrr_parts_resync_peer_tick(XrrPeer& peer);
 
 void xrr_enqueue_parts_resync(u16 item_id);
 
+// Host: sends the id's queued se data now, while the host still voices the item.
+void xrr_flush_parts_resync(u16 item_id);
+
 void xrr_player_inventory_send_now(XrrPeer& peer);
 
 void xrr_player_quickslots_poll(XrrPeer& peer);

@@ -28,12 +28,16 @@ end
 
 local MAX_DEPTH = 8      -- matches the C++ writer and the sibling codecs
 local POLL_MS   = 1000
+local PRIME_MAX_MS = 30000   -- the join hold's ceiling in xrr_item_se_data.cpp
 
 local primed_for       -- the m_data table save_state was fired against
 local baseline = {}    -- id -> { key -> sig }: what the other side holds
 local rebuild  = true  -- next pass re-seeds the inventory without voicing
 local next_poll = 0
 local warned   = {}    -- undeclared inbound keys already named
+local held     = {}    -- id -> true: applied before the prime, announced after it
+local prime_tried_for, prime_tried_at
+local gave_up_for      -- the state whose prime outlived PRIME_MAX_MS
 local _applied = false
 
 local function by_key(key)
@@ -89,6 +93,21 @@ local function primed()
     return primed_for ~= nil and alife_storage_manager.get_state() == primed_for
 end
 
+-- Under the apply guard, as a notice raised from C++ is: a handler's se_save_var stays here.
+local function announce_held()
+    if next(held) == nil then return end
+    local ids = held
+    held = {}
+    XrrWorld():BeginSeApply()
+    for id in pairs(ids) do
+        local ok, err = pcall(SendScriptCallback, "xrr_on_item_data_applied", id)
+        if not ok then
+            printe("![xrRazom][ItemMData] xrr_on_item_data_applied for %s failed: %s", tostring(id), tostring(err))
+        end
+    end
+    XrrWorld():EndSeApply()
+end
+
 -- Over the manifest, not over `set`: the set is the item's complete declared
 -- state, so a key the sender omitted is written as nil — the delete.
 local function apply_set(state, id, set)
@@ -124,6 +143,9 @@ local function prime(state)
     for _, declaration in ipairs(manifest) do keys[#keys + 1] = declaration.key end
     printf("[xrRazom][ItemMData] primed on [%s]%s", table.concat(keys, ", "),
         merged > 0 and strformat("; %s pre-prime entries merged", tostring(merged)) or "")
+
+    -- After the merge: until it, a pre-prime entry is not in the mod's table.
+    announce_held()
 end
 
 -- Call before a load_state fire, so each mod aliases a table the riders reach.
@@ -175,6 +197,16 @@ function xrr_item_mdata_ready()
     return #manifest == 0 or primed()
 end
 
+-- From C++, under the apply guard, once per applied item blob. Before the prime the m_data
+-- half is not in the table a mod copied at its load_state, so the notice waits for it.
+function xrr_raise_item_data_applied(id)
+    if xrr_item_mdata_ready() or gave_up_for == alife_storage_manager.get_state() then
+        SendScriptCallback("xrr_on_item_data_applied", id)
+    else
+        held[id] = true
+    end
+end
+
 local function poll(state)
     local silent = rebuild
     rebuild = false
@@ -206,7 +238,18 @@ function actor_on_update()
 
     local state = alife_storage_manager.get_state()
     -- The prime's save_state fire needs a live world (db.actor, surge manager).
-    if state ~= primed_for then prime(state) end
+    if state ~= primed_for then
+        -- Checked before the attempt: a mod's throwing save_state handler aborts prime().
+        if prime_tried_for ~= state then
+            prime_tried_for, prime_tried_at = state, tg
+        elseif gave_up_for ~= state and tg - prime_tried_at >= PRIME_MAX_MS then
+            gave_up_for = state
+            printe("![xrRazom][ItemMData] prime still failing after %s ms — announcing applied items unprimed",
+                tostring(tg - prime_tried_at))
+            announce_held()
+        end
+        prime(state)
+    end
 
     -- A listening host with nobody connected has nobody to voice to; the join
     -- walk serves current blobs, so the first pass after a join rebuilds silently.
@@ -257,6 +300,7 @@ function server_entity_on_unregister(se_obj)
     local id = se_obj and se_obj.id
     if type(id) ~= "number" then return end
     baseline[id] = nil
+    held[id] = nil
 end
 
 local function reset()
@@ -265,6 +309,8 @@ local function reset()
     rebuild = true
     next_poll = 0   -- a rejoin inside a live VM must not wait out the throttle un-primed
     warned = {}
+    held = {}
+    prime_tried_for, prime_tried_at, gave_up_for = nil, nil, nil
 end
 
 -- Read off a live item, which the table lags. The actor's own items are left to
@@ -316,6 +362,7 @@ end
 _G.xrr_item_mdata_capture       = xrr_item_mdata_capture
 _G.xrr_item_mdata_apply         = xrr_item_mdata_apply
 _G.xrr_item_mdata_ready         = xrr_item_mdata_ready
+_G.xrr_raise_item_data_applied  = xrr_raise_item_data_applied
 _G.xrr_item_mdata_ensure_tables = xrr_item_mdata_ensure_tables
 _G.xrr_item_saved_condition     = xrr_item_saved_condition
 _G.xrr_item_saved_set           = xrr_item_saved_set

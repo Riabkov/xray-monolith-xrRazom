@@ -1108,7 +1108,7 @@ void xrr_peer_build_rows()
         const u16 id = rd.r_u16();
         if (!xrr_read_se_blob_field(rd, blob) || blob.empty() || !kept_ids.count(id)) continue;
         XrrReader br(blob.data(), blob.size());
-        xrr_read_item_se_data(br, id, /*apply_mdata*/ false);
+        xrr_read_item_se_data(br, id, XrrSeHalves::SeOnly);
         ++se_applied;
         if (smart_cast<CSE_ALifeItem*>(objects.object(id, true)))
         {

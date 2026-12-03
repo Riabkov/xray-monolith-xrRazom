@@ -417,17 +417,24 @@ static bool xrr_companion_held_item(u16 item_id)
     return owner && owner->HasInfo(companion);
 }
 
-// Trader stock and a live NPC's carried loot. Slotted gear is the mirror weapon
-// stream's, and an avatar's items are its owner's to report.
-static bool xrr_npc_ruck_item(u16 item_id)
+// Any place in a live NPC's inventory. An avatar's items are its owner's to report.
+static CInventoryItem* xrr_npc_held_item(u16 item_id)
 {
     CObject* obj = Level().Objects.net_Find(item_id);
     CInventoryItem* itm = obj ? smart_cast<CInventoryItem*>(obj) : nullptr;
     CObject* parent = itm ? itm->object().H_Parent() : nullptr;
     if (!parent || (Actor() && parent->ID() == Actor()->ID()) || xrr_is_player_dummy(parent->ID()))
-        return false;
+        return nullptr;
     return smart_cast<CInventoryOwner*>(parent) && xrr_container_kind(parent) == XRR_CONT_NONE
-        && itm->CurrPlace() == eItemPlaceRuck;
+        ? itm : nullptr;
+}
+
+// Trader stock and a live NPC's carried loot. Slotted gear's ammo, addons and
+// condition are the mirror weapon stream's.
+static bool xrr_npc_ruck_item(u16 item_id)
+{
+    const CInventoryItem* itm = xrr_npc_held_item(item_id);
+    return itm && itm->CurrPlace() == eItemPlaceRuck;
 }
 
 // Every holder whose items peers show, for a discrete state write.
@@ -707,9 +714,12 @@ void xrr_enqueue_parts_resync(u16 item_id)
     pending.push_back({ item_id, ready, in_window });
 }
 
+// Unlike the other host writes, se data covers an NPC's slotted gear too: the mirror
+// stream carries none of it, and a peer applies SE_DATA alone without touching the rest.
 static void host_resync_parts(XrrHost& host, u16 id)
 {
-    if (host_voices_item(host, id) || xrr_item_rides_world_channel(xrr_server_entity(id)))
+    if (host_voices_item(host, id) || xrr_npc_held_item(id)
+        || xrr_item_rides_world_channel(xrr_server_entity(id)))
         xrr_broadcast_item_state(id, INV_F_SE_DATA);
 }
 
@@ -754,6 +764,18 @@ void xrr_parts_resync_host_tick(XrrHost& host)
     if (s_session->pending_parts_resync.empty()) return;
     drain_ready_parts_resync([&host](const XrrPendingPartsResync& entry)
                              { host_resync_parts(host, entry.item_id); });
+}
+
+void xrr_flush_parts_resync(u16 item_id)
+{
+    XrrHost* host = xrr_host();
+    if (!host) return;
+    xr_vector<XrrPendingPartsResync>& pending = s_session->pending_parts_resync;
+    const auto entry = std::find_if(pending.begin(), pending.end(),
+                                    [item_id](const XrrPendingPartsResync& queued) { return queued.item_id == item_id; });
+    if (entry == pending.end()) return;
+    pending.erase(entry);
+    host_resync_parts(*host, item_id);
 }
 
 void xrr_parts_resync_peer_tick(XrrPeer& peer)

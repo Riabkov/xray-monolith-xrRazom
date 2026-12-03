@@ -73,6 +73,11 @@ or `repl`; run the others with `-Test`. `base_pass` runs `drop_refused_by_host` 
 `put_sell_put_back`: each routed drop logs one `InvRemove no-op` line, capped at 40 per process, and
 that test compares their counts.
 
+The host + peer item-data tests are in no suite yet (none has run †): `item_data_applied` (`reloads`:
+its peer leaves and rejoins), `item_data_npc_slot`, `item_data_host_write_pickup`, `scope_section`
+(rewrites `wpn_sks`'s `scopes_sect` in memory on both machines), `se_voice_hold` and `se_data_replace`
+(a received blob removes the se keys it lacks, from the host and from the holder).
+
 A suite file holds a `save <name>` line (`-Save` overrides it), then test names in
 run order; `#` starts a comment. A `---` line starts another world, which may have
 its own `save` line: the host loads that save in the running game (`LOAD <save>` in

@@ -170,19 +170,22 @@ namespace
         const CALifeSimulator* alife = ai().get_alife();
         if (!alife) return;
 
+        // Moved out first: each apply drops its id from s_pending_blobs.
+        const xr_vector<PendingBlob> blobs = std::move(s_pending_blobs);
+        s_pending_blobs.clear();
         u32 stored = 0, orphan = 0;
-        for (PendingBlob& pb : s_pending_blobs)
+        for (const PendingBlob& pb : blobs)
         {
             // se_save_var silently no-ops on a fixture released since the apply.
             if (!alife->objects().object(pb.id, true)) { ++orphan; continue; }
+            // The build stored the se half; a live state since then may have replaced it.
             XrrReader br(pb.blob.data(), pb.blob.size());
-            xrr_read_item_se_data(br, pb.id);
+            xrr_read_item_se_data(br, pb.id, XrrSeHalves::MdataOnly);
             ++stored;
         }
 
         Msg("[xrRazom][worldseed] deferred blobs flushed: %u stored, %u orphaned",
             stored, orphan);
-        s_pending_blobs.clear();
     }
 
     void drain_pending_mutations()
@@ -363,6 +366,13 @@ void xrr::worldseed::peer_handle_fixture(XrrReader& rd)
 void xrr::worldseed::defer_blob(u16 id, xr_vector<u8>&& blob)
 {
     s_pending_blobs.push_back({ id, std::move(blob) });
+}
+
+void xrr::worldseed::forget_pending_blob(u16 id)
+{
+    s_pending_blobs.erase(std::remove_if(s_pending_blobs.begin(), s_pending_blobs.end(),
+                                         [id](const PendingBlob& pb) { return pb.id == id; }),
+                          s_pending_blobs.end());
 }
 
 void xrr::worldseed::peer_drop_pending()

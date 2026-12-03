@@ -9,6 +9,24 @@
 ]]
 
 local _applied = false
+local hold_filters = {}  -- varname -> function(id, val): true stores without a voice
+
+-- For a mod that rewrites one key far more often than peers need it. The filter runs
+-- before the store, so it still sees the previous value, and on received writes too;
+-- voicing what it held back is its own job.
+function hold_voice(varname, filter)
+    hold_filters[varname] = filter
+end
+
+-- A filter that throws voices the write and never costs the store.
+local function held_back(filter, id, varname, val)
+    local ok, held = pcall(filter, id, val)
+    if not ok then
+        printe("![xrRazom] hold_voice filter for %s failed: %s", tostring(varname), tostring(held))
+        return false
+    end
+    return held == true
+end
 
 function on_game_start()
     if _applied then return end
@@ -16,10 +34,13 @@ function on_game_start()
 
     local orig = se_save_var
     _G.se_save_var = function(id, name, varname, val)
-        orig(id, name, varname, val)
         -- Numeric ids only: MarkSeObjectDirty's luabind u32 parameter rejects any
         -- other key type, and a non-numeric key is never an alife id anyway.
-        if type(id) == "number" and XrrSessionActive then
+        local voice = type(id) == "number" and XrrSessionActive
+        local filter = voice and hold_filters[varname]
+        if filter and held_back(filter, id, varname, val) then voice = false end
+        orig(id, name, varname, val)
+        if voice then
             XrrWorld():MarkSeObjectDirty(id)
         end
     end

@@ -21,6 +21,7 @@
 #include "../sync/xrr_tag_sync.h"
 #include "../sync/xrr_chat.h"
 #include "../sync/xrr_item_snapshot.h"
+#include "../sync/xrr_item_se_data.h"
 #include "../sync/xrr_container_sync.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_peer_report.h"
@@ -802,8 +803,23 @@ void xrr_handle_inv_item_op(u8 op, XrrUp& up)
         {
             // The sender is excluded from the creation fact: it predicted the
             // item, and the echo would carry a snapshot older than its MUTATEs.
-            if (xrr_avatar_holds_item(avatar_id, item_id, snap.section.c_str()))
+            // The server parent: a copy not yet online is still held, and the promote
+            // would refuse its taken id.
+            const CSE_Abstract* held = xrr_server_entity(item_id);
+            if (held && held->ID_Parent == avatar_id
+                && xr_strcmp(held->s_name.c_str(), snap.section.c_str()) == 0)
+            {
                 snap.apply_se_data_to_cse(item_id);
+                // The other peers keep the copy they had before the take; the holder now authors it.
+                // A respawn re-reports every held item before its prime, without the pair:
+                // nothing to converge there.
+                if (xrr_se_blob_states_mdata(snap.se_data_blob))
+                {
+                    XrrItemSnapshot fwd;
+                    fwd.se_data_blob = snap.se_data_blob;
+                    xrr_forward_item_state(item_id, INV_F_SE_DATA, fwd, static_cast<u32>(sender));
+                }
+            }
             else if (!xrr_section_is_bolt(snap.section.c_str())
                      && xrr_promote_peer_item_into_avatar(sender_netid, avatar_id, item_id, snap))
                 xrr_suppress_world_item(item_id, static_cast<u32>(sender));

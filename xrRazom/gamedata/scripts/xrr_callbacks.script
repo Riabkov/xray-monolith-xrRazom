@@ -237,6 +237,10 @@ end
 _G.xrr_avatar_on_attach_vehicle = xrr_avatar_on_attach_vehicle
 _G.xrr_avatar_on_detach_vehicle = xrr_avatar_on_detach_vehicle
 
+-- (id): another machine's Lua data for this item, se and declared m_data, is stored.
+-- Raised by xrr_item_mdata.xrr_raise_item_data_applied, which holds it until the m_data prime.
+AddScriptCallback("xrr_on_item_data_applied")
+
 -- Peer gear restore: the torch was lit when the host saved. Through the torch key's
 -- own toggle, so item_device's binder keeps it on.
 function xrr_restore_head_torch()

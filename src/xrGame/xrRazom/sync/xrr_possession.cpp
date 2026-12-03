@@ -20,6 +20,7 @@
 #include "../player/xrr_peer_data.h"
 #include "../player/xrr_peer_db.h"
 #include "../player/xrr_player_manager.h"
+#include "../player/xrr_player_sync.h"
 #include "ai_object_location.h"
 #include "Level.h"
 #include "../../xrEngine/xr_object_list.h"
@@ -69,9 +70,10 @@ void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
         if (!itm)
             xrr_queue_scope_section(se, snap.scope_section);
     }
-    snap.apply_se_data_to_cse(se->ID);
+    // The blob's apply raises xrr_on_item_data_applied, whose handler reads the live fields.
     if (itm)
         snap.apply_to(itm);
+    snap.apply_se_data_to_cse(se->ID);
 }
 
 static bool host_transfer_item(XrrHost& host, u16 item_id, u16 new_parent,
@@ -105,12 +107,17 @@ static bool host_transfer_item(XrrHost& host, u16 item_id, u16 new_parent,
         return false;
     }
 
+    const bool from_avatar = cur_parent_id != u16(-1) && xrr_is_player_dummy(cur_parent_id);
+    const bool to_avatar   = new_parent    != u16(-1) && xrr_is_player_dummy(new_parent);
+
+    // Once in an avatar the holder authors the item and the host voices it no more, so a
+    // host write still queued would be replaced by the taker's report without ever leaving.
+    if (to_avatar)
+        xrr_flush_parts_resync(item_id);
+
     // Refresh lands BEFORE the move becomes visible to anyone else.
     if (refresh)
         xrr_apply_item_refresh(se_abs, itm, *refresh);
-
-    const bool from_avatar = cur_parent_id != u16(-1) && xrr_is_player_dummy(cur_parent_id);
-    const bool to_avatar   = new_parent    != u16(-1) && xrr_is_player_dummy(new_parent);
     // Exempt from the check below: vanilla mints a thrown missile's fake non-savable.
     CMissile*  missile     = smart_cast<CMissile*>(obj);
     const bool thrown       = cur_parent_id == u16(-1) && missile
@@ -1637,20 +1644,22 @@ void xrr_mutate_avatar_item(u16 avatar_id, u16 item_id, u16 field_mask,
 {
     if (0 == (field_mask & ~u16(INV_F_SLOT | INV_F_PLACE))) return;
 
+    // The server parent, not the client object: a copy not yet online still takes the
+    // write the host forwards to everyone else.
+    CSE_Abstract* se = xrr_server_entity(item_id);
+    if (avatar_id == u16(-1) || !se || se->ID_Parent != avatar_id) return;
     CInventoryItem* itm = avatar_held_item(avatar_id, item_id);
-    if (!itm) return;
-
-    const CALifeSimulator* alife = ai().get_alife();
-    CSE_Abstract* se = alife ? alife->objects().object(item_id, true) : nullptr;
-    if (!se) return;
 
     // No local blob: the diff carries a changed one, and capturing it would cost a
     // Lua call per condition tick only to re-apply itself.
-    XrrItemSnapshot snap = XrrItemSnapshot::from_item(itm, /*with_se_data=*/false);
+    XrrItemSnapshot snap = itm ? XrrItemSnapshot::from_item(itm, /*with_se_data=*/false)
+                               : xrr_item_snapshot_of_se(se, /*with_se_data=*/false);
     xrr_merge_inv_fields(field_mask, diff, snap);
+    if (!itm) snap.stated_mask = field_mask;
 
     // SLOT / PLACE stay unapplied: the equip channel owns the avatar's loadout.
     xrr_apply_item_refresh(se, itm, snap);
+    if (!itm) xrr_item_write_binder_tables(se, field_mask, snap);
 }
 
 // InvFieldMask codec: one field order, so an edit changes both ITEM_INTENT MUTATE
@@ -1679,7 +1688,9 @@ void xrr_merge_inv_fields(u16 field_mask, const PeerInventoryItem& diff,
             snap.upgrades.emplace_back(upg);
     }
     if (field_mask & INV_F_ATTACHED)       snap.attached       = diff.attached;
-    if (field_mask & INV_F_SE_DATA)        snap.se_data_blob   = diff.se_data_blob;
+    // An empty field is no statement: a clear travels as a blob carrying the m_data pair.
+    if ((field_mask & INV_F_SE_DATA) && !diff.se_data_blob.empty())
+        snap.se_data_blob = diff.se_data_blob;
 }
 
 bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out)

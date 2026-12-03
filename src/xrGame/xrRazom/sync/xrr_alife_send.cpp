@@ -580,6 +580,7 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
     xrr_task_shadow_forget(static_cast<u16>(se->ID));
     xrr_world_rows_forget(static_cast<u16>(se->ID));
     xrr_forget_pending_scope(static_cast<u16>(se->ID));
+    xrr::worldseed::forget_pending_blob(static_cast<u16>(se->ID));
     XrrPdaSync::forget_stash_object(static_cast<u16>(se->ID));
 
     if (xrr_peer_world())

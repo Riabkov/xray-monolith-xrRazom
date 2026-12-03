@@ -166,7 +166,11 @@ void pstor_write_mdata_value(XrrWriter& writer, lua_State* L, int idx, int depth
 
 // Reader: wire → Lua
 
-bool pstor_skip_value(XrrReader& rd)
+// A loose bound above any depth our writers emit: a stream this side did not
+// write must not recurse unbounded.
+static constexpr int PSTOR_SHAPE_MAX_DEPTH = 16;
+
+static bool skip_value(XrrReader& rd, int depth_left)
 {
     switch (rd.r_u8())
     {
@@ -176,13 +180,19 @@ bool pstor_skip_value(XrrReader& rd)
     case PSTOR_STRING: rd.r_str(); return rd.good();
     case PSTOR_TABLE:
     {
+        if (depth_left <= 0) return false;
         const u16 count = rd.r_u16();
         for (u16 i = 0; i < count && rd.good(); ++i)
-            if (!pstor_skip_value(rd) || !pstor_skip_value(rd)) return false;
+            if (!skip_value(rd, depth_left) || !skip_value(rd, depth_left - 1)) return false;
         return rd.good();
     }
     default: return false;
     }
+}
+
+bool pstor_skip_value(XrrReader& rd)
+{
+    return skip_value(rd, PSTOR_SHAPE_MAX_DEPTH);
 }
 
 bool pstor_apply_actor_var(lua_State* L, const char* key, size_t klen, XrrReader& rd)
@@ -270,10 +280,6 @@ void pstor_read_value(XrrReader& rd, lua_State* L)
 }
 
 // Reader: wire → shape
-
-// A loose bound above any depth our writers emit: a stream this side did not
-// write must not recurse unbounded.
-static constexpr int PSTOR_SHAPE_MAX_DEPTH = 16;
 
 static void shape_put_u16(xr_vector<u8>& out, u16 value)
 {
