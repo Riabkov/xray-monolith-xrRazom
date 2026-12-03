@@ -1,8 +1,9 @@
 # Mod investigation — GAMMA Overhaul for Attachable Tacticoolness (BETA 1)
 
-Read from the mod's unpacked archive; the mod is in no local install and outside the `G.A.M.M.A`
-profile. Nothing here was run in-game: every claim is read from the mod's scripts, †. The model the
-patch implements is [xrr_script_attachments.md](../../designs/features/xrr_script_attachments.md),
+Read from the mod's unpacked archive; the mod is outside the `G.A.M.M.A` profile. Run by eye on GAMMA
+with two players: attachments install and detach, and one player's changes show on the other's
+machine. Nothing else here was run: every other claim is read from the mod's scripts, †. The model
+the patch implements is [xrr_script_attachments.md](../../designs/features/xrr_script_attachments.md),
 layer 1.
 
 Patch: `mod_patches/xrr_patch_tacticoolness.script`. It is inert without the mod
@@ -92,7 +93,8 @@ The author of a gun is the local actor for a gun in its inventory and the host f
 
 ## 3. Open cases †
 
-- Every case: nothing was run; the mod is not installed anywhere.
+- None of the cases below was checked on its own; the two-player run covered installing, detaching
+  and seeing the other player's changes.
 - **3DSS hooks given a nil item.** Off the author `give_back` returns nil, and two callers pass it on:
   `owc_rail_sights`' `lift` to `on_canted_removed`, and `owc_rail_magnifier`'s `give_back` to
   `z_3dss_thermal_battery.on_magnifier_removed`. The local 3DSS (`410- 3DSS for GAMMA`) guards a nil

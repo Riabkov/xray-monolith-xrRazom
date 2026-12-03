@@ -7,8 +7,8 @@ its end.
 
 The engine facts, the upstream changes and the mod this is measured against are in
 [09_2026.11.27.md](../../mt/upstream/09_2026.11.27.md#scripted-weapon-attachments-prs-714-719-724-740-741-817).
-The reference mod is "GAMMA Overhaul for Attachable Tacticoolness (BETA 1)" (below: the mod). It is not in
-the local GAMMA install.
+The reference mod is "GAMMA Overhaul for Attachable Tacticoolness (BETA 1)" (below: the mod). It is
+outside the `G.A.M.M.A` profile.
 
 ## Decision
 
@@ -117,7 +117,7 @@ entry), and stays possible under this design during a join, between the se half 
 
 ### 1. S3, with its missing rows
 
-Built †, not run in-game: build plan steps 1–6 and step 8 without the gates doc's table; step 7 left. Replace on apply, as decided in
+Built †; run by eye only as the mod's two-player install and detach on GAMMA: build plan steps 1–6 and step 8 without the gates doc's table; step 7 left. Replace on apply, as decided in
 [xrr_script_authority_gates.md](../architecture/xrr_script_authority_gates.md). It is a hard prerequisite:
 without it a detach is not a detach anywhere else. This section supersedes that doc's per-site table
 (its "S3: the changes" item a). **Two hazards are not closed** and are accepted as known gaps in
