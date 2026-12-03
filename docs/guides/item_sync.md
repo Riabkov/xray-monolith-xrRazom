@@ -533,8 +533,9 @@ single-player change: a modular weapon keeps its optic across offline in solo to
   save or a later online reads that.
 - **Naming without a live weapon** (`xrr_scope_section` on a record, used by `xrr_item_snapshot_of_se`
   and the row writer): the waiting section when there is one, since the record's index may still be
-  the sender's; otherwise the entry the index names in `CWeapon::Load`'s list rebuilt from config
-  (`config_scope_list`). An entry an upgrade appended is past that list, and a modular record with
+  the sender's; otherwise the entry the index names in the ini list `CWeapon::Load` reads
+  (`config_scope_entries`), read as that one entry rather than a rebuilt list, since the join's row
+  writer names every scoped weapon record. An entry an upgrade appended is past that list, and a modular record with
   upgrades gets no list; both send no section, so the receiver keeps the index †.
 - **The zero rule** (`apply_weapon_addons`, on the resolved index): on a modular weapon, 0 under a set
   scope bit means "unknown" (an old server entity or record, or a capture before any seam wrote it),

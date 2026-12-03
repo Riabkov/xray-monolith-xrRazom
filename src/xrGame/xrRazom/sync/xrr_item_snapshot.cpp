@@ -55,22 +55,23 @@ void xrr_apply_mirror_item_attached(CInventoryItem* itm, bool attached)
 
 namespace
 {
-    // The list CWeapon::Load builds into m_scopes. Entries install_upgrade_addon appends are
+    // The ini list CWeapon::Load builds m_scopes from. Entries install_upgrade_addon appends are
     // missing here, so for them the index stands.
+    pcstr config_scope_entries(pcstr weapon_section)
+    {
+        if (!pSettings->section_exist(weapon_section)
+            || READ_IF_EXISTS(pSettings, r_s32, weapon_section, "scope_status", 0) != ALife::eAddonAttachable)
+            return nullptr;
+        if (!READ_IF_EXISTS(pSettings, r_bool, weapon_section, "modular_attachments", false))
+            return READ_IF_EXISTS(pSettings, r_string, weapon_section, "scopes_sect", weapon_section);
+        pcstr group = READ_IF_EXISTS(pSettings, r_string, weapon_section, "modular_scope_group", nullptr);
+        return group ? READ_IF_EXISTS(pSettings, r_string, group, "scopes", nullptr) : nullptr;
+    }
+
     xr_vector<shared_str> config_scope_list(pcstr weapon_section)
     {
         xr_vector<shared_str> list;
-        if (!pSettings->section_exist(weapon_section)
-            || READ_IF_EXISTS(pSettings, r_s32, weapon_section, "scope_status", 0) != ALife::eAddonAttachable)
-            return list;
-        pcstr entries = nullptr;
-        if (READ_IF_EXISTS(pSettings, r_bool, weapon_section, "modular_attachments", false))
-        {
-            pcstr group = READ_IF_EXISTS(pSettings, r_string, weapon_section, "modular_scope_group", nullptr);
-            entries = group ? READ_IF_EXISTS(pSettings, r_string, group, "scopes", nullptr) : nullptr;
-        }
-        else
-            entries = READ_IF_EXISTS(pSettings, r_string, weapon_section, "scopes_sect", weapon_section);
+        pcstr entries = config_scope_entries(weapon_section);
         if (!entries) return list;
         for (int i = 0, count = _GetItemCount(entries); i < count; ++i)
         {
@@ -134,10 +135,9 @@ namespace
     };
     XrrPerWorld<PendingScopesWorldState> s_pending_scopes;
 
-    // The flags and the scope a live weapon should have, in vanilla Attach's order:
-    // LoadScopeKoeffs no-ops on a modular weapon until the scope bit is set, and InitAddons
-    // reads the optic by index. InitAddons only on a real change: it re-registers geoms
-    // while the physics worker iterates, leaving a dangling ph_ref_object.
+    // In vanilla Attach's order: LoadScopeKoeffs no-ops on a modular weapon until the scope bit
+    // is set, and InitAddons reads the optic by index. InitAddons only on a real change: it
+    // re-registers geoms while the physics worker iterates, leaving a dangling ph_ref_object.
     void apply_weapon_addons(CWeapon* wpn, u8 addon_state, u8 index, const xr_string& section)
     {
         // An index past m_scopes keeps the local one. On a modular weapon, 0 under a set
@@ -205,7 +205,12 @@ xr_string xrr_scope_section(const CSE_ALifeItemWeapon* record)
     const auto waiting = s_pending_scopes->entries.find(u16(record->ID));
     if (waiting != s_pending_scopes->entries.end() && waiting->second.item_section == record->s_name)
         return waiting->second.section;
-    return scope_section_at(record_scope_list(record), record_is_modular(record), flags, record->m_cur_scope);
+    // One entry, not record_scope_list: a join build names every scoped weapon record.
+    if (record_is_modular(record) && (record->m_cur_scope == 0 || !record->m_upgrades.empty())) return {};
+    pcstr entries = config_scope_entries(record->s_name.c_str());
+    if (!entries || record->m_cur_scope >= _GetItemCount(entries)) return {};
+    string128 entry;
+    return _GetItem(entries, record->m_cur_scope, entry);
 }
 
 void xrr_queue_scope_section(CSE_Abstract* se, const xr_string& section)

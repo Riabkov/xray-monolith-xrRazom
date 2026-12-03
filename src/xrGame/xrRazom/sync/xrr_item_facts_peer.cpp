@@ -796,7 +796,6 @@ static bool merge_into_parked_parented(u16 item_id, u16 field_mask, const PeerIn
     {
         if (spawn.id != item_id) continue;
         xrr_merge_inv_fields(field_mask, diff, spawn.snap);
-        ++s_state_parked;
         return true;
     }
     return false;
@@ -821,7 +820,9 @@ static bool merge_into_parked(u16 item_id, u16 field_mask, const PeerInventoryIt
         ++s_state_parked;
         return true;
     }
-    return merge_into_parked_parented(item_id, field_mask, diff);
+    const bool merged = merge_into_parked_parented(item_id, field_mask, diff);
+    if (merged) ++s_state_parked;
+    return merged;
 }
 
 // A host script freeze after the spawn. The anti-sink lift is dropped: it would

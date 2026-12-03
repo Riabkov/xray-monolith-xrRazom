@@ -13,10 +13,9 @@ struct XrrReader;
 // m_data hooks must not run inside it; its m_data half follows once the world is live.
 enum class XrrSeHalves : u8 { Whole, SeOnly, MdataOnly };
 
-// u16(-1) drains without applying. Needs alife_object(new_item_id) to exist. For an
-// item the se half replaces: a key the blob lacks is removed. With the m_data half,
-// the item is handed to Lua xrr_raise_item_data_applied, which announces it once both
-// halves are readable.
+// u16(-1) drains without applying; otherwise alife_object(new_item_id) must exist. An item's
+// se half replaces, removing keys the blob lacks; with the m_data half, Lua
+// xrr_raise_item_data_applied announces it once both halves are readable.
 void xrr_read_item_se_data(XrrReader& rd, u16 new_item_id, XrrSeHalves halves = XrrSeHalves::Whole);
 
 // Drops se_object[id]'s data keys first, so a key the sender deleted dies here.
