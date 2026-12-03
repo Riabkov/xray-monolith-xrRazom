@@ -242,7 +242,7 @@ a delta. One codec reads and writes the fields for every message (`xrr_read_inv_
 | `ammo_count` | `INV_F_COUNT` | a `CWeaponAmmo` box's stack |
 | `ammo_elapsed`, `ammo_type` | `INV_F_AMMO_ELAPSED`, `INV_F_AMMO_TYPE` | a weapon's loaded rounds and `m_ammoType` |
 | `remaining_uses` | `INV_F_REMAINING_USES` | an eatable's uses |
-| `addon_state`, `scope_index` | `INV_F_ADDON_STATE` (two bytes) | addon flags, `m_cur_scope` |
+| `addon_state`, `scope_index`, `scope_section` | `INV_F_ADDON_STATE` (three bytes without a scope) | addon flags, `m_cur_scope` and the `m_scopes` entry it names |
 | `gl_grenades` | `INV_F_GL_GRENADES` | the underbarrel launcher, packed `type << 6 \| count` |
 | `upgrades` | `INV_F_UPGRADES` | the installed upgrade list |
 | `se_data_blob` | `INV_F_SE_DATA` | the item's Lua data (below); always last on the wire |
@@ -487,21 +487,95 @@ re-rolled it. The engine now keeps it on the server entity (`CSE_ALifeItemWeapon
 copied there by `CWeapon::sync_cur_scope_to_server` at every attach, detach and spawn. This is a deliberate
 single-player change: a modular weapon keeps its optic across offline in solo too.
 
-- `scope_index` rides beside `addon_state` everywhere: the snapshot, `PeerInventoryItem`, the PeerDb
-  record and every bake (`bake_into_cse`, `xrr_apply_item_refresh`, the link bake in
-  `sync/xrr_item_facts_peer.cpp`). `INV_F_ADDON_STATE` carries both bytes; a peer's mutate reads the
-  index off the live weapon (`send_inv_item_mutate_addon_state`, `net/xrr_item_intent_send.cpp`).
-- **The zero rule** (`apply_to`): on a modular weapon, 0 under a set scope bit means "unknown" (an old
-  server entity or record, or a capture before any seam wrote it), and `net_Spawn`'s roll stands. With
-  the bit clear, 0 is the truth. An index past the scope list keeps the local one.
-- On a change, `apply_to` follows vanilla Attach's order (`set_cur_scope`, `SetAddonsState`,
-  `LoadScopeKoeffs`, `UpdateAddonsVisibility`, `InitAddons`), and only on a real change, because
-  `InitAddons` re-registers geometry while the physics worker iterates.
+- `scope_index` rides beside `addon_state` everywhere, with `scope_section`, the `m_scopes` entry it
+  names: the snapshot, `PeerInventoryItem` and the PeerDb record (v20). `INV_F_ADDON_STATE` and both
+  snapshot codecs write the pair with `xrr_write_scope` (`sync/xrr_item_snapshot.cpp`): the index, then
+  a u8-length section (`xrr_write_scope_section`), empty when the scope bit is clear and for a modular
+  weapon's 0. A peer's mutate reads both off the live weapon (`send_inv_item_mutate_addon_state`,
+  `net/xrr_item_intent_send.cpp`).
+- **The section wins over the position, resolved on the live weapon only.** A mod can rewrite
+  `scopes_sect` per save (`owc_scope_groups.apply`), so one index can name two optics on two machines;
+  the config fingerprint does not see an in-memory rewrite. The only authoritative list is the live
+  weapon's own `m_scopes`, which `CWeapon::Load` builds from the ini as it stands then and
+  `install_upgrade_addon` extends or rebuilds. So the section is resolved against that list: in
+  `CWeapon::net_Spawn` for a copy that was not online (`xrr_take_pending_scope`), and by
+  `apply_weapon_addons` (`sync/xrr_item_snapshot.cpp`) for a live one: the section's position in
+  `m_scopes`, or the given index when the section is empty or not listed. A record's index is also
+  resolved against the config list, but only so a save written before the online holds it.
+- **A record's section is resolved where its weapon comes online.** Every record write from another
+  machine's state (`bake_into_cse`, `xrr_apply_item_refresh` with no live item, the link bake in
+  `link_existing_copy`, `sync/xrr_item_facts_peer.cpp`, and the peer's row flags,
+  `xrr_queue_row_flags`) stores the index as sent and hands the section to `xrr_queue_scope_section`
+  (`sync/xrr_item_snapshot.cpp`):
+  - a weapon already live resolves at once, through `apply_weapon_addons` with its own flags;
+  - otherwise the record's index is rewritten to the section's position in `CWeapon::Load`'s list
+    rebuilt from config (`record_scope_list`), when that list is known and holds it, so a save taken
+    before the online writes this machine's index;
+  - and the section is kept, per world (`XrrPerWorld`), in a map keyed by id with the record's item
+    section, the newest writer replacing it; an empty section drops the id.
+
+  `CWeapon::net_Spawn` consumes the entry once (`xrr_take_pending_scope`, gated on
+  `xrr_is_host_session() || xrr_peer_world()`), after `inherited::net_Spawn` has installed the upgrades
+  and before anything reads `m_cur_scope`: the section's position in the final `m_scopes` replaces the
+  record and blob index, and a modular weapon skips its roll, so the optic is loaded once and right.
+  An entry under another item section, or naming a section this list lacks, is dropped and the engine's
+  own choice stands. A section at a modular group's entry 0 counts as not listed, in the record write
+  and the take alike (`stated_scope_index`), as the zero rule below reads that index as unknown.
+  `xrr_on_alife_entity_release` drops the id's entry (`xrr_forget_pending_scope`), and so does a
+  failed `Process_spawn` in `xrr_spawn_item_with_snapshot`, whose temporary record is destroyed without
+  that seam. An entry whose weapon never comes online lasts until the world ends: on the host a save
+  load or the session's end, so a record on another level still gets it after the host's transition;
+  on a peer every `LOAD_LEVEL`, after which the next cut queues the sections again †.
+- **One writer on the live weapon.** `apply_weapon_addons` is also `apply_to`'s addon step, so a
+  snapshot applied to a live weapon resolves the same way, after its upgrades are installed, as
+  `net_Spawn` orders them. It drops the id's waiting section (the snapshot is newer) and ends with
+  `sync_cur_scope_to_server`, so the record matches the live index whether or not it changed, and a
+  save or a later online reads that.
+- **Naming without a live weapon** (`xrr_scope_section` on a record, used by `xrr_item_snapshot_of_se`
+  and the row writer): the waiting section when there is one, since the record's index may still be
+  the sender's; otherwise the entry the index names in `CWeapon::Load`'s list rebuilt from config
+  (`config_scope_list`). An entry an upgrade appended is past that list, and a modular record with
+  upgrades gets no list; both send no section, so the receiver keeps the index †.
+- **The zero rule** (`apply_weapon_addons`, on the resolved index): on a modular weapon, 0 under a set
+  scope bit means "unknown" (an old server entity or record, or a capture before any seam wrote it),
+  and `net_Spawn`'s roll stands. With the bit clear, 0 is the truth. An index past the scope list keeps
+  the local one. A non-modular section that resolves to 0 is set like any other: the live weapon is
+  written, not the record that `net_Spawn` reads 0 from as "none".
+- On a change, `apply_weapon_addons` follows vanilla Attach's order (`set_cur_scope`,
+  `SetAddonsState`, `LoadScopeKoeffs`, `UpdateAddonsVisibility`, `InitAddons`), and only on a real
+  change, because `InitAddons` re-registers geometry while the physics worker iterates.
 - A weapon that never had a truth (all.spawn, older saves, script loadouts that set the bit without an
   index) rolls once and keeps it.
-- An index means the same scope on every machine because the HELLO config fingerprint rejects a
-  different merged config, and the scope list comes from it.
+- **Rows carry the section beside the record.** A join-cut, creation or creature row is the engine's
+  `Spawn_Write`, whose record carries `m_cur_scope` alone, so the row's flags byte adds `XRR_ROW_SCOPE`
+  and the section after it when the index names one (`xrr_host_row_write_flags` /
+  `xrr_host_row_read_flags`, `sync/xrr_host_row.cpp`; the cut's flags table writes the same tail). The
+  host names it from the live weapon when there is one, else from the record. The peer hands it to
+  `xrr_queue_scope_section` with the row's client flags, where the row is registered
+  (`xrr_queue_row_flags`), and nowhere else: a row built only to be discarded, or one whose id is
+  already held here, queues nothing.
 - A mirror's weapon needs nothing: the world model toggles one `wpn_scope` bone whatever the index.
+
+Where the section waits, per path †:
+
+| Path | Waits in | Resolved when |
+| --- | --- | --- |
+| Join cut (`xrr_peer_build_rows`) | the pending map, from the flags table | the record's `net_Spawn` |
+| Creation row (`apply_entry`, `register_claimed`, `spawn_entry_online`) | the pending map (`xrr_queue_row_flags`) | the same; `spawn_entry_online` queues after `Process_spawn`, whose client `net_Spawn` runs later from the game-event queue, and a held `ITEM_STATE` replayed after the landing replaces the row's section |
+| Creature row (`register_child_rows`, `refresh_from_rows`) | the pending map, or at once for a kept child already live | the creature's online brings its children up |
+| Peer's own gear at WORLD_CREATE (`inject_at_world_create`) | the pending map (`bake_into_cse`) and the 120 s deferred props | the actor's online, in `net_Spawn`; the later `apply_to` finds the index already right |
+| Snapshot spawn (`xrr_spawn_item_with_snapshot`) | the pending map (`bake_into_cse`, on the record or on the temporary entity whose id the spawn reuses) and the caller's deferred props | the copy's `net_Spawn`, so the take a gift's `OnItemTake` reports already names the right optic |
+| Offline holder (`xrr_defer_child_props`) | the pending map (`bake_into_cse`) | the holder's online |
+| Fact on a copy with no client object (`xrr_apply_item_refresh` with no item) | the pending map | the copy's online |
+| Fact on a live copy (`xrr_apply_item_refresh`, deferred props) | none | at once, `apply_to` |
+| Link to an existing copy (`link_existing_copy`) | the pending map for an offline copy, and the caller's deferred props | at once for a live copy; the online for an offline one |
+| Host applying a peer's `MUTATE` to an avatar's weapon (`xrr_mutate_avatar_item`) | none | at once: `avatar_held_item` needs a live object, so a copy without one takes no mutate at all |
+
+A host save keeps the pending map out, so what it writes is the record's index. That index is this
+machine's wherever `record_scope_list` knows the list; it stays the sender's for a modular weapon with
+upgrades (its list comes from the upgrade's group) and for a section the config list lacks, and a
+load then reads that index. A non-modular weapon resolved to 0 also loses it to a stale blob index,
+since the record's 0 reads as "none" †.
 
 **A non-modular weapon's index is in the record too.** Attach and detach write it for every weapon
 (`CWeaponMagazined::Attach` / `Detach` call `sync_cur_scope_to_server`), and `CWeapon::net_Spawn`
@@ -509,7 +583,7 @@ reads the record's `m_cur_scope` for every weapon: the record wins when it is no
 scope list, otherwise the index `CWeapon::load` read from the blob stands, which keeps a weapon whose
 optic was attached before the record field existed (an engine fix,
 [upstream-divergence.md](../engine/upstream-divergence.md)) †. So a copy built from a row carries the
-index without the blob, and a copy built from a snapshot also gets it from `apply_to`.
+index its record holds without the blob, and a waiting section overrides both in `net_Spawn`.
 
 ### The attached flag
 
@@ -576,8 +650,18 @@ Mods keep per-item state in two Lua places. Both ride in the snapshot's blob
 keys: `parts`, `info` (a PDA's contents), `unpatched` (an armour disguise), `healing_charge`. Only the
 key `name` (`se_save_var`'s own metadata) is stripped, together with values that are not plain data.
 Tables nest up to 6 levels. The blob is applied to the server entity right after spawn, which works
-before the item is online because `se_save_var` needs only the server entity. This half is additive:
-a key deleted on one machine is not deleted on the other.
+before the item is online because `se_save_var` needs only the server entity. For an item
+(`CSE_ALifeItem`) a received blob is a replace †: its keys are written first, so a `hold_voice` filter
+still sees the previous value, then `drop_se_keys_except` removes every key of `se_object[id]` the blob
+lacks (`name` kept). Creature and fixture blobs through the same reader keep merge.
+
+**Clear and absent.** An empty capture is written as `has = 0`, the same byte as a snapshot taken
+without a blob, so `has = 0` never clears: the readers return on it, and the stored slots
+(`xrr_merge_inv_fields`, PeerDb `on_item_mutate`) keep the blob they hold. A clear still travels: once
+primed, `xrr_item_mdata_capture` returns a set for every item (`item_remaining_uses` is always
+declared), so an item whose last se key was deleted sends `count` 1 with the `m_data` pair, and the
+receiver removes every se key (inferred: that an empty set round-trips through
+`pstor_write_mdata_value`; `se_data_replace.lua` checks it †). A delete of the last key on a machine not yet primed does not travel.
 
 **Declared m_data keys.** Some mods keep `m_data.<key>[item_id]` tables instead. A declared key rides
 as one extra pair under the reserved key `"m_data"`, whose value is the item's complete declared set
@@ -603,8 +687,45 @@ Each built-in is declared only when its mod's module is loaded.
 **The receiving side** (`xrr_read_item_se_data`): the `"m_data"` pair goes to Lua
 `xrr_item_mdata_apply`, every other key to `se_save_var(id, nil, key, value)`, all under the apply
 guard (`xrr_se_apply_in_progress`), so the `se_save_var` dirty-mark wrap does not voice remote state
-back. The a-life build passes `apply_mdata = false`: the rider is read past but not applied, so mod
-hooks never run inside it.
+back. The reader takes a choice of halves (`XrrSeHalves`): the peer's a-life build passes `SeOnly`,
+so the rider is read past but not applied and mod hooks never run inside it; `flush_pending_blobs`
+passes `MdataOnly`, so it neither clears nor reverts what the build or a live state wrote to the se
+half. An apply that carries the `m_data` pair drops the id from the cut's pending blobs
+(`forget_pending_blob`): a live state then supersedes the cut's older m_data half. A release drops it
+too (`xrr_on_alife_entity_release`), so a recycled id does not take the old tenant's half; a pending
+blob holds no section to check it against.
+
+**The notification.** When the m_data half is applied, after the last key and still under the guard,
+`raise_item_data_applied` calls Lua `xrr_raise_item_data_applied(id)` (`xrr_item_mdata.script`), which
+fires the script callback `xrr_on_item_data_applied` (added in `xrr_callbacks.script`) once per applied
+blob, for a `CSE_ALifeItem` only
+(mirror and creation rows store NPC blobs through the same reader). A handler's `se_save_var` is
+therefore not voiced. A world item of the join cut is announced once, by the second pass
+(`flush_pending_blobs`, `sync/xrr_world_seed.cpp`), which re-reads the m_data half only, unless a
+live state applied first and announced it; the build pass announces nothing. An empty blob
+(`count` 0) announces nothing, but a primed author's clear is never empty (above). Where a whole
+snapshot is applied to a live item (`xrr_apply_item_refresh`), `apply_to` writes the live object
+first, so the callback sees the new engine fields. `xrr_defer_item_props` stores the blob first: it
+must reach the CSE before the object comes online and its binder runs, so the callback finds no
+object yet. The mod-facing contract
+is in [modding_guide.md](modding_guide.md) §5.7 †.
+
+**Before this machine's prime the notification is held.** Until `xrr_item_mdata`'s prime, the m_data
+half sits in `m_data`, and a mod that copies its table at `load_state` (Tacticoolness'
+`owc_rail_place`, `owc_rail_adapter`) does not see it until the prime merges it in. The join cut's flush
+runs as soon as the actor's client object exists, which can be before the first `actor_on_update`
+primes. So `xrr_raise_item_data_applied` fires at once only when `xrr_item_mdata_ready` is true;
+otherwise it keeps the id in `held` (once per id however many blobs it took meanwhile). `prime`
+announces the held ids at its end, after the merge, through `announce_held`: each under `pcall`, inside
+`XrrWorld():BeginSeApply()` / `EndSeApply()`, which enter and leave the same apply guard
+(`xrr_se_apply_enter` / `xrr_se_apply_leave`, a depth), so a handler's `se_save_var` is still not
+voiced. A prime that keeps failing (a mod's `save_state` handler throws, aborting `prime` every
+second) does not hold them forever: `actor_on_update` notes the first prime attempt per `m_data`
+table, and once `PRIME_MAX_MS` (30 s, the same ceiling as the join hold below) has passed it logs,
+announces the held ids, and from then on announces at once for that table. This clock is Lua's own:
+the join hold's C++ clock starts only when something asks `xrr_item_mdata_ready` from C++. The held
+ids are module state, so a level change's new VM starts without them; they are also dropped at
+session end (`reset`, for a rejoin inside a live VM) and per id at `server_entity_on_unregister` †.
 
 - **Apply walks the declared keys, not the received set:** a declared key the sender omitted is
   written nil, which is how a delete travels. Each declaration's `apply` hook runs after the store,
@@ -653,16 +774,46 @@ module's state. Solo play captures, applies and polls nothing.
 Every `se_save_var` write in a session reaches the other machines through one seam, parts included:
 
 1. `xrr_patch_se_store.script` wraps `_G.se_save_var` (numeric ids only) and calls
-   `XrrWorld():MarkSeObjectDirty(id)`.
+   `XrrWorld():MarkSeObjectDirty(id)`. A mod patch can hold back one key's voice while the store still
+   happens: `xrr_patch_se_store.hold_voice(varname, filter)`, one filter per key, run before the store
+   (`filter(id, value)` true = no voice); `xrr_patch_tacticoolness.script` uses it for the UTLF battery
+   drain †.
 2. `xrr_mark_se_object_dirty` (`sync/xrr_world_seed.cpp`) drops it during a remote apply and outside a
    session. An item goes to `xrr_enqueue_parts_resync`; a world fixture on the host goes to the
    [fixture channel](world_sync_objects.md#fixture-se-data-se_mutate).
 3. `xrr_enqueue_parts_resync` (`net/xrr_item_intent_send.cpp`) coalesces writes 100 ms and records
    whether the peer chain window was open (`in_window`).
 4. `xrr_parts_resync_host_tick` / `xrr_parts_resync_peer_tick` sends it. The host broadcasts `ITEM_STATE(SE_DATA)` for an item it
-   voices (`host_voices_item`: its own, container-held, companion-held, an NPC's ruck or trader stock)
-   and for a ground item (`xrr_item_rides_world_channel`). A peer sends `MUTATE(SE_DATA)` for its own
+   voices (`host_voices_item`: its own, container-held, companion-held, an NPC's ruck or trader stock),
+   for any item of a live NPC, slotted included (`xrr_npc_held_item`), and for a ground item
+   (`xrr_item_rides_world_channel`). The slotted case is this write's alone: the mirror weapon stream
+   carries none of an NPC weapon's Lua data. A peer's `xrr_apply_item_state` for `SE_DATA` alone takes
+   every other field from its own live copy (`XrrItemSnapshot::from_item`): `xrr_apply_item_refresh`
+   copies them into the CSE unchanged, `write_weapon_record` writes no magazines for an unstated mask,
+   and `apply_to` and `xrr_apply_mirror_item_attached` find nothing different, so only the blob
+   changes. The mirror's children sit at the host's ids (`MirrorRegistry::refresh_from_rows`) †.
+   An avatar's items stay unvoiced: their holder is the author. A peer sends `MUTATE(SE_DATA)` for its own
    item, or `CONTAINER_MUTATE(SE_DATA)` for a container-held item when `in_window` was set.
+5. At a handoff the host voices first †: `host_transfer_item` (`sync/xrr_possession.cpp`), moving an
+   item into an avatar, sends the id's queued entry at once (`xrr_flush_parts_resync`), so a write up
+   to the move, the take callback's included, reaches the taker before its `ADD` blob replaces the
+   host's copy. A take is routed, so the taker's copy is still in the container when the state lands
+   and `xrr_apply_item_state` does not refuse it as its own (inferred: the state and the `ITEM_MOVE`
+   share one ordered lane).
+
+On the host, `xrr_mutate_avatar_item` applies a holder's `MUTATE` to the server entity also when the
+avatar's item has no client object (`xrr_item_snapshot_of_se`, `xrr_apply_item_refresh` with no live
+item) †; it tests the server parent. The `ADD` arm of `xrr_handle_inv_item_op` takes the same test, and
+for an item the avatar already holds it stores the `ADD`'s blob and, when the blob carries the `m_data`
+pair (`xrr_se_blob_states_mdata`), forwards it as `ITEM_STATE(SE_DATA)` to the other peers, the sender
+excluded (`xrr_forward_item_state`) †. A respawn's `ADD` for every held item goes out before the
+peer's prime, without the pair, so it is not forwarded; PeerDb `on_item_add` and `on_item_mutate` keep
+the stored pair for such a blob (`xrr_se_blob_keep_mdata`). On a peer, a state applied to the entity at
+an id is also merged into a parked parented spawn for that id (`merge_into_parked_parented`,
+`sync/xrr_item_facts_peer.cpp`); a park of another section is the id's next tenant and, as a parked
+ground spawn, takes the state instead of the entity (`parked_parented_other_tenant`). So the park does
+not land an older blob
+over it †.
 
 The host sends no `ITEM_STATE`, this one or any other, for an item whose announcing fact is still
 queued or has yet to go out (`item_state_target`, `sync/xrr_item_facts_host.cpp`): a queued creation row
@@ -1553,8 +1704,17 @@ Ids:
   the host's id ends a waiting copy (`MirrorRegistry::drop_waiting_grenade`, from
   `xrr_handle_item_remove`). A copy that lands late still gets a fresh full fuse from
   `peer_activate_throw` †.
-- † **A re-announced ground item's se data is merged, not replaced,** on a copy the peer already holds, so
-  a key the host deleted survives.
+- † **A chain-window write can cross a host write on the same box item.** The host's `ITEM_STATE` with
+  key `a` is in flight while the peer, in the chain window, writes `b`; each machine applies the other's
+  blob after its own, so the host and the other peers end on `b`, the writer on `a`, until the host's
+  next state for the item. A host write still queued when the `CONTAINER_MUTATE` lands is lost. Accepted:
+  closing it needs an echo to the writer or host-run window verbs.
+- † **A forwarded `MUTATE` can come from a sender that no longer holds the item** where its PeerDb row and
+  the holding disagree: a `PLAYER_INVENTORY` captured before a host move and landing after it restores
+  the row; a host move of a live avatar's item that bypasses `host_transfer_item`; an id left
+  `NOT materialised` because the loaded world owns it. The forward then replaces that item's se data on
+  every peer. Accepted: closing it needs a gate that refuses a `MUTATE` unless the host entity is
+  parented to the sender's avatar.
 - † **The item-parts resync queue is keyed by id alone** (`xrr_enqueue_parts_resync`), so a mark left by an
   id's previous tenant may fire on the new one. Not verified.
 - **A peer mint before the first grant logs nothing**: `xrr_lease_draw` returns no id silently and the

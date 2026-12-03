@@ -31,7 +31,7 @@ Open work outside this folder: [GAMMA support status](../gamma/SUPPORT_STATUS.md
 |---|---|---|
 | [party_hud_player_distinction_options.md](features/party_hud_player_distinction_options.md) | proposed | Ways to tell player slots from NPC companion slots in the party HUD |
 | [xrr_proximity_voice_chat.md](features/xrr_proximity_voice_chat.md) | proposed | Proximity voice chat: Opus over GNS, positional OpenAL playback, mouth animation |
-| [xrr_script_attachments.md](features/xrr_script_attachments.md) | proposed | Mods built on `ScriptAttachment`: their per-item state made general (decided first), then a relay of World attachments (decided, after the 2026.11.27 merge) |
+| [xrr_script_attachments.md](features/xrr_script_attachments.md) | in-progress † | Mods built on `ScriptAttachment`: their per-item state made general, built with S3 (replace on apply) and not run in-game; a relay of World attachments is designed and not built, for lack of a mod that needs it |
 | [xrr_map_navigation.md](features/xrr_map_navigation.md) | in-progress † | Fewer steps to a map arrow; follow-spot, debug teleport and Fair Fast Travel to a mark are built, quick mark and mark list on hold |
 
 ## ids/

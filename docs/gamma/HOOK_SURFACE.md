@@ -317,6 +317,9 @@ and [§4.7](../guides/modding_guide.md#47-another-players-body-avatar_on_).
 - Every machine, for each other player's avatar: `avatar_on_footstep`, `avatar_on_jump`,
   `avatar_on_land`, `avatar_on_weapon_fired`, `avatar_on_attach_vehicle`, `avatar_on_detach_vehicle`.
 - The revived machine: `xrr_on_actor_revived`.
+- Any machine that stores another machine's Lua data for an item (se data and declared m_data):
+  `xrr_on_item_data_applied`, once per item, after both halves †
+  ([modding guide §5.7](../guides/modding_guide.md#57-per-item-state-it-rides-with-the-item)).
 
 **Upstream NPC callbacks on mirrors** (mirrors skip the stalker brain;
 [mirror-npcs.md](../engine/mirror-npcs.md#callbacks-past-the-binder-gate)):

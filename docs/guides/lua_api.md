@@ -115,6 +115,8 @@ What 1.6, not released yet, changes for a patch written against 1.5.
 **Changed:** the `GameLoaded` global is written by the engine only, never by
 Lua, and is read-only for mods; see [Conventions used throughout](#conventions-used-throughout).
 
+**Added:** the `xrr_on_item_data_applied` script callback; see [Script callbacks](#script-callbacks).
+
 ## Changes since 1.4
 
 What 1.5 changes for a patch written against 1.4.
@@ -842,6 +844,7 @@ host's authoritative result states the outcome as fact.
 | Method | Args | Notes |
 | --- | --- | --- |
 | `MarkSeObjectDirty(id)` | `number` | A server object's Lua store (`se_save_var`) changed — queue it for sync. Self-gates off-session; C++ routes the write to the channel owning the entity's class and holds the coalescing/change gates. Normally never called by hand: the `_G.se_save_var` wrap in `xrr_patch_se_store.script` already marks every write. |
+| `BeginSeApply()` / `EndSeApply()` | — | Scope: `MarkSeObjectDirty` is a no-op inside it, as while C++ stores another machine's item data. Nests. Internal to `xrr_item_mdata.script`, which announces the `xrr_on_item_data_applied` notices it held until its prime inside it. |
 
 ### World m_data sync
 
@@ -1006,6 +1009,7 @@ None of them fires solo, so register unconditionally.
 | `xrr_on_peer_new_character` | `avatar_id` | Host, once per character, when a peer that just created one first goes live, gear already on the avatar. The peer's stand-in for `new_game_equippment`. |
 | `xrr_on_actor_revived` | `reason, medkit_section` | The revived machine — see [Wounded / rescue](#wounded--rescue). |
 | `xrr_on_time_advanced` | `minutes, reason` | Host, once per applied peer time skip — see [Sleep](#sleep). |
+| `xrr_on_item_data_applied` | `id` | Any machine, once per item, after another machine's Lua data for it (`se_object` and every declared `m_data` key) is stored. The item may not be online yet: look it up with `level.object_by_id` and return when there is none. An `se_save_var` inside the handler stays on this machine. During a join, a world item is announced after the first `actor_on_update`, not at its spawn; if a mod's `save_state` handler keeps throwing, 30 s later. [Guide §5.7](modding_guide.md#57-per-item-state-it-rides-with-the-item) † |
 | `avatar_on_footstep` | `avatar, material, power, mstate` | Every machine, for every *other* player's avatar it sees. [Guide §4.7](modding_guide.md#47-another-players-body-avatar_on_) |
 | `avatar_on_jump` | `avatar` | Same. |
 | `avatar_on_land` | `avatar, speed` | Same. |

@@ -1259,6 +1259,46 @@ instead of deleting (Powered Exos' `set_data(id, nil)` stores `{ power = 0 }`), 
 turns every delete into a reset. Pass no hook in that case; the entry is written for you
 either way.
 
+**Rebuild from the state once it is all there: `xrr_on_item_data_applied`.** An
+`apply` hook fires per key, and `se_object` keys have no hook at all. When your
+mod builds something from an item's whole state (attachments on a gun, a
+model variant), register this callback instead. It fires once per item, on any
+machine, after another machine's data for it is stored: `se_object` first, then
+every declared key:
+
+```lua
+local function on_item_data_applied(id)
+    local obj = level.object_by_id(id)
+    if not obj then return end   -- not online yet; build at net spawn as usual
+    my_mod.rebuild(obj)
+end
+
+function on_game_start()
+    RegisterScriptCallback("xrr_on_item_data_applied", on_item_data_applied)
+end
+```
+
+- It runs as part of the apply, even when it was held back: an `se_save_var`
+  your handler makes is not sent anywhere. What a machine derives from received
+  state stays on that machine.
+- Treat a build at net spawn as provisional. A world item of a joining peer
+  spawns with its `se_object` keys but without its declared keys; this
+  callback is the first point where both are there. Data that arrives before
+  the machine's first `actor_on_update` is announced once, after it,
+  when the declared keys have reached the tables your mod published at
+  `save_state`. If a `save_state` handler keeps throwing, that point never
+  comes; after 30 s the held items are announced anyway, and your tables may
+  then lack the declared keys †.
+- It says the data arrived, not that it changed: a holder's resend of an
+  unchanged item fires it again.
+- On an item already online, the engine state (ammo, addons, condition) carried
+  in the same update is on the live object before the callback runs †. On an
+  item that arrives with the update, the callback runs before its object exists:
+  look the object up and return when there is none, then build at its spawn.
+  Lua callbacks the engine fires while those live fields are applied (a zoom
+  type switch, an addon change) run before the item's Lua data and this notice
+  are stored, so they still see the old data: rebuild here, not there.
+
 Rules:
 
 - **The table must be keyed by item id and nothing else.** A key that mixes item

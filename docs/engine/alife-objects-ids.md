@@ -808,6 +808,17 @@ and back, a transfer between machines) re-rolled the optic. xrRazom:
   `DetachScope`, `set_cur_scope`); `CScriptGameObject::Weapon_SetCurrentScope` does not, but it is not
   exported to Lua. A non-modular weapon's
   scope coefficients stay those `Load` read for index 0, offline or not (vanilla).
+- **`m_scopes` is final before `net_Spawn` settles the index** (vanilla order). `CWeapon::net_Spawn` calls
+  `inherited::net_Spawn` first; through `CHudItemObject` and `CInventoryItemObject` that runs
+  `CPhysicItem::net_Spawn` (so `CGameObject::net_Spawn`, where `load()` reads the blob's index) and then
+  `CInventoryItem::net_Spawn`, whose `net_Spawn_install_upgrades` reaches `CWeapon::install_upgrade_addon`,
+  which appends to `m_scopes` or, on a modular weapon, rebuilds it from the upgrade's group.
+  `CWeaponMagazinedWGrenade::net_Spawn` also installs them before its own `inherited::net_Spawn`, so a
+  launcher weapon installs them twice. Only then does
+  `CWeapon::net_Spawn` pick `m_cur_scope`, load the modular optic (`m_scopeItem`) and, at its end, call
+  `InitAddons`, which builds the non-modular one. xrRazom's co-op hook sits at that pick: a scope section
+  another machine stated while the weapon was offline replaces the record and blob index there
+  (`xrr_take_pending_scope`, [item_sync.md](../guides/item_sync.md#modular-scopes)) †.
 
 **Vanilla: an underbarrel launcher's rounds lived only in the save blob.** `CWeaponMagazinedWGrenade::save`
 writes the mode and `m_magazine2.size()`, nothing else; single player never wrote

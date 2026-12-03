@@ -65,7 +65,8 @@ use the record kind below. A-life `CSE_ALifeCreaturePhantom`s get no mirror at a
 u8 kind = XRR_ONLINE_ROWS (1)
 u16 n_rows, then n_rows × RowEntry   — root first, then its inventory parent-first
 Tail                                 — the live state a row does not carry
-RowEntry: u16 id, u16 len + Spawn_Write(TRUE), u16 len + UPDATE_Write, se blob field
+RowEntry: u16 id, u16 len + Spawn_Write(TRUE), u16 len + UPDATE_Write, se blob field,
+          u8 flags [+ scope section under XRR_ROW_SCOPE]   — xrr_host_row_read
 ```
 
 - **The root row** has its `client_data` stripped (stalker logic is not in it under marshal anyway)
@@ -679,10 +680,14 @@ the peer's `creature refreshed` lines. A flicker at the bubble edge cannot be pr
 - † **A squad row's squatter whose release never completes** is released again on every retry of the
   parked row once its in-flight mark (`xrr_release_in_flight`) rolls off, every few frames, for as long as
   the row stays parked: the park has no deadline, and only its once-a-minute `still waiting` line shows it.
-- **A child row's flags byte is 0 at the online edge:** the writer runs on the a-life thread before the
-  children have client objects (`write_creature_children` without refresh). The join bulk carries it, so
-  an attach made before a join reaches the joiner's mirror; one made before a later online edge of the
-  mirror waits for the host's next attach edge †.
+- **A child row's client flags are 0 at the online edge:** the writer runs on the a-life thread before the
+  children have client objects (`write_creature_children` without refresh). The join bulk carries
+  them, so an attach made before a join reaches the joiner's mirror; one made before a later online
+  edge of the mirror waits for the host's next attach edge †. A weapon's `XRR_ROW_SCOPE` needs no
+  client object: with no live weapon it is named from the record, so the section rides the edge row
+  too. The peer queues it where the child row registers (`register_child_rows`, `refresh_from_rows`)
+  and resolves it in the weapon's `net_Spawn`, or at once for a weapon already live
+  ([item_sync.md](item_sync.md#modular-scopes)) †.
 - **`CSE_ALifeMonsterBase::on_spawn` is ungated on the peer** (`alife_monster_base.cpp`): it rolls the
   monster's inventory item and calls `spawn_item`. Its callers are `CALifeSimulatorBase::spawn_item` and
   two of the `create` overloads; the row and record paths and the gated Lua creates never reach it, but

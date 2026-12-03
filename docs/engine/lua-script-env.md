@@ -460,7 +460,7 @@ the same name:
 `already exists!` on a repeat). A `RegisterScriptCallback` for a name not yet added logs
 `callback %s doesn't exist!` and is dropped. File scope is the safe place, since every file scope runs
 before any `on_game_start`. xrRazom adds its own names there: `xrr_callbacks.script` (the
-`avatar_on_*` footstep, jump, land, vehicle and weapon-fired callbacks), `xrr_net_server.script`
+`avatar_on_*` footstep, jump, land, vehicle and weapon-fired callbacks, `xrr_on_item_data_applied`), `xrr_net_server.script`
 (`xrr_on_peer_item_before_pickup`, `xrr_on_peer_item_take` / `_drop`, `xrr_on_peer_new_character`), `xrr_patch_weather.script`
 (`xrr_on_time_advanced`) and `xrr_wounded.script` (`xrr_on_actor_revived`).
 

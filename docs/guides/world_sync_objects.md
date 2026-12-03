@@ -75,12 +75,16 @@ One byte stream per cut, compressed whole:
 ```
 u32 n_rows, n_rows × (u16 len + Spawn_Write(TRUE), u16 len + UPDATE_Write)   — parent first
 u32 n_se,   n_se   × (u16 id, se blob field)                                 — the se_object sidecar
-u32 n_flag, n_flag × (u16 id, u8 flags)                                      — nonzero client-only flags
+u32 n_flag, n_flag × (u16 id, u8 flags [+ scope section])                    — rows with flags or a scope section
 ```
 
 The rows are vanilla's save rows (read by `CALifeObjectRegistry::get_object`), which have no room for
-client-only state, so a row's flags (`XRR_ROW_*`, [wire](#wire)) ride the third section. Creature
-subtrees are filtered out of the cut, so in practice it carries `XRR_ROW_FIXED` and `XRR_ROW_MODES`.
+client-only state or a scope section, so a row's flags (`XRR_ROW_*`, [wire](#wire)) ride the third
+section, written by `xrr_host_row_write_flags` as a row's tail is. Creature subtrees are filtered out of
+the cut, so in practice it carries `XRR_ROW_FIXED`, `XRR_ROW_MODES` and `XRR_ROW_SCOPE`. The peer's
+build queues each kept id's flags and section (`xrr_peer_build_rows` → `xrr_queue_row_flags`); the record
+keeps the host's index until the weapon is live and the section is resolved in its own `m_scopes`
+([item_sync.md](item_sync.md#modular-scopes)). The framing check (`walk_stream`) reads the same tail †.
 
 The sidecar is `m_data.se_object[id]` for every written row that has one (all.spawn statics included),
 plus an item's declared m_data riders (`xrr_capture_item_se_blob`).
@@ -248,11 +252,20 @@ twice.
 
 `WORLD_FIXTURE`, sub-action `XRR_FIXTURE_DELTA`: `u16 n_entries`, then each entry is `u16 n_rows`,
 the rows. A row (`xrr_host_row_read`, the same entry as creature and squad rows) is `u16 id`, the two packets,
-the se blob field and one `u8` of client-only flags:
+the se blob field and one `u8` of flags (`xrr_host_row_write_flags` / `xrr_host_row_read_flags`,
+`sync/xrr_host_row.cpp`):
 - `XRR_ROW_FIXED`: a ground item with every physics element `Fix()`-ed (a mod pin);
 - `XRR_ROW_ATTACHED`: a stalker's bone-attached prop (a head torch);
 - `XRR_ROW_MODES`: a live weapon off its default fire mode or in grenade mode; the modes themselves
-  are the row's record fields ([item_sync.md](item_sync.md#fire-mode-and-launcher-mode)).
+  are the row's record fields ([item_sync.md](item_sync.md#fire-mode-and-launcher-mode));
+- `XRR_ROW_SCOPE`: wire only. The record's scope index names a section, and the section
+  (`xrr_write_scope_section`, a u8 length then the bytes) follows the byte; the record carries the
+  index. The reader strips the bit and keeps the section on the row (`XrrHostRow::scope_section`);
+  `xrr_queue_row_flags` hands it to `xrr_queue_scope_section` where the row is registered, and it is
+  resolved against the weapon's own scope list in its `net_Spawn`, or at once when it is already live
+  ([item_sync.md](item_sync.md#modular-scopes)) †. Set by the writer for every row
+  kind, the creature root and the a-life online edge's unrefreshed children included; a row for
+  anything else costs nothing more.
 
 ### Peer
 
@@ -300,8 +313,8 @@ Facts for an id inside a parked entry wait with it (`peer_parked`):
   applies the new one last †. Otherwise the state is held with the entry (`peer_hold_item_state`,
   logged `held with its parked row`); a later state for the same id that carries all of a held state's
   fields replaces it, and one carrying fewer is kept beside it. A held state with `SE_DATA` is never
-  replaced: se data keys merge into the record, so a key only the earlier state has would otherwise be
-  lost. How a held state reaches the copy
+  replaced, which is now redundant: the replay runs in arrival order and an item's blob replaces its se
+  keys, so the last state wins either way. How a held state reaches the copy
   depends on how `apply_entry` ends †:
   - **Landed into an online parent** (`spawn_entry_online`): after every claim and before the first
     `spawn_online`, `bake_held_states` merges each held state's record fields (condition, count, ammo,
@@ -361,7 +374,7 @@ tick list runs every live frame):
   before `worldseed::peer_tick` in the same update, so this costs no frame.
 - `drain_pending_mutations` (needs a level and `xrr_se_data_ready()`) applies an entry when the id holds an
   entity of the same section, through `xrr_apply_se_blob_replace`: **replace, not merge**.
-  `clear_se_object_for_id` drops the data keys but keeps the table and its `name`, because mod binders
+  `drop_se_keys_except` (nothing kept) drops the data keys but keeps the table and its `name`, because mod binders
   index the table unguarded; then the blob is read in.
 - An entry that keeps missing is dropped after `XRR_SEED_RETRY_FRAMES` (3000 frames, `mutation gave up`).
   The count restarts while the fixture's creation row is parked †.
@@ -553,14 +566,19 @@ fact is still queued or yet to be sent (`item_state_target`; see
 actor's items, live free-standing items (`host_free_standing_item`: vanilla `bind_item`'s first-update
 restore writes a ground item's condition after the spawn has gone out), items in a box or corpse,
 items a companion holds anywhere, slotted too (`xrr_companion_held_item`), and items in the ruck of a live
-NPC (`xrr_npc_ruck_item`). An NPC's slotted weapon is left to the mirror-weapon stream.
+NPC (`xrr_npc_ruck_item`). An NPC's slotted weapon's ammo, addons and condition are left to the
+mirror-weapon stream; its se data is not (below).
 
 - **Condition** (`xrr_on_item_condition_set`): the host actor's, free-standing and box or corpse items go
   out on every write, per-shot wear (`CInventoryItem::ChangeCondition`) included; companion and NPC-ruck
   items only on a discrete write (`CScriptGameObject::SetCondition`). Every write is capped at 1 % change
   per item, section-fingerprinted (`ItemSendSessionState::condition_sent`).
 - **Addon change, upgrade, remaining uses and the parts re-sync** ask `host_voices_item`; the parts
-  re-sync also sends for an item on the world channel (`xrr_item_rides_world_channel`).
+  re-sync (`host_resync_parts`, every host `se_save_var` on an item) also sends for any item of a live
+  NPC, slotted included (`xrr_npc_held_item`, the place-free half of `xrr_npc_ruck_item`), and for an
+  item on the world channel (`xrr_item_rides_world_channel`). Its mask is `SE_DATA` alone, which a
+  peer applies without changing its mirror weapon's live fields
+  ([item_sync.md](item_sync.md#the-runtime-voice-of-se-data)) †.
 - **Ammo** has its own hook, `xrr_on_item_ammo_set`. It is called from the script entries
   (`CScriptGameObject::SetAmmoElapsed`, the `cast_Weapon():SetAmmoElapsed` export and `AmmoSetCount`),
   never from `CWeapon::SetAmmoElapsed` itself, which reloads call constantly. It covers ground (on the
@@ -602,8 +620,9 @@ or the destination's spawn is still queued (`xrr_client_spawn_queued`) †, then
 dropped, this is a divergence`. A newer move replaces a parked one.
 
 **The ground link** (`link_existing_copy`). A ground `ITEM_SPAWN` for an id that holds the same section
-bakes condition, ammo, addons and scope, and the pose into the copy (not upgrades, uses or the GL
-magazine). A parented copy is first re-parented to the ground by the move verb; a refusal leaves it
+bakes condition, ammo, addons and the scope index, and the pose into the copy (not upgrades, uses or the
+GL magazine); the scope's section resolves at once on a live copy, else waits for the copy's `net_Spawn`
+([item_sync.md](item_sync.md#modular-scopes)). A parented copy is first re-parented to the ground by the move verb; a refusal leaves it
 untouched and spawns nothing. A different section at the id is left to the spawn's claim, which evicts
 it. `apply_item_move` writes the placement after every ground move, the angle included
 (`apply_placement_to_copy`), except a move out of a live actor, which the engine's drop throws and
@@ -1015,7 +1034,8 @@ Host:
 Peer:
 - `[rows] rx BEGIN: codec=rtc`, then `rx complete: R rows + S se blobs + F client flags, … crc ok`.
 - `[rows] peer build: N of N rows registered (0 unknown section, 0 orphaned, 0 ids taken, 0 story
-  duplicates) …, F client flags queued, …`.
+  duplicates) …, F client flags queued, …`. The `rx` and host counts are the flags table's entries,
+  scope-only ones included; `queued` counts only entries with client flags left.
 - `client flags: id=… sec=… attach to … -> attached=1` for each attach applied.
 - `[worldseed] deferred blobs flushed: N stored, M orphaned`.
 - `[creation] created: id=… parent=…, N children (K skipped)`, `created online: … into …`, `already held —
@@ -1059,8 +1079,10 @@ path exists but has not been seen in-game.
 - † **Held states replay when the entry lands,** possibly ahead of an `ITEM_MOVE` for the same id that is
   still pending.
 - **A root the peer already holds** gets its children's flags queued, not its own.
-- † **The cut's deferred item se blobs** apply after the world goes live and may overwrite an `SE_DATA`
-  applied in the first live frames.
+- † **The cut's deferred item m_data half** applies after the world goes live (`flush_pending_blobs`,
+  m_data only; the build applied the se half). A live state carrying the `m_data` pair drops the id's
+  deferred blob, but one without it (a host past its 30 s prime ceiling) lets the cut's older m_data
+  half land after it.
 - **An all.spawn static carrying mod se data at a join** is carried by the sidecar; the positive case has
   never been seen in-game †.
 
