@@ -3,7 +3,9 @@
 #include "xrr_item_snapshot.h"
 #include "xrr_item_se_data.h"
 #include "xrr_world_rows.h"
+#include "xrr_entity_release.h"
 #include "../core/xrr_buf.h"
+#include "../core/xrr_lifetime.h"
 #include "../core/xrr_engine_bridge.h"
 #include "Inventory_item.h"
 #include "attachment_owner.h"
@@ -51,6 +53,197 @@ void xrr_apply_mirror_item_attached(CInventoryItem* itm, bool attached)
         owner->detach(itm);
 }
 
+namespace
+{
+    // The list CWeapon::Load builds into m_scopes. Entries install_upgrade_addon appends are
+    // missing here, so for them the index stands.
+    xr_vector<shared_str> config_scope_list(pcstr weapon_section)
+    {
+        xr_vector<shared_str> list;
+        if (!pSettings->section_exist(weapon_section)
+            || READ_IF_EXISTS(pSettings, r_s32, weapon_section, "scope_status", 0) != ALife::eAddonAttachable)
+            return list;
+        pcstr entries = nullptr;
+        if (READ_IF_EXISTS(pSettings, r_bool, weapon_section, "modular_attachments", false))
+        {
+            pcstr group = READ_IF_EXISTS(pSettings, r_string, weapon_section, "modular_scope_group", nullptr);
+            entries = group ? READ_IF_EXISTS(pSettings, r_string, group, "scopes", nullptr) : nullptr;
+        }
+        else
+            entries = READ_IF_EXISTS(pSettings, r_string, weapon_section, "scopes_sect", weapon_section);
+        if (!entries) return list;
+        for (int i = 0, count = _GetItemCount(entries); i < count; ++i)
+        {
+            string128 entry;
+            _GetItem(entries, i, entry);
+            list.emplace_back(entry);
+        }
+        return list;
+    }
+
+    xr_string scope_section_at(const xr_vector<shared_str>& list, bool modular, u8 addon_flags, u8 index)
+    {
+        if (!(addon_flags & CSE_ALifeItemWeapon::eWeaponAddonScope) || index >= list.size() || (modular && index == 0))
+            return {};
+        return list[index].c_str();
+    }
+
+    // Leaves `index` alone when the list lacks the section.
+    bool find_scope_index(const xr_vector<shared_str>& list, const xr_string& section, u8& index)
+    {
+        for (size_t i = 0; i < list.size() && i <= 0xFF; ++i)
+            if (list[i].size() && 0 == xr_strcmp(list[i].c_str(), section.c_str()))
+            {
+                index = u8(i);
+                return true;
+            }
+        return false;
+    }
+
+    // A modular group's entry 0 is a placeholder, never an optic (the zero rule), so it names nothing.
+    bool stated_scope_index(const xr_vector<shared_str>& list, bool modular, const xr_string& section, u8& index)
+    {
+        u8 found = 0;
+        if (!find_scope_index(list, section, found) || (modular && found == 0)) return false;
+        index = found;
+        return true;
+    }
+
+    bool record_is_modular(const CSE_ALifeItemWeapon* record)
+    {
+        return READ_IF_EXISTS(pSettings, r_bool, record->s_name.c_str(), "modular_attachments", false);
+    }
+
+    // On a modular weapon install_upgrade_addon rebuilds the list from the upgrade's group,
+    // so the config's positions may be wrong there; no list leaves the index unnamed.
+    xr_vector<shared_str> record_scope_list(const CSE_ALifeItemWeapon* record)
+    {
+        if (!record->m_upgrades.empty() && record_is_modular(record)) return {};
+        return config_scope_list(record->s_name.c_str());
+    }
+
+    struct PendingScope
+    {
+        shared_str item_section;   // a recycled id under another section drops the entry
+        xr_string  section;
+    };
+    // Per world: a host's records on other levels come online after its next transition.
+    struct PendingScopesWorldState
+    {
+        xr_unordered_map<u16, PendingScope> entries;
+    };
+    XrrPerWorld<PendingScopesWorldState> s_pending_scopes;
+
+    // The flags and the scope a live weapon should have, in vanilla Attach's order:
+    // LoadScopeKoeffs no-ops on a modular weapon until the scope bit is set, and InitAddons
+    // reads the optic by index. InitAddons only on a real change: it re-registers geoms
+    // while the physics worker iterates, leaving a dangling ph_ref_object.
+    void apply_weapon_addons(CWeapon* wpn, u8 addon_state, u8 index, const xr_string& section)
+    {
+        // An index past m_scopes keeps the local one. On a modular weapon, 0 under a set
+        // scope bit is unknown and net_Spawn's roll stands.
+        u8 scope = index;
+        find_scope_index(wpn->m_scopes, section, scope);
+        const bool scope_bit = (addon_state & CSE_ALifeItemWeapon::eWeaponAddonScope) != 0;
+        const bool unknown   = wpn->m_modular_attachments && scope_bit && scope == 0;
+        const bool index_changed = !unknown && scope < wpn->m_scopes.size() && wpn->m_cur_scope != scope;
+        if (wpn->GetAddonsState() != addon_state || index_changed)
+        {
+            if (index_changed)
+                wpn->set_cur_scope(scope);
+            wpn->SetAddonsState(addon_state);
+            if (index_changed)
+                if (CWeaponMagazined* mag = smart_cast<CWeaponMagazined*>(wpn))
+                    mag->LoadScopeKoeffs();
+            wpn->UpdateAddonsVisibility();
+            wpn->InitAddons();
+        }
+        s_pending_scopes->entries.erase(u16(wpn->ID()));
+        // A record bake may have left the sender's index there.
+        wpn->sync_cur_scope_to_server();
+    }
+}
+
+void xrr_write_scope_section(XrrWriter& writer, const xr_string& section)
+{
+    // A u8 length, so no scope costs one byte. Load reads each entry into a string128.
+    const u8 len = section.size() < 128 ? u8(section.size()) : u8(0);
+    writer.w_u8(len);
+    writer.w_raw(section.data(), len);
+}
+
+void xrr_read_scope_section(XrrReader& rd, xr_string& section)
+{
+    const u8 len = rd.r_u8();
+    section.resize(len);
+    if (len) rd.r_raw(&section[0], len);
+    if (!rd.good()) section.clear();
+}
+
+void xrr_write_scope(XrrWriter& writer, u8 index, const xr_string& section)
+{
+    writer.w_u8(index);
+    xrr_write_scope_section(writer, section);
+}
+
+void xrr_read_scope(XrrReader& rd, u8& index, xr_string& section)
+{
+    index = rd.r_u8();
+    xrr_read_scope_section(rd, section);
+}
+
+xr_string xrr_scope_section(const CWeapon* wpn)
+{
+    return scope_section_at(wpn->m_scopes, wpn->m_modular_attachments, wpn->GetAddonsState(), wpn->m_cur_scope);
+}
+
+xr_string xrr_scope_section(const CSE_ALifeItemWeapon* record)
+{
+    const u8 flags = u8(record->m_addon_flags.get());
+    if (!(flags & CSE_ALifeItemWeapon::eWeaponAddonScope)) return {};
+    // The record's index may be the sender's, where no list was known to resolve it.
+    const auto waiting = s_pending_scopes->entries.find(u16(record->ID));
+    if (waiting != s_pending_scopes->entries.end() && waiting->second.item_section == record->s_name)
+        return waiting->second.section;
+    return scope_section_at(record_scope_list(record), record_is_modular(record), flags, record->m_cur_scope);
+}
+
+void xrr_queue_scope_section(CSE_Abstract* se, const xr_string& section)
+{
+    CSE_ALifeItemWeapon* record = se ? se->cast_item_weapon() : nullptr;
+    if (!record) return;
+    const u16 id = u16(se->ID);
+    if (section.empty())
+    {
+        s_pending_scopes->entries.erase(id);
+        return;
+    }
+    if (CWeapon* wpn = smart_cast<CWeapon*>(xrr_live_object(id)))
+    {
+        apply_weapon_addons(wpn, wpn->GetAddonsState(), wpn->m_cur_scope, section);
+        return;
+    }
+    // For a save taken before the online; the entry stays, as net_Spawn's list may differ.
+    stated_scope_index(record_scope_list(record), record_is_modular(record), section, record->m_cur_scope);
+    s_pending_scopes->entries[id] = { se->s_name, section };
+}
+
+bool xrr_take_pending_scope(CWeapon* wpn, u8& index)
+{
+    auto& entries = s_pending_scopes->entries;
+    const auto waiting = entries.find(u16(wpn->ID()));
+    if (waiting == entries.end()) return false;
+    const bool found = waiting->second.item_section == wpn->cNameSect()
+                    && stated_scope_index(wpn->m_scopes, wpn->m_modular_attachments, waiting->second.section, index);
+    entries.erase(waiting);
+    return found;
+}
+
+void xrr_forget_pending_scope(u16 id)
+{
+    s_pending_scopes->entries.erase(id);
+}
+
 void XrrItemSnapshot::write(XrrWriter& writer) const
 {
     writer.w_u16(item_id);
@@ -61,7 +254,7 @@ void XrrItemSnapshot::write(XrrWriter& writer) const
     writer.w_u8(ammo_type);
     writer.w_u8(remaining_uses);
     writer.w_u8(addon_state);
-    writer.w_u8(scope_index);
+    xrr_write_scope(writer, scope_index, scope_section);
     writer.w_u8(gl_grenades);
     writer.w_u8(fire_mode);
     writer.w_u8(gl_mode);
@@ -89,7 +282,7 @@ bool XrrItemSnapshot::read(XrrReader& rd)
     ammo_type      = rd.r_u8();
     remaining_uses = rd.r_u8();
     addon_state    = rd.r_u8();
-    scope_index    = rd.r_u8();
+    xrr_read_scope(rd, scope_index, scope_section);
     gl_grenades    = rd.r_u8();
     fire_mode      = rd.r_u8();
     gl_mode        = rd.r_u8();
@@ -151,8 +344,9 @@ XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm, bool with_se_dat
 
     if (CWeapon* wpn = smart_cast<CWeapon*>(&go))
     {
-        snapshot.addon_state = wpn->GetAddonsState();
-        snapshot.scope_index = wpn->m_cur_scope;
+        snapshot.addon_state   = wpn->GetAddonsState();
+        snapshot.scope_index   = wpn->m_cur_scope;
+        snapshot.scope_section = xrr_scope_section(wpn);
     }
 
     const CInventoryItem::Upgrades_type& upgs = itm->upgardes();
@@ -249,32 +443,6 @@ void XrrItemSnapshot::apply_to(CInventoryItem* itm) const
         }
     }
 
-    // InitAddons only on a real change: it re-registers geoms while the physics
-    // worker iterates, leaving a dangling ph_ref_object.
-    if (CWeapon* wpn = smart_cast<CWeapon*>(&go))
-    {
-        // An index past m_scopes keeps the local one. On a modular weapon, 0 under a
-        // set scope bit is unknown and net_Spawn's roll stands.
-        const bool scope_bit = (addon_state & CSE_ALifeItemWeapon::eWeaponAddonScope) != 0;
-        const bool unknown   = wpn->m_modular_attachments && scope_bit && scope_index == 0;
-        const bool index_changed = !unknown
-                                && scope_index < wpn->m_scopes.size()
-                                && wpn->m_cur_scope != scope_index;
-        if (wpn->GetAddonsState() != addon_state || index_changed)
-        {
-            // Vanilla Attach's order: LoadScopeKoeffs no-ops on a modular weapon until
-            // the scope bit is set, and InitAddons reads the optic by index.
-            if (index_changed)
-                wpn->set_cur_scope(scope_index);
-            wpn->SetAddonsState(addon_state);
-            if (index_changed)
-                if (CWeaponMagazined* mag = smart_cast<CWeaponMagazined*>(wpn))
-                    mag->LoadScopeKoeffs();
-            wpn->UpdateAddonsVisibility();
-            wpn->InitAddons();
-        }
-    }
-
     if (!upgrades.empty() && ai().get_alife())
     {
         auto& umgr = ai().alife().inventory_upgrade_manager();
@@ -296,6 +464,10 @@ void XrrItemSnapshot::apply_to(CInventoryItem* itm) const
                 ii->m_upgrades.push_back(upgrade);
         }
     }
+
+    // After the upgrades, as net_Spawn orders them: install_upgrade_addon rebuilds m_scopes.
+    if (CWeapon* wpn = smart_cast<CWeapon*>(&go))
+        apply_weapon_addons(wpn, addon_state, scope_index, scope_section);
 
     // After the upgrades: a fire_modes upgrade resets the mode. SetFireMode clamps
     // an unknown index to 0, a mode the weapon may not have been in.
@@ -333,6 +505,7 @@ PeerInventoryItem xrr_peer_item_from_snapshot(u32 peer_item_id,
     it.gl_mode        = snap.gl_mode;
     it.addon_state    = snap.addon_state;
     it.scope_index    = snap.scope_index;
+    it.scope_section  = std::move(snap.scope_section);
     it.remaining_uses = snap.remaining_uses;
     it.upgrades       = std::move(snap.upgrades);
     it.se_data_blob   = std::move(snap.se_data_blob);
@@ -355,7 +528,7 @@ void PeerInventoryItem::write_entry(XrrWriter& writer) const
     writer.w_u8(fire_mode);
     writer.w_u8(gl_mode);
     writer.w_u8(addon_state);
-    writer.w_u8(scope_index);
+    xrr_write_scope(writer, scope_index, scope_section);
     writer.w_u8(slot);
     writer.w_u8(place);
     writer.w_u8(remaining_uses);
@@ -378,7 +551,7 @@ bool PeerInventoryItem::read_entry(XrrReader& rd)
     fire_mode      = rd.r_u8();
     gl_mode        = rd.r_u8();
     addon_state    = rd.r_u8();
-    scope_index    = rd.r_u8();
+    xrr_read_scope(rd, scope_index, scope_section);
     slot           = rd.r_u8();
     place          = rd.r_u8();
     remaining_uses = rd.r_u8();
@@ -481,6 +654,7 @@ void XrrItemSnapshot::bake_into_cse(CSE_Abstract* se) const
         write_weapon_record(se);
         wpn->m_addon_flags.assign(addon_state);
         wpn->m_cur_scope = scope_index;
+        xrr_queue_scope_section(se, scope_section);
     }
 }
 
@@ -528,5 +702,9 @@ CSE_Abstract* xrr_spawn_item_with_snapshot(CALifeSimulator* alife,
     u16 dummy;
     packet.r_begin(dummy);
     VERIFY(dummy == M_SPAWN);
-    return alife->server().Process_spawn(packet, clientID);
+    CSE_Abstract* spawned = alife->server().Process_spawn(packet, clientID);
+    // The bake's waiting scope sits under the freed id, which no release will clear.
+    if (!spawned)
+        xrr_forget_pending_scope(tmp_id);
+    return spawned;
 }

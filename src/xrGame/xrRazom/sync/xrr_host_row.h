@@ -1,11 +1,12 @@
 #pragma once
 #include "../core/xrr_buf.h"
 
+class CSE_Abstract;
 class CSE_ALifeDynamicObject;
 class CALifeSimulator;
 
 // One host row as the wire carries it: u16 id, u16 len + Spawn_Write(TRUE),
-// u16 len + UPDATE_Write, the se blob field, then u8 client-only flags (XRR_ROW_*).
+// u16 len + UPDATE_Write, the se blob field, then the flags (xrr_host_row_write_flags).
 // The views point into the message buffer.
 struct XrrHostRow
 {
@@ -13,8 +14,16 @@ struct XrrHostRow
     XrrStrView    spawn{};
     XrrStrView    update{};
     xr_vector<u8> blob;
-    u8            flags = 0;
+    u8            flags = 0;   // client-only XRR_ROW_*, never XRR_ROW_SCOPE
+    xr_string     scope_section;   // queued with the flags (xrr_queue_row_flags)
 };
+
+// The record's m_cur_scope is a position in the host's scope list, so a weapon whose index
+// names a section adds XRR_ROW_SCOPE and the section (xrr_write_scope_section) after the
+// u8 flags. False when it wrote a bare 0.
+bool xrr_host_row_write_flags(XrrWriter& writer, u8 flags, CSE_Abstract* se);
+// Consumes XRR_ROW_SCOPE and its section. False on overrun.
+bool xrr_host_row_read_flags(XrrReader& rd, u8& flags, xr_string& scope_section);
 
 // False on overrun.
 bool xrr_host_row_read(XrrReader& rd, XrrHostRow& row);

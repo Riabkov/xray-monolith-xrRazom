@@ -687,7 +687,7 @@ MirrorRegistry::ChildRowCounts MirrorRegistry::register_child_rows(CALifeSimulat
         {
             held.insert(rows[i].id);
             xrr_host_row_store_blob(rows[i].id, rows[i].blob);
-            xrr_queue_row_flags(rows[i].id, rows[i].flags);
+            xrr_queue_row_flags(rows[i].id, rows[i].flags, rows[i].scope_section);
             ++counts.registered;
             continue;
         }
@@ -757,7 +757,7 @@ void MirrorRegistry::refresh_from_rows(CALifeSimulator* alife, CSE_ALifeDynamicO
         {
             present.insert(static_cast<u16>(child_id));
             xrr_host_row_store_blob(static_cast<u16>(child_id), it->second->blob);
-            xrr_queue_row_flags(static_cast<u16>(child_id), it->second->flags);
+            xrr_queue_row_flags(static_cast<u16>(child_id), it->second->flags, it->second->scope_section);
             ++kept_n;
             continue;
         }

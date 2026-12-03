@@ -1193,9 +1193,11 @@ BOOL CWeapon::net_Spawn(CSE_Abstract* DC)
 	
 	// The save blob load() read m_cur_scope from is cleared at an offline switch; the record is not, and
 	// every index writer syncs it. A record of 0 (a save from before it) keeps the blob's index.
-	const bool record_index = E->m_cur_scope > 0 && E->m_cur_scope < m_scopes.size();
+	u8 stated_scope = E->m_cur_scope;
+	const bool stated = (xrr_is_host_session() || xrr_peer_world()) && xrr_take_pending_scope(this, stated_scope);  // xrRazom
+	const bool record_index = stated || (E->m_cur_scope > 0 && E->m_cur_scope < m_scopes.size());
 	if (record_index)
-		m_cur_scope = E->m_cur_scope;
+		m_cur_scope = stated_scope;
 	else if (m_cur_scope >= m_scopes.size())
 		m_cur_scope = 0;
 

@@ -8,6 +8,8 @@ struct XrrWriter;
 struct XrrReader;
 class CInventoryItem;
 class CSE_Abstract;
+class CSE_ALifeItemWeapon;
+class CWeapon;
 class CALifeSimulator;
 
 // One inventory item's state on the wire, enough to re-create it with the
@@ -27,6 +29,8 @@ struct XrrItemSnapshot
     u8                   addon_state    { 0 };
     // CWeapon::m_cur_scope, an index into the weapon's scope list; 0 = none.
     u8                   scope_index    { 0 };
+    // The list entry that index names (xrr_scope_section); the receiver resolves it on the live weapon.
+    xr_string            scope_section;
     // Packed (type<<6 | count) like a_elapsed_grenades; 0 = empty or no GL.
     u8                   gl_grenades    { 0 };
     u8                   fire_mode      { XRR_WPN_MODE_UNSTATED };
@@ -86,6 +90,28 @@ CSE_Abstract* xrr_spawn_item_with_snapshot(CALifeSimulator* alife,
                                            const Fvector& pos, u32 lvid, u16 gvid,
                                            u16 parent_id,
                                            u16 xrr_requested_id = u16(-1));
+
+// A scope index travels with the section it names: a mod can reorder scopes_sect per
+// save, so one position can name two optics on two machines.
+void xrr_write_scope(XrrWriter& writer, u8 index, const xr_string& section);
+void xrr_read_scope(XrrReader& rd, u8& index, xr_string& section);
+// The section alone, for a row, whose record carries the index.
+void xrr_write_scope_section(XrrWriter& writer, const xr_string& section);
+void xrr_read_scope_section(XrrReader& rd, xr_string& section);
+
+// The scope list entry the weapon's index names while the scope bit is set; empty
+// otherwise, and for a modular weapon's 0, which the zero rule reads as unknown.
+xr_string xrr_scope_section(const CWeapon* wpn);
+// With no live weapon: the section still waiting for this copy's online, else the entry
+// its index names in CWeapon::Load's list rebuilt from config.
+xr_string xrr_scope_section(const CSE_ALifeItemWeapon* record);
+
+// Call after writing another machine's index into `se`. Only the live weapon's m_scopes is
+// authoritative: a live one resolves now, else the section waits for its net_Spawn
+// (xrr_take_pending_scope). Replaces the id's entry; an empty section drops it.
+void xrr_queue_scope_section(CSE_Abstract* se, const xr_string& section);
+// The id is leaving the registry; ids recycle.
+void xrr_forget_pending_scope(u16 id);
 
 // A weapon record's ammo, decoded. With the record in grenade mode a_elapsed / ammo_type
 // hold the launcher and the primary is recorded nowhere (primary_known false, count 0).

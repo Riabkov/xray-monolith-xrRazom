@@ -145,6 +145,7 @@ local function sidecar_pstor(save)
                 for _ = 1, u8() do strz() end
                 if u8() ~= 0 then skip(u16()) end
                 skip(4)
+                strz()
             end
             skip(8)
             skip(u16() * 5)

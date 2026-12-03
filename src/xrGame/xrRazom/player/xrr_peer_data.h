@@ -26,6 +26,7 @@ struct PeerInventoryItem
     u8        gl_grenades{ 0 };  // underbarrel GL: packed (type<<6 | count), 0 = empty/none
     u8        addon_state{ 0 };  // scope/silencer/GL bitfield
     u8        scope_index{ 0 };  // which optic the scope bit means (CWeapon::m_cur_scope)
+    xr_string scope_section;     // the list entry scope_index names (xrr_scope_section)
     u8        fire_mode{ XRR_WPN_MODE_UNSTATED }; // CWeaponMagazined::m_iCurFireMode
     u8        gl_mode{ XRR_WPN_MODE_UNSTATED };   // 1 = underbarrel GL selected
     u8        slot{ 0xFF };      // inventory slot (0xFF = ruck/unslotted)

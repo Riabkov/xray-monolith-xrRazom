@@ -7,6 +7,7 @@
 #include "xrr_item_facts_host.h"
 #include "xrr_entity_release.h"
 #include "xrr_item_facts_peer.h"
+#include "xrr_item_snapshot.h"
 #include "xrr_possession.h"
 #include "xrr_online_bulk.h"
 #include "../net/xrr_net_manager.h"
@@ -290,9 +291,10 @@ void xrr_creation_rows_host_tick()
 
 // Peer
 
-void xrr_queue_row_flags(u16 id, u8 flags, const XrrWeaponRecord* modes)
+void xrr_queue_row_flags(u16 id, u8 flags, const xr_string& scope_section, const XrrWeaponRecord* modes)
 {
     xrr_queue_client_flags(id, flags, u8(~flags), modes);
+    xrr_queue_scope_section(xrr_server_entity(id), scope_section);
 }
 
 namespace
@@ -416,7 +418,7 @@ namespace
             if (!claimed[i]) continue;
             xrr_host_row_register(alife, claimed[i]);
             xrr_host_row_store_blob(rows[i].id, rows[i].blob);
-            xrr_queue_row_flags(rows[i].id, rows[i].flags);
+            xrr_queue_row_flags(rows[i].id, rows[i].flags, rows[i].scope_section);
         }
         claimed.clear();
     }
@@ -527,7 +529,7 @@ namespace
             return Apply::Ended;
         }
         xrr_host_row_store_blob(id, rows[0].blob);
-        xrr_queue_row_flags(id, rows[0].flags, &modes[0]);
+        xrr_queue_row_flags(id, rows[0].flags, rows[0].scope_section, &modes[0]);
         u32 children = 0;
         for (size_t i = 1; i < rows.size(); ++i)
         {
@@ -543,7 +545,7 @@ namespace
                 continue;
             }
             xrr_host_row_store_blob(rows[i].id, rows[i].blob);
-            xrr_queue_row_flags(rows[i].id, rows[i].flags, &modes[i]);
+            xrr_queue_row_flags(rows[i].id, rows[i].flags, rows[i].scope_section, &modes[i]);
             ++children;
         }
         Msg("[xrRazom][creation] created online: id=%u sec=%s into %u, %u children",
@@ -662,7 +664,7 @@ namespace
 
         xrr_host_row_register(alife, root);
         xrr_host_row_store_blob(id, rows[0].blob);
-        xrr_queue_row_flags(id, rows[0].flags);
+        xrr_queue_row_flags(id, rows[0].flags, rows[0].scope_section);
         if (parent == u16(-1) && !smart_cast<CSE_ALifeItem*>(root))
             xrr_world_rows_note_owned(id, section);
         register_claimed(alife, rows, children);

@@ -160,6 +160,7 @@ XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data)
         snapshot.ammo_type    = record.primary_type;
         snapshot.addon_state  = static_cast<u8>(wpn->m_addon_flags.get());
         snapshot.scope_index  = wpn->m_cur_scope;
+        snapshot.scope_section = xrr_scope_section(wpn);
         snapshot.gl_grenades  = record.gl_grenades;
         // Online, the engine keeps grenade mode only through a blob.
         if (record.gl_mode)

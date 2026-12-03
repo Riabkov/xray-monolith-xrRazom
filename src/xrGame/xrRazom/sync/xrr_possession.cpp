@@ -65,6 +65,9 @@ void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
         snap.write_weapon_record(se);
         wpn->m_addon_flags.assign(snap.addon_state);
         wpn->m_cur_scope = snap.scope_index;
+        // A live item resolves in apply_to below, with the new flags.
+        if (!itm)
+            xrr_queue_scope_section(se, snap.scope_section);
     }
     snap.apply_se_data_to_cse(se->ID);
     if (itm)
@@ -826,6 +829,7 @@ namespace
         snap.remaining_uses = it.remaining_uses;
         snap.addon_state    = it.addon_state;
         snap.scope_index    = it.scope_index;
+        snap.scope_section  = it.scope_section;
         snap.gl_grenades    = it.gl_grenades;
         snap.fire_mode      = it.fire_mode;
         snap.gl_mode        = it.gl_mode;
@@ -1662,8 +1666,9 @@ void xrr_merge_inv_fields(u16 field_mask, const PeerInventoryItem& diff,
     if (field_mask & INV_F_GL_GRENADES)    snap.gl_grenades    = diff.gl_grenades;
     if (field_mask & INV_F_ADDON_STATE)
     {
-        snap.addon_state = diff.addon_state;
-        snap.scope_index = diff.scope_index;
+        snap.addon_state   = diff.addon_state;
+        snap.scope_index   = diff.scope_index;
+        snap.scope_section = diff.scope_section;
     }
     if (field_mask & INV_F_REMAINING_USES) snap.remaining_uses = diff.remaining_uses;
     if (field_mask & INV_F_UPGRADES)
@@ -1685,7 +1690,7 @@ bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out)
     if (field_mask & INV_F_ADDON_STATE)
     {
         out.addon_state = rd.r_u8();
-        out.scope_index = rd.r_u8();
+        xrr_read_scope(rd, out.scope_index, out.scope_section);
     }
     if (field_mask & INV_F_SLOT)           out.slot           = rd.r_u8();
     if (field_mask & INV_F_PLACE)          out.place          = rd.r_u8();
@@ -1728,7 +1733,7 @@ void xrr_write_inv_fields(XrrWriter& writer, u16 field_mask, const XrrItemSnapsh
     if (field_mask & INV_F_ADDON_STATE)
     {
         writer.w_u8(src.addon_state);
-        writer.w_u8(src.scope_index);
+        xrr_write_scope(writer, src.scope_index, src.scope_section);
     }
     // No SLOT / PLACE: only ITEM_INTENT carries them, written by its own sender.
     if (field_mask & INV_F_REMAINING_USES) writer.w_u8(src.remaining_uses);

@@ -19,6 +19,7 @@
 #include "xrr_world_seed.h"
 #include "xrr_world_rows.h"
 #include "xrr_creation_rows.h"
+#include "xrr_item_snapshot.h"
 #include "xrr_squad_rows.h"
 #include "../net/xrr_world_entry.h"
 #include "xrr_destroyable_sync.h"
@@ -578,6 +579,7 @@ void xrr_on_alife_entity_release(class CSE_Abstract* se)
     if (!se) return;
     xrr_task_shadow_forget(static_cast<u16>(se->ID));
     xrr_world_rows_forget(static_cast<u16>(se->ID));
+    xrr_forget_pending_scope(static_cast<u16>(se->ID));
     XrrPdaSync::forget_stash_object(static_cast<u16>(se->ID));
 
     if (xrr_peer_world())

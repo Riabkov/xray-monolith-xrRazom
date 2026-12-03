@@ -4,6 +4,7 @@
 #include "xrr_world_objects.h"
 #include "xrr_item_se_data.h"
 #include "xrr_creation_rows.h"
+#include "xrr_host_row.h"
 #include "xrr_item_facts.h"
 #include "xrr_item_facts_host.h"
 #include "../net/xrr_send.h"
@@ -315,7 +316,7 @@ namespace
     }
 
     // One row on the wire: u16 id, u16 len + Spawn_Write(TRUE), u16 len +
-    // UPDATE_Write, the se blob field, then u8 flags (xrr_host_row_read).
+    // UPDATE_Write, the se blob field, then the flags (xrr_host_row_read).
     void write_row_entry(XrrWriter& writer, CSE_ALifeDynamicObject* se, bool strip_client_data, bool with_se,
                          u8 flags)
     {
@@ -335,7 +336,7 @@ namespace
         writer.w_u16(u16(pkt.B.count));
         writer.w_raw(pkt.B.data, u16(pkt.B.count));
         xrr_write_se_blob_field(writer, with_se ? xrr_capture_item_se_blob(u16(se->ID)) : xr_vector<u8>());
-        writer.w_u8(flags);
+        xrr_host_row_write_flags(writer, flags, se);
     }
 
     // write_subtree's child rule; the actor-class skip mirrors add_online_impl.
@@ -461,17 +462,19 @@ namespace
         patch_u32(build.raw.buf, se_count_at, se_count);
         const u32 se_ms = ms_since(t_se);
 
-        // The rows are vanilla's save format, which has no room for client-only state.
+        // The rows are vanilla's save format, which has no room for client-only state or
+        // a scope section.
         const size_t flags_count_at = build.raw.buf.size();
         build.raw.w_u32(0);
         u32 flags_count = 0;
         for (const u16 id : build.ids)
         {
-            const u8 flags = xrr_creation_row_flags(id);
-            if (!flags) continue;
+            const size_t entry_at = build.raw.buf.size();
             build.raw.w_u16(id);
-            build.raw.w_u8(flags);
-            ++flags_count;
+            if (xrr_host_row_write_flags(build.raw, xrr_creation_row_flags(id), alife->objects().object(id, true)))
+                ++flags_count;
+            else
+                build.raw.buf.resize(entry_at);
         }
         patch_u32(build.raw.buf, flags_count_at, flags_count);
 
@@ -820,10 +823,12 @@ namespace
             if (!xrr_read_se_blob_field(rd, blob)) return false;
         }
         flags = rd.r_u32();
+        u8 row_flags;
+        xr_string scope_section;
         for (u32 i = 0; i < flags && rd.good(); ++i)
         {
             rd.r_u16();
-            rd.r_u8();
+            xrr_host_row_read_flags(rd, row_flags, scope_section);
         }
         return rd.good() && rd.cursor == rd.end;
     }
@@ -1112,16 +1117,17 @@ void xrr_peer_build_rows()
         }
     }
 
-    // The boot's end_level ran before this build, so the queue outlives it.
+    // The boot's end_level ran before this build, so the queues outlive it.
     u32 flags_queued = 0;
     const u32 flags_count = rd.r_u32();
+    xr_string scope_section;
     for (u32 i = 0; i < flags_count && rd.good(); ++i)
     {
         const u16 id = rd.r_u16();
-        const u8 flags = rd.r_u8();
-        if (!rd.good() || !kept_ids.count(id)) continue;
-        xrr_queue_row_flags(id, flags);
-        ++flags_queued;
+        u8 flags = 0;
+        if (!xrr_host_row_read_flags(rd, flags, scope_section) || !kept_ids.count(id)) continue;
+        xrr_queue_row_flags(id, flags, scope_section);
+        if (flags) ++flags_queued;
     }
 
     Msg("%s[xrRazom][rows] peer build: %u of %u rows registered (%u unknown section, %u orphaned, "

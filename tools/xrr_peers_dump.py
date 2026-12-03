@@ -19,7 +19,7 @@ import struct
 import sys
 
 MAGIC = 0x52525058
-VERSION_MIN, VERSION_MAX = 9, 19
+VERSION_MIN, VERSION_MAX = 9, 20
 HOST_SEAT_TAG = 0x54414553  # "SEAT"
 UNSET_U8 = 0xFF  # XRR_WPN_MODE_UNSTATED / XRR_PALETTE_NONE
 
@@ -147,6 +147,9 @@ def read_item(r, version):
     if version >= 18:
         item["fire_mode"] = optional_u8(r)
         item["gl_mode"] = optional_u8(r)
+    if version >= 20:
+        # the scope list entry scope_index names; empty without a scope
+        item["scope_section"] = r.stringZ()
     return item
 
 

@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "xrr_host_row.h"
+#include "xrr_creation_rows.h"
 #include "xrr_entity_release.h"
 #include "xrr_item_se_data.h"
+#include "xrr_item_snapshot.h"
 #include "xrr_mirror_map.h"
 #include "Level.h"
 #include "xrServer.h"
@@ -11,6 +13,8 @@
 #include "alife_object_registry.h"
 #include "alife_story_registry.h"
 #include "xrServer_Objects_ALife.h"
+#include "xrServer_Objects_ALife_Items.h"
+#include "Weapon.h"
 
 namespace
 {
@@ -50,14 +54,39 @@ namespace
 
 static constexpr pcstr CLAIM_WAITS = "the id is still being freed";
 
+bool xrr_host_row_write_flags(XrrWriter& writer, u8 flags, CSE_Abstract* se)
+{
+    const CSE_ALifeItemWeapon* record = se ? se->cast_item_weapon() : nullptr;
+    // The live list, as snapshots name it: the ini may have been rewritten since its Load.
+    const CWeapon* live = record ? smart_cast<CWeapon*>(xrr_live_object(u16(se->ID))) : nullptr;
+    const xr_string section = live ? xrr_scope_section(live) : record ? xrr_scope_section(record) : xr_string();
+    if (section.empty())
+    {
+        writer.w_u8(flags);
+        return flags != 0;
+    }
+    writer.w_u8(u8(flags | XRR_ROW_SCOPE));
+    xrr_write_scope_section(writer, section);
+    return true;
+}
+
+bool xrr_host_row_read_flags(XrrReader& rd, u8& flags, xr_string& scope_section)
+{
+    flags = rd.r_u8();
+    scope_section.clear();
+    if (flags & XRR_ROW_SCOPE)
+        xrr_read_scope_section(rd, scope_section);
+    flags &= u8(~XRR_ROW_SCOPE);
+    return rd.good();
+}
+
 bool xrr_host_row_read(XrrReader& rd, XrrHostRow& row)
 {
     row.id     = rd.r_u16();
     row.spawn  = rd.r_str_raw(rd.r_u16());
     row.update = rd.r_str_raw(rd.r_u16());
     if (!xrr_read_se_blob_field(rd, row.blob)) return false;
-    row.flags = rd.r_u8();
-    return rd.good();
+    return xrr_host_row_read_flags(rd, row.flags, row.scope_section);
 }
 
 CSE_ALifeDynamicObject* xrr_host_row_create(const XrrHostRow& row)

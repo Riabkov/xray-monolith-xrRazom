@@ -391,6 +391,7 @@ static LinkOutcome link_existing_copy(const XrrItemSnapshot& snap, const XrrItem
         xrr_write_weapon_record_normal_layout(existing, snap.ammo_elapsed, snap.ammo_type, snap.gl_grenades);
         wpn->m_addon_flags.assign(snap.addon_state);
         wpn->m_cur_scope = snap.scope_index;
+        xrr_queue_scope_section(existing, snap.scope_section);
     }
     else if (CSE_ALifeItemAmmo* am = smart_cast<CSE_ALifeItemAmmo*>(existing))
         am->a_elapsed = snap.ammo_count;   // a box's stack size lives here

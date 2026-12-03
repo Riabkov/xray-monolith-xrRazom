@@ -224,8 +224,9 @@ void XrrPeerDb::on_item_mutate(pcstr nickname, u32 peer_item_id,
     if (field_mask & INV_F_GL_GRENADES)    dst.gl_grenades    = diff.gl_grenades;
     if (field_mask & INV_F_ADDON_STATE)
     {
-        dst.addon_state = diff.addon_state;
-        dst.scope_index = diff.scope_index;
+        dst.addon_state   = diff.addon_state;
+        dst.scope_index   = diff.scope_index;
+        dst.scope_section = diff.scope_section;
     }
     if (field_mask & INV_F_SLOT)           dst.slot           = diff.slot;
     if (field_mask & INV_F_PLACE)          dst.place          = diff.place;
@@ -247,7 +248,7 @@ static const u32 XRR_PEERS_MAGIC   = 0x52525058;
 // Fields since v12 are appended to the per-peer record, so an older record reads
 // as a prefix. Exceptions: v14 replaced v12's single mdata blob with a per-key
 // map; v16 dropped the torch section; v18 moved the fire and GL mode into the items.
-static const u32 XRR_PEERS_VERSION        = 19;
+static const u32 XRR_PEERS_VERSION        = 20;
 static const u32 XRR_PEERS_VERSION_MIN    = 12;   // v1.3
 static const char XRR_PEERS_EXT[]  = ".xrr_peers";
 // A trailer after the records, not a version bump: every loader stops after `count` records,
@@ -351,6 +352,7 @@ void XrrPeerDb::save(pcstr save_name, u16 host_car, u8 host_seat) const
             file->w_u8(item.scope_index);   // v15
             file->w_u8(item.fire_mode);     // v18
             file->w_u8(item.gl_mode);
+            file->w_stringZ(item.scope_section.c_str());   // v20
         }
 
         file->w_s32(pd.reputation);
@@ -578,6 +580,9 @@ void XrrPeerDb::load(pcstr save_name)
                 item.fire_mode = file->r_u8();
                 item.gl_mode   = file->r_u8();
             }
+            // Older records have no section, so their index stands.
+            if (version >= 20)
+                file->r_stringZ(item.scope_section);
             // Filtered only after the full read: records carry no length prefix.
             if (xrr_section_is_untracked(item.section.c_str()))
             {

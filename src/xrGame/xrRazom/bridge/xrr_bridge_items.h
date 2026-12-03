@@ -59,6 +59,11 @@ void xrr_on_weapon_addon_attached(u16 weapon_id, u8 new_addon_state,
 // Call after the bit is cleared, before the base class spawns the addon back.
 void xrr_on_weapon_addon_detached(u16 weapon_id, u8 new_addon_state);
 
+// CWeapon::net_Spawn, once upgrades have set m_scopes: the index of the scope section
+// another machine stated while the weapon was not online. Consumes it; false when none
+// waits or this list lacks it.
+bool xrr_take_pending_scope(CWeapon* weapon, u8& index);
+
 // Fresh installs only (loading == false): a load-time install must not echo.
 void xrr_on_item_upgrade_installed(u16 item_id);
 

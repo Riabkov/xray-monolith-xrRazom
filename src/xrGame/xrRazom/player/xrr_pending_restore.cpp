@@ -102,6 +102,7 @@ static XrrItemSnapshot bundle_snapshot(const PeerInventoryItem& item)
     snap.remaining_uses = item.remaining_uses;
     snap.addon_state    = item.addon_state;
     snap.scope_index    = item.scope_index;
+    snap.scope_section  = item.scope_section;
     snap.gl_grenades    = item.gl_grenades;
     snap.fire_mode      = item.fire_mode;
     snap.gl_mode        = item.gl_mode;

@@ -12,11 +12,14 @@ enum : u8
     // A live weapon off its default fire mode or in grenade mode; the modes are the
     // row's record fields, which net_Spawn never reads.
     XRR_ROW_MODES    = 0x04,
+    // Wire only: the weapon's scope section follows the flags byte (xrr_host_row_write_flags).
+    XRR_ROW_SCOPE    = 0x08,
 };
 
-// Peer: a row's flags, applied once its copy is online. Replaces, never merges: a
-// recycled id must not inherit the last tenant's bits.
-void xrr_queue_row_flags(u16 id, u8 flags, const XrrWeaponRecord* modes = nullptr);
+// Peer: a row's flags and scope section, applied once its copy is online (the section
+// through xrr_queue_scope_section). Replaces, never merges: a recycled id must not
+// inherit the last tenant's bits.
+void xrr_queue_row_flags(u16 id, u8 flags, const xr_string& scope_section, const XrrWeaponRecord* modes = nullptr);
 
 // Objects the host creates mid-session reach peers as rows, at creation and on any
 // level: the peer holds the host's non-creature registry and onlines it itself.

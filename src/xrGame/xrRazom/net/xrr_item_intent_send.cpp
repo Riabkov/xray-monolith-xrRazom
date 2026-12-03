@@ -168,10 +168,10 @@ static void send_inv_item_mutate_addon_state(XrrPeer& peer, u32 peer_item_id, u8
     XrrWriter writer;
     begin_inv_mutate(writer, peer_item_id, INV_F_ADDON_STATE);
     writer.w_u8(addon_state);
-    // The bitfield says "a scope"; the index says which one.
+    // The bitfield says "a scope"; the index and section say which one.
     CObject* obj = Level().Objects.net_Find(static_cast<u16>(peer_item_id));
     CWeapon* wpn = smart_cast<CWeapon*>(obj);
-    writer.w_u8(wpn ? wpn->m_cur_scope : u8(0));
+    xrr_write_scope(writer, wpn ? wpn->m_cur_scope : u8(0), wpn ? xrr_scope_section(wpn) : xr_string());
     xrr_send(peer, XrrMsgType::ITEM_INTENT, writer.buf);
 }
 

@@ -113,7 +113,7 @@ local function drop_counts(lines, from)
 end
 
 -- The record of `nick` in a host save's .xrr_peers sidecar, walked in XrrPeerDb::save's order.
-local SIDECAR_VERSION = 19
+local SIDECAR_VERSION = 20
 local function sidecar_record(save, nick)
     local file = io.open(getFS():update_path("$game_saves$", "") .. save .. ".xrr_peers", "rb")
     if not file then return nil, "no " .. save .. ".xrr_peers" end
@@ -160,6 +160,7 @@ local function sidecar_record(save, nick)
                 for _ = 1, uint(1) do text() end
                 if uint(1) ~= 0 then skip(uint(2)) end
                 skip(4)
+                text()
             end
             record.reputation = int32()
             record.rank = int32()

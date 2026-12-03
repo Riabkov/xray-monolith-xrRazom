@@ -5,7 +5,8 @@ struct XrrReader;
 struct XrrWriter;
 
 // The host's object registry as save rows (Spawn_Write + UPDATE_Write, parent
-// first) plus the se_object sidecar and the rows' nonzero client flags (XRR_ROW_*),
+// first) plus the se_object sidecar and the rows' client flags and scope sections
+// (u16 id + xrr_host_row_write_flags, only where either is set),
 // compressed whole and sent ahead of WORLD_CREATE as WORLD_ROWS sub-actions, by
 // leading u16 sentinel.
 static constexpr u16 XRR_ROWS_BEGIN = 0xFFFF;   // u8 codec, u8 rtc9 dictionary present
