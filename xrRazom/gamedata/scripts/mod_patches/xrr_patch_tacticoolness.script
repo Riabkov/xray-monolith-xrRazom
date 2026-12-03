@@ -1,0 +1,197 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  GAMMA Overhaul for Attachable Tacticoolness: a gun's rail set lives in id-keyed
+  m_data tables, declared here so it travels with the gun and is rebuilt from it
+  on every machine. Only the item's author hands consumed parts back; the host
+  voices its NPC mount rolls; HUD children are built for the local actor's guns
+  only; the UTLF battery drain is voiced on toggle and every 10 s.
+]]
+
+local _applied = false
+
+-- owc_scope_lists is per weapon section, not per item, and stays per machine.
+local ITEM_KEYS = {
+    "owc_rail_place", "owc_rail_adapter", "owc_rail_adapter_height", "owc_rail_gl_sight",
+    "owc_rail_magnifier", "owc_magnifier_states", "owc_laser_states",
+    "owc_model_variants_per_gun", "owc_model_variants_secondary_rds_per_gun",
+}
+
+-- The machine that already authors the item: its holder for a player's gun, the host for the rest.
+local function authors(gun)
+    if not XrrSessionActive then return true end
+    local holder = gun:parent()
+    if holder and holder:id() == AC_ID then return true end
+    if XrrPeering then return false end
+    return not (holder and XrrPlayers():IsPlayerDummy(holder:id()))
+end
+
+local function in_local_inventory(gun)
+    local holder = gun:parent()
+    return holder ~= nil and holder:id() == AC_ID
+end
+
+local function on_item_data_applied(id)
+    local item = level.present() and level.object_by_id(id)
+    if not (item and IsWeapon(item)) then return end
+    owc_weapon_cache.mark(id, "addons")
+    if not owc_world_twins.owc_world_gun(item) then return end
+    -- refresh keeps a ground gun's twins as they are; removed, it is laid out again.
+    if not item:parent() then owc_world_twins.remove(item) end
+    owc_world_twins.pending[id] = true
+end
+
+-- owc_rail_place.give_back takes no gun, so the entry points that reach it for someone
+-- else's gun run its work inside this bracket.
+local building_foreign_gun = false
+
+-- Both wrapped functions return at most one value. Set either way: an authored gun's call
+-- can nest inside a foreign gun's bracket.
+local function bracketed(fn)
+    return function(gun)
+        if not (gun and XrrSessionActive) then return fn(gun) end
+        local outer = building_foreign_gun
+        building_foreign_gun = not authors(gun)
+        local ok, result = pcall(fn, gun)
+        building_foreign_gun = outer
+        if not ok then error(result, 0) end
+        return result
+    end
+end
+
+local function wrap_give_back()
+    -- refresh lays out a gun not in the local hands. sync places its main sight; the cache
+    -- listener runs it for every "addons" and "load" mark, on_item_data_applied's included.
+    owc_world_twins.refresh = bracketed(owc_world_twins.refresh)
+    owc_rail_main_sight.sync = bracketed(owc_rail_main_sight.sync)
+
+    local original_give_back = owc_rail_place.give_back
+    owc_rail_place.give_back = function(section, cond, owner)
+        if building_foreign_gun then return nil end
+        return original_give_back(section, cond, owner)
+    end
+end
+
+-- Vanilla IsStalker misses the avatar clsid, so refresh stripped a teammate's gun.
+local function wrap_npc_owned()
+    local original = owc_world_twins.npc_owned
+    owc_world_twins.npc_owned = function(gun)
+        if original(gun) then return true end
+        if not XrrSessionActive then return false end
+        local holder = gun:parent()
+        return holder ~= nil and XrrPlayers():IsPlayerDummy(holder:id())
+    end
+end
+
+-- owc_native_scopes' NPC rolls run on the host only already: their guns are noted
+-- inside xrs_rnd_npc_loadout.create_item_on_npc, a no-op on a peer. A rolled mount
+-- is no item, only m_data, so the host voices it.
+local function wrap_npc_mounts()
+    local original_place = owc_rail_adapter.place_section
+    owc_rail_adapter.place_section = function(gun, ...)
+        local key, why = original_place(gun, ...)
+        if key and XrrHosting then XrrWorld():MarkSeObjectDirty(gun:id()) end
+        return key, why
+    end
+
+    local original_unplace = owc_rail_adapter.unplace
+    owc_rail_adapter.unplace = function(gun, key)
+        original_unplace(gun, key)
+        if XrrHosting then XrrWorld():MarkSeObjectDirty(gun:id()) end
+    end
+end
+
+-- ensure_optic_visual, ensure_rail_child and ensure_irons_child are file locals; these
+-- are every way in from outside owc_optics. Its own per-frame rebuild is the held gun's.
+local HUD_CHILD_ENTRIES = {
+    "refresh_optic_visual", "refresh_adapter_visual", "refresh_magnifier_visual",
+    "refresh_gl_sight_visual", "sync_3dss_irons", "sync_standard_irons",
+}
+
+local function wrap_hud_children()
+    for _, name in ipairs(HUD_CHILD_ENTRIES) do
+        local original = owc_optics[name]
+        -- The mod's own callers treat some of these as optional.
+        if type(original) == "function" then
+            owc_optics[name] = function(gun, ...)
+                if gun and XrrSessionActive and not in_local_inventory(gun) then return false end
+                return original(gun, ...)
+            end
+        end
+    end
+end
+
+-- Each voice sends the gun's whole blob to every peer; the 250 ms drain write would
+-- send four a second while a light is on.
+local BATTERY_VOICE_MS = 10000
+local battery_voiced_at = {}  -- gun id -> time_global of its last voiced battery write
+local battery_owed = {}       -- gun id -> true: written quietly since
+
+-- A drain step: the same battery, lower and still above the cut-off charge.
+local function drain_step(previous, value)
+    if type(previous) ~= "table" or type(value) ~= "table" then return false end
+    if previous.battery_type ~= value.battery_type then return false end
+    local charge, before = tonumber(value.charge), tonumber(previous.charge)
+    return charge ~= nil and before ~= nil and charge <= before
+        and charge > utlf_core.DEFAULTS.BATTERY_CRITICAL
+end
+
+-- drain_tick and save_for_weapon are file locals, so the write is told apart by value.
+-- Received writes run through here too: a gun this machine does not author, or one with
+-- no client object, is never its drain.
+local function hold_battery_write(id, value)
+    local gun = level.object_by_id(id)
+    if not (gun and authors(gun)) then return false end
+    local now = time_global()
+    local elapsed = battery_voiced_at[id] and now - battery_voiced_at[id]
+    if elapsed and elapsed >= 0 and elapsed < BATTERY_VOICE_MS
+        and drain_step(se_load_var(id, nil, utlf_core.DEFAULTS.BATTERY_VAR), value) then
+        battery_owed[id] = true
+        return true
+    end
+    battery_voiced_at[id] = now
+    battery_owed[id] = nil
+    return false
+end
+
+local function voice_owed_batteries()
+    for id in pairs(battery_owed) do
+        XrrWorld():MarkSeObjectDirty(id)
+        battery_voiced_at[id] = time_global()
+    end
+    battery_owed = {}
+end
+
+local function wrap_battery()
+    xrr_patch_se_store.hold_voice(utlf_core.DEFAULTS.BATTERY_VAR, hold_battery_write)
+
+    local original_stop = utlf_battery.stop_drain
+    utlf_battery.stop_drain = function(...)
+        original_stop(...)
+        voice_owed_batteries()
+    end
+
+    RegisterScriptCallback("server_entity_on_unregister", function(se_obj)
+        battery_voiced_at[se_obj.id], battery_owed[se_obj.id] = nil, nil
+    end)
+    xrr_register_cleanup(function()
+        battery_voiced_at, battery_owed = {}, {}
+    end)
+end
+
+function on_game_start()
+    if _applied then return end
+    if not owc_rail_place then return end -- mod absent
+    _applied = true
+
+    for _, key in ipairs(ITEM_KEYS) do
+        xrr_item_mdata.declare(key)
+    end
+    RegisterScriptCallback("xrr_on_item_data_applied", on_item_data_applied)
+    wrap_give_back()
+    wrap_npc_owned()
+    wrap_npc_mounts()
+    wrap_hud_children()
+    if utlf_battery then wrap_battery() end
+end

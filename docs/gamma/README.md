@@ -42,6 +42,7 @@ anything, patches it.
 | [psy_rework.md](mods/psy_rework.md) | implemented | Its psy-health latch no longer re-downs a rescued player |
 | [quick_action_wheel.md](mods/quick_action_wheel.md) | implemented | Wheel layout carried per player, ids checked at first update |
 | [streamlined_upgrades.md](mods/streamlined_upgrades.md) | reference | Its upgrade-part releases replicate as item facts; no patch needed |
+| [tacticoolness.md](mods/tacticoolness.md) | implemented † | A gun's rail set travels with it and is rebuilt on every machine; only the author hands parts back; not installed anywhere, nothing run |
 | [useful_idiots.md](mods/useful_idiots.md) | implemented | NPCs react to a peer's gunfire, and its enemy filter treats a peer like the host |
 | [warfare.md](mods/warfare.md) | in-progress | Its second simulation is muted on a peer; its state is not replicated yet |
 | [zcp.md](mods/zcp.md) | implemented | Box loot is generated on the host; no peer crash on opening a box |

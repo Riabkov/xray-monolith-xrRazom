@@ -706,10 +706,11 @@ Asset/config/text-only mods (old verdict SAFE). Identical on both machines; the 
 
 ## Tested add-ons outside the profile
 
-Not among the 578 mods above (not counted in the summary): not part of the `G.A.M.M.A` profile, but supported
-and verified in co-op.
+Not among the 578 mods above (not counted in the summary): not part of the `G.A.M.M.A` profile, with a
+co-op patch or verdict.
 
 | Mod | Status | Notes |
 | --- | --- | --- |
+| GAMMA Overhaul for Attachable Tacticoolness (BETA 1) | NEEDS VERIFICATION | Rails, sights, mounts, lasers, lights and bipods on guns. `xrr_patch_tacticoolness` declares the mod's id-keyed m_data tables so a gun's rail set travels with it, rebuilds on `xrr_on_item_data_applied`, keeps `give_back` to the item's author, voices the host's NPC mount rolls and throttles the UTLF battery voice. Not installed anywhere, nothing run †. Test: the by-eye list and open cases in [tacticoolness.md](mods/tacticoolness.md). |
 | The Anomalous Stash | SUPPORTED | Open, place and pickup go through `xrr_patch_anomalous_stash`; verified in-game, the hint edit too. How it works: [item_sync.md](../guides/item_sync.md), [modding_guide.md §5.6](../guides/modding_guide.md). |
 
