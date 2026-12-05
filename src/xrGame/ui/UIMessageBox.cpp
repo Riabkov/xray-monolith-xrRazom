@@ -168,6 +168,7 @@ void CUIMessageBox::InitMessageBox(LPCSTR box_template)
 		m_UIEditPass = xr_new<CUIEditBox>();
 		AttachChild(m_UIEditPass);
 		xml_init.InitEditBox(uiXml, str, 0, m_UIEditPass);
+		m_UIEditHost->CaptureFocus(true);
 
 		// xrRazom: optional "remember address" row — absent from the vanilla
 		// direct_ip templates, so both nodes are node-gated.
