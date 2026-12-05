@@ -27,6 +27,8 @@
 
 #include "build_config_defines.h"
 
+#include <bitset>
+
 //Alundaio
 #include "pch_script.h"
 #include "../../xrServerEntities/script_engine.h"
@@ -157,6 +159,15 @@ extern bool g_block_all_except_movement;
 
 extern string_path g_last_saved_game;
 
+// A focused edit box takes its keys ahead of every bind, script callback and engine key. Only presses
+// diverted here divert their release, so a key held before the field took focus still releases normally.
+static std::bitset<CInput::COUNT_KB_BUTTONS> s_keys_pressed_into_text_field;
+
+static bool is_text_field_receiving_keys()
+{
+	return !g_bDisableAllInput && CurrentGameUI() && CurrentGameUI()->IsTextInputFocused();
+}
+
 void CLevel::IR_OnKeyboardPress(int key)
 {
 	if (Device.dwPrecacheFrame)
@@ -183,6 +194,15 @@ void CLevel::IR_OnKeyboardPress(int key)
         Device.imgui().Show(false);
         return;
     }
+
+	const bool to_text_field = key < CInput::COUNT_KB_BUTTONS && _curr != kSCREENSHOT && bReady && is_text_field_receiving_keys();
+	if (key < CInput::COUNT_KB_BUTTONS)
+		s_keys_pressed_into_text_field[key] = to_text_field;
+	if (to_text_field)
+	{
+		CurrentGameUI()->IR_UIOnKeyboardPress(key);
+		return;
+	}
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_press", funct))
@@ -581,6 +601,14 @@ void CLevel::IR_OnKeyboardRelease(int key)
 {
 	if (!bReady) return;
 
+	if (key < CInput::COUNT_KB_BUTTONS && s_keys_pressed_into_text_field[key])
+	{
+		s_keys_pressed_into_text_field[key] = false;
+		if (CurrentGameUI())
+			CurrentGameUI()->IR_UIOnKeyboardRelease(key);
+		return;
+	}
+
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_release", funct))
     {
@@ -614,6 +642,12 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
+	if (key < CInput::COUNT_KB_BUTTONS && is_text_field_receiving_keys())
+	{
+		CurrentGameUI()->IR_UIOnKeyboardHold(key);
+		return;
+	}
+
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_hold", funct))
     {

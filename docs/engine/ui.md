@@ -81,7 +81,16 @@ release the capture.
 
 **Vanilla: an edit box sends no per-keystroke message.** `ui/UIMessages.h` gives it only
 `EDIT_TEXT_COMMIT` and `EDIT_TEXT_CANCEL`. Read a typed value on commit, as MCM does. (A window's
-`OnKeyboard` and the global `on_key_press` callback still see every key.)
+`OnKeyboard` still sees every key; the global key callbacks do not, see below.)
+
+**Vanilla, fixed here: keys typed into a focused edit box also fired binds.** `CLevel::IR_OnKeyboardPress`
+/ `Release` / `Hold` (`Level_input.cpp`) ran the `level_input` functors, the actor key callbacks and the
+engine keys (Pause, console, quit) before `CurrentGameUI()->IR_UIOnKeyboard*`. Now, while
+`CDialogHolder::IsTextInputFocused` holds (the top input receiver processes input and its deepest
+keyboard capturer is a `CUICustomEdit` with `HasInputFocus()`), keyboard presses and holds go to the UI
+only, the screenshot key excepted, and a press diverted so has its release diverted too. A key pressed before the field
+took focus releases through the normal path. Mouse buttons are not diverted. Polling
+`iGetAsyncKeyState` still sees every key. In the main menu, the console key types into a focused field.
 
 **Known defect: hiding a window does not release capture.** `CUIWindow::Show(false)` (`ui/UIWindow.h`)
 only hides and disables. A window hidden while it, or a child, holds keyboard capture keeps it.

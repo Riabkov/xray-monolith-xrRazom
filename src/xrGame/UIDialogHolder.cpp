@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "UIDialogHolder.h"
 #include "ui/UIDialogWnd.h"
+#include "ui/UICustomEdit.h"
 #include "UIGameCustom.h"
 #include "UICursor.h"
 #include "level.h"
@@ -206,6 +207,15 @@ CUIDialogWnd* CDialogHolder::TopInputReceiver()
 		return m_input_receivers.back().m_item;
 	return NULL;
 };
+
+// The flag, not only the capture chain: CaptureFocus(false) clears the flag but leaves the chain on the box.
+bool CDialogHolder::IsTextInputFocused()
+{
+	CUIDialogWnd* TIR = TopInputReceiver();
+	if (!TIR || !TIR->IR_process()) return false;
+	CUICustomEdit* edit = smart_cast<CUICustomEdit*>(TIR->GetKeyboardFocus());
+	return edit && edit->HasInputFocus();
+}
 
 void CDialogHolder::SetMainInputReceiver(CUIDialogWnd* ir, bool _find_remove)
 {

@@ -204,5 +204,6 @@ delegate returns is enough; the poltergeist's detection tint (`get_post_process_
 
 **Vanilla: Lua's key callbacks run before Esc.** `CLevel::IR_OnKeyboardPress` calls
 `level_input.on_key_press` (`on_before_key_press`) before it handles `kQUIT`, `kCONSOLE` and
-`kPAUSE` (`Level_input.cpp`), so blocking every bind there blocks Esc and the console too. A lock
+`kPAUSE` (`Level_input.cpp`), so blocking every bind there blocks Esc and the console too. (Not while
+an edit box has the keyboard: see [ui.md](ui.md#script-windows).) A lock
 placed beside `IsTalking()` in `CActor::IR_OnKeyboardPress`/`Hold` stops only the actor's keys.

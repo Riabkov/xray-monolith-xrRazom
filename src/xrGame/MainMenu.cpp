@@ -386,6 +386,8 @@ void CMainMenu::IR_OnKeyboardPress(int dik)
 	switch (get_binded_action(dik))
 	{
 	case kCONSOLE:
+		if (IsTextInputFocused())
+			break;
 		Console->Show();
 		return;
 
