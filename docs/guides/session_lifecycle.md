@@ -142,17 +142,53 @@ game is a new world, and a session carried into `fake_start` would route a joine
 auto-start opens a fresh one on the new world's first level (`tests/new_game_ends_session.lua`). A
 peer's rejoin also comes through `StartGame` and keeps its link.
 
-**A join needs the main menu.** `join_host` and `join_host_lan` (the `Connect` bind) start with
-`xrr_join_refused_in_world` (`net/xrr_net_manager.cpp`), and `service_session_lifecycle` runs it on the
-Steam join (overlay Join Game or a cold-start `+connect`) ahead of its "session already active" test, so
-a host or peer in its world is told too. While `g_pGameLevel` holds any level, `fake_start` and a
-load screen included, it logs `<route> refused: a world is loaded`, opens no link and fires
-`OnJoinRefusedInWorld` (`xrr_net_client.script`), whose news tip `st_xrr_join_needs_main_menu` tells
-the player to quit to the main menu and join from there (`tests/join_refused_in_world.lua` †). Behind
-the solo ESC menu, which takes the level out of `seqFrame`, the menu's pump reads the Steam join, so
-the refusal comes while the menu is open, not once it closes †. An existing
+**A join from inside a world is a trial; the world is left only once the host accepts.** A world
+cannot be joined in place: it would become half a peer world, its saves and level changes forwarded
+to the host. And every role predicate reads the session link (`is_session_active`, `is_peering`, and
+through them `XrrPeering` and the bridge predicates), so the link a join opens from a world cannot be
+that one. With `g_pGameLevel` set, `join_host` and `join_host_lan` (the `Connect` bind), and the Steam
+join (overlay Join Game or a cold-start `+connect`, in `service_session_lifecycle`, ahead of its
+"session already active" test), call `XrrNetManager::start_join_trial` instead and return false
+(`net/xrr_net_manager.cpp`):
+- The world must be ready (`xrr_world_ready()`), and in a session also live (`is_game_loaded()`, which
+  an ended session takes down for the rest of a world that carries on solo); on a load screen or in a
+  peer boot not yet live it logs `<route> refused: the world is still loading` and opens nothing. A
+  Steam join to the host this peer is already in is only logged: the host ignores a second `HELLO`
+  from an id it knows, so nothing would ever end that trial.
+- Otherwise `XrrLink::start_trial_steam` / `start_trial_lan` open a second client, `m_trial`, that no
+  predicate reads. Its `HELLO` goes out from the poll thread as usual, carrying the id the session will
+  have (Steam or LAN), whatever a hosting session's `m_is_lan` says. The host runs its ordinary
+  [HELLO checks](#connect-the-hello-checks); it cannot tell a trial from a menu join.
+- `service_join_trial`, at the top of `service_session_lifecycle`, reads only the trial link and holds
+  what arrives. `HELLO_MODS_DIFF` is handled inline as on the session link. The host sends nothing
+  before it accepts, and rejects by closing with a token, so the first message held (the MCM snapshot)
+  *is* the acceptance.
+- A close (`XrrLink::take_trial_lost`, which salvages a diff still in the dead connection), a failed
+  connect, or 60 s with no message (`XRR_JOIN_TRIAL_MS`, which covers a `HELLO` the host holds while its
+  world is replaced) ends the trial and nothing else: the world, and any session it hosts or is a peer
+  in, carries on. So does reaching the menu before an answer: an acceptance must not end a world
+  started since. `XrrLink::clear_handoff` (a session's end) keeps a trial's `HELLO` that is still
+  waiting for the poll thread.
+- On the acceptance it ends this process's own session if there is one (its peers get
+  `SESSION_RESET`; its own host sees it leave), then `Console->Execute("disconnect")`. Once the menu's
+  pump finds no level, `XrrLink::adopt_trial` moves the handle into `m_client` and latches the trial's
+  LAN flag, `enter_session` runs, the held messages are enqueued in arrival order, and
+  `arm_show_connecting` raises the box: from here it is a join from the menu, a plain boot.
+- `adopt_trial` sets `m_client` before it releases `m_trial`, and the close callback tries `m_trial`
+  first, so a close racing the hand-off lands on exactly one of them.
+- A loss after the acceptance has no world to tip in: it goes to `m_pending_error` for the menu.
+
+`OnJoinTrial(stage, reason)` (`xrr_net_client.script`) tips `connecting`, `failed` (with the token
+translated; the world is kept) and `refused`; the acceptance itself raises nothing. A newer join
+replaces a running trial (`cancel_join_trial`), at the menu too. Behind the solo ESC menu, which takes
+the level out of `seqFrame`, the menu's pump reads the Steam join and services the trial †. An existing
 session's moves never join: the fresh rejoin and the DETACH rebuild keep the link, and the auto-rejoin
-and the test runner's reconnect run at the menu.
+and the test runner's reconnect run at the menu. `tests/join_trial_keeps_world.lua` † drives a trial
+whose connect fails, with nothing listening at the address. A trial starts from the Steam overlay,
+from `Connect` in a script, or from the solo ESC menu's Connect †: `modxml_xrr_main_menu.script` adds
+the button to `menu_main_single` as well as the main-menu lists, and `xrr_menu.script`'s `OnMsgYes`,
+with a level present, closes the menu after `Connect` instead of reading `IsConnected()` as a bad
+address. The dead actor's menu (`menu_main_single_dead`) offers none.
 
 **A world started under a peer session ends it.** The connecting box takes the menu's mouse and keys
 (`CDialogHolder::IR_UIOnKeyboardPress` serves only the top dialog), but not the console
@@ -1213,7 +1249,11 @@ left out.
 |---|---|---|
 | `menu: 12 methods installed on ui_main_menu.main_menu` / `menu: injected btn_multiplayer into …` | both | The menu patch is in (the install line once per Lua VM) |
 | `config fingerprint: … (N files in manifest)` | both, at startup | Compare the file counts of two installs |
-| `Steam overlay join refused: a world is loaded (…)` / `join_host_lan refused: …` | joiner | A join from a loaded world was refused before any link opened |
+| `join trial (<route>): handshaking from inside the world (…)` | joiner | A join from a loaded world opened a trial link; nothing in the world changed † |
+| `join trial: the host accepted (N message(s) held) — leaving this world` / `join trial: at the main menu — the trial link is now the session's (N held)` | joiner | The acceptance, and the hand-off to the session at the menu † |
+| `join trial failed (<reason>): the world is kept` / `…: after the host accepted, the world already left` | joiner | The trial ended on a close, a failed connect or the 60 s limit † |
+| `join trial: cancelled — the world it was asked from is gone` / `join trial: superseded by a new join (<route>)` | joiner | The player reached the menu before an answer, or asked for another join † |
+| `<route> refused: the world is still loading — no link opened` | joiner | A join on a load screen or in a peer boot not yet live |
 | `HELLO accepted: peer_id=… nick=…` / `HELLO rejected: …` | host | The handshake verdict and which check failed |
 | `HELLO held: conn=… — <reason>` / `HELLO released: conn=… — …` | host | A joiner waited for a live world nothing was replacing, and when it was answered or dropped † |
 | `[net] peer <netid>: <TYPE> refused, send buffer full — closing the connection` | host | A peer's send buffer filled; it was closed once with `ui_xrr_connection_lost` † |
@@ -1281,10 +1321,11 @@ in the ruck: `Take` auto-slots an item, and the restore's un-slot step undoes th
 - **The menu's network pump is C++** (`CMainMenu::OnFrame` → `xrr_menu_tick`), not a Lua `Update` wrap:
   a Lua wrap stops whenever a sub-dialog hides the menu. The polls stay in Lua because they drive
   Lua-owned message boxes.
-- **No connect button in the in-game menu lists;** connecting is a main-menu action. A join from a
-  loaded world is refused, not handled by disconnecting the world first: that would discard unsaved
-  progress, and a world joined in place becomes half a peer world (saves and level changers forwarded
-  to the host, and a cross-level `LOAD_LEVEL` that builds the peer's world from the solo autosave).
+- **A join from a loaded world is a trial, never a join in place,** and never a disconnect before the
+  host has answered. Disconnecting first would discard the world on a failed join, and a world joined
+  in place becomes half a peer world (saves and level changers forwarded to the host, and a
+  cross-level `LOAD_LEVEL` that builds the peer's world from the solo autosave). The solo ESC menu's
+  Connect therefore only starts a trial and returns to the world.
 
 **Join**
 - **The peer never waits at the main menu, only on the loading screen.** A menu wait looks broken, and
@@ -1438,8 +1479,12 @@ during the hold is no leak: the peer's clock is the host's. The shroud is derive
   a `CLIENT_READY` ends the discard; one sent `SESSION_RESET` is no longer registered at all.
 
 **Defects and risks**
-- **A join refused on a load screen shows nothing.** `xrr_join_refused_in_world` runs while the level is
-  not ready too, but `OnJoinRefusedInWorld` has no `db.actor` to tip, so only the log line records it.
+- **A join refused on a load screen shows nothing.** `start_join_trial` refuses while the world is not
+  live, but `OnJoinTrial` has no `db.actor` to tip, so only the log line records it.
+- † **The join trial's acceptance is the point of no return.** Past it the world is gone; a join that
+  then fails (the host quits during the boot, the link drops during the cut) ends at the main menu with
+  the reason, and unsaved progress in the world that was left is lost. A save loaded in game while a
+  trial waits is the world an acceptance leaves: the load passes no menu frame to cancel it.
 - **`register_player_dummy` is not idempotent** on rejoin or respawn.
 - † **A connect that starts during a long host load can time out.** The host accepts connections on its
   main thread, so a connect begun while the host is on a load screen can hit the transport's

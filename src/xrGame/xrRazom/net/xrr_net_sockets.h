@@ -50,6 +50,8 @@ public:
     HSteamNetConnection connection() const { return m_connection.load(std::memory_order_relaxed); }
     // True for the one caller that swaps `conn` out: the loss hand-off's single writer.
     bool release(HSteamNetConnection conn) { return m_connection.compare_exchange_strong(conn, k_HSteamNetConnection_Invalid); }
+    // Takes over a connection another client opened (XrrLink::adopt_trial).
+    void adopt(HSteamNetConnection conn) { m_connection.store(conn); }
 
 private:
     std::atomic<HSteamNetConnection> m_connection{ k_HSteamNetConnection_Invalid };

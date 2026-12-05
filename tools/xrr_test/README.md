@@ -55,7 +55,7 @@ The regression passes are suite files too, one command each:
 ```
 
 Neither pass holds the host-only tests (`gamma_dao_regen`, `new_game_ends_session`,
-`join_refused_in_world`, `solo_load_no_session`, `menu_level_frame`),
+`join_trial_keeps_world`, `solo_load_no_session`, `menu_level_frame`),
 the probes (`aim_point_offset`, `is_enemy_cost`, `pda_ranking`, `npc_stream_budget`,
 `devtools_profile`, `gamma_coop_profile`), the three-player `reach_unification_3p`,
 `fanout_one_peer_fails_3p` and `send_buffer_full_fanout_3p` (not run †), `forced_task_mixed_ready_3p`, `stash_remove_two_peers_3p`,

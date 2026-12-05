@@ -697,7 +697,7 @@ moving any of them:
 | `m_pending_world_sync` | `behind_load_screen()`: `Booting`, `Superseded`, `Hold`, `HoldJoined`, `HoldBulk` |
 | `m_join_complete` | `joined()`: `HoldJoined`, `HoldBulk`, `Live` |
 | `m_join_bulk_received` | `bulk_landed()`: `HoldBulk`, `Live` |
-| `game_live && !m_pending_world_sync` on a peer | `live && !behind_load_screen()`, not a set of "playing" phases. The one known live peer world in `Idle`, a join made from inside a solo world, is refused by `xrr_join_refused_in_world` (`net/xrr_net_manager.cpp`) |
+| `game_live && !m_pending_world_sync` on a peer | `live && !behind_load_screen()`, not a set of "playing" phases. The one known live peer world in `Idle`, a join made from inside a solo world, cannot arise: such a join is a trial that becomes the session only at the menu (`start_join_trial`, `net/xrr_net_manager.cpp`) |
 | the same test on the host | deleted: the host's entry never leaves `Idle` |
 | `m_own_pstor_kept` | `keeps_own_world()`: the boot shape is `ChangeLevel` |
 
@@ -808,8 +808,8 @@ solo), and the peer count changes freely. So:
   `xrr_wrap_peer`. Of the 71 no-op and constant replacements in `xrr_patch_client.apply()`, 66 are
   rows of a data table; five stay statements at their place, because an unregister reads the live
   function first or a later script captures or wraps the slot. No world takes the peer role
-  without a VM built for it: a join, the Steam overlay's included, is refused while any level is
-  loaded (`xrr_join_refused_in_world`, `net/xrr_net_manager.cpp`).
+  without a VM built for it: a join, the Steam overlay's included, becomes a session only at the menu, after any level is
+  gone (the join trial, `start_join_trial`, `net/xrr_net_manager.cpp`).
 - **Host and session behaviour go through two wrappers.** `xrr_wrap_host(owner, key, fn)` and
   `xrr_wrap_session` (`xrr_core.script`) replace `owner[key]` with a function that runs
   `fn(orig, ...)` while `XrrHosting` (or `XrrSessionActive`) holds and the original otherwise,

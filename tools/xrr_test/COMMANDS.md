@@ -168,7 +168,7 @@ before that logs "attempt to kill dead object".
 | Action | Call | Role | What happens |
 | --- | --- | --- | --- |
 | Peer leaves | `XrrNet():EndSession(); t.cmd("disconnect")` | P | See below. |
-| Peer joins | `XrrNet():Connect("127.0.0.1:27015")` | P, from the menu | The runner already does this on each menu opening. With any level loaded it is refused and `IsConnected()` stays false (`tests/join_refused_in_world.lua`). |
+| Peer joins | `XrrNet():Connect("127.0.0.1:27015")` | P, from the menu | The runner already does this on each menu opening. With a level loaded it starts a join trial instead: `IsConnected()` stays false and the world stays as it is until the host accepts (`tests/join_trial_keeps_world.lua`). |
 | Host ends hosting | `XrrNet():EndSession()` | H | No console command does this; the host continues solo. |
 | Host quits | `t.cmd("quit")` with a peer connected | H | Sends no reset. |
 

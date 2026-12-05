@@ -13,9 +13,11 @@ local FILES = {
     [ [[ui\ui_mm_main.xml]]    ] = true,
 }
 
--- menu_main_logout is absent on purpose (InitShniaga never reads it); the
--- in-game lists (menu_main_single*, menu_main_mm) must not offer Connect.
-local LISTS = { "menu_main", "menu_main_last_save" }
+-- menu_main_single is the solo ESC menu: a Connect there starts a join trial, and
+-- the world stays until the host accepts. Absent on purpose: menu_main_logout
+-- (InitShniaga never reads it), menu_main_single_dead (a dead actor's world is
+-- not worth a trial) and menu_main_mm (the engine's own MP branch).
+local LISTS = { "menu_main", "menu_main_last_save", "menu_main_single" }
 
 local BTN = { name = "btn",
               attr = { name = "btn_multiplayer", caption = "ui_xrr_connect" } }

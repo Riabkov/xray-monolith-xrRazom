@@ -119,6 +119,13 @@ local function install_methods()
             return
         end
 
+        -- From the ESC menu, Connect opened a join trial: IsConnected() stays false
+        -- until the host accepts, and the trial's tips show in the world.
+        if level.present() then
+            exec_console_cmd("main_menu off")
+            return
+        end
+
         if not gm:IsConnected() then
             self.xrr_msg_box:InitMessageBox("message_box_ok")
             self.xrr_msg_box:SetText(game.translate_string("ui_xrr_invalid_address"))

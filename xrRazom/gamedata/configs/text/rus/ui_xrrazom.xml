@@ -399,8 +399,14 @@
 	<string id="st_xrr_connected_as_host">
 		<text>Подключено к серверу как хост</text>
 	</string>
-	<string id="st_xrr_join_needs_main_menu">
-		<text>xrRazom: присоединиться к кооперативной сессии можно только из главного меню\nВыйдите в главное меню и присоединитесь оттуда</text>
+	<string id="st_xrr_join_world_loading">
+		<text>xrRazom: нельзя присоединиться, пока игра загружается\nПопробуйте снова после загрузки</text>
+	</string>
+	<string id="st_xrr_join_trial_connecting">
+		<text>xrRazom: подключение к хосту...\nВаша игра продолжается, пока хост вас не впустит</text>
+	</string>
+	<string id="st_xrr_join_trial_failed">
+		<text>xrRazom: не удалось присоединиться - %s\nВаша игра продолжается</text>
 	</string>
 	<string id="st_xrr_host_steam_active">
 		<text>xrRazom: кооперативный хостинг через Steam активен\nДрузья могут присоединиться через оверлей Steam</text>

@@ -154,7 +154,8 @@ self.properties["my_entry"] = {
 (`ui/UIMMShniaga.cpp`) builds from `menu_main` / `menu_main_last_save` (no level; the second when the
 last save is valid), `menu_new_game`, `menu_main_single` / `menu_main_single_dead`, `menu_main_mm` and
 `menu_network_game`. A button injected into the first two lists is therefore absent from the in-game
-ESC menu.
+ESC menu, which a solo game builds from `menu_main_single` (`menu_main_single_dead` once the actor is
+dead; `menu_main_mm` is the engine's MP branch).
 
 **Vanilla: `main_menu_on_init` fires from `main_menu:__init` after `InitControls()` and
 `InitCallBacks()`,** but not last: registering `on_localization_change` and
@@ -172,8 +173,10 @@ with xrRazom's method defined, they open the direct-IP box.
 `modxml_xrr_main_menu.script` registers two callbacks, and only when
 `get_console_cmd(0, "xrr_player_name")` answers, so an exe without xrRazom gets no button:
 - `inject_button` on `on_xml_read`: for `ui\ui_mm_main.xml` and `ui\ui_mm_main_16.xml`, it inserts
-  `btn_multiplayer` into `menu_main` and `menu_main_last_save` before `btn_quit` (appended if absent),
-  skipping a list that already has one;
+  `btn_multiplayer` into `menu_main`, `menu_main_last_save` and the solo ESC menu's `menu_main_single`
+  before `btn_quit` (appended if absent), skipping a list that already has one. From the ESC menu,
+  `OnMsgYes` starts a join trial and closes the menu (`main_menu off`) instead of waiting on
+  `IsConnected()`, which stays false until the host accepts †;
 - `xrr_menu.on_main_menu_init` on `main_menu_on_init`: `install_methods` assigns 12 methods on the class
   once per Lua VM, then the patched methods are re-registered on the instance (see
   [Script windows](#script-windows)).

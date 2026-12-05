@@ -142,12 +142,20 @@ void XrrLink::poll_loop()
                 std::lock_guard<std::mutex> lk(m_handoff_mutex);
                 xr_strcpy(nick, sizeof(nick), m_nickname_hello);
             }
-            xrr_send_hello(static_cast<HSteamNetConnection>(conn), self_id(), nick);
-            // A refused HELLO may already have lost the link.
-            if (m_client.connection() == static_cast<HSteamNetConnection>(conn))
+            if (m_trial.connection() == static_cast<HSteamNetConnection>(conn))
             {
-                Msg("[xrRazom] Connected to host, HELLO sent");
-                m_pending_client_connected = true;
+                xrr_send_hello(static_cast<HSteamNetConnection>(conn), m_trial_self_id.load(), nick);
+                Msg("[xrRazom] join trial: connected to host, HELLO sent");
+            }
+            else
+            {
+                xrr_send_hello(static_cast<HSteamNetConnection>(conn), self_id(), nick);
+                // A refused HELLO may already have lost the link.
+                if (m_client.connection() == static_cast<HSteamNetConnection>(conn))
+                {
+                    Msg("[xrRazom] Connected to host, HELLO sent");
+                    m_pending_client_connected = true;
+                }
             }
         }
 
@@ -223,6 +231,108 @@ bool XrrLink::connect_lan(pcstr addr_port)
     Msg("[xrRazom] Connecting to LAN host at %s: %s (handle=%u)",
         addr_port, ok ? "OK" : "FAILED", m_client.connection());
     return ok;
+}
+
+u64 XrrLink::host_steam64() const
+{
+    SteamNetConnectionInfo_t info;
+    if (!m_client.is_connected() || !SteamNetworkingSockets()->GetConnectionInfo(m_client.connection(), &info))
+        return 0;
+    return info.m_identityRemote.GetSteamID64();
+}
+
+// Join trial
+
+bool XrrLink::start_trial_steam(u64 host_steam64, u16 virtual_port)
+{
+    close_trial(nullptr);
+    const u64 steam_id = SteamUser() ? SteamUser()->GetSteamID().ConvertToUint64() : 0;
+    m_trial_self_id = steam_id ? steam_id : m_lan_id;
+    m_trial_lan     = false;
+
+    SteamNetworkingIdentity id;
+    id.SetSteamID64(host_steam64);
+    const bool ok = m_trial.connect(id, virtual_port, &XrrLink::s_on_connection_changed);
+    Msg("[xrRazom] join trial: connecting to host steam64=%llu port=%u: %s (handle=%u)",
+        host_steam64, virtual_port, ok ? "OK" : "FAILED", m_trial.connection());
+    return ok;
+}
+
+bool XrrLink::start_trial_lan(pcstr addr_port)
+{
+    close_trial(nullptr);
+    m_trial_self_id = m_lan_id;
+    m_trial_lan     = true;
+
+    const bool ok = m_trial.connect_ip(addr_port, &XrrLink::s_on_connection_changed);
+    Msg("[xrRazom] join trial: connecting to LAN host at %s: %s (handle=%u)",
+        addr_port, ok ? "OK" : "FAILED", m_trial.connection());
+    return ok;
+}
+
+int XrrLink::receive_trial(SteamNetworkingMessage_t** out, int max)
+{
+    if (!m_trial.is_connected())
+        return 0;
+    return SteamNetworkingSockets()->ReceiveMessagesOnConnection(m_trial.connection(), out, max);
+}
+
+bool XrrLink::take_trial_lost(xr_string& out_reason, xr_vector<xr_vector<u8>>& salvaged)
+{
+    const HSteamNetConnection conn = static_cast<HSteamNetConnection>(
+        m_trial_lost_conn.exchange(k_HSteamNetConnection_Invalid));
+    if (conn == k_HSteamNetConnection_Invalid)
+        return false;
+    out_reason = m_trial_close_reason;
+    m_trial_close_reason[0] = 0;
+
+    for (;;)
+    {
+        SteamNetworkingMessage_t* msgs[16];
+        const int count = SteamNetworkingSockets()->ReceiveMessagesOnConnection(conn, msgs, 16);
+        if (count <= 0) break;
+        for (int i = 0; i < count; ++i)
+        {
+            if (msgs[i]->m_cbSize > 0)
+            {
+                const auto* data = static_cast<const u8*>(msgs[i]->m_pData);
+                salvaged.emplace_back();
+                salvaged.back().assign(data, data + msgs[i]->m_cbSize);
+            }
+            msgs[i]->Release();
+        }
+    }
+    SteamNetworkingSockets()->CloseConnection(conn, 0, nullptr, false);
+    return true;
+}
+
+void XrrLink::close_trial(pcstr reason)
+{
+    const HSteamNetConnection conn = m_trial.connection();
+    if (conn != k_HSteamNetConnection_Invalid && m_trial.release(conn))
+        SteamNetworkingSockets()->CloseConnection(conn, 0, reason, false);
+    // A loss the manager never took still holds its handle.
+    const u32 lost = m_trial_lost_conn.exchange(k_HSteamNetConnection_Invalid);
+    if (lost != k_HSteamNetConnection_Invalid)
+        SteamNetworkingSockets()->CloseConnection(static_cast<HSteamNetConnection>(lost), 0, nullptr, false);
+}
+
+// Adopt first, release second: a close racing the hand-off then lands on exactly one
+// slot. If the trial's release wins it, the loss is the trial's, and m_client lets go.
+bool XrrLink::adopt_trial()
+{
+    const HSteamNetConnection conn = m_trial.connection();
+    if (conn == k_HSteamNetConnection_Invalid)
+        return false;
+    m_client.adopt(conn);
+    if (!m_trial.release(conn))
+    {
+        m_client.release(conn);
+        return false;
+    }
+    m_is_lan = m_trial_lan;
+    m_pending_client_connected = true;
+    return true;
 }
 
 void XrrLink::close_session(bool hosting, const xr_vector<HSteamNetConnection>& peer_conns)
@@ -368,7 +478,10 @@ void XrrLink::clear_handoff()
     m_pending_client_connected.store(false);
     m_pending_session_lost.store(false);
     m_pending_close_reason[0] = 0;
-    m_pending_hello_conn.store(k_HSteamNetConnection_Invalid);
+    // A join trial's HELLO outlives the session the trial is about to leave.
+    u32 hello = m_pending_hello_conn.load();
+    if (hello != static_cast<u32>(m_trial.connection()))
+        m_pending_hello_conn.compare_exchange_strong(hello, k_HSteamNetConnection_Invalid);
 }
 
 int XrrLink::receive_host(SteamNetworkingMessage_t** out, int max)
@@ -466,6 +579,16 @@ void XrrLink::on_connection_changed(SteamNetConnectionStatusChangedCallback_t* i
         else if (newState == k_ESteamNetworkingConnectionState_ClosedByPeer ||
                  newState == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
         {
+            // A join trial's close never touches the session (adopt_trial releases the
+            // trial last, so this test comes first).
+            if (m_trial.release(conn))
+            {
+                Msg("[xrRazom] join trial: connection closed: %s", info->m_info.m_szEndDebug);
+                xr_strcpy(m_trial_close_reason, sizeof(m_trial_close_reason),
+                          info->m_info.m_szEndDebug);
+                m_trial_lost_conn.store(static_cast<u32>(conn));
+                return;
+            }
             if (!m_client.release(conn))
             {
                 Msg("[xrRazom] Ignoring stale close event for conn=%u (current=%u)",

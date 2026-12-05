@@ -195,8 +195,10 @@ The build keeps two peer-side sets:
 **Peer Lua creates are gated.** The `alife():create` family in `alife_simulator_script.cpp` asks
 `xrr_client_alife_create_blocked` (`sync/xrr_entity_release.cpp`), which is armed by the peer
 session itself (`xrr_peer()`), from the moment the link exists, so it covers the whole boot of a
-peer world, `on_game_start` included †. A join is refused while a world is loaded
-(`xrr_join_refused_in_world`, `net/xrr_net_manager.cpp`), and a world started while a join is in
+peer world, `on_game_start` included †. A join asked for while a world is loaded only opens a trial
+link no predicate reads, and becomes the session at the menu once that world is gone
+([the join trial](session_lifecycle.md#the-main-menu), `start_join_trial`, `net/xrr_net_manager.cpp`),
+and a world started while a join is in
 flight ends that session before it builds (`xrr_await_world_cut`), so no peer session sits over a
 solo world †.
 On a peer it returns nil except for a create parented to the peer's own actor (`id_parent == 0`)

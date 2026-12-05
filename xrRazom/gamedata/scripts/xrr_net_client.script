@@ -50,7 +50,7 @@ function OnConnected(state)
     local game_loaded = XrrNet():IsGameLoaded()
     printf("[xrRazom] OnConnected | role=%s level=%s GameLoaded=%s",
         role, tostring(level.present()), tostring(game_loaded))
-    -- Only a host connects inside a world: C++ refuses a client's join while any level is up.
+    -- Only a host connects inside a world: a join from one becomes a session only at the menu.
     if state then
         news_manager.send_tip(db.actor, game.translate_string("st_xrr_connected_as_host"), nil, "nano", 20000)
     elseif not game_loaded then
@@ -60,11 +60,21 @@ function OnConnected(state)
     end
 end
 
--- No actor on a load screen: the refusal's log line is all that remains.
-function OnJoinRefusedInWorld()
-    if db.actor then
-        news_manager.send_tip(db.actor, game.translate_string("st_xrr_join_needs_main_menu"), nil, "nano", 20000)
+-- A join asked for from inside a world (XrrNetManager::start_join_trial). stage:
+-- "connecting", "failed" (reason: a string-table token; the world is kept) or "refused"
+-- (the world is still loading). The host's acceptance raises nothing: the world just ends.
+-- No actor on a load screen: the log line is all that remains.
+function OnJoinTrial(stage, reason)
+    if not db.actor then return end
+    local text
+    if stage == "connecting" then
+        text = game.translate_string("st_xrr_join_trial_connecting")
+    elseif stage == "failed" then
+        text = string.format(game.translate_string("st_xrr_join_trial_failed"), game.translate_string(reason))
+    else
+        text = game.translate_string("st_xrr_join_world_loading")
     end
+    news_manager.send_tip(db.actor, text, nil, "nano", 20000)
 end
 
 function OnHostAutoStarted(mode, port)
@@ -805,7 +815,7 @@ end
 
 _G.OnConnected              = OnConnected
 _G.OnHostAutoStarted        = OnHostAutoStarted
-_G.OnJoinRefusedInWorld     = OnJoinRefusedInWorld
+_G.OnJoinTrial              = OnJoinTrial
 _G.xrr_change_level         = xrr_change_level
 _G.xrr_release_level_shadows = xrr_release_level_shadows
 _G.OnPeerGiftReceived       = OnPeerGiftReceived

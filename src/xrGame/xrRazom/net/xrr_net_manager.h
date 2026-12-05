@@ -79,7 +79,8 @@ public:
     void set_draw_player_marks(bool marks);
 
     void start_host(u16 virtual_port = 0);
-    // True = a session was entered.
+    // True = a session was entered. With a world loaded neither enters one: they start a
+    // join trial (start_join_trial) and return false.
     bool join_host(u64 host_steam64, u16 virtual_port = 0);
     void start_host_lan(u16 port = 27015);
     bool join_host_lan(pcstr addr_port);
@@ -293,6 +294,25 @@ private:
     // Only once the link is up: a failed connect must arm none of it, since no
     // end_session will come to undo it.
     void enter_session(bool as_host, pcstr presence_id);
+
+    // A join asked for from inside a world. The world, and any session it hosts or joins,
+    // stays as it is while the trial link handshakes; only the host's first message after
+    // HELLO (its acceptance) ends them and drops to the menu, where the trial link becomes
+    // the session's. addr_port null = Steam.
+    void start_join_trial(pcstr route, u64 host_steam64, u16 virtual_port, pcstr addr_port);
+    void service_join_trial(lua_State* L);
+    // A newer join replaces a running trial; the host sees that link close.
+    void cancel_join_trial(pcstr route);
+    // reason: the host's close token, or the transport's text.
+    void fail_join_trial(lua_State* L, const xr_string& reason);
+    struct JoinTrial
+    {
+        bool                     active{ false };
+        bool                     accepted{ false };
+        u32                      deadline_ms{ 0 };   // GetTickCount() clock; until accepted
+        xr_vector<XrrRawMessage> held;               // the host's messages, for the session
+    };
+    JoinTrial           m_join_trial;
     // Lua globals XrrSessionActive / XrrHosting / XrrPeerCount, cheap enough for a
     // per-NPC-think script gate, and the read-only GameLoaded mods poll. Writes only on
     // change; force after the VM is rebuilt.

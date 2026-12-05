@@ -793,8 +793,8 @@ The bare role is correct because no world is built under a peer session unless a
 asked for it. `xrr_peer()` is non-null from the moment the link's client connection handle
 exists, connecting included (`XrrNetManager::is_session_active`, `XrrLink::is_peer_connected`).
 The only callers of `XrrLink::connect_steam` / `connect_lan` are `join_host` and `join_host_lan`,
-which `xrr_join_refused_in_world` (`net/xrr_net_manager.cpp`) refuses while `g_pGameLevel` is set,
-as it refuses the Steam overlay join ahead of its `join_host`. A world started from the menu while
+which call neither while `g_pGameLevel` is set: they open a join trial on a second client that no role predicate reads (`start_join_trial`, `net/xrr_net_manager.cpp`),
+as the Steam overlay join does ahead of its `join_host`. A world started from the menu while
 a join is connecting or waiting at the faction screen is ended out of the session at its first
 loading event, before any server exists: `xrr_await_world_cut` (`net/xrr_net_level_change.cpp`)
 runs `end_session` when the peer's entry phase is not `booting()`, which every `LOAD_LEVEL` boot

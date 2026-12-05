@@ -39,6 +39,8 @@ public:
     bool is_listening()      const { return m_server.is_socket_open(); }
     bool is_peer_connected() const { return m_client.is_connected(); }
     HSteamNetConnection host_conn() const { return m_client.connection(); }
+    // 0 without a link, or for a LAN host.
+    u64  host_steam64() const;
 
     // Main-thread drains
     void drain_accepts(bool hosting);
@@ -87,6 +89,21 @@ public:
 
     void set_pending_join_steam64(u64 id) { m_pending_join_steam64.store(id, std::memory_order_relaxed); }
 
+    // Join trial: a connection to a host opened from inside a world. It is no session:
+    // nothing reads it but the manager's trial service, so every role predicate stays
+    // false until adopt_trial makes it the session's link. Its HELLO carries the id the
+    // session will have (LAN or Steam), whatever m_is_lan says meanwhile.
+    bool start_trial_steam(u64 host_steam64, u16 virtual_port);
+    bool start_trial_lan(pcstr addr_port);
+    int  receive_trial(SteamNetworkingMessage_t** out, int max);
+    // True once the host closed it or the transport gave up: out_reason is GNS's end-debug
+    // string, salvaged what still sat in it (a HELLO_MODS_DIFF), type byte at [0].
+    bool take_trial_lost(xr_string& out_reason, xr_vector<xr_vector<u8>>& salvaged);
+    void close_trial(pcstr reason);
+    // The trial's handle moves to m_client and the LAN latch follows it. False when the
+    // trial was lost in the hand-off; take_trial_lost then reports it.
+    bool adopt_trial();
+
 private:
     static void s_on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
     void        on_connection_changed(SteamNetConnectionStatusChangedCallback_t* info);
@@ -94,6 +111,11 @@ private:
 
     XrrServer          m_server;
     XrrClient          m_client;
+    XrrClient          m_trial;
+    bool               m_trial_lan{ false };                // main thread only
+    std::atomic<u64>   m_trial_self_id{ 0 };                // read by the poll thread's HELLO
+    char               m_trial_close_reason[128]{};         // written before m_trial_lost_conn
+    std::atomic<u32>   m_trial_lost_conn{ k_HSteamNetConnection_Invalid };
     HSteamNetPollGroup m_poll_group{ k_HSteamNetPollGroup_Invalid };
 
     u64  m_lan_id{ 0 };

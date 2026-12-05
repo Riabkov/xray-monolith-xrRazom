@@ -400,8 +400,14 @@
 	<string id="st_xrr_connected_as_host">
 		<text>Connected to server as host</text>
 	</string>
-	<string id="st_xrr_join_needs_main_menu">
-		<text>xrRazom: a co-op session can only be joined from the main menu\nQuit to the main menu and join from there</text>
+	<string id="st_xrr_join_world_loading">
+		<text>xrRazom: can't join while your game is still loading\nTry again once it has loaded</text>
+	</string>
+	<string id="st_xrr_join_trial_connecting">
+		<text>xrRazom: connecting to the host...\nYour game keeps running until the host lets you in</text>
+	</string>
+	<string id="st_xrr_join_trial_failed">
+		<text>xrRazom: could not join - %s\nYour game continues</text>
 	</string>
 	<string id="st_xrr_host_steam_active">
 		<text>xrRazom: Steam co-op hosting active\nFriends can join via the Steam overlay</text>
