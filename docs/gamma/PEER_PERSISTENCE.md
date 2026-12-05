@@ -146,7 +146,7 @@ world-like, so no persistence key fixes it ([SUPPORT_STATUS.md](SUPPORT_STATUS.m
 | 245- Hideout Furniture (mixed) | `known_recipe` | persists | shadowed by Arti Recipes Overhaul; the world half is host-side, `workshop_stashes` on the world manifest |
 | 349- Hideout Furniture Expansion (mixed) | `expiration_table` | persists | item rider |
 | 52- Perk-Based Artefacts (mixed) | `perk_based_artefacts_cooldowns`; `_effects`, `_status_effects`, `_virtual_artefacts`, `_lucifer_condition` | persists | only `_cooldowns` travels; the others are out by decision (`_effects` holds bytecode, `_status_effects` embeds object names, `_virtual_artefacts` without its effects table would never expire) |
-| 60- / 62- Stash Overhaul (mixed) | pstor `toolkit_reward_count`, `toolkit_reward_last` | host-owned | only `treasure_manager.create_random_stash` reads them, and it is a peer no-op; the peer's count is write-only |
+| 60- / 62- Stash Overhaul (mixed) | pstor `toolkit_reward_count`, `toolkit_reward_last` | host-owned | read by `treasure_manager.set_random_stash`, which rolls on the host: a PDA stash a peer reads is relayed unrolled (`xrr_patch_pda`); the peer's count is write-only |
 | Anomaly 1.5.2 fixes (mixed) | pstor task targets; `tasks_rioc` | host-owned | allowlisted task keys; task state |
 | G.A.M.M.A. Artefacts Reinvention (mixed) | as 52 | persists | the winning `perk_based_artefacts.script` |
 | G.A.M.M.A. Economy (mixed) | `tb_*`, `cb_note_given` | not live | this variant is disabled; the live "(don't disable…)" copy is host-spawned and deliberately unpersisted |

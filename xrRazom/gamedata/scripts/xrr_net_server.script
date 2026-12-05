@@ -594,8 +594,8 @@ function OnRankingRequest(conn, actor_rank)
     xrr_patch_pda.on_ranking_request(conn, actor_rank)
 end
 
-function OnPdaStashReveal(box_id, spot_type, hint)
-    xrr_patch_pda.on_pda_stash_reveal(box_id, spot_type, hint)
+function OnPdaStashReveal(box_id, hint)
+    xrr_patch_pda.on_pda_stash_reveal(box_id, hint)
 end
 
 _G.OnPlayerConnected        = OnPlayerConnected

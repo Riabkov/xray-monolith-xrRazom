@@ -218,8 +218,8 @@ static void lua_pda_send_ranking_request(XrrPdaFacade*, u32 actor_rank)
 static void lua_pda_send_ranking_response(XrrPdaFacade*, u32 conn, pcstr blob, u32 blob_len)
 { xrr_pda_send_ranking_response(conn, blob ? blob : "", blob_len); }
 
-static void lua_pda_send_stash_reveal(XrrPdaFacade*, u32 box_id, pcstr spot_type, pcstr hint)
-{ if (XrrPeer* peer = xrr_peer()) xrr_pda_send_stash_reveal(*peer, box_id, spot_type, hint); }
+static void lua_pda_send_stash_reveal(XrrPdaFacade*, u32 box_id, pcstr hint)
+{ if (XrrPeer* peer = xrr_peer()) xrr_pda_send_stash_reveal(*peer, box_id, hint); }
 
 // family: "object" | "npc" | "stash" — see XrrPdaSync::SpotFamily. Both machines register.
 static void lua_pda_register_map_spot(XrrPdaFacade*, pcstr spot_type, pcstr family)

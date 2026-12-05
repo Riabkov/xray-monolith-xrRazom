@@ -773,6 +773,12 @@ and section, of any class, or parks the spot in `parked_adds` (World lifetime) u
 spot is removed, the id is released, or the peer's world ends. **The peer never spawns or claims a stash object.** The
 host's join bulk prunes spots whose object is gone or changed section.
 
+A stash a peer reveals by reading a looted PDA message is rolled only on the host, as in vanilla: the
+peer's `pda_npc_tab:OnSelectMessage` runs with `treasure_manager.set_random_stash` swapped for a capture,
+and `PDA_STASH_REVEAL` carries the box id and vanilla's hint up (`xrr_patch_pda`). The host's roll reads
+its own `toolkit_reward_count`, so rarity and the content agree, and its marker reaches the peer as a
+`STASH_ADD`. A peer-side roll would place its own marker, and with a different rarity the box carries two. †
+
 ### Restrictors and doors
 
 Doors and other logic objects come up in the host's section from the row's `client_data`; live changes

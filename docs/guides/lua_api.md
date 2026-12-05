@@ -767,7 +767,7 @@ original, never the wrapper that calls these.
 
 | Method | Args | Notes |
 | --- | --- | --- |
-| `SendPdaStashReveal(box_id, spot_type, hint)` | `number, string, string` | Reveal a stash on the party's maps. |
+| `SendPdaStashReveal(box_id, hint)` | `number, string` | Peer → host. The host rolls the stash, rarity included, and its marker reaches the party's maps. |
 
 ### Map markers
 

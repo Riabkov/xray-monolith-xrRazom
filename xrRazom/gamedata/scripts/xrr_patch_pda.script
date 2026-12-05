@@ -323,36 +323,24 @@ function on_game_start()
         return index == pda.get_rankings_array_size() + 1
     end
 
-    -- Peer: relay a PDA stash reveal so the host assigns the box's content. The
-    -- local vanilla reveal runs unchanged — its own marker plus a content roll
-    -- the peer discards. msg.stash is a static all.spawn id, shared by both worlds.
+    -- Peer: the host rolls a PDA stash, rarity included, against its own
+    -- toolkit_reward_count. The local roll is captured instead of run, and its
+    -- box (a static all.spawn id, shared by both worlds) and hint are relayed;
+    -- the host's marker comes back through STASH_ADD.
     if ui_pda_npc_tab.pda_npc_tab and _orig_on_select_msg then
         ui_pda_npc_tab.pda_npc_tab.OnSelectMessage = function(self)
             if not XrrIsConnected() then return _orig_on_select_msg(self) end
-            -- Capture before the original: it flips stash_read.
-            local msg
-            if self.message_list and self.message_list:GetSize() > 0 then
-                local item = self.message_list:GetSelectedItem()
-                local indx = item and item.indx
-                local message = indx and self.msg and self.msg[indx]
-                if message and message.stash and not message.stash_read then msg = message end
+            local set_random_stash = treasure_manager.set_random_stash
+            local box_id, hint
+            treasure_manager.set_random_stash = function(_, stash_hint, _, id)
+                box_id, hint = id, stash_hint
             end
-            _orig_on_select_msg(self)
-            if not (msg and msg.stash_read) then return end
-            -- Relay only if the local reveal placed a marker; the spot type
-            -- rides along so the host's marker matches it.
-            local spot_type
-            if level.map_has_object_spot(msg.stash, "treasure_searched") ~= 0 then
-                spot_type = "treasure_searched"
-            elseif level.map_has_object_spot(msg.stash, "treasure") ~= 0 then
-                spot_type = "treasure"
-            end
-            if not spot_type then return end
-            local hint = "%c[255,255,160,0]" .. game.translate_string(msg.topic_title or "")
-                      .. "\\n%c[default]\\n%c[160,100,100,200]"
-                      .. game.translate_string("st_stash_of") .. " "
-                      .. (self.contact and self.contact.name or "")
-            XrrPda():SendPdaStashReveal(msg.stash, spot_type, hint)
+            local ok, err = pcall(_orig_on_select_msg, self)
+            treasure_manager.set_random_stash = set_random_stash
+            if not ok then error(err, 0) end
+            if not box_id then return end
+            XrrPda():SendPdaStashReveal(box_id, hint or "")
+            news_manager.send_treasure(0)
         end
     end
 end
@@ -446,7 +434,7 @@ function on_ranking_response(blob)
 end
 
 -- Host half of a peer's stash reveal: assigns the authoritative content.
-function on_pda_stash_reveal(box_id, spot_type, hint)
+function on_pda_stash_reveal(box_id, hint)
     if not treasure_manager.caches then return end
     -- false = known treasure box, not yet generated. Anything else is a dupe
     -- reveal, an already-looted box, or a garbage wire id.
@@ -455,9 +443,8 @@ function on_pda_stash_reveal(box_id, spot_type, hint)
             .. " state=" .. tostring(treasure_manager.caches[box_id]))
         return
     end
-    if not (spot_type and spot_type ~= "") then spot_type = "treasure" end
-    local ret = treasure_manager.set_random_stash(spot_type, hint, nil, box_id)
+    local ret = treasure_manager.set_random_stash(nil, hint, nil, box_id)
     log("[xrRazom][PDA] stash reveal: box=" .. tostring(box_id)
-        .. " spot=" .. tostring(spot_type)
+        .. " rare=" .. tostring(level.map_has_object_spot(box_id, "treasure_searched") ~= 0)
         .. " content=" .. (ret and "assigned" or "EMPTY"))
 end

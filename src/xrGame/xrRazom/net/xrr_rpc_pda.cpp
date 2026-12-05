@@ -522,11 +522,10 @@ void xrr_pda_send_ranking_response(HSteamNetConnection conn, const char* blob, s
     xrr_send_to_conn(conn, XrrMsgType::RANKING_RESPONSE, writer.buf);
 }
 
-void xrr_pda_send_stash_reveal(XrrPeer& peer, u32 box_id, pcstr spot_type, pcstr hint)
+void xrr_pda_send_stash_reveal(XrrPeer& peer, u32 box_id, pcstr hint)
 {
     XrrWriter writer;
     writer.w_u32(box_id);
-    writer.w_str(spot_type ? spot_type : "");
     writer.w_str(hint ? hint : "");
     xrr_send(peer, XrrMsgType::PDA_STASH_REVEAL, writer.buf);
 }
@@ -563,15 +562,12 @@ static void handle_pda_stash_reveal(XrrUp& up)
 {
     lua_State* L  = up.L;
     XrrReader& rd = up.rd;
-    u32        box_id    = rd.r_u32();
-    XrrStrView spot_type = rd.r_str();
-    XrrStrView hint      = rd.r_str();
+    u32        box_id = rd.r_u32();
+    XrrStrView hint   = rd.r_str();
     lua_pushnumber(L, box_id);
-    lua_pushlstring(L, spot_type.ptr, spot_type.len);
     lua_pushlstring(L, hint.ptr, hint.len);
-    Msg("[xrRazom][PDA] PDA_STASH_REVEAL box=%u spot=%.*s",
-        box_id, (int)spot_type.len, spot_type.ptr);
-    xrr_lua_call_safe(L, "OnPdaStashReveal", 3);
+    Msg("[xrRazom][PDA] PDA_STASH_REVEAL box=%u", box_id);
+    xrr_lua_call_safe(L, "OnPdaStashReveal", 2);
 }
 
 static void handle_rf_bind(XrrDown& down)
