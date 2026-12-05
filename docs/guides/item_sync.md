@@ -279,10 +279,25 @@ carries `REMAINING_USES` (nonzero) or `CONDITION` for a plain degradable item (t
   a complete set and deletes every declared key it omits.
 - **Condition** overwrites only an entry that exists, in m_data's table and in the module's own: an
   entry exists only once a binder ran here, and a stale one would undo the record write at the next
-  first update. An item that never had a binder here comes online with the record's condition.
+  first update. An offline item that never had a binder here comes online with the record's condition.
 
-The peer's `ITEM_STATE` handler reaches it for an offline copy, and so do held states replayed after
-a parked creation row lands. On the host the container write (`XRR_INTENT_CONTAINER_MUTATE`,
+**A copy online with no client object replays the fact once the object exists.** The engine builds
+the spawn packet at the online edge (`CLevel::ProcessPrefetchEvents` holds it until
+`ProcessSpawnEvents`), so a record write after that never reaches the client object, and a copy that
+never had a binder has no table entry to correct it. GAMMA's `itms_manager.ItemProcessor` sets the
+condition of fresh corpse loot one tick after its creation, which lands in that window. The peer's
+`ITEM_STATE` handler (`xrr_handle_item_state`, `sync/xrr_item_facts_peer.cpp`) applies such a fact
+to the record as above and also queues its mask and diff (`pending_states`, minus `SE_DATA` and
+`ATTACHED`, which have their own homes). The tick replays them in arrival order through
+`xrr_apply_item_state` once the client object exists; the live apply merges only the stated fields
+onto the object. A later fact for an id with a queued one queues too, so the replay never lands an
+older value over it. An entry waits 120 frames, re-armed while the spawn is still queued
+(`xrr_client_spawn_queued`), and is dropped when the entity is released, wears another section, or
+goes offline (its record already holds the state) †. The host's own copies are not covered: the
+container write to a host copy whose client spawn is still queued reaches only the record.
+
+The peer's `ITEM_STATE` handler reaches the table write for an offline copy, and so do held states
+replayed after a parked creation row lands. On the host the container write (`XRR_INTENT_CONTAINER_MUTATE`,
 `net/xrr_rpc_npc_trade.cpp`) to an item offline on the host reaches it for condition; a uses write
 there is still refused (`offline on host — uses write dropped`).
 

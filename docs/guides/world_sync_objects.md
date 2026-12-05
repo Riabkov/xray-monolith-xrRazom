@@ -1087,12 +1087,9 @@ path exists but has not been seen in-game.
   never been seen in-game †.
 
 **Item facts**
-- **State for a row-born item whose client object is still spawning** writes only the CSE side: an
-  `ITEM_STATE` arriving live between `Process_spawn` and the client object's creation reaches the record
-  and the `bind_item` tables only ([item_sync.md](item_sync.md#the-snapshot)). The `applied, no client object` diagnostic
-  counts only fields that can be lost.
-- † **After a landing into an online parent, the replay still logs `applied, no client object`** for fields
-  that were in fact baked into the spawn.
+- † **After a landing into an online parent, the replay still queues a client-spawn replay** (`applied,
+  queued for the client spawn`) for fields that were in fact baked into the spawn; it re-applies the
+  same values ([item_sync.md](item_sync.md#the-snapshot)).
 - † **An already-held online root does not register its missing children,** so their held states are
   replayed and refused.
 - **`ITEM_MOVE` carries no section,** so a move can move a stale copy of another item at a recycled id.
