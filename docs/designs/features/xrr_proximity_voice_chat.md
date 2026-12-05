@@ -351,14 +351,14 @@ Direct source, each tick while playing:
   and `<command id="kb_xrr_voice_ptt" exe="xrr_voice_ptt"/>` in `KB_GROUP`
   (`modxml_xrr_options.script`). Like tag and chat, the row shows in a solo game's controls;
   the E11 row of upstream-divergence.md is extended in the same commit.
-- Edges in `CLevel::IR_OnKeyboardPress` and `IR_OnKeyboardRelease`, above the script functors
-  and UI receivers, with no `return`: `if (action == kXRR_VOICE_PTT) xrr_voice_ptt(down);`
-  declared in `bridge/xrr_bridge_player.h`. A no-op without a session or with voice disabled.
-- **Typing.** A press is ignored while a text field has the keyboard, and one gaining it ends a
-  transmission in progress: the talk key's letter is being typed. Binds firing while the chat
-  box or an input dialog is open is a known defect of every bind, not of voice, and is
-  investigated on its own; the voice keys use whatever test that work settles on and add no
-  guard of their own. Stage 1 depends on it.
+- Edges in `CLevel::IR_OnKeyboardPress` and `IR_OnKeyboardRelease`, below the text-field divert
+  and above the script functors and UI receivers, with no `return`:
+  `if (action == kXRR_VOICE_PTT) xrr_voice_ptt(down);` declared in `bridge/xrr_bridge_player.h`.
+  A no-op without a session or with voice disabled.
+- **Typing.** A press made while a text field has the keyboard never reaches the edge: the engine
+  diverts it to the UI ([ui.md](../../engine/ui.md#script-windows)). The per-tick reconcile ends a
+  transmission in progress when `CurrentGameUI()->IsTextInputFocused()` turns true, since the
+  talk key's letter is being typed. The voice keys add no guard of their own.
 - **Inventory, PDA, dialogs.** Transmission continues; talking while looting is the point of
   taking the edge in `CLevel`. The console releases every held key itself.
 - Safety net: the tick reads the physical state of both bindings of the action
