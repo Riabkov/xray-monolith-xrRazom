@@ -232,7 +232,8 @@ function Get-XrrEnabledMods {
     param([Parameter(Mandatory = $true)][object] $Env)
 
     $names = @(foreach ($l in [System.IO.File]::ReadAllLines($Env.Modlist)) {
-        if ($l -match '^\+(.+)$' -and $l -notmatch '_separator$') { $Matches[1] }
+        # GAMMA's own modlist can carry a trailing tab; a folder name never does.
+        if ($l -match '^\+(.+?)\s*$' -and $l -notmatch '_separator\s*$') { $Matches[1] }
     })
     [array]::Reverse($names)
     return $names
