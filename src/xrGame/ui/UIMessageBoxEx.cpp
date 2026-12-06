@@ -2,6 +2,7 @@
 
 #include "UIMessageBox.h"
 #include "UIMessageBoxEx.h"
+#include "UICustomEdit.h"
 #include "../UIDialogHolder.h"
 #include <dinput.h>
 
@@ -121,7 +122,9 @@ bool CUIMessageBoxEx::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 			return true;
 		}
 
-		if (dik == DIK_NUMPADENTER || dik == DIK_RETURN || dik == DIK_SPACE)
+		CUICustomEdit* edit = smart_cast<CUICustomEdit*>(GetKeyboardFocus());
+		const bool typing = edit && edit->HasInputFocus();
+		if (dik == DIK_NUMPADENTER || dik == DIK_RETURN || (dik == DIK_SPACE && !typing))
 		{
 			m_pMessageBox->OnYesOk();
 			return true;
