@@ -163,8 +163,11 @@ return {
 
     peer = function(t)
         local players = XrrPlayers()
-        local host_avatar_id = host_avatar()
-        t.check(host_avatar_id ~= nil, "host avatar found", tostring(host_avatar_id))
+        local host_avatar_id
+        t.wait_until(function()
+            host_avatar_id = host_avatar()
+            return host_avatar_id ~= nil
+        end, 30, "the host's avatar listed here")
         t.cmd("xrr_goto " .. host_avatar_id)
 
         local box = tonumber(peer_wait_phase(t, "box"))
