@@ -355,10 +355,11 @@ Direct source, each tick while playing:
   and above the script functors and UI receivers, with no `return`:
   `if (action == kXRR_VOICE_PTT) xrr_voice_ptt(down);` declared in `bridge/xrr_bridge_player.h`.
   A no-op without a session or with voice disabled.
-- **Typing.** A press made while a text field has the keyboard never reaches the edge: the engine
-  diverts it to the UI ([ui.md](../../engine/ui.md#script-windows)). The per-tick reconcile ends a
-  transmission in progress when `CurrentGameUI()->IsTextInputFocused()` turns true, since the
-  talk key's letter is being typed. The voice keys add no guard of their own.
+- **Typing.** A keyboard press made while a text field has the keyboard never reaches the edge:
+  the engine diverts it to the UI ([ui.md](../../engine/ui.md#script-windows)). Mouse buttons are
+  not diverted, so a mouse-bound talk key still reaches the edge; the press edge can gate on
+  `!IsTextInputFocused()` if mouse-bound PTT should not blip before the per-tick reconcile, which
+  ends a transmission in progress when `CurrentGameUI()->IsTextInputFocused()` turns true.
 - **Inventory, PDA, dialogs.** Transmission continues; talking while looting is the point of
   taking the edge in `CLevel`. The console releases every held key itself.
 - Safety net: the tick reads the physical state of both bindings of the action

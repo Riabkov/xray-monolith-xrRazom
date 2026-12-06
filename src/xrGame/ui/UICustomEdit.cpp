@@ -48,7 +48,6 @@ void CUICustomEdit::Register_callbacks()
 	ec().assign_callback(DIK_ESCAPE, text_editor::ks_free, Callback(this, &CUICustomEdit::press_escape));
 	ec().assign_callback(DIK_RETURN, text_editor::ks_free, Callback(this, &CUICustomEdit::press_commit));
 	ec().assign_callback(DIK_NUMPADENTER, text_editor::ks_free, Callback(this, &CUICustomEdit::press_commit));
-	ec().assign_callback(DIK_GRAVE, text_editor::ks_free, Callback(this, &CUICustomEdit::nothing));
 	ec().assign_callback(DIK_TAB, text_editor::ks_free, Callback(this, &CUICustomEdit::press_tab));
 }
 
@@ -292,10 +291,6 @@ void CUICustomEdit::Enable(bool status)
 }
 
 // =======================================================
-
-void CUICustomEdit::nothing()
-{
-};
 
 void CUICustomEdit::press_escape()
 {

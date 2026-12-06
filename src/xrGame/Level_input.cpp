@@ -163,6 +163,11 @@ extern string_path g_last_saved_game;
 // diverted here divert their release, so a key held before the field took focus still releases normally.
 static std::bitset<CInput::COUNT_KB_BUTTONS> s_keys_pressed_into_text_field;
 
+static bool is_kb_key(int key)
+{
+	return key >= 0 && key < CInput::COUNT_KB_BUTTONS;
+}
+
 static bool is_text_field_receiving_keys()
 {
 	return !g_bDisableAllInput && CurrentGameUI() && CurrentGameUI()->IsTextInputFocused();
@@ -195,8 +200,9 @@ void CLevel::IR_OnKeyboardPress(int key)
         return;
     }
 
-	const bool to_text_field = key < CInput::COUNT_KB_BUTTONS && _curr != kSCREENSHOT && bReady && is_text_field_receiving_keys();
-	if (key < CInput::COUNT_KB_BUTTONS)
+	const bool kb_key = is_kb_key(key);
+	const bool to_text_field = kb_key && _curr != kSCREENSHOT && bReady && is_text_field_receiving_keys();
+	if (kb_key)
 		s_keys_pressed_into_text_field[key] = to_text_field;
 	if (to_text_field)
 	{
@@ -601,7 +607,7 @@ void CLevel::IR_OnKeyboardRelease(int key)
 {
 	if (!bReady) return;
 
-	if (key < CInput::COUNT_KB_BUTTONS && s_keys_pressed_into_text_field[key])
+	if (is_kb_key(key) && s_keys_pressed_into_text_field[key])
 	{
 		s_keys_pressed_into_text_field[key] = false;
 		if (CurrentGameUI())
@@ -642,7 +648,7 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
-	if (key < CInput::COUNT_KB_BUTTONS && is_text_field_receiving_keys())
+	if (is_kb_key(key) && bReady && is_text_field_receiving_keys())
 	{
 		CurrentGameUI()->IR_UIOnKeyboardHold(key);
 		return;
@@ -713,6 +719,7 @@ void CLevel::IR_OnMouseStop(int /**axis/**/, int /**value/**/)
 
 void CLevel::IR_OnActivate()
 {
+	s_keys_pressed_into_text_field.reset();
 	if (!pInput) return;
 	int i;
 	for (i = 0; i < CInput::COUNT_KB_BUTTONS; i++)
