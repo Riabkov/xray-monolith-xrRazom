@@ -564,6 +564,7 @@ static void handle_pda_stash_reveal(XrrUp& up)
     XrrReader& rd = up.rd;
     u32        box_id = rd.r_u32();
     XrrStrView hint   = rd.r_str();
+    if (!rd.good()) return;
     lua_pushnumber(L, box_id);
     lua_pushlstring(L, hint.ptr, hint.len);
     Msg("[xrRazom][PDA] PDA_STASH_REVEAL box=%u", box_id);

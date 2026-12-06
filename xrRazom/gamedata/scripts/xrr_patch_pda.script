@@ -326,7 +326,7 @@ function on_game_start()
     -- Peer: the host rolls a PDA stash, rarity included, against its own
     -- toolkit_reward_count. The local roll is captured instead of run, and its
     -- box (a static all.spawn id, shared by both worlds) and hint are relayed;
-    -- the host's marker comes back through STASH_ADD.
+    -- the host's marker and news come back through STASH_ADD and GAME_NEWS.
     if ui_pda_npc_tab.pda_npc_tab and _orig_on_select_msg then
         ui_pda_npc_tab.pda_npc_tab.OnSelectMessage = function(self)
             if not XrrIsConnected() then return _orig_on_select_msg(self) end
@@ -338,9 +338,14 @@ function on_game_start()
             local ok, err = pcall(_orig_on_select_msg, self)
             treasure_manager.set_random_stash = set_random_stash
             if not ok then error(err, 0) end
-            if not box_id then return end
+            if type(box_id) ~= "number" then return end
+            -- Take the box out of the peer's get_random_stash pool so later PDAs
+            -- don't re-pick it (a string, not true: actor_on_item_take_from_box
+            -- treats true as a local unlooted stash).
+            if treasure_manager.caches and treasure_manager.caches[box_id] == false then
+                treasure_manager.caches[box_id] = ""
+            end
             XrrPda():SendPdaStashReveal(box_id, hint or "")
-            news_manager.send_treasure(0)
         end
     end
 end
@@ -443,7 +448,9 @@ function on_pda_stash_reveal(box_id, hint)
             .. " state=" .. tostring(treasure_manager.caches[box_id]))
         return
     end
-    local ret = treasure_manager.set_random_stash(nil, hint, nil, box_id)
+    -- Broadcast news from the host's roll so peers only hear it when a spot lands,
+    -- every peer hears it, and stash-news mods wrapping set_random_stash reach them.
+    local ret = xrr_with_news_broadcast(treasure_manager.set_random_stash, nil, hint, nil, box_id)
     log("[xrRazom][PDA] stash reveal: box=" .. tostring(box_id)
         .. " rare=" .. tostring(level.map_has_object_spot(box_id, "treasure_searched") ~= 0)
         .. " content=" .. (ret and "assigned" or "EMPTY"))
