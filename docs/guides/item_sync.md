@@ -290,8 +290,10 @@ condition of fresh corpse loot one tick after its creation, which lands in that 
 to the record as above and also queues its mask and diff (`pending_states`, minus `SE_DATA` and
 `ATTACHED`, which have their own homes). The tick replays them in arrival order through
 `xrr_apply_item_state` once the client object exists; the live apply merges only the stated fields
-onto the object. A later fact for an id with a queued one queues too, so the replay never lands an
-older value over it. An entry waits 120 frames, re-armed while the spawn is still queued
+onto the object. If a later fact arrives once the copy is no longer awaiting a client spawn, any
+queued entries for its id are flushed first (replayed onto a live object, or discarded if offline,
+released, or recycled), and a newer `ITEM_SPAWN` or `ITEM_REMOVE` drops them so an older replay
+never lands over a fresher fact. An entry waits 120 frames, re-armed while the spawn is still queued
 (`xrr_client_spawn_queued`), and is dropped when the entity is released, wears another section, or
 goes offline (its record already holds the state) †. The host's own copies are not covered: the
 container write to a host copy whose client spawn is still queued reaches only the record.

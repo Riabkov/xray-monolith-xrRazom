@@ -84,14 +84,17 @@ local function queued_replays_in_log(t, wanted)
     flush()
     t.wait(1)
     local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
-    if not file then return -1 end
-    local hits = 0
+    if not file then return -1, 0 end
+    local hits, total = 0, 0
     for line in file:lines() do
         local id = tonumber(line:match("ItemState id=(%d+) .*queued for the client spawn"))
-        if id and wanted[id] then hits = hits + 1 end
+        if id then
+            total = total + 1
+            if wanted[id] then hits = hits + 1 end
+        end
     end
     file:close()
-    return hits
+    return hits, total
 end
 
 return {
@@ -146,9 +149,15 @@ return {
         local listed = {}
         for id, condition in pairs(want) do listed[#listed + 1] = id .. "=" .. condition end
         host_phase(t, nick, "check", table.concat(listed, ","), 120)
-        t.log("replays queued on the peer for these ids: " .. players:GetPeerVarOf(nick, HITS))
-        if tonumber(players:GetPeerVarOf(nick, HITS)) == 0 then
-            t.log("the race was not hit — this pass does not exercise the replay")
+        local hits_str = players:GetPeerVarOf(nick, HITS)
+        local hits, total = hits_str:match("^(-?%d+)/(%d+)$")
+        t.log("replays queued on the peer for these ids: " .. hits_str)
+        if tonumber(hits) == 0 then
+            if tonumber(total) >= 40 then
+                t.log("queued-state log budget (40) was already spent — hit count unknown")
+            else
+                t.log("the race was not hit — this pass does not exercise the replay")
+            end
         end
     end,
 
@@ -179,9 +188,9 @@ return {
                 bad[#bad + 1] = string.format("%s(%d) %.2f want %.2f", obj(id):section(), id, got, condition)
             end
         end
-        local hits = queued_replays_in_log(t, want)
-        t.log("replays queued for these ids: " .. hits)
-        players:SetPeerVar(HITS, tostring(hits))
+        local hits, total = queued_replays_in_log(t, want)
+        t.log(string.format("replays queued for these ids: %d (total logged: %d)", hits, total))
+        players:SetPeerVar(HITS, hits .. "/" .. total)
         t.check(#bad == 0, "the host's conditions on the peer's copies", table.concat(bad, "; "))
         peer_report("check", bad)
         t.wait(2)
