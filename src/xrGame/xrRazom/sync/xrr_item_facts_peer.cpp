@@ -815,17 +815,13 @@ static void flush_queued_states(u16 id, CSE_Abstract* se)
     CObject* obj = (se && g_pGameLevel) ? Level().Objects.net_Find(id) : nullptr;
     const bool live = obj && !obj->getDestroy();
 
-    // Extract first: xrr_apply_item_state can run Lua hooks.
-    xr_vector<PendingState> due;
     for (auto it = states.begin(); it != states.end(); )
     {
         if (it->id != id) { ++it; continue; }
         if (live && se->s_name == it->section)
-            due.push_back(std::move(*it));
+            xrr_apply_item_state(it->id, it->field_mask, it->diff);
         it = states.erase(it);
     }
-    for (const PendingState& pending : due)
-        xrr_apply_item_state(pending.id, pending.field_mask, pending.diff);
 }
 
 static void apply_queued_states()
