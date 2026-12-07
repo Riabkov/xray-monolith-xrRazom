@@ -112,6 +112,7 @@ void CSoundRender_CoreA::LoadEffect()
 
 // load_reverb loads the given initial reverb properties into the given OpenAL
 //  effect object, and returns non-zero on success.
+			m_is_supported = false;
 int CSoundRender_CoreA::load_reverb(ALuint effect_, const EFXEAXREVERBPROPERTIES* reverb)
 {
 	ALenum err;

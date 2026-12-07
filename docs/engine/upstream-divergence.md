@@ -113,6 +113,7 @@ Correct with no co-op at all; each is portable to upstream as-is.
 
 ## Owed
 
+| X41 | The EFX flag `m_is_supported` was never initialised and kept `true` when EFX init failed in a context `switch_device` built, so the update kept setting the old context's dead aux slot on targets. It is now `false` by default and on that failure † | `CSoundRender_CoreA::LoadEffect` (`xrSound/SoundRender_CoreA.cpp`), `CSoundRender_Core` (`xrSound/SoundRender_Core.h`) |
 An ungated edit found later goes here as an `L` row (edit, function and commit, solo or
 host effect, fix) until it is gated, recorded in a section above, or restored.
 
