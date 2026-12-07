@@ -399,6 +399,8 @@ static void write_player_state(XrrWriter& writer, u64 snetid, u16 mask, const Xr
         writer.w_u8(state.flags);
         writer.w_u8(state.slot);
         writer.w_u32(state.mstate);   // PLAYER_STATE-only extension of the AI_FLAGS slice
+        if (state.mstate & XRR_MSTATE_WOUNDED)
+            writer.w_u64(xrr_wounded_episode(0));
     }
     if (mask & AI_WEAPON_STATE)
     {

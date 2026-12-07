@@ -600,6 +600,9 @@ has the full pattern.
 | `IsLocalWounded()` | — | `bool` | Local player is in the downed state. |
 | `RescueKeyDown()` | — | `bool` | Rescue key currently held (poll from a key callback). |
 | `RescueKeyUp()` | — | — | Notify release. |
+| `GetWoundedEpisode(player)` | `string` | `string` | Pass `"local"` or a decimal netid from `GetPeerNetidAt`. Returns an opaque decimal string for the current downed episode, or `""` when no episode is known. Capture it when assigning aid. † |
+| `GetRescueHoldMs()` | — | `number` | The native hold duration in milliseconds. Use it to time an add-on's aid animation. † |
+| `RequestScriptedRescue(player, episode, rescuer_name)` | `string, string, string` | `bool` | Host with at least one active peer. Uses the engine rescue path without a medkit. A local `true` means applied. For a peer it means submitted on the reliable channel. The owner checks the episode, life state and rescue rule again on arrival. The name is 1–120 bytes in game text encoding. † |
 | `RescueEnabled()` | — | `bool` | Session rule `xrr_rescue`: the host's value on a connected peer, the local setting otherwise. Off = no wounded state, lethal hits kill. |
 | `RescueNeedsMedkit()` | — | `bool` | Session rule `xrr_rescue_medkit`, resolved the same way. Off = a rescue spends and applies no medkit. |
 

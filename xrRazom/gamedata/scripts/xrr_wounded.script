@@ -69,8 +69,10 @@ function on_wounded_enter(cause)
 end
 
 -- reason: 0 rescued, 1 self-recovered, 2 died, 3 state dropped without a revive.
-function on_wounded_exit(reason, medkit_section)
-    if reason == 0 or reason == 1 then
+function on_wounded_exit(reason, medkit_section, rescuer_name)
+    if reason == 0 and rescuer_name then
+        SendScriptCallback("xrr_on_actor_revived", reason, medkit_section or "", rescuer_name)
+    elseif reason == 0 or reason == 1 then
         SendScriptCallback("xrr_on_actor_revived", reason, medkit_section or "")
     end
 end

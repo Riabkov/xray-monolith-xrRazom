@@ -1080,16 +1080,31 @@ if none is left; `xrr_wounded.on_rescue_granted(sect)` then removes the section 
 | Sub | Payload | Route |
 |---|---|---|
 | `ENTER` | `u64 snetid, u8 cause` | owner → host → everyone else |
-| `EXIT` | `u64 snetid, u8 reason, u64 rescuer` (0 = none) | owner → host → everyone else |
-| `RESCUE_REQUEST` | `u64 rescuer, u64 target, str medkit_section` | rescuer → host → target |
+| `EXIT` | `u64 snetid, u8 reason, u64 rescuer` (0 = none), optional `str rescuer_name` for a scripted rescue | owner → host → everyone else |
+| `RESCUE_REQUEST` | `u64 rescuer, u64 target, str medkit_section, u64 episode` | rescuer → host → target |
 | `RESCUE_RESULT` | `u64 target, u64 rescuer, u8 granted, str medkit_section` | target → host → rescuer |
+| `SCRIPT_RESCUE` | `u64 episode, str rescuer_name` | host → casualty only |
+
+† The owner appends a `u64` wound episode to the `AI_FLAGS` slice of `PLAYER_STATE`
+whenever `XRR_MSTATE_WOUNDED` is set, including the join seed. Human holds capture that episode when
+armed. Both kinds of rescue must match the casualty's current episode when applied.
+The first successful request exits wounded synchronously. A later request cannot raise the
+same actor after another wound, death or reload. The native health floor, wound clearing,
+radiation cap and exit replication are shared. The casualty receives
+`xrr_on_actor_revived(0, "", rescuer_name)` on scripted rescue. Human rescues retain their
+two-argument callback and inventory handling. A script can observe completion through
+the revived callback locally and the replicated episode change remotely.
+
+There is no fixed time-to-death clock. The engine limits damage per tick against the wounded
+health budget. Further damage, bleeding and healing determine when the actor dies or recovers.
 
 The host forwards a request or a result to the addressee's netid unless it is the addressee itself
 (`xrr_wounded_handle_msg`). It first refuses one whose sender field (the request's rescuer, the
 result's target) is not the sending connection's netid (`xrr_sent_by`), so a peer can only speak for
-itself. `ENTER` and `EXIT` are news only: each machine shows a toast
-(`st_xrr_news_down`, `_rescued`, `_recovered`; a died exit is left to the death news), echo-guarded on
-its own netid. A lost edge costs a toast, never state.
+itself. Remote `ENTER` and `EXIT` drive the party notifications. A reliable
+`EXIT(DIED)` also removes the rescue target immediately because the dead actor
+stops sending movement samples. After death, a new reliable `ENTER` and a fresh
+wound episode are needed to make that peer a target again.
 
 ### What the rescuer sees
 

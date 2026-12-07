@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "pch_script.h"
+#include <charconv>
 #include "xrr_net_manager.h"
 #include "xrr_info_filter.h"
 #include "../core/xrr_buf.h"
@@ -592,6 +593,40 @@ static bool lua_players_is_peer_wounded_at(XrrPlayersFacade* players, u32 idx_1b
     const u64 netid = manager()->dummies().peer_netid(host_id);
     return netid != 0 && xrr_wounded_is_netid(netid);
 }
+
+// Lua numbers cannot represent every netid or episode. Parse the entire decimal string.
+static bool parse_rescue_id(pcstr text, u64& id)
+{
+    if (!text || !*text) return false;
+    const char* end = text + strlen(text);
+    const auto parsed = std::from_chars(text, end, id);
+    return parsed.ec == std::errc{} && parsed.ptr == end && id != 0;
+}
+
+static bool rescue_target(pcstr text, u64& target)
+{
+    target = 0;
+    return (text && xr_strcmp(text, "local") == 0) || parse_rescue_id(text, target);
+}
+
+static pcstr lua_players_wounded_episode(XrrPlayersFacade*, pcstr player)
+{
+    static char buf[32];
+    u64 target;
+    const u64 episode = rescue_target(player, target) ? xrr_wounded_episode(target) : 0;
+    if (!episode) return "";
+    snprintf(buf, sizeof(buf), "%llu", static_cast<unsigned long long>(episode));
+    return buf;
+}
+
+static bool lua_players_script_rescue(XrrPlayersFacade*, pcstr player, pcstr token, pcstr name)
+{
+    u64 target, episode;
+    return rescue_target(player, target) && parse_rescue_id(token, episode) &&
+        xrr_wounded_script_rescue(target, episode, name);
+}
+
+static u32 lua_players_rescue_hold_ms(XrrPlayersFacade*) { return xrr_wounded_rescue_hold_ms(); }
 
 static bool lua_players_is_local_wounded(XrrPlayersFacade*) { return xrr_wounded_local(); }
 static bool lua_players_rescue_key_down(XrrPlayersFacade*)  { return xrr_wounded_rescue_key_down(); }
@@ -1308,6 +1343,9 @@ void xrr_script_register(lua_State* L)
             .def("IsLocalWounded",               &lua_players_is_local_wounded)
             .def("RescueKeyDown",                &lua_players_rescue_key_down)
             .def("RescueKeyUp",                  &lua_players_rescue_key_up)
+            .def("GetWoundedEpisode",            &lua_players_wounded_episode)
+            .def("RequestScriptedRescue",        &lua_players_script_rescue)
+            .def("GetRescueHoldMs",              &lua_players_rescue_hold_ms)
             .def("RescueEnabled",                &lua_players_rescue_enabled)
             .def("RescueNeedsMedkit",            &lua_players_rescue_needs_medkit)
             .def("GetPeerOutfitAt",              &lua_players_get_peer_outfit_at)

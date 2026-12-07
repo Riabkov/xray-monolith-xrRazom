@@ -26,7 +26,7 @@
 #include "game_cl_single.h"
 
 #include <steam/isteamnetworkingsockets.h>
-#include <unordered_set>
+#include <unordered_map>
 
 namespace
 {
@@ -75,12 +75,30 @@ bool s_hit_credit = false;
 
 // Self owned by enter/exit_wounded, everyone else by xrr_wounded_observe. Drives
 // the party-HUD marker and rescue targeting, not the crawl.
-std::unordered_set<u64> s_wounded_netids;
+std::unordered_map<u64, u64> s_wounded_netids;
+// A corpse stops sending PLAYER_STATE. Only a later reliable ENTER can open a
+// new life to wound samples; a delayed sample from the closed episode stays stale.
+struct PeerDeath
+{
+    u64 last_episode = 0;
+    bool entered_again = false;
+};
+std::unordered_map<u64, PeerDeath> s_peer_deaths;
+u64 s_local_episode = 0;
+
+// Zero means the actor is not wounded.
+u64 next_episode()
+{
+    static u64 sequence = 0;
+    if (++sequence == 0) ++sequence;
+    return sequence;
+}
 
 // Rescuer-side hold state.
 bool  s_key_held            = false;
 bool  s_hold_was_valid      = false;
 u32   s_hold_start_ms       = 0;
+u64   s_hold_episode        = 0;
 u64   s_hold_target         = 0;
 pcstr s_hold_medkit         = "";  // latched at begin_hold: the skin shown is the medkit spent
 bool  s_request_pending     = false;
@@ -152,31 +170,35 @@ xr_string nick_of(XrrNetManager& net, u64 netid)
 // Wire
 
 // Updates our own set entry and returns the edge; empty while we have no netid.
-xr_vector<u8> own_edge(XrrNetManager& net, u8 sub, u8 code, u64 rescuer)
+xr_vector<u8> own_edge(XrrNetManager& net, u8 sub, u8 code, u64 rescuer, pcstr name)
 {
     const u64 me = net.get_my_snetid();
     if (!me) return {};
-    if (sub == XRR_WND_ENTER) s_wounded_netids.insert(me);
+    if (sub == XRR_WND_ENTER) s_wounded_netids[me] = s_local_episode;
     else                      s_wounded_netids.erase(me);
     XrrWriter writer;
     writer.w_u8(sub);
     writer.w_u64(me);
     writer.w_u8(code);
-    if (sub == XRR_WND_EXIT) writer.w_u64(rescuer);
+    if (sub == XRR_WND_EXIT)
+    {
+        writer.w_u64(rescuer);
+        if (name[0]) writer.w_str(name);
+    }
     return writer.buf;
 }
 
 // Solo has no netid and no audience: no set entry, no edge.
-void publish_own_edge(u8 sub, u8 code, u64 rescuer)
+void publish_own_edge(u8 sub, u8 code, u64 rescuer, pcstr name = "")
 {
     if (XrrHost* host = xrr_host())
     {
-        const xr_vector<u8> edge = own_edge(host->net, sub, code, rescuer);
+        const xr_vector<u8> edge = own_edge(host->net, sub, code, rescuer, name);
         if (!edge.empty()) xrr_send(*host, XrrMsgType::WOUNDED_STATE, edge);
     }
     else if (XrrPeer* peer = xrr_peer())
     {
-        const xr_vector<u8> edge = own_edge(peer->net, sub, code, rescuer);
+        const xr_vector<u8> edge = own_edge(peer->net, sub, code, rescuer, name);
         if (!edge.empty()) xrr_send(*peer, XrrMsgType::WOUNDED_STATE, edge);
     }
 }
@@ -188,6 +210,7 @@ xr_vector<u8> rescue_request_payload(XrrNetManager& net, u64 target, pcstr medki
     writer.w_u64(net.get_my_snetid());
     writer.w_u64(target);
     writer.w_str(medkit_sect);
+    writer.w_u64(s_hold_episode);
     return writer.buf;
 }
 
@@ -219,6 +242,7 @@ void send_rescue_request(XrrPeer& peer, u64 target, pcstr medkit_sect)
 void enter_wounded(CActor* actor, u8 cause)
 {
     if (s_wounded || !actor) return;
+    s_local_episode = next_episode();
     s_wounded = true;
     // Set before the eject: detach_Vehicle skips its fit test for a downed player.
     actor->m_xrr_wounded = true;
@@ -245,7 +269,7 @@ void enter_wounded(CActor* actor, u8 cause)
 
 // medkit_sect: the rescuer's consumed medkit on a RESCUED exit. The caller applies
 // its engine influence; Lua gets it for mods' own health models.
-void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "")
+void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "", pcstr name = "")
 {
     if (!s_wounded) return;
     s_wounded = false;
@@ -261,17 +285,21 @@ void exit_wounded(CActor* actor, u8 reason, u64 rescuer, pcstr medkit_sect = "")
         }
     }
     s_weapons_blocked = false;
-    publish_own_edge(XRR_WND_EXIT, reason, rescuer);
-    lua_notify("xrr_wounded.on_wounded_exit", int(reason), medkit_sect ? medkit_sect : "");
+    publish_own_edge(XRR_WND_EXIT, reason, rescuer, name);
+    const pcstr section = medkit_sect ? medkit_sect : "";
+    if (name[0])
+        lua_notify("xrr_wounded.on_wounded_exit", int(reason), section, name);
+    else
+        lua_notify("xrr_wounded.on_wounded_exit", int(reason), section);
     Msg("[xrRazom][wounded] EXIT reason=%u", reason);
 }
 
 // First request wins: the grant exits wounded, so !s_wounded denies the rest.
-u8 owner_grants_rescue()
+u8 owner_grants_rescue(u64 episode)
 {
     // AlreadyDie(), not g_Alive(): a mod writing absolute health leaves a downed player
     // below zero until the next condition tick, and the RPC pump can land in between.
-    return (s_wounded && g_actor && !g_actor->AlreadyDie()) ? 1 : 0;
+    return (s_wounded && episode == s_local_episode && g_actor && !g_actor->AlreadyDie()) ? 1 : 0;
 }
 
 xr_vector<u8> rescue_result_payload(XrrNetManager& net, u64 rescuer, u8 granted, pcstr medkit_sect)
@@ -286,7 +314,7 @@ xr_vector<u8> rescue_result_payload(XrrNetManager& net, u64 rescuer, u8 granted,
 }
 
 // Runs once the answer is on the wire.
-void owner_apply_rescue_answer(u64 rescuer, u8 granted, pcstr medkit_sect)
+void owner_apply_rescue_answer(u64 rescuer, u8 granted, pcstr medkit_sect, pcstr name = "")
 {
     Msg("[xrRazom][wounded] RESCUE_REQUEST from %llu -> %s", rescuer, granted ? "granted" : "denied");
     if (!granted) return;
@@ -302,7 +330,7 @@ void owner_apply_rescue_answer(u64 rescuer, u8 granted, pcstr medkit_sect)
     if (medkit_sect[0]) cond.ApplyItemEffects(medkit_sect);
     Msg("[xrRazom][wounded] REVIVE hp=%.3f rad %.3f -> %.3f", cond.GetHealth(), rad_before,
         cond.GetRadiation());
-    exit_wounded(g_actor, XRR_WREASON_RESCUED, rescuer, medkit_sect);
+    exit_wounded(g_actor, XRR_WREASON_RESCUED, rescuer, medkit_sect, name);
 }
 
 bool actor_carries(pcstr sect);
@@ -340,19 +368,27 @@ void rescuer_handle_result(u64 owner, u8 granted)
     lua_notify("xrr_wounded.on_rescue_granted", consume);
 }
 
-// News only: the wounded set rides PLAYER_STATE, so a lost edge costs one toast.
 void news_remote_enter(XrrNetManager& net, u64 snetid, u8 cause)
 {
     (void)cause;
     if (snetid == net.get_my_snetid()) return;   // echo guard
+    const auto death = s_peer_deaths.find(snetid);
+    if (death != s_peer_deaths.end()) death->second.entered_again = true;
     lua_notify("xrr_wounded.on_peer_wounded", nick_of(net, snetid).c_str());
     Msg("[xrRazom][wounded] peer %llu is DOWN", snetid);
 }
 
-void news_remote_exit(XrrNetManager& net, u64 snetid, u8 reason, u64 rescuer)
+void news_remote_exit(XrrNetManager& net, u64 snetid, u8 reason, u64 rescuer, pcstr name)
 {
     if (snetid == net.get_my_snetid()) return;   // echo guard
-    const xr_string rescuer_nick = rescuer ? nick_of(net, rescuer) : xr_string();
+    if (reason == XRR_WREASON_DIED)
+    {
+        PeerDeath& death = s_peer_deaths[snetid];
+        death.last_episode = std::max(death.last_episode, xrr_wounded_episode(snetid));
+        death.entered_again = false;
+        s_wounded_netids.erase(snetid);
+    }
+    const xr_string rescuer_nick = rescuer ? nick_of(net, rescuer) : xr_string(name);
     lua_notify("xrr_wounded.on_peer_recovered",
                nick_of(net, snetid).c_str(), rescuer_nick.c_str(), int(reason));
     Msg("[xrRazom][wounded] peer %llu is UP (reason=%u)", snetid, reason);
@@ -385,7 +421,7 @@ u64 pick_rescue_target(XrrNetManager& net)
 bool hold_target_in_reach(XrrNetManager& net)
 {
     if (!g_pGameLevel || !g_actor || !g_actor->g_Alive()) return false;
-    if (!s_wounded_netids.count(s_hold_target)) return false;
+    if (xrr_wounded_episode(s_hold_target) != s_hold_episode) return false;
     const u16 avatar_id = net.dummies().avatar_id(s_hold_target);
     if (avatar_id == u16(-1)) return false;
     CEntityAlive* ea = smart_cast<CEntityAlive*>(Level().Objects.net_Find(avatar_id));
@@ -434,6 +470,7 @@ void begin_hold(XrrNetManager& net, u64 target, pcstr medkit, bool first_person)
 {
     s_hold_start_ms  = Device.dwTimeGlobal;
     s_hold_target    = target;
+    s_hold_episode   = xrr_wounded_episode(target);
     s_hold_medkit    = medkit;
     s_hold_was_valid = true;
     // The remote copy expires exactly as the hold completes, so a rescue needs no
@@ -477,6 +514,37 @@ void stop_rescue_gesture(XrrNetManager& net)
 
 bool xrr_wounded_local() { return s_wounded; }
 
+u64 xrr_wounded_episode(u64 netid)
+{
+    if (!netid) return s_wounded ? s_local_episode : 0;
+    const auto it = s_wounded_netids.find(netid);
+    return it != s_wounded_netids.end() ? it->second : 0;
+}
+
+u32 xrr_wounded_rescue_hold_ms() { return XRR_RESCUE_HOLD_MS; }
+
+static bool apply_script_rescue(u64 episode, pcstr name)
+{
+    if (!xrr_wounded_rule_rescue() || !owner_grants_rescue(episode)) return false;
+    owner_apply_rescue_answer(0, 1, "", name);
+    return true;
+}
+
+bool xrr_wounded_script_rescue(u64 target, u64 episode, pcstr name)
+{
+    XrrHost* host = xrr_host();
+    if (!host || !xrr_has_active_peers() || !xrr_wounded_rule_rescue() ||
+        !episode || xrr_wounded_episode(target) != episode || !name || !*name || strlen(name) > 120)
+        return false;
+    if (!target || target == host->net.get_my_snetid()) return apply_script_rescue(episode, name);
+
+    XrrWriter writer;
+    writer.w_u8(XRR_WND_SCRIPT_RESCUE);
+    writer.w_u64(episode);
+    writer.w_str(name);
+    return xrr_send_to(*host, target, XrrMsgType::WOUNDED_STATE, writer.buf);
+}
+
 bool xrr_is_player_downed(const CEntityAlive* entity)
 {
     const CActor* actor = smart_cast<const CActor*>(entity);
@@ -510,6 +578,7 @@ void xrr_wounded_notify_death(CGameObject* victim)
 void xrr_wounded_end_session()
 {
     s_wounded_netids.clear();
+    s_peer_deaths.clear();
     end_hold();
     s_key_held = s_request_pending = false;
     s_request_target = 0;
@@ -546,13 +615,18 @@ void xrr_wounded_on_local_actor_spawn()
 void xrr_wounded_on_peer_left(u64 netid)
 {
     s_wounded_netids.erase(netid);
+    s_peer_deaths.erase(netid);
 }
 
-void xrr_wounded_observe(u64 netid, bool wounded)
+void xrr_wounded_observe(u64 netid, u64 episode)
 {
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr || netid == mgr->get_my_snetid()) return;   // s_wounded owns our own
-    if (wounded) s_wounded_netids.insert(netid);
+    const auto death = s_peer_deaths.find(netid);
+    if (death != s_peer_deaths.end() &&
+        (!death->second.entered_again || (episode && episode <= death->second.last_episode)))
+        return;
+    if (episode) s_wounded_netids[netid] = episode;
     else         s_wounded_netids.erase(netid);
 }
 
@@ -633,11 +707,20 @@ void xrr_wounded_peer_frame(XrrPeer& peer)
     rescue_frame(peer);
 }
 
-static bool read_rescue_request(XrrReader& rd, u64& rescuer, u64& target, char (&sect)[64])
+static bool read_script_name(XrrReader& rd, char (&name)[121])
+{
+    const XrrStrView view = rd.r_str();
+    if (!rd.good() || !view.len || view.len >= sizeof(name) || memchr(view.ptr, 0, view.len)) return false;
+    xrr_copy_strview(name, view);
+    return rd.remaining() == 0;
+}
+
+static bool read_rescue_request(XrrReader& rd, u64& rescuer, u64& target, char (&sect)[64], u64& episode)
 {
     rescuer = rd.r_u64();
     target  = rd.r_u64();
     xrr_copy_strview(sect, rd.r_str());
+    episode = rd.r_u64();
     return rd.good();
 }
 
@@ -682,24 +765,26 @@ void xrr_wounded_handle_msg(XrrUp& up)
         const u64 snetid  = rd.r_u64();
         const u8  reason  = rd.r_u8();
         const u64 rescuer = rd.r_u64();
+        char name[121] = {};
         if (!rd.good()) return;
+        if (rd.remaining() && (reason != XRR_WREASON_RESCUED || rescuer || !read_script_name(rd, name))) return;
         if (!xrr_sent_by(up, snetid, "WOUNDED_STATE EXIT")) return;
         xrr_relay(up.host, up.conn, up.raw);
-        news_remote_exit(net, snetid, reason, rescuer);
+        news_remote_exit(net, snetid, reason, rescuer, name);
         return;
     }
     case XRR_WND_RESCUE_REQUEST:
     {
-        u64 rescuer, target;
+        u64 rescuer, target, episode;
         char sect[64];
-        if (!read_rescue_request(rd, rescuer, target, sect)) return;
+        if (!read_rescue_request(rd, rescuer, target, sect, episode)) return;
         if (!xrr_sent_by(up, rescuer, "RESCUE_REQUEST")) return;
         if (target != net.get_my_snetid())
         {
             forward_to(up.host, target, up.raw);
             return;
         }
-        const u8 granted = owner_grants_rescue();
+        const u8 granted = owner_grants_rescue(episode);
         const xr_vector<u8> answer = rescue_result_payload(net, rescuer, granted, sect);
         xrr_send_to(up.host, rescuer, XrrMsgType::WOUNDED_STATE, answer);
         owner_apply_rescue_answer(rescuer, granted, sect);
@@ -734,6 +819,13 @@ void xrr_wounded_handle_msg(XrrDown& down)
     if (!rd.good()) return;
     switch (sub)
     {
+    case XRR_WND_SCRIPT_RESCUE: // only the host can send this directed command
+    {
+        const u64 episode = rd.r_u64();
+        char name[121];
+        if (read_script_name(rd, name)) apply_script_rescue(episode, name);
+        return;
+    }
     case XRR_WND_ENTER:
     {
         const u64 snetid = rd.r_u64();
@@ -747,17 +839,19 @@ void xrr_wounded_handle_msg(XrrDown& down)
         const u64 snetid  = rd.r_u64();
         const u8  reason  = rd.r_u8();
         const u64 rescuer = rd.r_u64();
+        char name[121] = {};
         if (!rd.good()) return;
-        news_remote_exit(net, snetid, reason, rescuer);
+        if (rd.remaining() && (reason != XRR_WREASON_RESCUED || rescuer || !read_script_name(rd, name))) return;
+        news_remote_exit(net, snetid, reason, rescuer, name);
         return;
     }
     case XRR_WND_RESCUE_REQUEST:
     {
-        u64 rescuer, target;
+        u64 rescuer, target, episode;
         char sect[64];
-        if (!read_rescue_request(rd, rescuer, target, sect)) return;
+        if (!read_rescue_request(rd, rescuer, target, sect, episode)) return;
         if (target != net.get_my_snetid()) return;
-        const u8 granted = owner_grants_rescue();
+        const u8 granted = owner_grants_rescue(episode);
         const xr_vector<u8> answer = rescue_result_payload(net, rescuer, granted, sect);
         // Up to the host, which forwards on the addressee field.
         xrr_send(down.peer, XrrMsgType::WOUNDED_STATE, answer);

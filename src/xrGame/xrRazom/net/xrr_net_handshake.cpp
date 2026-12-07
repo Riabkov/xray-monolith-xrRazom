@@ -21,7 +21,7 @@
 // Bump on any change to an existing message's payload, to which objects a message
 // carries, or to HELLO's own shape. The message set needs no bump: HELLO's
 // message-table fingerprint covers it.
-static constexpr u8 XRR_PROTOCOL_VERSION = 161;
+static constexpr u8 XRR_PROTOCOL_VERSION = 162;
 
 // HELLO_MODS_DIFF's leading byte: which check the host is reporting. The config
 // kinds carry the host's manifest, the world kind the host's spawn fingerprint.
