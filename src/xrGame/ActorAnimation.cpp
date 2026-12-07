@@ -801,6 +801,9 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			}
 		}
 	}
+	// xrRazom: a talking peer avatar's mouth; invalid for the real player.
+	if (!M_head)
+		M_head = xrr_head_motion();
 	if (!M_head)
 		M_head = ST->m_head_idle;
 

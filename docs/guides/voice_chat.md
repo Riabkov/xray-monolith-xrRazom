@@ -356,8 +356,41 @@ viewport. Nameplate rules apply: no marker with nameplates off or for a dead ava
 | Crossed speaker | `ui_xrr_voice_speaker_muted` | `0xff6e6e6e`, the panel's dead tint | `XRR_VTALK_MUTED`; on the nameplate, any muted player |
 | Microphone | `ui_xrr_voice_mic` | `0xff60e060` | the local mic transmitting |
 
-All four ids (`configs/ui/textures_descr/ui_xrrazom.xml`) point at the same 8×8 white square of
-`ui\ui_xrr_hud`, so every icon is a tinted square until the art exists.
+The four ids (`configs/ui/textures_descr/ui_xrrazom.xml`, file `ui\ui_xrr_voice`) are the cells of
+`textures/ui/ui_xrr_voice.dds`: 256×64, four 64×64 cells in the table's order, uncompressed
+A8R8G8B8, white on alpha. `XrrVoiceIcon` supplies the colour through the tint.
+
+## Mouth movement
+
+A talking avatar plays the `head_talk_0` clip on its head part; silent, the head idle. No wire
+traffic: the clip follows the talker state above, which the listener's own playback publishes. †
+
+- **Hook:** `CActor::xrr_head_motion()` (`Actor.h`, invalid for the real player), consulted in
+  `CActor::g_SetAnimation` (`ActorAnimation.cpp`) after a full-body motion and before the
+  `m_head_idle` fallback, so a gesture still wins.
+- **Avatar:** `CXrrPeerAvatar::OnChangeVisual` resolves `head_talk_0` and `head_idle_0` with
+  `ID_Cycle_Safe` against the new visual, so an outfit change refreshes them; a visual without
+  `head_talk_0` logs `[voice] avatar visual '…' has no head_talk_0` once. `xrr_head_motion` returns
+  the talk clip while `xrr_voice_talk_state(netid)` is not `XRR_VTALK_NONE`, and the head idle for
+  the one tick after, because the climb state has no head idle of its own and would keep looping
+  the talk clip. `UpdateCL` caches the netid from `dummies().peer_netid` (the registry is
+  main-tick state, `g_SetAnimation` is not).
+- **Seated:** `CActor::shedule_Update` returns early while the avatar is in a holder, so
+  `g_SetAnimation` does not run. `UpdateCL` then plays the head clip itself, only on a change
+  (`m_current_head`). Silent, a driver's head plays `head_idle_0` and a passenger's head plays the
+  passenger seat clip (`xrr_leer_steering_idle_passenger`) on the head part alone. That clip
+  covers every part, so `m_current_head` is invalidated on every seat edge (enter and leave, in
+  `UpdateCL`) and after `restore_seated_pose` replays the seat pose, and the next update replays
+  the right head clip.
+- **Hold:** the flag stays 150 ms past the last packet at or above `XRR_VOICE_TALK_LOUDNESS`
+  (`TALK_HOLD_MS`), so the mouth stops about that long after the speech.
+- **Muted speakers** still move their mouth: the state reads `XRR_VTALK_MUTED`, not none, while
+  their packets arrive.
+
+Limits: the mouth does not move when the listener has voice off or the speaker is out of the
+voice range (no packet arrives, so no state). The flag follows the newest packet's loudness, so
+it can flicker on a quiet passage. A speaker who dies mid-sentence may keep the talk loop, since
+the avatar's animation update may not run again to swap it back. †
 
 ## Mute
 

@@ -366,7 +366,9 @@ hand prop with `ensure_prop`. Consumable use starts in C++ (`xrr_on_actor_item_u
 
 **A full-body clip is held for its wire duration plus 200 ms** (`m_xrr_full_body_end_ms`), through
 `CXrrPeerAvatar::xrr_full_body_motion`, which `g_SetAnimation` consults before the wounded crawl. The
-`0x08` cancel drops the prop, the torso overlay and the full-body override.
+`0x08` cancel drops the prop, the torso overlay and the full-body override. The sibling hook
+`CXrrPeerAvatar::xrr_head_motion` gives a talking avatar its mouth
+([voice_chat.md](voice_chat.md#mouth-movement)) †.
 
 **The use clip's torso latch is released at its deadline, unconditionally.** `m_bAnimTorsoPlayed` is
 also released on cancel and when a full-body clip supersedes it (`play_use_anim`). Any override that

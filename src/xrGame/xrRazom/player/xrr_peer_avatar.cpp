@@ -19,6 +19,7 @@
 #include "../sync/xrr_disguise_sync.h"
 #include "../sync/xrr_entity_release.h"
 #include "../sync/xrr_possession.h"
+#include "../sync/xrr_voice.h"
 #include "xrr_player_sync.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
@@ -90,6 +91,7 @@ static const u32 XRR_STRAP_DRAW_MS    = 600;
 
 // Humanoid bone partitions: 0 = legs, 1 = torso, 2 = head.
 static const u16 XRR_TORSO_PART = 1;
+static const u16 XRR_HEAD_PART  = 2;
 
 void xrr_on_avatar_footstep(CGameObject* avatar, pcstr material, float power)
 {
@@ -326,6 +328,59 @@ void CXrrPeerAvatar::UpdateCL()
         m_xrr_full_body_end_ms = 0;
         m_xrr_full_body_motion = MotionID();
     }
+
+    if (!m_xrr_netid)
+        if (XrrNetManager* mgr = XrrNetManager::get())
+            m_xrr_netid = mgr->dummies().peer_netid(ID());
+
+    // Seated, g_SetAnimation does not run, so the head is driven here. The passenger seat clip
+    // covers every part, so a seat edge leaves m_current_head naming what the head no longer plays.
+    if ((Holder() != nullptr) != m_xrr_was_seated)
+    {
+        m_xrr_was_seated = !m_xrr_was_seated;
+        m_current_head.invalidate();
+    }
+    if (Holder())
+    {
+        CCar* car = Holder()->cast_car();
+        const MotionID passenger_idle = car && car->SeatOf(this) > 0 ? m_vehicle_anims->passenger_idle : MotionID();
+        const MotionID head = xrr_voice_talk_state(m_xrr_netid) != XRR_VTALK_NONE ? m_xrr_head_talk
+                            : passenger_idle.valid()                              ? passenger_idle
+                                                                                  : m_xrr_head_idle;
+        if (head.valid() && head != m_current_head)
+        {
+            IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+            if (head == passenger_idle)
+                ka->PlayCycle(XRR_HEAD_PART, head, TRUE, 0, 0, 0, 1.f);
+            else
+                ka->PlayCycle(head);
+            m_current_head = head;
+        }
+    }
+}
+
+void CXrrPeerAvatar::OnChangeVisual()
+{
+    inherited::OnChangeVisual();
+    IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+    if (!ka) return;
+    m_xrr_head_talk = ka->ID_Cycle_Safe("head_talk_0");
+    m_xrr_head_idle = ka->ID_Cycle_Safe("head_idle_0");
+    static bool s_missing_logged = false;
+    if (!m_xrr_head_talk.valid() && !s_missing_logged)
+    {
+        s_missing_logged = true;
+        Msg("![xrRazom][voice] avatar visual '%s' has no head_talk_0: no mouth movement",
+            cNameVisual().c_str());
+    }
+}
+
+MotionID CXrrPeerAvatar::xrr_head_motion()
+{
+    if (xrr_voice_talk_state(m_xrr_netid) != XRR_VTALK_NONE)
+        return m_xrr_head_talk;
+    // The climb state has no head idle, so a stopped mouth would keep looping the talk clip.
+    return m_xrr_head_talk.valid() && m_current_head == m_xrr_head_talk ? m_xrr_head_idle : MotionID();
 }
 
 void CXrrPeerAvatar::net_Destroy()
@@ -502,6 +557,7 @@ void CXrrPeerAvatar::restore_seated_pose()
     kinematics->LL_GetBoneInstance(kinematics->LL_BoneID("bip01_spine2")).reset_callback();
     const bool passenger = car->SeatOf(this) > 0;
     play_seated_idle(passenger);
+    m_current_head.invalidate();
     if (!passenger && car->e_state_steer != CCar::idle)
         steer_Vehicle(car->e_state_steer == CCar::right ? 1.f : -1.f);
 }

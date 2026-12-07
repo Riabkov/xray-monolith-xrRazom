@@ -33,6 +33,9 @@ public:
 
     void UpdateCL() override;
 
+    // Resolves the head clips against the new visual's OMF set.
+    void OnChangeVisual() override;
+
     // CActor::net_Destroy drops m_holder without detaching, leaving the car's Owner() dangling.
     void net_Destroy() override;
 
@@ -135,6 +138,8 @@ protected:
 
     MotionID xrr_full_body_motion() override;
 
+    MotionID xrr_head_motion() override;
+
     bool xrr_torso_pitch_active() override;
 
     void g_WeaponBones(int& left_bone, int& R1, int& R2) override;
@@ -181,6 +186,13 @@ private:
     u32      m_xrr_full_body_end_ms{ 0 };
 
     XrrPhasedGesture m_phased;
+
+    // The player's netid in the dummies registry, the voice module's speaker key; 0 until
+    // registered. Cached because the registry is main-tick state.
+    u64      m_xrr_netid{ 0 };
+    MotionID m_xrr_head_talk;
+    MotionID m_xrr_head_idle;
+    bool     m_xrr_was_seated{ false };
 
     bool m_xrr_strapped{ false };
 

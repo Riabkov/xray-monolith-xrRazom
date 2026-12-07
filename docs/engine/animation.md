@@ -56,6 +56,11 @@ keyed to that signal, not to a sender's timing or a wall-clock timer.
 clip at the walk phase (`pos = 0.5` on a move start) and writes `timeCurrent` only on the part-0 blend.
 `CActor::g_SetAnimation` forces `pos = 0.f` when `xrr_full_body_motion()` is valid.
 
+**xrRazom: the head part has its own hook.** `CActor::g_SetAnimation` calls `xrr_head_motion()` after a
+full-body motion and before the `m_head_idle` fallback, so a gesture keeps the head and a talking avatar
+gets `head_talk_0` ([actor-and-avatar.md](actor-and-avatar.md)) †. Vanilla plays a head talk clip only
+for stalkers (`CStalkerAnimationManager::assign_head_animation`, `stalker_animation_head.cpp`).
+
 ## HUD hand animations
 
 **Vanilla: script hand anims and the items they displace.** `player_hud::script_anim_play` returns

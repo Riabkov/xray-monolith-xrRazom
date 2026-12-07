@@ -362,6 +362,18 @@ full-body clip until `m_xrr_full_body_end_ms` (wire duration + 200 ms, `play_use
 gesture; the local actor returns its own phased gesture (`xrr_local_full_body_motion`). The wounded
 crawl (`xrr_wounded_full_body_clip`) applies only when this gave nothing.
 
+**xrRazom: a talking avatar's head plays the talk clip.** `CActor::xrr_head_motion()` (virtual,
+`Actor.h`; invalid for the real player) is consulted in `CActor::g_SetAnimation` when no full-body
+motion or earlier selection set the head, before the `m_head_idle` fallback. `CXrrPeerAvatar` returns
+`head_talk_0` while `xrr_voice_talk_state(netid)` is not `XRR_VTALK_NONE`
+([voice_chat.md](../guides/voice_chat.md#mouth-movement)) †. Seated, `CActor::shedule_Update` returns
+early and `g_SetAnimation` never runs, so `CXrrPeerAvatar::UpdateCL` plays the head clip itself.
+
+**Vanilla: only stalkers play a head talk clip.** The actor never plays one: its head part is
+`m_head_idle` unless a full-body state presets it. `CStalkerAnimationManager::assign_head_animation`
+(`stalker_animation_head.cpp`) picks the talk clip for NPCs. Every OMF that carries `head_idle_0` also
+carries `head_talk_0`: the base game, xAGNA and the GAMMA packs checked.
+
 **xrRazom: the spine and shoulder aim bend can be switched off.** `CActor::xrr_torso_pitch_active()`
 (virtual, `Actor.h`) gates the pitch bend in `Spin1Callback` / `ShoulderCallback` (`ActorAnimation.cpp`).
 It is off while a gesture plays (`m_xrr_gesture_playing`); the avatar also turns it off for a strapped

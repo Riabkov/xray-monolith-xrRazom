@@ -319,6 +319,10 @@ protected:
 	// for the real player it is invalid outside a co-op session.
 	virtual MotionID xrr_full_body_motion();
 
+	// xrRazom: peer-avatar head clip (the talking mouth). Invalid keeps the vanilla head idle;
+	// always invalid for the real player.
+	virtual MotionID xrr_head_motion() { return MotionID(); }
+
 	// xrRazom: spine/shoulder pitch-bend gate for Spin1Callback/ShoulderCallback.
 	// A full-body gesture keeps the aim off the torso; the avatar narrows it further.
 	virtual bool xrr_torso_pitch_active() { return !m_xrr_gesture_playing; }
