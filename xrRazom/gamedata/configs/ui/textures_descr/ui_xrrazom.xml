@@ -1,12 +1,14 @@
 <w>
 	<file name="ui\ui_xrr_hud">
 		<texture id="ui_xrr_solid" x="0" y="0" width="8" height="8" />
-		<!-- Voice glyphs: placeholders on the white square until the art exists;
-		     XrrVoiceIcon tints them per state. -->
-		<texture id="ui_xrr_voice_speaker"       x="0" y="0" width="8" height="8" />
-		<texture id="ui_xrr_voice_radio"         x="0" y="0" width="8" height="8" />
-		<texture id="ui_xrr_voice_speaker_muted" x="0" y="0" width="8" height="8" />
-		<texture id="ui_xrr_voice_mic"           x="0" y="0" width="8" height="8" />
+	</file>
+	<!-- Voice glyphs: white-on-transparent, one 64x64 cell each; XrrVoiceIcon
+	     tints them per state. -->
+	<file name="ui\ui_xrr_voice">
+		<texture id="ui_xrr_voice_speaker"       x="0"   y="0" width="64" height="64" />
+		<texture id="ui_xrr_voice_radio"         x="64"  y="0" width="64" height="64" />
+		<texture id="ui_xrr_voice_speaker_muted" x="128" y="0" width="64" height="64" />
+		<texture id="ui_xrr_voice_mic"           x="192" y="0" width="64" height="64" />
 	</file>
 	<!-- Send-money inventory button: envelope from the xrRazom icon atlas
 	     (regenerate with tools/gen_ui_icons.py — layout documented there).
