@@ -463,4 +463,40 @@
 	<string id="ui_xrr_join_unknown_player">
 		<text>Гравець</text>
 	</string>
+	<string id="kb_xrr_voice_ptt">
+		<text>Голосовий кооп-чат (утримувати, щоб говорити)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_enable">
+		<text>Голосовий чат</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_enable_desc">
+		<text>Говоріть із гравцями поруч, утримуючи клавішу голосу, і чуйте їх у світі. Клавіша призначається в Налаштування -> Керування (xrRazom Co-op). Вимкнено: ви не передаєте й не чуєте голос.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_device">
+		<text>Мікрофон</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_device_desc">
+		<text>Пристрій запису для голосового чату. "default" - мікрофон Windows за замовчуванням. Якщо збережений пристрій від'єднано, використовується пристрій за замовчуванням.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_volume">
+		<text>Гучність голосу (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_volume_desc">
+		<text>Наскільки гучно ви чуєте голоси інших гравців.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_range">
+		<text>Дальність голосу (м)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_range_desc">
+		<text>Як далеко чути голос гравця. Далі за цю відстань того, хто говорить, не чути.</text>
+	</string>
+	<string id="st_xrr_voice_muted">
+		<text>Гравця %s заглушено</text>
+	</string>
+	<string id="st_xrr_voice_unmuted">
+		<text>Гравця %s більше не заглушено</text>
+	</string>
+	<string id="st_xrr_voice_no_such_player">
+		<text>Гравця з ім'ям '%s' тут немає</text>
+	</string>
 </string_table>

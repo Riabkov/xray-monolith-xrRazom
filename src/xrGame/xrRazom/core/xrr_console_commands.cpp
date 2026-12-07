@@ -14,6 +14,7 @@
 #include "../sync/xrr_join_sync.h"
 #include "../sync/xrr_mirror_map.h"
 #include "../sync/xrr_world_objects.h"
+#include "../sync/xrr_voice.h"
 #include "../sync/xrr_world_rows.h"
 #include "../sync/xrr_wounded.h"
 #include "../../../xrEngine/xr_ioconsole.h"
@@ -171,6 +172,62 @@ public:
     }
 };
 
+// A device name kept as text, as snd_device is; the token list exists for the options
+// list (get_token_list) and is enumerated afresh on each read. Any name is stored, since
+// user.ltx replays before devices are enumerated; a missing one falls back at open.
+class CCC_XrrVoiceDevice : public CCC_Token
+{
+    static constexpr pcstr DEFAULT_DEVICE = "default";
+
+    u32 m_current = 0;
+    xr_vector<xr_string> m_names;
+    xr_vector<xr_token> m_tokens;
+
+public:
+    CCC_XrrVoiceDevice(LPCSTR name) : CCC_Token(name, &m_current, nullptr)
+    {
+        bLowerCaseArgs = FALSE;
+        m_tokens.push_back({ DEFAULT_DEVICE, 0 });
+        m_tokens.push_back({ nullptr, -1 });
+        tokens = m_tokens.data();
+    }
+
+    virtual void Execute(LPCSTR args)
+    {
+        strncpy_s(g_xrr_voice_device, sizeof(g_xrr_voice_device),
+                  0 == xr_strcmp(args, DEFAULT_DEVICE) ? "" : args, sizeof(g_xrr_voice_device) - 1);
+    }
+
+    virtual void Status(TStatus& status)
+    {
+        xr_strcpy(status, sizeof(status), g_xrr_voice_device[0] ? g_xrr_voice_device : DEFAULT_DEVICE);
+    }
+
+    virtual void Info(TInfo& info)
+    {
+        GetToken();
+        CCC_Token::Info(info);
+    }
+
+    virtual xr_token* GetToken()
+    {
+        m_names.clear();
+        xrr_voice_capture_device_names(m_names);
+
+        m_tokens.clear();
+        m_tokens.push_back({ DEFAULT_DEVICE, 0 });
+        m_current = 0;
+        for (u32 i = 0; i < m_names.size(); ++i)
+        {
+            m_tokens.push_back({ m_names[i].c_str(), int(i + 1) });
+            if (0 == xr_strcmp(m_names[i].c_str(), g_xrr_voice_device)) m_current = i + 1;
+        }
+        m_tokens.push_back({ nullptr, -1 });
+        tokens = m_tokens.data();
+        return tokens;
+    }
+};
+
 } // namespace
 
 void xrr_register_console_commands()
@@ -222,6 +279,10 @@ void xrr_register_console_commands()
     CMD3(CCC_XrrMask, "xrr_show_net_health", &g_xrr_flags, XRR_SET_SHOW_NET_HEALTH);
     CMD3(CCC_XrrMask, "xrr_chat_enable", &g_xrr_flags, XRR_SET_CHAT_ENABLE);
     CMD3(CCC_XrrMask, "xrr_chat_sound", &g_xrr_flags, XRR_SET_CHAT_SOUND);
+    CMD3(CCC_XrrMask, "xrr_voice_enable", &g_xrr_flags, XRR_SET_VOICE_ENABLE);
+    CMD1(CCC_XrrVoiceDevice, "xrr_voice_device");
+    CMD4(CCC_Integer, "xrr_voice_volume", &g_xrr_voice_volume, 0, 100);
+    CMD4(CCC_Integer, "xrr_voice_range", &g_xrr_voice_range, 5, 100);
 
     // GNS fake-network simulator for local latency testing (lag is per direction:
     // "xrr_net_sim 50 2" ≈ a 100 ms-ping peer with 2% loss).

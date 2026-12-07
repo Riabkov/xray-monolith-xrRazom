@@ -77,7 +77,7 @@ if (-not $env:VCToolsInstallDir) {
 $clArgs = @('/nologo', '/Zs', '/std:c++17')
 $clArgs += @(
     'WIN64', '_WIN64', '_VC80_UPGRADE=0x0710', '_SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS',
-    'STEAMNETWORKINGSOCKETS_STEAMAPI', 'STEAMNETWORKINGSOCKETS_STANDALONELIB',
+    'STEAMNETWORKINGSOCKETS_STEAMAPI', 'STEAMNETWORKINGSOCKETS_STANDALONELIB', 'AL_LIBTYPE_STATIC',
     'XRGAME_EXPORTS', 'NDEBUG', 'WIN32', '_WINDOWS', '_SECURE_SCL=0'
 ) | ForEach-Object { "/D$_" }
 $clArgs += @(
@@ -90,6 +90,8 @@ $clArgs += @(
     (Join-Path $Sln '3rd party\luajit-2\src')
     (Join-Path $Sln '3rd party\luabind')
     (Join-Path $Sln '3rd party\CxImage')
+    (Join-Path $Sln '3rd party\OpenAL-new\include')
+    (Join-Path $Sln '3rd party\opus\include')
     (Join-Path $Sln '3rd party')
     (Join-Path $Sln '3rd party\icu\include')
     (Join-Path $Sdk 'include')

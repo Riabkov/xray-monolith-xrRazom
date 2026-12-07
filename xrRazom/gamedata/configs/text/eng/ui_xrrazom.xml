@@ -464,4 +464,40 @@
 	<string id="ui_xrr_join_unknown_player">
 		<text>A player</text>
 	</string>
+	<string id="kb_xrr_voice_ptt">
+		<text>Co-op voice chat (hold to talk)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_enable">
+		<text>Voice chat</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_enable_desc">
+		<text>Talk to nearby players while holding the voice key and hear them in the world. Bind the key in Settings -> Control -> Keybinds (xrRazom Co-op). Off: you neither send nor hear voice.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_device">
+		<text>Microphone</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_device_desc">
+		<text>The recording device voice chat uses. "default" follows the Windows default microphone. A saved device that is no longer connected falls back to the default.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_volume">
+		<text>Voice volume (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_voice_volume_desc">
+		<text>How loud other players' voices are for you.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_range">
+		<text>Voice range (m)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_range_desc">
+		<text>How far a player's voice carries. Beyond this distance a speaker is not heard.</text>
+	</string>
+	<string id="st_xrr_voice_muted">
+		<text>%s is muted</text>
+	</string>
+	<string id="st_xrr_voice_unmuted">
+		<text>%s is no longer muted</text>
+	</string>
+	<string id="st_xrr_voice_no_such_player">
+		<text>No player named '%s' is here</text>
+	</string>
 </string_table>

@@ -38,7 +38,7 @@ local function push(path)
 end
 
 -- The Options → xrRazom session page; each id's console variable is "xrr_" .. id.
--- C++ reads rescue / rescue_medkit under these same keys.
+-- C++ reads rescue, rescue_medkit and voice_range under these same keys.
 local SESSION_PREFIX = PREFIX .. "xrrazom/xrr_session/"
 local SESSION_RULES = {
     friendly_fire        = "bool",
@@ -49,6 +49,7 @@ local SESSION_RULES = {
     teleport_radius      = "number",
     party_fast_travel    = "bool",
     gather_radius        = "number",
+    voice_range          = "number",
 }
 
 local function local_rule(id, kind)

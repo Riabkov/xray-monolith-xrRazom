@@ -7,6 +7,7 @@
 #include "../sync/xrr_artifact_sync.h"
 #include "../sync/xrr_chat.h"
 #include "../sync/xrr_wounded_view.h"
+#include "../sync/xrr_voice.h"
 
 void xrr_net_global_init()
 {
@@ -26,5 +27,6 @@ void xrr_net_global_shutdown()
     xrr_chat_release_sound();
     xrr_monster_ability_release_sounds();
     xrr_wounded_view_release_sound();
+    xrr_voice_end_session();
     XrrNetManager::destroy();
 }

@@ -22,6 +22,7 @@
 #include "../xrEngine/xr_input.h"
 #include "saved_game_wrapper.h"
 #include "ui\UIPdaWnd.h"
+#include "xrRazom/bridge/xrr_bridge_player.h"  // xrRazom
 
 #include "../Include/xrRender/DebugRender.h"
 
@@ -209,6 +210,8 @@ void CLevel::IR_OnKeyboardPress(int key)
 		CurrentGameUI()->IR_UIOnKeyboardPress(key);
 		return;
 	}
+
+	if (_curr == kXRR_VOICE_PTT) xrr_voice_ptt(true);  // xrRazom
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_press", funct))
@@ -605,6 +608,8 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 void CLevel::IR_OnKeyboardRelease(int key)
 {
+	if (get_binded_action(key) == kXRR_VOICE_PTT) xrr_voice_ptt(false);  // xrRazom
+
 	if (!bReady) return;
 
 	if (is_kb_key(key) && s_keys_pressed_into_text_field[key])

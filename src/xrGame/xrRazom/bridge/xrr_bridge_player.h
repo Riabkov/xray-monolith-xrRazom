@@ -1,7 +1,7 @@
 #pragma once
 
 // Player: the avatar's footsteps and weapon, the wounded / rescue state, full-body and
-// outfit gestures, nameplates, tags, chat and the co-op message box.
+// outfit gestures, nameplates, tags, chat, voice and the co-op message box.
 
 class CObject;
 class CGameObject;
@@ -31,6 +31,9 @@ void xrr_render_hud();
 
 // Co-op text chat
 void xrr_chat_toggle_input();
+
+// The talk key's press and release edges. A no-op without a session or with voice off.
+void xrr_voice_ptt(bool down);
 
 // Wounded / rescue-teammate
 // The xrr_wounded_* seams are inert unless armed: a session with ≥ 2 players and the

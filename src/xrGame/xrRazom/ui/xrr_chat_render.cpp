@@ -74,12 +74,16 @@ void xrr_render_chat()
         const u8 alpha = open ? 255 : fade_alpha(now - ln.received_at);
 
         // CGameFont::Out is printf-style: user text always goes through "%s".
-        pFont->SetColor(with_alpha(NICK_COLOR, alpha));
-        pFont->Out(x, y, "%s: ", ln.nick.c_str());
+        float text_x = x;
+        if (!ln.nick.empty())
+        {
+            pFont->SetColor(with_alpha(NICK_COLOR, alpha));
+            pFont->Out(x, y, "%s: ", ln.nick.c_str());
 
-        string256 nick_buf;
-        xr_sprintf(nick_buf, "%s: ", ln.nick.c_str());
-        const float text_x = x + pFont->SizeOf_(nick_buf);
+            string256 nick_buf;
+            xr_sprintf(nick_buf, "%s: ", ln.nick.c_str());
+            text_x += pFont->SizeOf_(nick_buf);
+        }
 
         pFont->SetColor(with_alpha(TEXT_COLOR, alpha));
         pFont->Out(text_x, y, "%s", ln.text.c_str());

@@ -39,3 +39,5 @@ bool xrr_send_any(XrrMsgType type, const xr_vector<u8>& payload,
 // relay failed.
 void xrr_relay(XrrHost& host, HSteamNetConnection exclude, const xr_vector<u8>& raw_packet);
 void xrr_relay_unreliable(XrrHost& host, HSteamNetConnection exclude, const xr_vector<u8>& raw_packet);
+// To one listener the caller picked, sent now rather than held to coalesce.
+void xrr_relay_unreliable_to(HSteamNetConnection conn, const xr_vector<u8>& raw_packet);

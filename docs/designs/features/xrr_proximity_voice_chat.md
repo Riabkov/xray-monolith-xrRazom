@@ -1,8 +1,10 @@
 # Voice chat: proximity, radio, interference
 
-**Status: proposed, not started.** Revised 2026-12-05 against `develop-mt` and corrected after
-an adversarial review of the same date. Nothing here has run in-game, so every behavioural
-claim about the finished feature is †. Engine facts were read from source.
+**Status: in progress.** Stages 0 and 1 are implemented in the working tree, not built and not
+run in-game; the mechanism as built is in [voice_chat.md](../../guides/voice_chat.md), which also
+lists where the code differs from this design. Stages 2–5 are not started. Nothing here has run
+in-game, so every behavioural claim about the finished feature is †. Engine facts were read from
+source.
 
 What the finished feature includes:
 
@@ -29,13 +31,16 @@ sketched in §9 only far enough to show the stages do not block it.
   define `al.h` declares the functions `dllimport`. Both go into xrRazom's own project.
 - **The engine takes every AL source.** `CSoundRender_CoreA::_initialize` creates targets until
   it reaches `psSoundTargets` (`snd_targets`, default 1024) or `alGenSources` fails, and
-  `switch_device` re-creates the same count in the new context. A foreign `alGenSources` fails
-  unless sources are reserved.
-- The sound update is not on the main tick. `_SoundProcessor::OnFrame` is registered on
-  `seqFrameMT`, which `XRay::Engine::GameThread` processes; `CRenderDevice::on_idle` launches
-  that task after `FrameMove` and joins it before the frame ends
-  ([threads-timing.md](../../engine/threads-timing.md)). `xrr_tick` runs from `CLevel::OnFrame`,
-  inside `FrameMove`. So `al*` calls on the voice module's own sources never overlap the emitter
+  `switch_device` re-creates the same count in the new context. OpenAL-soft's default ceiling is
+  256 sources (255 mono), not 1024, so with the default `snd_targets` the loop ends on the
+  failure. A foreign
+  `alGenSources` fails unless sources are reserved.
+- The sound update is not on the main tick while `mt_sound` is on (the default).
+  `CApplication::CApplication` (`x_ray.cpp`) registers `_SoundProcessor::OnFrame` on
+  `seqFrameMT` with `mtSound`, otherwise on `seqFrame`. `XRay::Engine::GameThread` processes
+  `seqFrameMT`; `CRenderDevice::on_idle` launches that task after `FrameMove` and joins it
+  before the frame ends ([threads-timing.md](../../engine/threads-timing.md)). `xrr_tick` runs
+  from `CLevel::OnFrame`, inside `FrameMove`, so neither registration overlaps it. So `al*` calls on the voice module's own sources never overlap the emitter
   update or `get_occlusion`'s other callers. xrSound has no lock; OpenAL-soft serialises `al*`
   per context, and the context is process-global.
 - `CSoundRender_CoreA::switch_device` creates the new context, makes it current and destroys the
@@ -45,7 +50,8 @@ sketched in §9 only far enough to show the stages do not block it.
   context. No generation counter or callback exists.
 - EFX is initialised (`_initialize`, `LoadEffect`: one EAX reverb on one aux slot); contexts get
   the default two sends per source. `slot` keeps a stale name when EFX init fails in a new
-  context. No filter is created anywhere and emitters apply no low-pass for occlusion.
+  context, and `m_is_supported`, never initialised, stays `true` then too (fixed as row X41 of
+  [upstream-divergence.md](../../engine/upstream-divergence.md)). No filter is created anywhere and emitters apply no low-pass for occlusion.
 - Emitter gain has two attenuation stages. `CSoundRender_Emitter::update_culling` computes a
   linear `(max − dist) / (max − min)`, × `psSoundVEffects × psSoundVFactor`, × the lerped
   `get_occlusion`, × fade. On top of that, xrSound never calls `alDistanceModel`, so OpenAL's
@@ -101,7 +107,10 @@ sketched in §9 only far enough to show the stages do not block it.
 - `CActor::IR_OnKeyboardPress` returns early while `IsTalking()`, and
   `CActor::IR_OnKeyboardRelease` runs its switch only while alive. `CLevel::IR_OnKeyboardPress`
   / `IR_OnKeyboardRelease` see every key first, before the `level_input` script functors and
-  the UI receivers, the chat edit box among them.
+  the UI receivers. While a text field has the keyboard, they divert a keyboard press, and its
+  release, to the UI ahead of every bind (row X39 of
+  [upstream-divergence.md](../../engine/upstream-divergence.md)), so a bind no longer fires
+  while typing.
 - `CInput::iGetAsyncKeyState` gives the physical key state per tick; `get_action_dik(action)`
   returns the primary binding only, and takes an index for the secondary. Opening the console
   releases every held key through `IR_OnDeactivate`.
@@ -729,7 +738,7 @@ Unknowns, each settled by the named gate:
 | Unknown | Settled by |
 |---|---|
 | `ALC_CONNECTED` on a capture device after an unplug | Stage 1 gate 16; if it stays connected, add capture to the notification client |
-| The test for "a text field has the keyboard" | The separate investigation of binds firing during chat and dialogs; then gate 9 |
+| The test for "a text field has the keyboard" | Settled: `IsTextInputFocused` and the engine's text-field divert (X39); gate 9 still owed |
 | Ownership of a Lua-created `XrrVoiceIcon` | Read how `XrrTickWnd`'s children are attached; no leak across `refresh_party` cycles |
 | Per-source `AL_DOPPLER_FACTOR` in the vendored OpenAL-soft | Read `al/source.cpp` at stage 1 |
 | Device names with non-ASCII characters | Stage 1, a Cyrillic-named microphone |

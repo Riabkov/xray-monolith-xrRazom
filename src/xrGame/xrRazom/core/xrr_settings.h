@@ -28,6 +28,7 @@ enum XrrSettingsFlag : u32
     XRR_SET_RESCUE_MEDKIT        = 1u << 14,  // xrr_rescue_medkit
     // Console only: the host logs [rel-dbg] goodwill writes and NPC attitudes.
     XRR_SET_DEBUG_RELATIONS      = 1u << 15,  // xrr_debug_relations
+    XRR_SET_VOICE_ENABLE         = 1u << 16,  // xrr_voice_enable
 };
 
 extern Flags32  g_xrr_flags;
@@ -39,6 +40,9 @@ extern int      g_xrr_tag_duration;      // seconds
 // 64 keeps the 63-char truncation identical to the rename sanitizer's cap and
 // to m_nickname_hello[64].
 extern string64 g_xrr_player_name;
+extern int       g_xrr_voice_volume;   // 0..100
+extern int       g_xrr_voice_range;    // metres; a session rule
+extern string256 g_xrr_voice_device;   // "" = the system default capture device
 
 inline bool xrr_setting(u32 mask) { return !!g_xrr_flags.test(mask); }
 

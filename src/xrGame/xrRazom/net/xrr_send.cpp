@@ -154,3 +154,11 @@ void xrr_relay_unreliable(XrrHost& host, HSteamNetConnection exclude, const xr_v
     for (HSteamNetConnection conn : host.net.ready_conns(exclude, reach))
         host.net.link().send_raw(conn, raw_packet, /*reliable*/ false);
 }
+
+void xrr_relay_unreliable_to(HSteamNetConnection conn, const xr_vector<u8>& raw_packet)
+{
+    // Not send_raw: it has no NoNagle form.
+    SteamNetworkingSockets()->SendMessageToConnection(
+        conn, raw_packet.data(), static_cast<u32>(raw_packet.size()),
+        k_nSteamNetworkingSend_UnreliableNoNagle, nullptr);
+}

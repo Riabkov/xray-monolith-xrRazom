@@ -7,6 +7,7 @@ local MAX_SLOTS   = 4   -- the xrr_max_players console var's upper bound
 local REFRESH_MS  = 500
 local EDGE_GAP_PX = 10  -- panel right margin, physical pixels
 local COMP_GAP_PX = 8   -- gap between companion column and party panel
+local VOICE_SCALE = 1.5 -- talker icon size, in role markers
 
 -- Fallback when the peer's outfit has no character_portrait.
 local FACTION_ICON = {
@@ -153,6 +154,15 @@ function UIPeerList:InitControls()
         slot.role_shadow:SetWndPos(vector2():set(rp.x + 1, rp.y + 2))
         slot.role_shadow:SetTextureColor(GetARGB(255, 0, 0, 0))
 
+        -- Beside the role marker, which holds the portrait's top-right corner; sized off
+        -- it because it is square in pixels after correct_ratio.
+        local voice_w = slot.role:GetWidth()  * VOICE_SCALE
+        local voice_h = slot.role:GetHeight() * VOICE_SCALE
+        slot.voice = XrrVoiceIcon()
+        slot.base:AttachChild(slot.voice)
+        slot.voice:SetWndSize(vector2():set(voice_w, voice_h))
+        slot.voice:SetWndPos(vector2():set(rp.x - voice_w, slot.icon:GetWndPos().y))
+
         -- The companion column's bottom-up stacking, so the rows line up.
         local height = slot.background:GetHeight()
         slot.base:SetWndPos(vector2():set(0, (8 - i) * (height + 10)))
@@ -160,6 +170,17 @@ function UIPeerList:InitControls()
 
         self.slots[i] = slot
     end
+
+    -- The local mic: the panel has no slot for the local player, so it sits under
+    -- the bottom slot, in line with the slots' talker icons.
+    local bottom = self.slots[1]
+    local talker = bottom.voice:GetWndPos()
+    self.self_voice = XrrVoiceIcon()
+    self.dialog:AttachChild(self.self_voice)
+    self.self_voice:SetSelf()
+    self.self_voice:SetWndSize(vector2():set(bottom.voice:GetWidth(), bottom.voice:GetHeight()))
+    self.self_voice:SetWndPos(vector2():set(
+        talker.x, bottom.base:GetWndPos().y + bottom.background:GetHeight() + talker.y))
 
     -- Slots are pixel-sized after correct_ratio, but the container's XML x is
     -- in stretched 1024-space; re-anchor off the right edge in pixels.
@@ -210,9 +231,12 @@ end
 
 function UIPeerList:Repaint()
     local in_session = XrrSessionActive
-    local show = main_hud_shown() and get_console_cmd(1, "xrr_show_players_hp") and in_session
+    local hud_shown = in_session == true and main_hud_shown() == true
+    local show = hud_shown and get_console_cmd(1, "xrr_show_players_hp")
 
     self:PlaceCompanionList(in_session)
+    -- The mic icon is not a player slot: xrr_show_players_hp does not hide it.
+    self.self_voice:Show(hud_shown)
 
     if not show then
         for i = 1, MAX_SLOTS do self.slots[i].base:Show(false) end
@@ -247,6 +271,12 @@ function UIPeerList:Repaint()
                 slot.name:SetText(nick)
                 slot._nick = nick
             end
+            -- By netid: an index names another player once someone leaves.
+            local netid = XrrPlayers():GetPeerNetidAt(i)
+            if slot._netid ~= netid then
+                slot.voice:SetPeer(netid)
+                slot._netid = netid
+            end
             if slot._hp ~= hp then
                 slot.hp:SetProgressPos(hp)
                 slot._hp = hp
@@ -267,6 +297,11 @@ function UIPeerList:Repaint()
     end
 
     for i = shown + 1, MAX_SLOTS do
-        self.slots[i].base:Show(false)
+        local slot = self.slots[i]
+        slot.base:Show(false)
+        if slot._netid ~= "" then
+            slot.voice:SetPeer("")
+            slot._netid = ""
+        end
     end
 end

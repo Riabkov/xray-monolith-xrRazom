@@ -40,6 +40,7 @@
 #include "../sync/xrr_rename_sync.h"
 #include "../sync/xrr_mutant_loot_sync.h"
 #include "../sync/xrr_wounded.h"
+#include "../sync/xrr_voice.h"
 #include "../player/xrr_player_roster.h"
 #include "xrr_rpc_npc_trade.h"
 #include "xrr_rpc_player_sync.h"
@@ -665,10 +666,12 @@ void XrrRpcDispatcher::send_unreliable(HSteamNetConnection conn,
 {
     if (conn == k_HSteamNetConnection_Invalid) return;
     if (g_xrr_rpc_stats) s_rpc_out_stats.record(type, (u32)payload.size(), 1, false);
+    // Voice is latency-bound wherever it is sent from, so its senders need not ask.
+    const bool send_now = no_nagle || type == XrrMsgType::PLAYER_VOICE;
     auto pkt = make_packet(type, payload);
     SteamNetworkingSockets()->SendMessageToConnection(
         conn, pkt.data(), static_cast<u32>(pkt.size()),
-        no_nagle ? k_nSteamNetworkingSend_UnreliableNoNagle : k_nSteamNetworkingSend_Unreliable,
+        send_now ? k_nSteamNetworkingSend_UnreliableNoNagle : k_nSteamNetworkingSend_Unreliable,
         nullptr);
     if (g_xrr_rpc_stats) s_rpc_out_stats.maybe_log();
 }
@@ -1148,6 +1151,7 @@ static bool is_stream_sample(XrrMsgType type)
     case XrrMsgType::MOUNTED_GUN_STATE:
     case XrrMsgType::PEER_DISGUISE_INPUT:
     case XrrMsgType::DETECTOR_BEEP:
+    case XrrMsgType::PLAYER_VOICE:
         return true;
     default:
         return false;
@@ -1720,6 +1724,21 @@ void XrrRpcDispatcher::dispatch_pending(lua_State* L)
         if (msg.data.empty()) continue;
         if (msg.data[0] != JPC_TYPE) continue;
         dispatch_one(L, msg.sender, msg.data, msg.recv_ms, msg.seq);
+        msg.data.clear();
+    }
+
+    // Budget-exempt: a deferred voice packet is a gap in speech. One that waited out a
+    // hitch or a load is no longer live speech, so it is dropped, not played or forwarded;
+    // for this type the coalesced count is those age drops.
+    static constexpr u8 VOICE_TYPE = static_cast<u8>(XrrMsgType::PLAYER_VOICE);
+    const u32 voice_now_ms = GetTickCount();
+    for (auto& msg : msgs)
+    {
+        if (msg.data.empty() || msg.data[0] != VOICE_TYPE) continue;
+        if (voice_now_ms - msg.recv_ms <= XRR_VOICE_MAX_QUEUE_AGE_MS)
+            dispatch_one(L, msg.sender, msg.data, msg.recv_ms, msg.seq);
+        else if (g_xrr_rpc_stats)
+            s_rpc_stats.by_type[VOICE_TYPE].coalesced++;
         msg.data.clear();
     }
 

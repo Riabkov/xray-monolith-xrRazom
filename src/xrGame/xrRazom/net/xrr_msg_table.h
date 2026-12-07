@@ -103,6 +103,7 @@ XRR_MSG( PEER_TELEPORT_REQUEST,   0, UP,   NONE,      LEVEL, "TP_REQ"        )  
 XRR_MSG( TELEPORT_ALL,            0, DOWN, READY,     LEVEL, "TP_ALL"        )  // radius-gated, so teammates follow
 XRR_MSG( PLAYER_TAG,              0, ANY,  CONNECTED, LEVEL, "PLAYER_TAG"    )  // PLACE/REMOVE a ping marker on an entity or a spot
 XRR_MSG( PLAYER_CHAT,             0, ANY,  CONNECTED, LEVEL, "PLAYER_CHAT"   )  // one chat line; nothing seeds chat
+XRR_MSG( PLAYER_VOICE,            0, ANY,  NONE,      LEVEL, "PLAYER_VOICE"  )  // Opus frames; unreliable, the host forwards per listener by range
 XRR_MSG( PEER_PROGRESS,           0, ANY,  NONE,      LEVEL, "PEER_PROG"     )  // rank, reputation, money: the peer owns the live value, the host persists it
 XRR_MSG( PEER_PROGRESS_DELTA,     0, DOWN, NONE,      LEVEL, "PROG_DELTA"    )  // rank/rep the engine cascade granted the peer's proxy
 XRR_MSG( PEER_STATS,              0, ANY,  NONE,      LEVEL, "PEER_STAT"     )  // game_statistics: peer-authored, host-persisted, SET on restore

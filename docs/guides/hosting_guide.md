@@ -122,9 +122,14 @@ Everything is in **Settings → xrRazom Co-op**, on three pages.
 | Show connection warnings | on | an on-screen warning when the connection degrades |
 | Ping tag lifetime (s) | 60 | how long your ping tag stays up |
 | Text chat / Chat sound | on / on | co-op chat, and a blip on incoming messages |
+| Voice chat | on | talk to nearby players while holding the voice key, and hear them from their position; off = you neither send nor hear voice † |
+| Microphone | `default` | the recording device; `default` follows the Windows default, and a device no longer connected falls back to it † |
+| Voice volume (%) | 100 | how loud other players' voices are for you † |
 
-The ping tag and chat keys have no default binding. Bind them under **Settings → Control →
-Keybinds**, group **xrRazom Co-op**.
+The ping tag, chat and voice keys have no default binding. Bind them under **Settings → Control →
+Keybinds**, group **xrRazom Co-op**; the voice key is **Co-op voice chat (hold to talk)** †. In
+chat, `/mute <nick>` silences a player for you until the session ends and `/unmute <nick>` undoes
+it; neither is sent to anyone †.
 
 **Hosting**: used only when you host.
 
@@ -148,6 +153,7 @@ greyed out.
 | Teleport follow radius (m) | 30 | how near a teammate must be to the one teleported; 0 = the whole level |
 | Require whole party for fast travel | on | fast travel needs everyone within the gather radius |
 | Party gather radius (m) | 10 | that radius, which also applies to time-skip books |
+| Voice range (m) | 30 | how far a player's voice carries, 5–100 † |
 
 The host's fast-travel and backpack-travel settings under **Settings → Gameplay** also apply to
 everyone.

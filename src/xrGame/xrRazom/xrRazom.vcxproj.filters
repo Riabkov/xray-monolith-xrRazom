@@ -521,6 +521,15 @@
     <ClCompile Include="sync\xrr_wounded_view.cpp">
       <Filter>sync</Filter>
     </ClCompile>
+    <ClCompile Include="sync\xrr_voice_capture.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
+    <ClCompile Include="sync\xrr_voice_play.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
+    <ClCompile Include="sync\xrr_voice_relay.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
     <ClCompile Include="sync\xrr_chat.cpp">
       <Filter>sync</Filter>
     </ClCompile>
@@ -662,6 +671,12 @@
     <ClInclude Include="sync\xrr_wounded_view.h">
       <Filter>sync</Filter>
     </ClInclude>
+    <ClInclude Include="sync\xrr_voice.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_voice_detail.h">
+      <Filter>sync</Filter>
+    </ClInclude>
     <ClInclude Include="sync\xrr_chat.h">
       <Filter>sync</Filter>
     </ClInclude>
@@ -756,6 +771,9 @@
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\xrr_tick_wnd.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\xrr_voice_icon.cpp">
       <Filter>ui</Filter>
     </ClCompile>
   </ItemGroup>

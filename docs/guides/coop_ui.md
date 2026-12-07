@@ -46,6 +46,12 @@ column is moved left to make room (`PlaceCompanionList`); `axr_companions` itsel
   read.
 - A wounded player's portrait and name are tinted red
   ([wounded and rescue](player_sync.md#wounded-and-rescue)).
+- Voice chat adds a talker icon left of each slot's role marker, shown while that player talks (a
+  grey crossed speaker if the local player muted them), and one more icon under the bottom slot that
+  shows while the local microphone transmits. The nameplate above a player in the world gets a marker left of the
+  nick: the talk glyph while they talk, the muted glyph for as long as they are muted. The panel
+  icons are self-updating C++ windows (`XrrVoiceIcon`) and the marker is drawn from C++, so no Lua
+  runs per frame ([voice_chat.md](voice_chat.md#talker-state-and-the-icons)) †.
 
 **The panel has no per-frame Lua entry.** It is not a `CUIScriptWnd`, whose Lua `Update` the engine
 calls every frame (`CWrapperBase::Update` in `ui/uiscriptwnd_script.h`). Its slots hang under an

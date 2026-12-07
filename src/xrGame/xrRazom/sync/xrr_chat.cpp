@@ -9,9 +9,13 @@
 #include "../core/xrr_lua_call.h"
 #include "../net/xrr_net_manager.h"
 #include "../net/xrr_send.h"
+#include "xrr_voice.h"
 
 #include "ai_space.h"
+#include "InventoryOwner.h"
+#include "Level.h"
 #include "script_engine.h"
+#include "string_table.h"
 #include "../../xrSound/Sound.h"
 
 namespace {
@@ -68,6 +72,70 @@ void push_line(const char* nick, const char* text)
         lines.erase(lines.begin());
 }
 
+// On a match, rest is what follows the command word.
+bool match_command(const char* line, const char* command, const char* & rest)
+{
+    const size_t len = xr_strlen(command);
+    if (_strnicmp(line, command, len) != 0) return false;
+    if (line[len] != '\0' && line[len] != ' ') return false;
+    rest = line + len;
+    return true;
+}
+
+// Typed text and avatar names are both in the game's ANSI code page. _stricmp folds
+// ASCII only, so a Cyrillic nick must be typed in its own case.
+CInventoryOwner* find_player_avatar(const xr_string& nick, u64& speaker_key)
+{
+    XrrNetManager* mgr = XrrNetManager::get();
+    if (!mgr || !g_pGameLevel || nick.empty()) return nullptr;
+
+    for (const auto& kv : mgr->dummies().netid_to_id())
+    {
+        CObject* obj = Level().Objects.net_Find(kv.second);
+        CInventoryOwner* owner = obj ? smart_cast<CInventoryOwner*>(obj) : nullptr;
+        if (owner && owner->Name() && _stricmp(owner->Name(), nick.c_str()) == 0)
+        {
+            speaker_key = kv.first;
+            return owner;
+        }
+    }
+    return nullptr;
+}
+
+void push_feedback(const char* string_id, const char* nick)
+{
+    string512 line;
+    xr_sprintf(line, CStringTable().translate(string_id).c_str(), nick);
+    push_line("", line);
+}
+
+// "/mute <nick>" and "/unmute <nick>"; true when the line was one of them.
+bool run_mute_command(const char* text)
+{
+    const char* rest = nullptr;
+    bool mute = true;
+    if (!match_command(text, "/mute", rest))
+    {
+        if (!match_command(text, "/unmute", rest)) return false;
+        mute = false;
+    }
+
+    xr_string nick(rest);
+    const size_t first = nick.find_first_not_of(" \t");
+    nick = first == xr_string::npos ? xr_string() : nick.substr(first, nick.find_last_not_of(" \t") - first + 1);
+
+    u64 speaker_key = 0;
+    CInventoryOwner* avatar = find_player_avatar(nick, speaker_key);
+    if (!avatar)
+    {
+        push_feedback("st_xrr_voice_no_such_player", nick.c_str());
+        return true;
+    }
+    xrr_voice_set_muted(speaker_key, mute);
+    push_feedback(mute ? "st_xrr_voice_muted" : "st_xrr_voice_unmuted", avatar->Name());
+    return true;
+}
+
 } // namespace
 
 xr_vector<XrrChatLine>& xrr_chat_lines() { return s_session->lines; }
@@ -83,6 +151,8 @@ void xrr_chat_send(const char* text)
     char clamped[MAX_TEXT + 1];
     strncpy_s(clamped, sizeof(clamped), text, _TRUNCATE);
     if (!clamped[0]) return;
+
+    if (run_mute_command(clamped)) return;
 
     const char* nick = (host ? host->net : peer->net).get_nickname();
 

@@ -31,6 +31,15 @@ local function curr_rescue_medkit()
     return XrrPlayers():RescueNeedsMedkit()
 end
 
+-- A functor, not a table: capture devices are enumerated when the list is built.
+local function cont_voice_device()
+    local cont = {}
+    for i, name in ipairs(get_console():get_token_list("xrr_voice_device")) do
+        cont[i] = { name }
+    end
+    return cont
+end
+
 local function slide(page_id)
     return { id = "slide_" .. page_id, type = "slide",
              link = "ui_options_slider_other", text = "ui_mm_menu_" .. page_id,
@@ -54,6 +63,12 @@ local function build_page()
                            curr = { curr_num, "xrr_tag_duration" } },
                 chk("chat_enable",     "xrr_chat_enable"),
                 chk("chat_sound",      "xrr_chat_sound"),
+                chk("voice_enable",    "xrr_voice_enable"),
+                { id = "voice_device", type = "list", val = 0, cmd = "xrr_voice_device",
+                  curr = { get_console_cmd, 0, "xrr_voice_device" },
+                  content = { cont_voice_device }, no_str = true },
+                ob.track { id = "voice_volume", cmd = "xrr_voice_volume", step = 5,
+                           curr = { curr_num, "xrr_voice_volume" } },
             }, },
             { id = "xrr_hosting", sh = true, gr = {
                 slide("xrr_hosting"),
@@ -83,6 +98,8 @@ local function build_page()
                     { curr_rule, "party_fast_travel" }),
                 ob.track { id = "gather_radius", cmd = "xrr_gather_radius", step = 5,
                            curr = { curr_rule, "gather_radius" } },
+                ob.track { id = "voice_range", cmd = "xrr_voice_range", step = 5,
+                           curr = { curr_rule, "voice_range" } },
             }, },
         }
     }
@@ -127,6 +144,7 @@ local KB_GROUP = [[
 	<group name="kb_grp_xrrazom">
 		<command id="kb_xrr_tag"						exe="xrr_tag"/>
 		<command id="kb_xrr_chat"						exe="xrr_chat"/>
+		<command id="kb_xrr_voice_ptt"					exe="xrr_voice_ptt"/>
 	</group>
 ]]
 

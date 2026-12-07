@@ -12,9 +12,12 @@
 #include "InventoryOwner.h"
 #include "ui_base.h"
 #include "UIGameCustom.h"
+#include "UIStaticItem.h"
 #include "string_table.h"
+#include "ui/UITextureMaster.h"
 
 #include "../Include/xrRender/Kinematics.h"
+#include "../Include/xrRender/UIRender.h"
 #include "../xrEngine/IGame_Persistent.h"
 
 #include <atomic>
@@ -26,6 +29,9 @@ constexpr u32 NAME_COLOR = 0xffe6e6e6;
 constexpr u32 DIST_COLOR = 0xff909090;
 
 constexpr float HEAD_OFFSET_Y = 0.30f;
+
+// The voice marker is a square one text line high, this many lines left of the nick.
+constexpr float VOICE_GAP = 0.25f;
 
 // Distance-size constants from CActor::RenderText.
 constexpr float MID_SIZE = 0.097f;
@@ -41,6 +47,23 @@ XrrPerObjects<NameplateObjectsState> s_objects;
 // Pushed from Lua: render runs concurrently with mt_Thread's a-life update, which
 // calls into Lua, so the render path must never touch the lua_State.
 std::atomic<bool> s_show_names{ false };
+
+// Screen pixels. Written by the world pass, drawn by the UI pass of the same frame.
+struct VoiceMarker
+{
+    float                x;
+    float                y;
+    float                size;
+    const XrrVoiceGlyph* glyph;
+};
+xr_vector<VoiceMarker> s_voice_markers;
+
+const XrrVoiceGlyph* nameplate_voice_glyph(u64 speaker_key)
+{
+    if (xrr_voice_is_muted(speaker_key))
+        return xrr_voice_talk_glyph(XRR_VTALK_MUTED);
+    return xrr_voice_talk_glyph(xrr_voice_talk_state(speaker_key));
+}
 
 u16 resolve_head_bone(CObject* obj)
 {
@@ -89,6 +112,7 @@ bool project_head(CObject* obj, IKinematics* kinematics, u16 head_bone,
 static void xrr_render_nameplates()
 {
     PROF_EVENT("xrr::nameplates");
+    s_voice_markers.clear();
     XrrNetManager* mgr = XrrNetManager::get();
     if (!mgr) return;
 
@@ -145,6 +169,31 @@ static void xrr_render_nameplates()
         pFont->Out(x, y, "%s", nick);
         pFont->SetColor(DIST_COLOR);
         pFont->Out(x, y + line_h, "%s", dist_buf);
+
+        if (const XrrVoiceGlyph* glyph = nameplate_voice_glyph(kv.first))
+        {
+            const float left = x - pFont->SizeOf_(nick) * 0.5f - VOICE_GAP * line_h - line_h;
+            s_voice_markers.push_back({ left, y, line_h, glyph });
+        }
+    }
+}
+
+void xrr_render_nameplate_voice()
+{
+    if (s_voice_markers.empty()) return;
+
+    const float to_ui_x = UI_BASE_WIDTH / float(Device.dwWidth);
+    const float to_ui_y = UI_BASE_HEIGHT / float(Device.dwHeight);
+
+    for (const VoiceMarker& marker : s_voice_markers)
+    {
+        CUIStaticItem item;
+        CUITextureMaster::InitTexture(marker.glyph->texture, &item,
+                                      UIRender->UpdateShaderName(marker.glyph->texture, "hud\\default"));
+        item.SetSize(Fvector2().set(marker.size * to_ui_x, marker.size * to_ui_y));
+        item.SetPos(marker.x * to_ui_x, marker.y * to_ui_y);
+        item.SetColor(marker.glyph->color);
+        item.Render();
     }
 }
 
