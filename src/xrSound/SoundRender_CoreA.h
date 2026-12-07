@@ -99,6 +99,7 @@ public:
 	virtual void set_master_volume(float f);
 
 	virtual const Fvector& listener_position() { return Listener.position; }
+	u32 reverb_slot() const override { return m_is_supported ? slot : u32(-1); }
 
 	// EFX listener
 	void set_listener(const CSoundRender_Environment& env);

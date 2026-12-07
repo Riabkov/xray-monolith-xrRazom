@@ -436,6 +436,11 @@ public:
 
 	virtual void object_relcase(CObject* obj) = 0;
 	virtual const Fvector& listener_position() = 0;
+
+	// Moves whenever the AL context changes, so every AL name a caller made in the old one is dead.
+	virtual u32 device_generation() const = 0;
+	// The EFX reverb's auxiliary effect slot in the current context, u32(-1) without EFX.
+	virtual u32 reverb_slot() const = 0;
 #ifdef __BORLANDC__
 	virtual SoundEnvironment_LIB*	get_env_library			()																						= 0;
 	virtual void					refresh_env_library		()																						= 0;

@@ -31,6 +31,7 @@ public:
 	BOOL bUserEnvironment;
 	BOOL bReady;
 	bool m_is_supported = false; // Boolean variable to indicate presence of EFX Extension
+	u32 m_device_generation = 0;
 
 	CTimer Timer;
 	float fTimer_Value;
@@ -123,6 +124,7 @@ public:
 	BOOL i_allow_play(CSoundRender_Emitter* E);
 	virtual BOOL i_locked() { return bLocked; }
 	virtual BOOL is_ready() { return bReady; }
+	u32 device_generation() const override { return m_device_generation; }
 
 	virtual void object_relcase(CObject* obj);
 	void i_create_all_sources();

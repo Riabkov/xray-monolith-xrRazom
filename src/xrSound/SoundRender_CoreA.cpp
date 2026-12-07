@@ -57,6 +57,19 @@ extern CConsole* Console;
 
 CSoundRender_CoreA* SoundRenderA = nullptr;
 
+// Sources left free in every context for an owner outside xrSound. switch_device re-creates
+// only s_targets.size() targets, so the cap set here carries into each new context.
+constexpr u32 reserved_al_sources = 8;
+
+static u32 target_limit(ALCdevice* device)
+{
+	ALCint mono_sources = 0;
+	alcGetIntegerv(device, ALC_MONO_SOURCES, 1, &mono_sources);
+	if (mono_sources <= ALCint(reserved_al_sources))
+		return u32(psSoundTargets);
+	return std::min(u32(psSoundTargets), u32(mono_sources) - reserved_al_sources);
+}
+
 CSoundRender_CoreA::CSoundRender_CoreA() : CSoundRender_Core()
 {
 	pDevice = nullptr;
@@ -99,6 +112,7 @@ void CSoundRender_CoreA::LoadEffect()
 		else
 		{
 			Msg("SOUND: OpenAL: Failed to init EFX: %s", alGetString(err));
+			m_is_supported = false;
 			if (alIsEffect(effect))
 				alDeleteEffects(1, &effect);
 		}
@@ -112,7 +126,6 @@ void CSoundRender_CoreA::LoadEffect()
 
 // load_reverb loads the given initial reverb properties into the given OpenAL
 //  effect object, and returns non-zero on success.
-			m_is_supported = false;
 int CSoundRender_CoreA::load_reverb(ALuint effect_, const EFXEAXREVERBPROPERTIES* reverb)
 {
 	ALenum err;
@@ -350,6 +363,7 @@ void CSoundRender_CoreA::switch_device(LPCSTR device_name)
 	alcMakeContextCurrent(pContext);
 	alcDestroyContext(oldContext);
 	alcCloseDevice(oldDevice);
+	m_device_generation++;
 
 	for (u32 it = 0; it < s_targets.size(); it++)
 	{
@@ -421,6 +435,7 @@ void CSoundRender_CoreA::_initialize(int stage)
 
 	// Set active context
 	AC_CHK(alcMakeContextCurrent(pContext));
+	m_device_generation++;
 
 	// initialize listener
 	A_CHK(alListener3f (AL_POSITION,0.f,0.f,0.f));
@@ -487,8 +502,9 @@ void CSoundRender_CoreA::_initialize(int stage)
 	if (stage == 1) //first initialize
 	{
 		// Pre-create targets
+		const u32 target_count = target_limit(pDevice);
 		CSoundRender_Target* T = nullptr;
-		for (u32 tit = 0; tit < u32(psSoundTargets); tit++)
+		for (u32 tit = 0; tit < target_count; tit++)
 		{
 			T = xr_new<CSoundRender_TargetA>();
 			if (T->_initialize())
@@ -533,6 +549,7 @@ void CSoundRender_CoreA::_clear()
 	// Release the context and the device.
 	alcDestroyContext(pContext);
 	pContext = nullptr;
+	m_device_generation++;
 	alcCloseDevice(pDevice);
 	pDevice = nullptr;
 	xr_delete(pDeviceList);

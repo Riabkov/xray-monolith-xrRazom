@@ -14,6 +14,7 @@ names the code it describes. Read the matching doc before changing that area.
 | [threads-timing.md](threads-timing.md) | The MT frame, what runs on which thread, threading console variables, the level loader |
 | [rendering.md](rendering.md) | Objects never drawn after a load-time spawn, outfit visuals, attachments, the first-person camera |
 | [animation.md](animation.md) | The actor's torso hold clips, full-body gestures, HUD hand animations |
+| [sound.md](sound.md) | One OpenAL in the image, the AL sources the engine takes, device switches and the generation, EFX, the sound update's thread, occlusion, emitter gain |
 | [physics.md](physics.md) | Corpse and grab physics, ragdolls, throws, the creature capsule, collision damage |
 | [ui.md](ui.md) | Script windows, the Lua inventory and trade windows, the main menu, map spots, fonts |
 | [config-loading.md](config-loading.md) | DXML and XML loading, string tables, ltx and DLTX, system ini reloads |
