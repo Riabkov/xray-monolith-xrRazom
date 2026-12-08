@@ -464,8 +464,16 @@ function UIPeerFaction:BuildLoadoutItems()
         end
     end
 
+    -- Split into boxes as vanilla create_ammo does: the engine clamps an ammo
+    -- object to box_size on its next spawn, dropping the excess.
     for sec_ammo, cnt in pairs(ammo_to_spawn) do
-        entries[#entries + 1] = sec_ammo .. ":" .. tostring(math.floor(cnt))
+        local box_size = math.floor(ini_sys:r_float_ex(sec_ammo, "box_size") or cnt)
+        local left     = math.floor(cnt)
+        while left > box_size do
+            entries[#entries + 1] = sec_ammo .. ":" .. tostring(box_size)
+            left = left - box_size
+        end
+        entries[#entries + 1] = sec_ammo .. ":" .. tostring(left)
     end
 
     return table.concat(entries, ",")
