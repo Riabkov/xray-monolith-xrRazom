@@ -92,6 +92,7 @@ $clArgs += @(
     (Join-Path $Sln '3rd party\CxImage')
     (Join-Path $Sln '3rd party\OpenAL-new\include')
     (Join-Path $Sln '3rd party\opus\include')
+    (Join-Path $Sln '3rd party\rnnoise\include')
     (Join-Path $Sln '3rd party')
     (Join-Path $Sln '3rd party\icu\include')
     (Join-Path $Sdk 'include')

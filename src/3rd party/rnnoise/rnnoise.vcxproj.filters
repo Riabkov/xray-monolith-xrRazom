@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="include">
+      <UniqueIdentifier>{c3933daa-fc4f-4d26-91c8-4d98a78f4b2d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{b28e5c63-d166-4e8e-bcbe-00f3a710a340}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\x86">
+      <UniqueIdentifier>{394c7553-19f7-48ff-9a73-7ffd1fbe5d6b}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\celt_lpc.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\denoise.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\kiss_fft.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\nnet.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\nnet_default.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\parse_lpcnet_weights.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\pitch.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\rnn.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\rnnoise_data.c"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="src\rnnoise_tables.c"><Filter>src</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="config.h" />
+    <ClInclude Include="include\rnnoise.h"><Filter>include</Filter></ClInclude>
+    <ClInclude Include="src\_kiss_fft_guts.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\arch.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\celt_lpc.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\common.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\cpu_support.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\denoise.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\kiss_fft.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\nnet.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\nnet_arch.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\opus_types.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\pitch.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\rnn.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\rnnoise_data.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\vec.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\vec_avx.h"><Filter>src</Filter></ClInclude>
+    <ClInclude Include="src\x86\x86_arch_macros.h"><Filter>src\x86</Filter></ClInclude>
+  </ItemGroup>
+</Project>
