@@ -52,4 +52,5 @@ Open work outside this folder: [GAMMA support status](../gamma/SUPPORT_STATUS.md
 | Design | Status | What it proposes |
 |---|---|---|
 | [xrr_squad_rows.md](world/xrr_squad_rows.md) | proposed | Squads as host rows, scope B: every squad in the cut; scope A is built ([world_sync_creatures.md](../guides/world_sync_creatures.md#squads)) |
+| [xrr_car_state_zone_cars.md](world/xrr_car_state_zone_cars.md) | proposed | A car copy holds the driver's state in the engine's own fields (engine, brake, handbrake, fuel, wheel travel, doors); a seat query tells passengers apart; Zone Cars 2.0's dealers, repair, refuel and trunks go through the host |
 | [xrr_host_authoritative_ph_logic.md](world/xrr_host_authoritative_ph_logic.md) | proposed | Host-authoritative door, button and idle physics-object logic; the built restrictor model is in [world_sync_objects.md](../guides/world_sync_objects.md#restrictors-and-doors) |

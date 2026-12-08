@@ -46,3 +46,4 @@ anything, patches it.
 | [useful_idiots.md](mods/useful_idiots.md) | implemented | NPCs react to a peer's gunfire, and its enemy filter treats a peer like the host |
 | [warfare.md](mods/warfare.md) | in-progress | Its second simulation is muted on a peer; its state is not replicated yet |
 | [zcp.md](mods/zcp.md) | implemented | Box loot is generated on the host; no peer crash on opening a box |
+| [zone_cars.md](mods/zone_cars.md) | in-progress † | Zone Cars 2.0 triage, for the next GAMMA: other players' cars are silent, passengers act as drivers, peers can't buy, repair or use trunks; nothing patched |
