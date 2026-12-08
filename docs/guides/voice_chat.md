@@ -1,18 +1,19 @@
-# Voice chat: proximity voice, radio, push-to-talk, open mic, talker icons
+# Voice chat: proximity voice, radio, interference, push-to-talk, open mic, talker icons
 
 How a player's voice reaches the others: capture, noise suppression and encoding on the speaker,
 the one wire message, the host's check and relay, and playback on each listener from the speaker's
-avatar or as radio; then the voice modes, the talk key and the mic toggle, the talker icons, the
-mouth movement, `/mute`, the settings and the lifecycle hooks.
-The design that stages the rest of the feature (interference) is
-[xrr_proximity_voice_chat.md](../designs/features/xrr_proximity_voice_chat.md). The sound core it
-builds on is [sound.md](../engine/sound.md); frame threading is
+avatar or as radio, with interference on the radio; then the voice modes, the talk key and the mic
+toggle, the talker icons, the mouth movement, `/mute`, the settings and the lifecycle hooks.
+The design is [xrr_proximity_voice_chat.md](../designs/features/xrr_proximity_voice_chat.md). The
+sound core it builds on is [sound.md](../engine/sound.md); frame threading is
 [threads-timing.md](../engine/threads-timing.md).
 
-**Status: proximity voice, push-to-talk, open mic, noise suppression, the talker icons and the
-mouth are built and run in-game with a host and one peer.** The three-player relay has not been
-run; failure paths a normal run does not reach, and the CPU cost, keep their †. The radio path
-([Radio](#radio)) is type-checked only, never built or run: all of it is †.
+**Status: proximity voice, push-to-talk, open mic, noise suppression, the talker icons, the
+mouth and the radio path are built and run in-game with a host and one peer.** The three-player
+relay has not been run; failure paths a normal run does not reach, and the CPU cost, keep their †.
+The radio path's individual gates are not recorded as passed, so its claims keep their †. The
+radio chain's present levels ([Radio](#radio)) and the interference
+([Interference](#interference)) are type-checked only, never built or run: all of it is †.
 
 Paths are relative to `src/xrGame/xrRazom/` unless stated otherwise. Engine files are under
 `src/xrGame/` and `src/xrSound/`. Lua scripts are in `xrRazom/gamedata/scripts/`.
@@ -25,7 +26,9 @@ rule off, only to those whose avatar is within the voice range), playing it itse
 listener decodes the speaker's stream into a queued OpenAL source of its own, placed at the
 speaker's head, with the same distance falloff, occlusion and reverb as an NPC line; when that
 direct voice is too quiet to understand, it crossfades to a second source at the listener that
-carries the same speech through a radio filter. The speaker's mouth moves while they talk.
+carries the same speech through a radio filter. In a radiation field, near an electric anomaly or
+during an emission that radio hisses, crackles and drops out, from either end of the link. The
+speaker's mouth moves while they talk.
 Everything runs
 on the main tick. The talker icons read an atomic per-speaker state the tick writes.
 
@@ -40,6 +43,7 @@ on the main tick. The talker icons read an atomic per-speaker state the tick wri
 - [Playback](#playback)
 - [Position, gain, occlusion and reverb](#position-gain-occlusion-and-reverb)
 - [Radio](#radio)
+- [Interference](#interference)
 - [Threading](#threading)
 - [AL sources and the device generation](#al-sources-and-the-device-generation)
 - [The transmit rules](#the-transmit-rules)
@@ -62,7 +66,8 @@ on the main tick. The talker icons read an atomic per-speaker state the tick wri
 | `sync/xrr_voice_capture.cpp` | Capture device, PCM ring, the denoiser and the open-mic gate (`process_frame`), encoder, loudness, the talk key latch, the mic toggle, the transmit reason, the self-test switch, the writer (`send_packet`) |
 | `sync/xrr_voice_relay.cpp` | `xrr_voice_parse`, the reader cases `xrr_voice_handle_packet`, the host's rate cap and `xrr_voice_relay`, the forward counters |
 | `sync/xrr_voice_play.cpp` | Per-speaker decoder, reorder buffer, the direct and radio outputs (AL source and buffers each), gain, the path choice and crossfade, talker state, mute, the session-rule readers; owns `xrr_voice_tick` and the lifecycle hooks |
-| `sync/xrr_voice_radio.h` / `.cpp` | The radio chain: band-pass, soft clip, noise floor, squelch (`xrr_voice_radio_process`) |
+| `sync/xrr_voice_radio.h` / `.cpp` | The radio chain and its tuning constants: band-pass, soft clip, hiss, squelch, and what interference does to them (`xrr_voice_radio_process`) |
+| `sync/xrr_voice_interference.cpp` | This machine's interference level (the zone pass, `xrr_voice_interference_tick`), the emission latch (`xrr_voice_set_emission`), the `voice_interference` rule reader |
 | `ui/xrr_voice_icon.cpp` | `XrrVoiceIcon`, the self-updating icon, and the glyph table `xrr_voice_talk_glyph` |
 | `src/3rd party/opus/` | libopus 1.5.2, vendored ([upstream-divergence.md](../engine/upstream-divergence.md) R9) |
 | `src/3rd party/rnnoise/` | RNNoise 0.2 with its built-in model, vendored (R11); xrRazom includes only `<rnnoise.h>` |
@@ -82,6 +87,7 @@ Hooks outside the module:
 | `CLevel::IR_OnKeyboardPress` / `IR_OnKeyboardRelease` (`Level_input.cpp`) | `xrr_voice_ptt(down)`, declared in `bridge/xrr_bridge_player.h` |
 | `xrr_render_nameplates` (`ui/xrr_nameplates.cpp`) | collects the nameplate markers; `xrr_render_hud` (`ui/xrr_tag_render.cpp`) draws them with `xrr_render_nameplate_voice` |
 | `xrr_chat_send` (`sync/xrr_chat.cpp`) | `/mute` and `/unmute` |
+| `xrr_world_send_emission_psy` (host) and `handle_emission` (peer, also for `EMISSION_SYNC_WITH`), `net/xrr_rpc_world.cpp` | `xrr_voice_set_emission(is_psy, active)` ([Interference](#interference)) |
 | `xrr_script_register` (`net/xrr_net_script.cpp`) | `xrr_voice_icon_script_register` |
 
 The sound core gained what a foreign owner of AL sources needs: nine sources left free, a device
@@ -106,7 +112,7 @@ changes the HELLO message-table fingerprint ([code_architecture.md](code_archite
 | `seq` | u16 | Per sending machine, from 0 at session start, wraps; not reset between transmissions |
 | `flags` | u8 | bit 0 `XRR_VOICE_FLAG_END`, the last packet of a transmission; bit 1 reserved for in-band FEC, never set |
 | `loudness` | u8 | RMS of the packet's PCM: 0 below −60 dBFS (`XRR_VOICE_LOUDNESS_FLOOR_DBFS`), else −60..0 dBFS mapped linearly onto 1..255 (`xrr_voice_loudness`) |
-| `interference` | u8 | Always 0 (stage 5 fills it) |
+| `interference` | u8 | The speaker's own interference level at the send, 0..1 mapped onto 0..255 ([Interference](#interference)); 0 from a self-test and with the `voice_interference` rule off |
 | `frame_count` | u8 | 1..6 |
 | `frame_count ×` `{ u8 len; u8 data[len] }` | | Opus, 48 kHz mono, 20 ms (960 samples) a frame |
 
@@ -243,7 +249,8 @@ session rule (`xrr_voice_radio()`, [Settings](#settings)): †
   plays it only when its own actor is within that range.
 
 Each forward is the received bytes through `xrr_relay_unreliable_to(conn, raw)` (`net/xrr_send.cpp`,
-NoNagle), counted for that listener. The host never decodes to forward. A host with voice switched
+NoNagle), counted for that listener. The host never decodes to forward. The `interference` byte is
+not checked: every value is a level in 0..1, and a sender can only degrade its own voice with it. A host with voice switched
 off still relays. A player behind its load screen is not `is_live`, so it neither receives nor, as a
 sender, is relayed. †
 
@@ -314,7 +321,7 @@ queue is the jitter buffer.
    (`alSourceUnqueueBuffers` and `StartSources`, `al/source.cpp` in OpenAL-soft), so the buffers noted in step 3, all played, are unqueued and the source is
    rewound to `AL_INITIAL`, keeping the fresh ones queued.
 7. The path is chosen and the gains applied ([Radio](#radio)); an ending utterance on the radio
-   path with nothing left to decode queues the closing squelch.
+   path with nothing left to decode queues the closing squelch, over as many ticks as it takes.
 8. A source that is not playing starts once the queue reaches the target, or with whatever is
    queued once the utterance is ending. The same rule re-plays a source that underran: it waits
    for the target depth again.
@@ -371,8 +378,8 @@ setting: `d = lin × inv × occ`, with `lin` and `occ` as above and `inv = 2 / (
 (dist − 2))`, `dist` clamped to 2..range: OpenAL's inverse-clamped model with the parameters the
 direct source carries. Without an avatar here (`locate_head` fails) the speaker is *not located*. †
 
-**The path** (`choose_path`), once per tick in an utterance, not during a crossfade, never for the
-self-test, and only while something is left to carry (frames queued on the path's output or still
+**The path** (`choose_path`), once per tick in an utterance, not during a crossfade, not once the
+closing squelch is armed, never for the self-test, and only while something is left to carry (frames queued on the path's output or still
 to decode), so an utterance that has played out never switches into a lone squelch: †
 
 - The radio path is wanted when the rule is on and the speaker is not located, or, from the direct
@@ -404,27 +411,129 @@ crossfade weight. It is fed only while it is the path or fading out, so the chai
 the direct path. †
 
 **The chain** (`xrr_voice_radio_process`, `sync/xrr_voice_radio.cpp`), per 960-sample frame, on
-every frame queued on the radio output, PLC frames included: †
+every frame queued on the radio output, PLC frames included, with the frame's interference level
+`level` ([Interference](#interference)); at `level` 0 it is the plain radio: †
 
-1. Noise at `NOISE_FLOOR` (0.004 of full scale, xorshift32) is added to the speech, and the squelch
-   burst where armed. Adding the noise before the filters band-limits it with the speech and keeps
-   the filter state off denormals through silence.
-2. A 300 Hz high-pass and a 3000 Hz low-pass biquad (RBJ, Q 0.707), in float.
-3. Drive ×4 into a Padé `tanh` (flat beyond ±3), then make-up ×0.6, written back to 16 bits.
+1. The speech, scaled by `1 − SPEECH_FADE_FULL × level` and by the dropout gain, plus hiss
+   (xorshift32), crackle, and the squelch burst where armed. Everything is added before the filters,
+   so one filter pair band-limits it all, and the hiss keeps the filter state off denormals through
+   silence.
+2. A high-pass and a low-pass biquad (RBJ, `FILTER_Q` 0.9, a slight peak at each edge), their
+   cutoffs moved by `level` and recomputed once per frame.
+3. Drive into a Padé `tanh` (flat beyond ±3), then make-up, written back to 16 bits. The clip is
+   last, so the output peaks at `MAKEUP_GAIN` of full scale whatever goes in, and never saturates
+   16 bits.
 
-The state (`XrrVoiceRadio`: two biquads, the noise seed, the squelch counters) is per speaker and
-reset (`xrr_voice_radio_begin`) whenever the radio output starts carrying audio: on a switch to
-radio, and on the first frame after a closing squelch. The reset arms the opening squelch, a
-20 ms noise burst (`SQUELCH_LEVEL` 0.35, fading linearly) that starts at the copied play offset, so
-it is heard where the radio becomes audible. When an utterance on the radio path ends and nothing
-is left to decode (`close_radio`: after the END frame, or after the 300 ms timeout), one more frame
-is queued, silence through the chain with the burst armed: the closing squelch. A packet that
-continues the utterance after it begins the chain anew, with its own opening squelch, but only on
-the radio path (`queue_on`): a radio output fading out gets the frames through the chain with no
-new squelch. A switch from radio to direct fades out without a closing squelch. †
+Every level is a named constant at the top of `xrr_voice_radio.cpp`, on the 0..1 full scale before
+the filters; each `…_FULL` constant is its value at `level` 1, and the value in between is linear: †
 
-**Cost.** Per sample two biquads, one noise draw (two during a squelch) and a rational clip over 960 samples, on the main
-tick; a switch to radio runs the chain over the up to 15 queued frames at once. No allocation. †
+| Constant | Value | Controls |
+|---|---|---|
+| `LOW_CUT_HZ` / `_FULL` | 400 / 800 Hz | The high-pass cutoff: the band's lower edge |
+| `HIGH_CUT_HZ` / `_FULL` | 2600 / 1700 Hz | The low-pass cutoff: the band's upper edge |
+| `FILTER_Q` | 0.9 | Both biquads' Q |
+| `DRIVE` | 6 | Gain into the clip: how hard speech is compressed and distorted |
+| `MAKEUP_GAIN` | 0.55 | Gain after the clip; the output's peak, and with `DRIVE` the small-signal gain (3.3) |
+| `HISS_LEVEL` / `_FULL` | 0.05 / 0.35 | The hiss under speech, about −31 dBFS at the output at `level` 0 |
+| `SPEECH_FADE_FULL` | 0.5 | The fraction the speech loses at `level` 1 |
+| `CRACKLE_PER_SECOND_FULL`, `CRACKLE_LEVEL` | 30 /s, 0.6 | Single-sample clicks, at `level` × that rate |
+| `DROPOUT_FROM_LEVEL` | 0.2 | No dropouts at or below this `level` |
+| `DROPOUT_CHANCE_FULL` | 0.12 | The chance per frame that a dropout starts, at `level` 1 |
+| `DROPOUT_SHORTEST_MS` / `DROPOUT_LONGEST_MS` | 40 / 300 ms | The longest a dropout can last rises from the first to the second with `level` |
+| `DROPOUT_DEPTH` | 0.08 | The speech's gain inside a dropout |
+| `DROPOUT_RAMP` | 0.007 | Per sample: the dropout gain's ramp, about 3 ms |
+| `INTERFERENCE_SMOOTHING` | 0.1 | Per frame: how fast `level` follows its target, a time constant of about 200 ms |
+| `SQUELCH_LEVEL` | 0.4 | The squelch bursts' peak, fading linearly over each burst |
+| `SQUELCH_OPEN_MS` / `SQUELCH_CLOSE_MS` | 40 / 130 ms | The opening and the closing burst |
+
+The state (`XrrVoiceRadio`: two biquads, the noise seed, the squelch counters, the smoothed level,
+the dropout counter and gain) is per speaker and reset (`xrr_voice_radio_begin`) whenever the radio
+output starts carrying audio: on a switch to radio, and on the first frame after a closing squelch.
+The reset arms the opening squelch, which starts at the copied play offset, so it is heard where
+the radio becomes audible, and clears any dropout; the first frame after it takes its level as is.
+
+**The closing squelch** (`close_radio`). When an utterance on the radio path ends and nothing is
+left to decode (after the END frame, or after the 300 ms timeout), the closing burst is armed once
+(`xrr_voice_radio_arm_close`, `radio_closing`) and silent frames go through the chain behind the last
+speech frame until the burst is spent: seven frames for 130 ms. They are queued only while the
+radio output holds fewer than the depth target, so over several ticks as the queue plays down; a
+quick re-key then finds no more queued than the target and is not delayed behind the whole tail, and
+the backlog rule does not trim its onset. The chain stays open (`radio_open`) until the last one is
+queued, so none of them reopens it with an opening burst. An ending utterance whose last packet is
+1 s old or more (`XRR_VOICE_STREAM_RESTART_MS`; the tick did not run through a load, a transition or
+a long hitch) is stopped in `tick_speaker` with whatever is left, so no stray squelch plays after
+the world resumes; a normal end and its tail drain in well under that. † Once it is armed the path no
+longer switches, until the output stops. A packet that continues the utterance (`cancel_close`, ahead
+of the feed) drops the tail not yet queued and opens the chain anew with its own opening squelch,
+but only on the radio path (`queue_on`): a radio output fading out gets the frames through the chain
+with no new squelch. A switch from radio to direct fades out without a closing squelch. †
+
+**Cost.** Per sample two biquads, one or two noise draws (one more while interference is above 0,
+one during a squelch), the dropout ramp and a rational clip, over 960 samples, on the main tick;
+per frame two sets of biquad coefficients (a `cos` and a `sin` each). A switch to radio runs the
+chain over the up to 15 queued frames at once. No allocation. †
+
+## Interference
+
+Each machine computes its own player's interference level, 0..1, four times a second; the speaker
+stamps it into each packet, and a listener applies the larger of its own level and the packet's to
+that speaker's radio chain. The direct voice is never affected. †
+
+**The level** (`xrr_voice_interference_tick`, `sync/xrr_voice_interference.cpp`), from both role
+ticks ahead of capture, every 250 ms (`PASS_PERIOD_MS`): 0 with the `voice_interference` rule off;
+1 while an emission or a psi-storm is latched; otherwise the larger of a radiation and an electric
+term from one stateless pass (`zone_level`), clamped to 1. No actor, or an actor being destroyed,
+gives 0. Nothing is held between passes: the object list is cleared at the end of each, so no
+`CObject*` outlives it into a level change. †
+
+- **Zones:** `Level().ObjectSpace.GetNearest(list, actor position, 15 m, nullptr)`, then every object
+  whose `cast_custom_zone()` is a `CCustomZone`, not being destroyed, enabled (`IsEnabled`, so not
+  `eZoneStateDisabled`), with a collision form. `CalcDistanceTo` gives the distance to the zone's
+  nearest shape and that shape's radius.
+- **Radiation:** `scale` is the actor's `GetZoneMaxPower(infl_rad)` (`radio_zone_max_power`, 0.055
+  in vanilla). The ground term is `GetInjuriousMaterialDamage() / scale`, the HUD's radiation scale
+  for it, taken only while the actor is alive and not in a vehicle; each zone with
+  `eHitTypeRadiation` gives `Power(distance, radius) / scale`, the same divisor, where the HUD
+  (`CUIHudStatesWnd::UpdateZones`) shows zone power undivided. The larger counts. A field whose
+  bounding sphere reaches the player is found however far its centre is.
+- **Electric:** `1 − distance / 15` to the nearest zone with `eHitTypeShock`.
+- **Emission:** two flags, surge and psi-storm (`xrr_voice_set_emission`), set from every `EMISSION`
+  the host sends (`xrr_world_send_emission_psy`) and every `EMISSION` or `EMISSION_SYNC_WITH` a peer
+  applies (`handle_emission`). Each such message carries the manager's whole state, not only an edge:
+  the host's `sched_host_push` (`xrr_patch_weather.script`) sends it on the first 1 Hz manager update
+  of a session and of every Lua VM, since `_sched_sent` starts empty, so a save loaded mid-emission
+  sets the host's flag within a second of hosting. A joining peer gets it in its join sync
+  (`XrrPlayerManager::sync_join_all`), which runs again after every transition and host save load
+  (`clear_ready`), so an emission that ends while a peer loads does not stay latched there. A
+  psi-storm's end leaves a running surge set. Both clear at session end
+  (`xrr_voice_interference_end_session`). The peer takes the host's end: its own afterglow, which
+  its local timer plays out, does not hold the flag.
+
+**Stamping.** `send_packet` writes `xrr_voice_own_interference()` × 255, rounded; a self-test packet
+carries 0. The level is the raw pass value: smoothing happens at the listener.
+
+**Applying.** `queue_on` gives each radio frame the target `max(own level, the speaker's newest
+packet byte / 255)`, or 0 when this machine reads the rule off, whatever the packet carries. The chain
+smooths the target per frame (`INTERFERENCE_SMOOTHING`, about 200 ms), so the effect fades out within
+about a second of leaving a field: up to 250 ms until the next pass, then the smoothing. The first
+frame after a chain reset takes the target as is, so an utterance during an emission starts degraded
+rather than ramping in. As the smoothed level rises: †
+
+- the hiss rises from `HISS_LEVEL` to `HISS_LEVEL_FULL` and crackle appears;
+- the band narrows from 400–2600 Hz to 800–1700 Hz;
+- the speech itself falls by up to half;
+- above 0.2, dropouts: at the start of a frame with no dropout running, one starts with a chance
+  rising to 0.12 per frame at full level, lasting a random time up to a cap that rises with the
+  level to 300 ms; the speech, not the hiss, ramps down to 0.08 for it, so the static carries on
+  through the gap. At full level about half the time is dropped out.
+
+The level and every random draw come from the per-speaker xorshift state; nothing allocates. A
+frame reaches the radio chain once only: `history` holds the dry PCM, a switch to radio replays it
+through a chain the switch has just reset, and the radio output's own processed frames are never
+replayed, so a path switch does not re-randomise anything already heard. †
+
+**Not built:** the radio icon's flicker with the level ([the design](../designs/features/xrr_proximity_voice_chat.md)
+§4.5): the icon shows the radio glyph as before.
 
 ## Threading
 
@@ -709,6 +818,7 @@ does not silence it.
 | `xrr_voice_denoise` | `CCC_XrrMask`, `XRR_SET_VOICE_DENOISE` | on | Sound page. Off: the sent audio is not denoised; open mic still runs RNNoise for the gate |
 | `xrr_voice_range` | `CCC_Integer` 5..100 m | 30 | Session page; the `voice_range` session rule |
 | `xrr_voice_radio` | `CCC_XrrMask`, `XRR_SET_VOICE_RADIO` | on | Session page, after Voice range; the `voice_radio` session rule ([Host: check and relay](#host-check-and-relay), [Radio](#radio)) |
+| `xrr_voice_interference` | `CCC_XrrMask`, `XRR_SET_VOICE_INTERFERENCE` | on | Session page, after Radio; the `voice_interference` session rule ([Interference](#interference)) |
 
 The Sound page (`xrr_sound`, `build_page`) holds text chat, chat sound and the seven voice rows,
 then the self-test button. Every row is console-backed with a `curr` and no `def`, so nothing is
@@ -719,19 +829,20 @@ enumerates the capture devices afresh on every token read. Names are shown and s
 console's encoding: OpenAL's UTF-8 converted with `UTF8_to_CP1251`, the `OpenAL Soft on ` prefix
 removed. A saved device that is no longer listed falls back to the default at open. †
 
-The range and the radio are session rules (`SESSION_RULES` in
-`xrr_travel_settings_authority.script`), locked on a peer like the others. `xrr_voice_range` and
-`xrr_voice_radio` read them the way `xrr_wounded.cpp` reads its rules: the host its own variable, a
+The range, the radio and the interference are session rules (`SESSION_RULES` in
+`xrr_travel_settings_authority.script`), locked on a peer like the others. `xrr_voice_range`,
+`xrr_voice_radio` and `xrr_voice_interference` read them the way `xrr_wounded.cpp` reads its rules: the host its own variable, a
 peer the host's pushed value once it has arrived (`XrrMcmSync::overlay_tag`), its own variable
 before. A joining peer has the host's values before it can receive voice: the snapshot is the
 first message of an accepted join, and voice reaches only live peers. A peer needs the radio rule too: with it off, a listener in range stays on the direct path
-however quiet the voice. The bind is `kb_xrr_voice_ptt` ("Co-op voice chat (talk / mute)") in the mod's keybind
+however quiet the voice. Every machine needs the interference rule: it decides both the level it
+stamps and whether it applies the bytes it hears. The bind is `kb_xrr_voice_ptt` ("Co-op voice chat (talk / mute)") in the mod's keybind
 group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
 
 ## Lifecycle
 
 - **Session end:** `xrr_voice_end_session` from `reset_session_modules` closes the capture device,
-  frees the encoder and the denoiser and resets the capture state, the mic toggle included, clears the relay's windows and counters, and
+  frees the encoder and the denoiser and resets the capture state, the mic toggle included, clears the relay's windows and counters, the interference level and both emission flags, and
   releases every speaker: AL names deleted where still valid, decoder freed, talker state cleared;
   then it empties the mute table.
 - **A player leaves:** `xrr_voice_on_peer_left(netid)` from `release_player_dummy`, on both roles,
@@ -782,10 +893,16 @@ group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
   within a mixer update; the design fed the new source only from the switch on.
 - Radio: the path's dwell is waived when nothing is playing yet, the speaker has no avatar, or the
   rule is off, so an utterance starts on its path.
-- Radio: the noise floor is added before the band-pass and the clip rather than after them, which
-  band-limits it with one filter pair. The closing squelch is an extra frame queued after the last
-  one; a switch from radio to direct fades out without it.
+- Radio: the hiss, crackle and squelch are added before the band-pass and the clip rather than after
+  them, which band-limits them with one filter pair. The closing squelch is 130 ms of silent frames
+  queued after the last one; a switch from radio to direct fades out without it.
 - Radio: the crossfade is linear in gain.
+- Interference: a psi-storm counts as an emission. Disabled zones are skipped, and the radiation
+  ground term is not taken in a vehicle or for a dead actor.
+- Interference: smoothing is at the listener, per frame of audio, and the first frame of a chain
+  takes the level as is; the speaker stamps the raw value.
+- Interference: besides the noise, the band and the dropouts, the speech fades by up to half and
+  crackle is added. The radio icon does not flicker with the level (§4.5 of the design).
 
 ## Known gaps
 
@@ -809,12 +926,36 @@ group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
 - **Gate thresholds** (0.6 / 0.3, two frames, 400 ms) are the design's starting values, not tuned
   against real microphones. Speakers instead of headphones feed the other players' voices back
   into an open mic; no echo cancellation exists.
-- **Stage 5 is not built:** interference (the `interference` byte is always 0).
-- **The radio path is not built or run in-game:** none of its gates (the switch distance and the
-  absence of chatter, the crossfade without doubling, a wall pulling the switch in, the icon,
-  `voice_radio` off, three players with one near and one far, a speaker behind its load screen) has
-  run. The thresholds, the chain's levels (drive, make-up, noise floor, squelch) and the crossfade
-  length are starting values.
+- **Interference is not built or run in-game:** none of its gates (static graded with a field's
+  strength, clearing within a second, an emission degrading all radio and recovering, clean direct
+  voice beside an anomaly, the electric input under GAMMA's Dynamic Anomalies Overhaul) has run, and
+  neither has the louder plain radio (hiss, band, drive, the 130 ms closing squelch). Every chain
+  constant is a starting value to tune by ear.
+- **The ground term's scale is unverified.** It divides the material's `fInjuriousSpeed` by
+  `radio_zone_max_power` (0.055), as the HUD's radiation bar does for the ground; no material value was read, so
+  ordinary radioactive ground may already reach full interference.
+- **Hit types decide the inputs.** A mod zone that hurts with radiation or electricity under another
+  hit type is missed. Every vanilla zone with `hit_type = shock` counts as electric: the electric
+  mines, `fireball_electric_zone`, `generator_electra`, `generator_dust_static`.
+- **`zone_no_gravity` counts as electric:** its vanilla `hit_type` is `shock`; no other vanilla
+  config names it.
+- **Wide electric zones.** The electric term is `1 − distance / 15` to the centre of the zone's
+  nearest shape (`CalcDistanceTo`), not to its edge, so off-centre inside a shock zone wider than
+  15 m it is 0.
+- **Emission flag edges.** The host latches only what Lua sends. `end_surge` / `finish` send the end,
+  and vanilla's `skip_surge` moves the schedule, which the next update's push carries; a mod that
+  clears `started` some other way leaves the flag set until the next schedule change or the
+  session's end. A peer's flag follows the host's messages only.
+- **The radio icon** does not flicker with the level.
+- **Talking through the closing squelch.** The talker state holds while the source plays and the
+  newest packet was loud, so a speaker on the radio shows talking, and their mouth moves, for the
+  130 ms of the closing squelch as well.
+- **A re-key during the closing squelch** plays behind the tail frames already queued (up to the
+  depth target), with the rest of the tail dropped and the new speech's own opening burst.
+- **The radio path's gates** (the switch distance and the absence of chatter, the crossfade without
+  doubling, a wall pulling the switch in, the icon, `voice_radio` off, three players with one near
+  and one far, a speaker behind its load screen) are not recorded as passed. The thresholds and the
+  crossfade length are starting values.
 - **Radio switch alignment** relies on copying `AL_SAMPLE_OFFSET` between two sources; the
   direct source's HRTF delays each ear, so the two are close, not sample-aligned.
 - **A disappearing avatar during a crossfade to direct** leaves the rest of the 200 ms with the

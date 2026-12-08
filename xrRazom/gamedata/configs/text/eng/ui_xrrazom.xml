@@ -554,6 +554,12 @@
 	<string id="ui_mm_xrrazom_xrr_session_voice_radio_desc">
 		<text>A player too far away or behind walls to hear directly is heard over the radio, at any distance. Off: only players within the voice range are heard.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_interference">
+		<text>Radio interference</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_interference_desc">
+		<text>Radio voices hiss, crackle and drop out for a player standing in a radiation field, on radioactive ground or near an electric anomaly, and for every player during an emission; whoever hears that player over the radio hears it too. Off: the radio keeps only its normal hiss.</text>
+	</string>
 	<string id="st_xrr_voice_muted">
 		<text>%s is muted</text>
 	</string>

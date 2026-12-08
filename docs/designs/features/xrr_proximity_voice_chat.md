@@ -1,11 +1,11 @@
 # Voice chat: proximity, radio, interference
 
-**Status: in progress.** Stages 0 to 3 are built, run in-game with a host and one peer, and
-committed; the three-player relay has not been run. Stage 4 is implemented and type-checked, not
-built or run in-game; §7.4 lists where it departs from §7. Stage 5 is not started. The mechanism as
-built is in [voice_chat.md](../../guides/voice_chat.md), which also lists where the code differs
-from this design. Behavioural claims beyond what stages 0 to 3 ran are †. Engine facts were read
-from source.
+**Status: in progress.** Stages 0 to 4 are built, run in-game with a host and one peer, and
+committed; the three-player relay has not been run; §7.4 lists where stage 4 departs from §7.
+Stage 5 and a louder plain radio chain are implemented and type-checked, not built or run in-game;
+§8.1 lists where stage 5 departs from §8. The mechanism as built is in
+[voice_chat.md](../../guides/voice_chat.md), which also lists where the code differs from this
+design. Behavioural claims beyond what stages 0 to 4 ran are †. Engine facts were read from source.
 
 What the finished feature includes:
 
@@ -218,7 +218,8 @@ Module, under `src/xrGame/xrRazom/sync/`:
 | `xrr_voice_capture.cpp` | Capture device, PCM ring, encoder, loudness, transmit state, denoise and gate, the writer |
 | `xrr_voice_play.cpp` | Per-speaker decoder, reorder queue, the two sources, gains, device-generation rebuild |
 | `xrr_voice_relay.cpp` | Validation, sender check, rate cap, listener loop |
-| `xrr_voice_radio.cpp` | The radio chain and the interference inputs (stages 4–5) |
+| `xrr_voice_radio.cpp` | The radio chain, and what interference does to it (stages 4–5) |
+| `xrr_voice_interference.cpp` | The interference inputs: the zone pass, the emission latch (stage 5) |
 | `ui/xrr_voice_icon.cpp` | `XrrVoiceIcon`, the party-panel icon |
 
 No Lua handler, and no Lua on any per-frame voice path.
@@ -681,8 +682,8 @@ i = max( radiation, electric, emission )
 Radiation and electric come from one stateless pass:
 `Level().ObjectSpace.GetNearest(list, actor position, 15 m, nullptr)`, then every
 `CCustomZone` in the list by hit type. Nothing is held between passes, so there is no list to
-own across a level change. Whether the query returns a large field whose centre is further
-than 15 m is † and decides the radius.
+own across a level change. The query returns a large field whose centre is further than 15 m
+(§8.1).
 
 - `radiation` = the larger of two terms on one scale: the ground term
   `GetInjuriousMaterialDamage() / GetZoneMaxPower(infl_rad)`, and for each zone with
@@ -690,9 +691,8 @@ than 15 m is † and decides the radius.
 - `electric` = `1 − dist / 15` to the nearest zone with `eHitTypeShock`, from
   `CalcDistanceTo`. Mod-replaced electric zones that report another hit type are missed †.
 - `emission` = 1 while a C++ flag latched from the `EMISSION` start and end edges is set, on
-  the host where it sends them and on a peer where it applies them. An edge-latched flag has no
-  edge for a save loaded mid-emission or a peer joining during one; where it is seeded then is
-  †.
+  the host where it sends them and on a peer where it applies them. A save loaded mid-emission
+  and a peer joining during one are covered: every message carries the whole state (§8.1).
 
 A listener applies `max(own i, the packet's interference byte)`: static comes from either end
 of the link. Effect on the radio chain only; the direct voice is untouched:
@@ -711,6 +711,33 @@ heard by a clean listener, graded with the field's strength and never jumping to
 ground; moving out clears it within a second; an emission degrades all radio and it recovers
 at the end; direct voice next to an anomaly is clean; on GAMMA with Dynamic Anomalies Overhaul
 the electric input still triggers.
+
+### 8.1 As built
+
+Mechanism in [voice_chat.md](../../guides/voice_chat.md#interference); all of it is †.
+
+- **The † items, resolved by reading.** `CObjectSpace::GetNearest` (`xr_area.cpp`) keeps every
+  collideable object whose bounding sphere intersects the query sphere, so a field whose centre is
+  beyond 15 m but whose shape reaches the player is returned; the radius stays 15 m. Every
+  `EMISSION` carries the manager's full state, not only an edge, and the host's schedule push sends
+  one on the first manager update of every session and Lua VM, so the flag is latched from each
+  message: a save loaded mid-emission seeds the host within a second of hosting, and a joining peer
+  is seeded by `EMISSION_SYNC_WITH` in its join sync.
+- **Psi-storms** count as an emission: two flags, one per manager, either sets the term.
+- **Zones** that are disabled are skipped. The ground term is not taken in a vehicle, where the
+  actor's movement character is destroyed and its material index stale, nor for a dead actor.
+- **Smoothing** is at the listener, per 20 ms of audio with a time constant of about 200 ms, on
+  `max(own, packet)`; the speaker stamps the raw value. The first frame after a chain reset takes the
+  level as is.
+- **Effects** beyond the noise, the band and the dropouts: crackle, and the speech fading by up to
+  half at full level. Dropouts attenuate the speech, not the noise.
+- **The plain radio is louder.** In-game feedback on stage 4 asked for more static: the hiss is
+  about −31 dBFS at the output, the band is 400–2600 Hz with Q 0.9, the drive is ×6, and the
+  squelch is a 40 ms opening and a 130 ms closing burst, the closing one queued as silent frames
+  behind the last. An ending utterance whose last packet is a second old (the tick paused for a
+  load or a hitch) is stopped with what is left, so no stray squelch plays after the world resumes.
+- **Not built:** the radio icon's flicker with the level (§4.5).
+- **Wire.** The `interference` byte was already in the payload; it is filled now. No protocol bump.
 
 ## 9. Follow-up: host NPCs hear players
 
@@ -771,7 +798,8 @@ Unknowns, each settled by the named gate:
 | `head_talk_0` on the hero skeleton and under animation packs | Stage 2 log line |
 | Real latency and the buffer target's range | Two-machine clap test at stage 1 |
 | The switch thresholds, and a doubled voice during the crossfade | Stage 4 gates |
-| Whether `GetNearest` returns large radiation fields | Stage 5, standing at a field's edge |
+| Whether `GetNearest` returns large radiation fields | Settled by reading: it tests bounding spheres (§8.1); a stage 5 gate still stands at a field's edge |
 | Zone hit types under GAMMA anomaly mods | Stage 5 GAMMA gate |
-| Where the emission flag is seeded on a mid-emission load or join | Read the emission join seed in `sync/xrr_join_sync` before stage 5 |
+| Where the emission flag is seeded on a mid-emission load or join | Settled by reading: from every `EMISSION`, which carries the whole state (§8.1) |
+| The ground term's scale against real `fInjuriousSpeed` values | Stage 5, standing on radioactive ground |
 | Opus and RNNoise build flags against the solution's CRT | Stage 0 build |

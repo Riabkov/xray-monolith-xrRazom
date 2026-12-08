@@ -524,6 +524,9 @@
     <ClCompile Include="sync\xrr_voice_capture.cpp">
       <Filter>sync</Filter>
     </ClCompile>
+    <ClCompile Include="sync\xrr_voice_interference.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
     <ClCompile Include="sync\xrr_voice_play.cpp">
       <Filter>sync</Filter>
     </ClCompile>

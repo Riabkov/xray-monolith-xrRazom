@@ -28,6 +28,7 @@
 #include "../sync/xrr_news_i18n.h"
 #include "../sync/xrr_zone_state_sync.h"
 #include "../sync/xrr_mcm_sync.h"
+#include "../sync/xrr_voice.h"
 #include "../sync/xrr_level_music_sync.h"
 #include "../sync/xrr_entity_release.h"
 #include "xrServer_Objects_ALife.h"
@@ -505,6 +506,7 @@ void xrr_world_send_emission_psy(XrrHost& host, bool is_psy, bool active,
     wire.inited = { year,  month,  day,  hour,  minute,  second  };
     wire.delta  = delta;
     wire.last   = { ay, amo, ad, ah, ami, as };
+    xrr_voice_set_emission(is_psy, active);
 
     XrrWriter writer;
     wire.write(writer);
@@ -527,6 +529,8 @@ static void handle_emission(XrrDown& down)
 {
     XrrEmissionWire wire;
     wire.read(down.rd);
+    if (down.rd.good())
+        xrr_voice_set_emission(wire.is_psy, wire.active);
 
     push_emission(down.L, wire);
     xrr_lua_call_safe(down.L, "OnEmissionPsy", 15);

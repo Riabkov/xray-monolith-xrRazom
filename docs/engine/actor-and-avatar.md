@@ -713,6 +713,27 @@ Two further gates, `CAI_Stalker::feel_touch_contact` and `feel_touch_on_contact`
 (`ai/stalker/ai_stalker_feel.cpp`), apply only to `CAI_Stalker`s; see
 [anomaly gates for AI stalkers](mirror-npcs.md#anomaly-gates-for-ai-stalkers).
 
+**Vanilla: finding zones near a point.** `CObjectSpace::GetNearest(list, point, range, ignore)`
+(`xrCDB/xr_area.cpp`) queries the spatial tree for `STYPE_COLLIDEABLE` objects in a box of half-size
+`range` and keeps those whose bounding sphere intersects the query sphere, so a large field is found
+from anywhere inside it, however far its centre is. `Feel::Touch` and so the HUD's zone list use the
+same call. `CObject::cast_custom_zone()` picks the zones out of the result.
+`CCustomZone::CalcDistanceTo(P, dist, radius)` (`CustomZone.cpp`) gives the distance to the nearest
+shape's centre and that shape's radius (R_ASSERTs a shape collision form); `Power(dist, radius)` is
+`max_start_power × (1 − attenuation × (dist / (radius × effective_radius))²)`, zero outside the
+effective radius. A radiation field's power is per second of exposure: `CRadioactiveZone::Affect`
+hits with a tenth of it every 0.1 s. The kind of zone is its `hit_type` (`GetHitType`); vanilla's
+`shock` zones are the electric mines, `fireball_electric_zone`, `generator_electra`,
+`generator_dust_static` and `zone_no_gravity`.
+
+**Vanilla: radioactive ground is a material.** `CActorCondition::GetInjuriousMaterialDamage` reads
+the `fInjuriousSpeed` of the material under the actor's movement character
+(`CPHMovementControl::injurious_material_idx`); the HUD divides it by `radio_zone_max_power`
+(`actor.ltx`, 0.055) for its radiation bar, while zone power goes into that bar undivided (the
+division is commented out in `CUIHudStatesWnd::UpdateZones`). Getting into a vehicle destroys that character
+(`DestroyCharacter`, from `CActor::use_HolderEx` and `on_vehicle_attached`) without deleting it, so the index
+keeps its last value while the actor is seated.
+
 ## Hits
 
 The **draftsman** is the hit's attacker as Lua sees it (`shit.draftsman`; `SHit::who` in C++).

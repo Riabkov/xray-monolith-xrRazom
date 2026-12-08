@@ -553,6 +553,12 @@
 	<string id="ui_mm_xrrazom_xrr_session_voice_radio_desc">
 		<text>√равц€, €кого не чути напр€му, бо в≥н надто далеко або за ст≥нами, чути по рац≥њ на будь-€к≥й в≥дстан≥. якщо вимкнено, чути лише гравц≥в у межах дальност≥ голосу.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_interference">
+		<text>–ад≥озавади</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_interference_desc">
+		<text>√олоси по рац≥њ шипл€ть, тр≥щать ≥ зникають у гравц€ в рад≥ац≥йному пол≥, на заражен≥й земл≥ або поруч з електричною аномал≥Їю, а п≥д час викиду в ус≥х гравц≥в; той, хто чуЇ такого гравц€ по рац≥њ, чуЇ завади теж. якщо вимкнено, у рац≥њ лишаЇтьс€ т≥льки звичайне шип≥нн€.</text>
+	</string>
 	<string id="st_xrr_voice_muted">
 		<text>√равц€ %s заглушено</text>
 	</string>

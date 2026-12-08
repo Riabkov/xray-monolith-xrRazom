@@ -477,6 +477,7 @@
     <ClCompile Include="sync\xrr_rename_sync.cpp" />
     <ClCompile Include="sync\xrr_possession.cpp" />
     <ClCompile Include="sync\xrr_voice_capture.cpp" />
+    <ClCompile Include="sync\xrr_voice_interference.cpp" />
     <ClCompile Include="sync\xrr_voice_play.cpp" />
     <ClCompile Include="sync\xrr_voice_radio.cpp" />
     <ClCompile Include="sync\xrr_voice_relay.cpp" />

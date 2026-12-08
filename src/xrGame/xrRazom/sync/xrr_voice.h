@@ -123,6 +123,11 @@ float xrr_voice_range();
 // A session rule, read like the range. On: every packet reaches every live listener, and a voice
 // too quiet to hear directly plays as radio. Off: only listeners within the range hear, directly.
 bool  xrr_voice_radio();
+// A session rule, read like the range. Off: radio interference is 0 on this machine and in
+// every packet it hears.
+bool  xrr_voice_interference();
+// From every EMISSION the host sends (host) or receives (peer); each carries the current state.
+void  xrr_voice_set_emission(bool psi_storm, bool active);
 // "" = the system default capture device.
 pcstr xrr_voice_device_name();
 // In the console's encoding, as xrr_voice_device stores them; OpenAL's are UTF-8.

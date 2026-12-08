@@ -319,6 +319,7 @@ void xrr_register_console_commands()
     CMD4(CCC_Integer, "xrr_voice_radio_volume", &g_xrr_voice_radio_volume, 0, 100);
     CMD4(CCC_Integer, "xrr_voice_range", &g_xrr_voice_range, 5, 100);
     CMD3(CCC_XrrMask, "xrr_voice_radio", &g_xrr_flags, XRR_SET_VOICE_RADIO);
+    CMD3(CCC_XrrMask, "xrr_voice_interference", &g_xrr_flags, XRR_SET_VOICE_INTERFERENCE);
 
     CMD1(CCC_XrrVoiceSelftest, "xrr_voice_selftest");
 

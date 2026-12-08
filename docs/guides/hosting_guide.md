@@ -168,6 +168,7 @@ greyed out.
 | Party gather radius (m) | 10 | that radius, which also applies to time-skip books |
 | Voice range (m) | 30 | how far a player's voice carries directly, 5–100 |
 | Radio | on | a player too far away or behind walls to hear directly is heard over the radio, at any distance; off = beyond the voice range a player is not heard at all † |
+| Radio interference | on | the radio hisses, crackles and drops out for a player in a radiation field, on radioactive ground or near an electric anomaly, and for everyone during an emission or psi-storm; whoever hears that player over the radio hears it too. Voices heard directly are never affected; off = the radio keeps only its normal hiss † |
 
 The host's fast-travel and backpack-travel settings under **Settings → Gameplay** also apply to
 everyone.

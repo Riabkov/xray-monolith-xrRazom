@@ -31,6 +31,7 @@ enum XrrSettingsFlag : u32
     XRR_SET_VOICE_ENABLE         = 1u << 16,  // xrr_voice_enable
     XRR_SET_VOICE_DENOISE        = 1u << 17,  // xrr_voice_denoise
     XRR_SET_VOICE_RADIO          = 1u << 18,  // xrr_voice_radio; a session rule
+    XRR_SET_VOICE_INTERFERENCE   = 1u << 19,  // xrr_voice_interference; a session rule
 };
 
 enum XrrVoiceMode : u32

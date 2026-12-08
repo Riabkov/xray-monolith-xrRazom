@@ -16,7 +16,7 @@ Flags32  g_xrr_flags = { XRR_SET_HOST_STEAM | XRR_SET_ALLOW_PEER_SAVE_LOAD
                        | XRR_SET_PARTY_FAST_TRAVEL
                        | XRR_SET_RESCUE | XRR_SET_RESCUE_MEDKIT
                        | XRR_SET_VOICE_ENABLE | XRR_SET_VOICE_DENOISE
-                       | XRR_SET_VOICE_RADIO };
+                       | XRR_SET_VOICE_RADIO | XRR_SET_VOICE_INTERFERENCE };
 int      g_xrr_host_lan_port  = 27015;
 int      g_xrr_max_players    = 3;
 int      g_xrr_teleport_radius = 30;

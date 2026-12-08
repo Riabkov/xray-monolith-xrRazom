@@ -92,6 +92,7 @@ struct Speaker
     u16  next_seq       = 0;
     u32  last_packet_ms = 0;
     u8   loudness       = 0;
+    float packet_interference = 0.f;   // the newest packet's byte, 0..1
 
     // One slot more than the window: the packet being decoded keeps its slot.
     ReorderedPacket reorder[REORDER_WINDOW + 1];
@@ -120,7 +121,8 @@ struct Speaker
     float  direct_level    = 0.f;     // lin × inv × occ: what the listener hears of it
 
     XrrVoiceRadio radio;
-    bool          radio_open = false;   // the chain has begun and no closing squelch is queued
+    bool          radio_open    = false;   // the chain has begun and its closing squelch is not all queued
+    bool          radio_closing = false;   // from the closing squelch's arming until the output stops
 
     // The PCM of the frames queued on the path's output, oldest first: a switch replays it
     // on the other output from the same play position.
@@ -181,6 +183,7 @@ void reset_path(Speaker& sp)
     sp.fading         = false;
     sp.switch_pending = false;
     sp.radio_open     = false;
+    sp.radio_closing  = false;
     sp.history_count  = 0;
 }
 
@@ -357,7 +360,10 @@ void stop_output(Speaker& sp, u8 path)
     if (path == sp.path)
         sp.history_count = 0;
     if (path == PATH_RADIO)
-        sp.radio_open = false;
+    {
+        sp.radio_open    = false;
+        sp.radio_closing = false;
+    }
 }
 
 void stop_source(Speaker& sp)
@@ -571,7 +577,10 @@ void queue_on(Speaker& sp, u8 path, const s16* pcm)
             xrr_voice_radio_begin(sp.radio, 0);
             sp.radio_open = true;
         }
-        xrr_voice_radio_process(sp.radio, pcm, s_radio_pcm);
+        // Static from either end of the link.
+        const float interference = xrr_voice_interference()
+                                 ? _max(xrr_voice_own_interference(), sp.packet_interference) : 0.f;
+        xrr_voice_radio_process(sp.radio, pcm, s_radio_pcm, interference);
         pcm = s_radio_pcm;
     }
     else if (!pcm)
@@ -745,7 +754,7 @@ void switch_path(Speaker& sp, u32 now, bool playing)
 
 void choose_path(Speaker& sp, u32 now, bool playing)
 {
-    if (sp.fading || sp.key == XRR_VOICE_SELFTEST_KEY) return;
+    if (sp.fading || sp.radio_closing || sp.key == XRR_VOICE_SELFTEST_KEY) return;
     // Nothing left to carry: a switch now would only add a lone squelch.
     if (!sp.output[sp.path].queued() && !pending_frames(sp)) return;
 
@@ -779,13 +788,32 @@ void end_fade(Speaker& sp, u32 now)
     stop_output(sp, sp.path ^ 1);
 }
 
-// The closing squelch, once, behind the last frame the radio carries.
+// The closing squelch, once, behind the last frame the radio carries: silent frames through the
+// chain, kept to the depth target so a quick re-key is not queued behind the whole tail. The
+// chain stays open until the last is queued, or the next frame would reopen it with a burst.
 void close_radio(Speaker& sp)
 {
-    if (sp.path != PATH_RADIO || !sp.radio_open || !sp.output[PATH_RADIO].free_count) return;
-    xrr_voice_radio_arm_squelch(sp.radio);
-    deliver(sp, nullptr);
-    sp.radio_open = false;
+    if (sp.path != PATH_RADIO || (!sp.radio_open && !sp.radio_closing)) return;
+    if (!sp.radio_closing)
+    {
+        xrr_voice_radio_arm_close(sp.radio);
+        sp.radio_closing = true;
+    }
+    const Output& radio = sp.output[PATH_RADIO];
+    while (sp.radio_open && xrr_voice_radio_squelching(sp.radio) && radio.free_count &&
+           radio.queued() < sp.target_frames)
+        deliver(sp, nullptr);
+    if (!xrr_voice_radio_squelching(sp.radio))
+        sp.radio_open = false;
+}
+
+// Speech after the closing squelch was armed: the rest of the tail is dropped, and the speech
+// opens the chain anew with its own opening burst.
+void cancel_close(Speaker& sp)
+{
+    if (!sp.radio_closing || (sp.ending && !pending_frames(sp))) return;
+    sp.radio_open    = false;
+    sp.radio_closing = false;
 }
 
 void publish_talk(Speaker& sp, u32 now, bool sounding)
@@ -825,6 +853,16 @@ void tick_speaker(Speaker& sp, XrrNetManager& net, u32 now)
         return;
     }
 
+    // Back from a load or a long hitch with the utterance over: what is left, a closing squelch
+    // above all, would play alone. A normal end and its tail drain well inside this.
+    if (sp.in_utterance && sp.ending && now - sp.last_packet_ms >= XRR_VOICE_STREAM_RESTART_MS)
+    {
+        sp.in_utterance = false;
+        stop_source(sp);
+        publish_talk(sp, now, false);
+        return;
+    }
+
     end_fade(sp, now);
     unqueue_processed(sp, sp.path);
     if (sp.fading)
@@ -832,6 +870,7 @@ void tick_speaker(Speaker& sp, XrrNetManager& net, u32 now)
     const u32 queued_before_feed = sp.output[sp.path].queued();
     if (sp.in_utterance)
     {
+        cancel_close(sp);
         feed(sp);
         place_source(sp, net);
     }
@@ -912,6 +951,7 @@ void play_tick(XrrNetManager& net)
 void xrr_voice_tick(XrrHost& host)
 {
     s_role_tick_frame = Device.dwFrame;
+    xrr_voice_interference_tick();
     xrr_voice_capture_tick(host);
     xrr_voice_relay_tick(host);
     play_tick(host.net);
@@ -920,6 +960,7 @@ void xrr_voice_tick(XrrHost& host)
 void xrr_voice_tick(XrrPeer& peer)
 {
     s_role_tick_frame = Device.dwFrame;
+    xrr_voice_interference_tick();
     xrr_voice_capture_tick(peer);
     play_tick(peer.net);
 }
@@ -946,6 +987,7 @@ void xrr_voice_end_session()
 {
     xrr_voice_capture_end_session();
     xrr_voice_relay_end_session();
+    xrr_voice_interference_end_session();
     for (Speaker& sp : s_speakers)
         if (sp.key)
             release_speaker(sp);
@@ -987,6 +1029,7 @@ void xrr_voice_play_packet(u64 speaker_key, const XrrVoicePacket& packet)
     sp->last_arrival_seq = packet.seq;
     sp->last_packet_ms   = now;
     sp->loudness         = packet.loudness;
+    sp->packet_interference = packet.interference / 255.f;
 
     const bool end = (packet.flags & XRR_VOICE_FLAG_END) != 0;
     if (xrr_voice_is_muted(speaker_key) || s_generation == 0 || !ensure_decoder(*sp))

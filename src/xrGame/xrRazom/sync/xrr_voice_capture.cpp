@@ -267,7 +267,7 @@ void send_packet(const VoiceSink& sink, u8 flags)
     s_writer.w_u16(selftest ? s_selftest_seq++ : s_seq++);
     s_writer.w_u8(flags);
     s_writer.w_u8(loudness_byte());
-    s_writer.w_u8(0);   // interference
+    s_writer.w_u8(selftest ? u8(0) : u8(xrr_voice_own_interference() * 255.f + 0.5f));
     s_writer.w_u8(u8(s_frame_count));
     for (u32 frame = 0; frame < s_frame_count; ++frame)
     {
