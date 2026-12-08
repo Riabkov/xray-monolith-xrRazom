@@ -616,6 +616,10 @@ All machines receive `xrr_on_player_wounded_changed(netid, wounded, reason)` for
 local transition or a reliable remote edge. The netid is a decimal string.
 On entry, `wounded` is true and `reason` is nil. On exit it is false and the
 reason is 0 (rescued), 1 (self-recovered), 2 (died), or 3 (state dropped).
+The host also reports reason 3 when a peer recorded as wounded disconnects.
+Remote ENTER can arrive before the first wounded `PLAYER_STATE` sample, so
+`RequestScriptedRescue` can return false until `IsPeerWoundedAt(i)` is true.
+After a level change, a repeated ENTER means the player is still down.
 Read `IsLocalWounded()` / `IsPeerWoundedAt(i)` for initial state when joining.
 Cancel the casualty's outstanding assignment on exit.
 

@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "pch_script.h"
-#include <charconv>
 #include "xrr_net_manager.h"
 #include "xrr_info_filter.h"
 #include "../core/xrr_buf.h"
@@ -594,25 +593,12 @@ static bool lua_players_is_peer_wounded_at(XrrPlayersFacade* players, u32 idx_1b
     return netid != 0 && xrr_wounded_is_netid(netid);
 }
 
-// Lua numbers cannot represent every netid. Parse the entire decimal string.
-static bool parse_rescue_id(pcstr text, u64& id)
-{
-    if (!text || !*text) return false;
-    const char* end = text + strlen(text);
-    const auto parsed = std::from_chars(text, end, id);
-    return parsed.ec == std::errc{} && parsed.ptr == end && id != 0;
-}
-
-static bool rescue_target(pcstr text, u64& target)
-{
-    target = 0;
-    return (text && xr_strcmp(text, "local") == 0) || parse_rescue_id(text, target);
-}
-
 static bool lua_players_script_rescue(XrrPlayersFacade*, pcstr player, pcstr name)
 {
-    u64 target;
-    return rescue_target(player, target) && xrr_wounded_script_rescue(target, name);
+    if (player && xr_strcmp(player, "local") == 0)
+        return xrr_wounded_script_rescue(0, name);
+    const u64 target = xrr_str_to_u64(player);
+    return target && xrr_wounded_script_rescue(target, name);
 }
 
 static u32 lua_players_rescue_hold_ms(XrrPlayersFacade*) { return xrr_wounded_rescue_hold_ms(); }

@@ -1,5 +1,6 @@
 #pragma once
 // Include after pch_script.h — needs full Lua headers for lua_getglobal etc.
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 
@@ -14,7 +15,11 @@ inline void xrr_lua_push_u64_str(lua_State* L, u64 value)
 
 inline u64 xrr_str_to_u64(const char* text)
 {
-    return text ? strtoull(text, nullptr, 10) : 0;
+    if (!text || *text < '0' || *text > '9') return 0;
+    char* end;
+    errno = 0;
+    const u64 id = std::strtoull(text, &end, 10);
+    return *end == '\0' && errno != ERANGE ? id : 0;
 }
 
 inline bool xrr_lua_pcall(lua_State* L, int nargs, int nresults, const char* ctx = nullptr)

@@ -59,7 +59,6 @@ AddScriptCallback("xrr_on_actor_revived")
 AddScriptCallback("xrr_on_player_wounded_changed")
 
 function on_player_wounded_changed(netid, wounded, reason)
-    if not netid or netid == "" or netid == "0" then return end
     if wounded then reason = nil end
     SendScriptCallback("xrr_on_player_wounded_changed", netid, wounded, reason)
 end

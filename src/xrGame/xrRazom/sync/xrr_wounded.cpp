@@ -308,7 +308,7 @@ xr_vector<u8> rescue_result_payload(XrrNetManager& net, u64 rescuer, u8 granted,
     return writer.buf;
 }
 
-// Runs once the answer is on the wire.
+// The casualty applies both human and scripted rescues here.
 void owner_apply_rescue_answer(u64 rescuer, u8 granted, pcstr medkit_sect, pcstr name = "")
 {
     if (name[0])
@@ -605,7 +605,8 @@ void xrr_wounded_on_local_actor_spawn()
 
 void xrr_wounded_on_peer_left(u64 netid)
 {
-    s_wounded_netids.erase(netid);
+    if (s_wounded_netids.erase(netid))
+        notify_wounded_change(netid, false, XRR_WREASON_GATE);
 }
 
 void xrr_wounded_observe(u64 netid, bool wounded)

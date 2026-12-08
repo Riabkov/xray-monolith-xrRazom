@@ -1093,15 +1093,14 @@ synchronously. An add-on cancels pending aid on the reliable exit event.
 If a player gets up and goes down again while a request is already in transit,
 the owner evaluates it against the current downing.
 
-There is no fixed time-to-death clock. The engine limits damage per tick against the wounded
-health budget. Further damage, bleeding and healing determine when the actor dies or recovers.
-
 The host forwards a request or a result to the addressee's netid unless it is the addressee itself
 (`xrr_wounded_handle_msg`). It first refuses one whose sender field (the request's rescuer, the
 result's target) is not the sending connection's netid (`xrr_sent_by`), so a peer can only speak for
 itself. A reliable remote `ENTER` or `EXIT` raises the same
 `xrr_on_player_wounded_changed` callback as a local transition. Own echoes
-are ignored. Remote wounded membership comes from `PLAYER_STATE`; when a
+are ignored. Other players see a toast (`st_xrr_news_down`, `st_xrr_news_rescued`
+or `st_xrr_news_recovered`). Death uses the usual death news.
+Remote wounded membership comes from `PLAYER_STATE`; when a
 remote avatar exists and is dead, `IsPeerWoundedAt` reports false even if
 the last sample still carries the wounded bit.
 
