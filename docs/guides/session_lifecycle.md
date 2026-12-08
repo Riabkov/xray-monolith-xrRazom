@@ -904,12 +904,12 @@ registered by `xrr_register_console_commands`, which the engine's `CCC_RegisterC
 `XrrNetManager` constructor seeds the nickname from `xrr_player_name` and calls
 `xrr_settings_apply_all()`, because a fresh install has no `user.ltx` line to replay.
 
-**Each setting's owner decides its page.** The `xrrazom` page has one sub-page per class
-(`modxml_xrr_options.script` `build_page`):
+**Each setting's owner decides its page.** The `xrrazom` page has one sub-page per class, the local
+preferences split over two (`modxml_xrr_options.script` `build_page`):
 
 | Class | Who decides | Peer UI | Where |
 |---|---|---|---|
-| Local preference | each player | editable | `xrr_player` (name, marks, names, players' HP, net health, tag duration, chat, chat sound) |
+| Local preference | each player | editable | `xrr_player` (name, marks, names, players' HP, net health, tag duration) and `xrr_sound` (chat, chat sound, voice, microphone, voice volume, microphone volume, the microphone test) |
 | Host-only | the host machine | — | `xrr_hosting` (host session, Steam, LAN port, max players) |
 | Session rule | the host | locked, shown | `xrr_session` (friendly fire, rescue, rescue medkit, peer save/load, sync teleport, teleport radius, party fast travel, gather radius) |
 | World-affecting mod setting | the host, by declaration | locked, shown | [the MCM overlay](#the-mcm-overlay) |

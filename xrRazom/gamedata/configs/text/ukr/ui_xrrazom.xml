@@ -137,6 +137,9 @@
 	<string id="ui_mm_menu_xrr_player">
 		<text>Гравець</text>
 	</string>
+	<string id="ui_mm_menu_xrr_sound">
+		<text>Звук</text>
+	</string>
 	<string id="ui_mm_menu_xrr_hosting">
 		<text>Хостинг</text>
 	</string>
@@ -184,16 +187,16 @@
 	<string id="ui_mm_xrrazom_xrr_player_tag_duration_desc">
 		<text>Скільки часу ваша мітка видима всім гравцям. Клавіша мітки призначається в Налаштування -> Керування (xrRazom Co-op).</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_enable">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_enable">
 		<text>Текстовий чат</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_enable_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_enable_desc">
 		<text>Увімкнути ігровий кооп-чат. Призначте клавішу чату в Налаштування -> Керування (xrRazom Co-op) і натисніть її, щоб відкрити поле вводу. Повідомлення з'являються внизу ліворуч у всіх учасників сесії.</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_sound">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_sound">
 		<text>Звук чату</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_sound_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_sound_desc">
 		<text>Програвати короткий сигнал, коли надходить повідомлення від іншого гравця (ніколи для власних). Гучність залежить від налаштування гучності ефектів у грі.</text>
 	</string>
 
@@ -464,25 +467,73 @@
 		<text>Гравець</text>
 	</string>
 	<string id="kb_xrr_voice_ptt">
-		<text>Голосовий кооп-чат (утримувати, щоб говорити)</text>
+		<text>Голосовий кооп-чат (говорити / заглушити)</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_enable">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_enable">
 		<text>Голосовий чат</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_enable_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_enable_desc">
 		<text>Говоріть із гравцями поруч, утримуючи клавішу голосу, і чуйте їх у світі. Клавіша призначається в Налаштування -> Керування (xrRazom Co-op). Вимкнено: ви не передаєте й не чуєте голос.</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_device">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_device">
 		<text>Мікрофон</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_device_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_device_desc">
 		<text>Пристрій запису для голосового чату. "default" - мікрофон Windows за замовчуванням. Якщо збережений пристрій від'єднано, використовується пристрій за замовчуванням.</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_volume">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_volume">
 		<text>Гучність голосу (%)</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_volume_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_volume_desc">
 		<text>Наскільки гучно ви чуєте голоси інших гравців.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
+		<text>Гучність мікрофона (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume_desc">
+		<text>Наскільки гучно інші гравці чують ваш голос. Збільште, якщо вас чути надто тихо.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode">
+		<text>Режим голосу</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_desc">
+		<text>Натисни й говори: голос передається, поки ви утримуєте клавішу голосу. Відкритий мікрофон: голос передається, коли ви говорите, а кожне натискання клавіші голосу вимикає або вмикає мікрофон (поки його вимкнено, значок мікрофона червоний). З відкритим мікрофоном використовуйте навушники: з колонок голоси інших гравців потрапляють у мікрофон і повертаються до них.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_ptt">
+		<text>Натисни й говори</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_open">
+		<text>Відкритий мікрофон</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise">
+		<text>Шумозаглушення</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise_desc">
+		<text>Прибирає з мікрофона стукіт клавіатури, гул вентилятора та інші фонові шуми перед надсиланням. Відкритий мікрофон використовує його, щоб відрізняти мовлення від шуму, навіть коли цю опцію вимкнено.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_selftest">
+		<text>Перевірити мікрофон</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_selftest_stop">
+		<text>Зупинити перевірку мікрофона</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_selftest_desc">
+		<text>Ви чуєте свій мікрофон так, як його чують інші гравці; нікому нічого не надсилається. Поки налаштування відкриті, зміни мікрофона й гучності діють одразу, а скасування їх повертає. Натисніть ще раз, щоб зупинити; перевірка також завершується, коли ви виходите з налаштувань.</text>
+	</string>
+	<string id="ui_xrr_selftest_voice_off">
+		<text>Голосовий чат вимкнено. Увімкніть його, застосуйте налаштування й відкрийте їх знову, щоб перевірити мікрофон.</text>
+	</string>
+	<string id="ui_xrr_selftest_no_sound">
+		<text>Немає пристрою виведення звуку, тож перевірку неможливо відтворити.</text>
+	</string>
+	<string id="ui_xrr_selftest_no_mic">
+		<text>Мікрофон не знайдено. Підключіть його й спробуйте знову.</text>
+	</string>
+	<string id="ui_xrr_selftest_mic_open_failed">
+		<text>Не вдалося відкрити мікрофон. Перевірте, що його під'єднано й увімкнено у Windows і що його не займає інша програма, і спробуйте ще раз.</text>
+	</string>
+	<string id="ui_xrr_selftest_failed">
+		<text>Не вдалося почати перевірку мікрофона. Причину записано в журнал.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_session_voice_range">
 		<text>Дальність голосу (м)</text>

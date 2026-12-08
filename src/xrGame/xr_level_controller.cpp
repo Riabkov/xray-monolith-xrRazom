@@ -120,7 +120,7 @@ _action actions[] = {
 	{"editor", kEDITOR, _both},
 	{"xrr_tag", kXRR_TAG, _sp},		// xrRazom co-op ping tag
 	{"xrr_chat", kXRR_CHAT, _sp},	// xrRazom co-op text chat
-	{"xrr_voice_ptt", kXRR_VOICE_PTT, _sp},	// xrRazom co-op push-to-talk
+	{"xrr_voice_ptt", kXRR_VOICE_PTT, _sp},	// xrRazom co-op voice talk / mute key
 	{NULL, kLASTACTION, _both}
 };
 

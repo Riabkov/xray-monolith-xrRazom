@@ -15,7 +15,7 @@ Flags32  g_xrr_flags = { XRR_SET_HOST_STEAM | XRR_SET_ALLOW_PEER_SAVE_LOAD
                        | XRR_SET_CHAT_SOUND
                        | XRR_SET_PARTY_FAST_TRAVEL
                        | XRR_SET_RESCUE | XRR_SET_RESCUE_MEDKIT
-                       | XRR_SET_VOICE_ENABLE };
+                       | XRR_SET_VOICE_ENABLE | XRR_SET_VOICE_DENOISE };
 int      g_xrr_host_lan_port  = 27015;
 int      g_xrr_max_players    = 3;
 int      g_xrr_teleport_radius = 30;
@@ -23,8 +23,10 @@ int      g_xrr_gather_radius  = 10;
 int      g_xrr_tag_duration   = 60;
 string64 g_xrr_player_name    = "Player";
 int       g_xrr_voice_volume  = 100;
+int       g_xrr_voice_mic_volume = 100;
 int       g_xrr_voice_range   = 30;
 string256 g_xrr_voice_device  = "";
+u32       g_xrr_voice_mode    = XRR_VOICE_MODE_PTT;
 
 namespace {
 

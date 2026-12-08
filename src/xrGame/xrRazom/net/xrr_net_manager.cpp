@@ -611,6 +611,7 @@ void XrrNetManager::update(lua_State* L, bool level_frame)
 
     if (service_session(L))
         tick_world(L, level_frame);
+    xrr_voice_selftest_tick(*this);
 }
 
 // update()'s steps

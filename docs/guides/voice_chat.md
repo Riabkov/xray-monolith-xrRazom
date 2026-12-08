@@ -1,9 +1,10 @@
-# Voice chat: proximity voice, push-to-talk, talker icons
+# Voice chat: proximity voice, push-to-talk, open mic, talker icons
 
-How a player's voice reaches the others: capture and encoding on the speaker, the one wire message,
-the host's check and relay by range, and playback from the speaker's avatar on each listener; then
-the talk key, the talker icons, `/mute`, the settings and the lifecycle hooks. The design that
-stages the rest of the feature (mouth, noise suppression and open mic, radio, interference) is
+How a player's voice reaches the others: capture, noise suppression and encoding on the speaker,
+the one wire message, the host's check and relay by range, and playback from the speaker's avatar
+on each listener; then the voice modes, the talk key and the mic toggle, the talker icons, the mouth
+movement, `/mute`, the settings and the lifecycle hooks.
+The design that stages the rest of the feature (radio, interference) is
 [xrr_proximity_voice_chat.md](../designs/features/xrr_proximity_voice_chat.md). The sound core it
 builds on is [sound.md](../engine/sound.md); frame threading is
 [threads-timing.md](../engine/threads-timing.md).
@@ -14,13 +15,14 @@ therefore †; constants, the wire layout and call sites are read from the sourc
 Paths are relative to `src/xrGame/xrRazom/` unless stated otherwise. Engine files are under
 `src/xrGame/` and `src/xrSound/`. Lua scripts are in `xrRazom/gamedata/scripts/`.
 
-**In short:** while the talk key is held, the speaker's main tick drains the microphone, encodes
-20 ms Opus frames and sends them unreliably as `PLAYER_VOICE`, two frames to a packet at normal
-frame rates. The host checks that the packet is well formed and really from its claimed speaker,
+**In short:** while the talk key is held, or with open mic while a speech gate is open, the
+speaker's main tick drains the microphone, runs RNNoise over it, encodes 20 ms Opus frames and
+sends them unreliably as `PLAYER_VOICE`, two frames to a packet at normal frame rates. The host checks that the packet is well formed and really from its claimed speaker,
 caps each sender's rate, and forwards the received bytes to every live player whose avatar is
 within the voice range, playing it itself when its own actor is in range. Each listener decodes
 the speaker's stream into a queued OpenAL source of its own, placed at the speaker's head, with
-the same distance falloff, effects volume, occlusion and reverb as an NPC line. Everything runs
+the same distance falloff, occlusion and reverb as an NPC line, and the speaker's mouth moves while
+they talk. Everything runs
 on the main tick. The talker icons read an atomic per-speaker state the tick writes.
 
 ## Contents
@@ -28,6 +30,7 @@ on the main tick. The talker icons read an atomic per-speaker state the tick wri
 - [Code and engine hooks](#code-and-engine-hooks)
 - [The wire](#the-wire)
 - [Capture and sending](#capture-and-sending)
+- [Noise suppression and the open-mic gate](#noise-suppression-and-the-open-mic-gate)
 - [Host: check and relay](#host-check-and-relay)
 - [Dispatch](#dispatch)
 - [Playback](#playback)
@@ -35,8 +38,11 @@ on the main tick. The talker icons read an atomic per-speaker state the tick wri
 - [Threading](#threading)
 - [AL sources and the device generation](#al-sources-and-the-device-generation)
 - [The transmit rules](#the-transmit-rules)
+- [Mic toggle](#mic-toggle)
 - [Talker state and the icons](#talker-state-and-the-icons)
+- [Mouth movement](#mouth-movement)
 - [Mute](#mute)
+- [Microphone self-test](#microphone-self-test)
 - [Settings](#settings)
 - [Lifecycle](#lifecycle)
 - [Where the code differs from the design](#where-the-code-differs-from-the-design)
@@ -48,17 +54,20 @@ on the main tick. The talker icons read an atomic per-speaker state the tick wri
 |---|---|
 | `sync/xrr_voice.h` | Wire constants, the loudness scale (`xrr_voice_loudness`) and talking threshold, `XrrVoicePacket`, the tick, lifecycle hooks, the talker and mic state readers, mute, settings readers |
 | `sync/xrr_voice_detail.h` | The module's internal split: the capture and relay halves `xrr_voice_play.cpp` calls |
-| `sync/xrr_voice_capture.cpp` | Capture device, PCM ring, encoder, loudness, the talk key latch, the writer (`send_packet`) |
+| `sync/xrr_voice_capture.cpp` | Capture device, PCM ring, the denoiser and the open-mic gate (`process_frame`), encoder, loudness, the talk key latch, the mic toggle, the transmit reason, the self-test switch, the writer (`send_packet`) |
 | `sync/xrr_voice_relay.cpp` | `xrr_voice_parse`, the reader cases `xrr_voice_handle_packet`, the host's rate cap and `xrr_voice_relay`, the forward counters |
 | `sync/xrr_voice_play.cpp` | Per-speaker decoder, reorder buffer, AL source and buffers, gain, talker state, mute; owns `xrr_voice_tick` and the lifecycle hooks |
 | `ui/xrr_voice_icon.cpp` | `XrrVoiceIcon`, the self-updating icon, and the glyph table `xrr_voice_talk_glyph` |
 | `src/3rd party/opus/` | libopus 1.5.2, vendored ([upstream-divergence.md](../engine/upstream-divergence.md) R9) |
+| `src/3rd party/rnnoise/` | RNNoise 0.2 with its built-in model, vendored (R11); xrRazom includes only `<rnnoise.h>` |
 
 Hooks outside the module:
 
 | Site | Call |
 |---|---|
 | `XrrNetManager::run_host_frame_polls` / `run_peer_frame_polls` | `xrr_voice_tick(host)` / `xrr_voice_tick(peer)` |
+| `XrrNetManager::update`, every frame | `xrr_voice_selftest_tick(*this)` ([Microphone self-test](#microphone-self-test)) |
+| `xrr_register_console_commands` (`core/xrr_console_commands.cpp`) | `xrr_voice_selftest` (`CCC_XrrVoiceSelftest`) → `xrr_voice_selftest(on)` |
 | `XrrNetManager::reset_session_modules` | `xrr_voice_end_session` |
 | `XrrNetManager::release_player_dummy` | `xrr_voice_on_peer_left(netid)`, both roles |
 | `xrr_net_global_shutdown` (`net/xrr_net_init.cpp`) | `xrr_voice_end_session` |
@@ -117,8 +126,9 @@ a zero or overrunning `len`, and bytes left over after the last frame. A frame i
   `alcCaptureOpenDevice(name, 48000, AL_FORMAT_MONO16, 48000)`, so OpenAL holds up to one second.
   `name` is the `xrr_voice_device` setting resolved against `ALC_CAPTURE_DEVICE_SPECIFIER` in its
   display form (`display_name`); an empty setting, or a name no longer listed (logged), opens the
-  default device. A failed open logs once and retries every 2 s while the key is held. The device
-  stays open between transmissions and closes at session end, when the setting changes, or when
+  default device. A failed open logs once and retries every 2 s while the key is held (with open
+  mic, while it is armed). The device stays open between transmissions and closes at session end,
+  when a self-test stops, when the setting changes, or when
   `ALC_CONNECTED` reads false (logged; reopened after 2 s by the next transmission). †
 - **Encoder.** Created by `ensure_encoder` on the first tick that wants to transmit, before the
   device is opened, and kept until session end: `OPUS_APPLICATION_VOIP`, 24 kbit/s, constrained VBR,
@@ -126,18 +136,82 @@ a zero or overrunning `len`, and bytes left over after the last frame. A frame i
   that session: the machine never opens the microphone or transmits, and still hears. A frame
   `opus_encode` fails on is skipped. †
 - **A transmission** starts with `alcCaptureStart`, an encoder reset and the discard of whatever the
-  device already held. Each tick drains the available samples into the PCM ring and encodes every
-  complete 960-sample frame. A tick more than 250 ms after the last one, or a backlog over 250 ms,
-  is a stall: everything captured is discarded instead. When two or more frames are pending at the
-  end of the tick they go out as one packet; a seventh frame in one tick first flushes a packet of
-  six. So a packet carries two frames at normal frame rates and more after a slow tick. †
-- **Stopping** drains the rest, calls `alcCaptureStop`, pads the partial frame with silence and sends
+  device already held. Each tick drains the available samples into the PCM ring and passes every
+  complete 960-sample frame through `process_frame`: RNNoise, the mic gain, and the encoder
+  ([Noise suppression and the open-mic gate](#noise-suppression-and-the-open-mic-gate)).
+- **The per-tick cap.** `drain` reads at most enough to fill the ring to six frames
+  (`MAX_DRAIN_FRAMES`, 120 ms); the rest stays in OpenAL's capture buffer for the next tick. A tick
+  therefore processes at most six Opus frames and twelve RNNoise frames, and a backlog under the
+  stall limit shrinks by 120 ms minus the tick's length each tick. That keeps up down to about
+  8 fps (ticks up to 120 ms); below it the backlog grows until the stall rule discards it. †
+- **A stall** is a tick more than 250 ms after the last one, or more than 250 ms waiting in the
+  capture buffer: everything captured is discarded instead, and the denoiser and the gate are
+  reset. A capped catch-up never reaches that limit above the fps floor, since after one capped
+  tick at most 130 ms remain. A stall while an open-mic gate is open first sends the pending frames
+  (or one frame of silence) with `XRR_VOICE_FLAG_END`, so the listener resets its decoder before
+  the encoder reset that the next opening does. A talk-key transmission carries on through a stall
+  with its encoder unreset, and the listener sees lost frames. †
+- **Packets.** When two or more frames are pending at the end of the tick they go out as one
+  packet; a seventh frame in one tick first flushes a packet of six. So a packet carries two frames
+  at normal frame rates and more after a slow tick. †
+- **Stopping** drains the rest (one capped read: after a hitch, the backlog beyond it is dropped), calls `alcCaptureStop`, pads the partial frame with silence and sends
   it with `XRR_VOICE_FLAG_END`, so the last packet always carries at least one frame. A lost device
-  skips the drain and still sends the END packet. †
+  skips the drain and still sends the END packet. An open-mic transmission whose gate is closed has
+  already ended its utterance, so stopping it sends nothing. †
 - **Sending.** A peer sends with `xrr_send_unreliable` to the host. `XrrRpcDispatcher::send_unreliable`
   sends a `PLAYER_VOICE` with `k_nSteamNetworkingSend_UnreliableNoNagle` whatever the caller asks.
   The host's own packet never touches the network: `send_packet` writes it with its type byte,
   parses it back and hands it to `xrr_voice_relay`, which is not rate-capped for the host. †
+
+## Noise suppression and the open-mic gate
+
+`process_frame` (`xrr_voice_capture.cpp`) takes each captured 20 ms frame through, in this order: †
+
+1. **RNNoise**, `rnnoise_process_frame`, on the two 480-sample halves in turn, at the captured level
+   (floats on the 16-bit scale). Each half yields a speech probability. It runs when
+   `xrr_voice_denoise` is on, or when the transmission is gated; with denoise off and a gate, its
+   output is thrown away and only the probability is used.
+2. **Mic gain** (`xrr_voice_mic_volume`) on the denoised samples, or on the raw ones with denoise
+   off, then saturation to 16 bits. The gain comes after RNNoise so the model sees the level it
+   was trained on and a boost does not clip what it has to analyse; only the final 16-bit write
+   clips.
+3. **Encode** (`encode_frame`): loudness sum and `opus_encode`, as before. In a gated transmission
+   only while the gate is open.
+
+**The denoiser** (`DenoiseState`, `rnnoise_create(NULL)`, the built-in model) is created on the
+first frame that needs it and freed when the capture device closes, at session end and at
+application exit (`xrr_voice_capture_end_session`, through the same exit path as the
+encoder). It is reset in place (`rnnoise_init`) wherever the pending audio is cleared
+(`clear_pending`: a transmission's start and end, a stall), so its overlap memory never carries
+audio across a gap. RNNoise's output lags its input by 10 ms; the first output after a reset is
+the window fading in from silence and is kept, which keeps the 960-sample framing. A creation
+failure logs once and is not retried that session: audio passes through unfiltered, and an open
+mic, having no probability, never opens its gate. †
+
+**The gate** (`update_gate`) runs only in a gated transmission: open mic, or a self-test with
+`xrr_voice_mode open`, so the test sounds as the others would hear it. Per 10 ms half: †
+
+- It opens when the probability is above 0.6 on two consecutive halves (`GATE_OPEN_FRAMES`).
+- It closes once the probability has been below 0.3 for 40 consecutive halves, a 400 ms hangover
+  (`GATE_HANGOVER_FRAMES`). A value between the two thresholds keeps it as it is.
+- **Pre-roll.** While it is closed the last two processed frames are kept (`PREROLL_FRAMES`,
+  40 ms), after the gain. The frame that opens it resets the encoder and is sent after them, so the
+  first packet of an utterance carries up to three frames: the onset that tripped the gate is not
+  clipped. Three frames sit inside a listener's minimum depth target (80 ms) plus its backlog slack
+  of two, so the backlog rule ([Playback](#playback)) does not trim them.
+- The frame on which it closes is encoded and sent at once with `XRR_VOICE_FLAG_END`; the close
+  therefore lands on a 20 ms boundary. Until it opens again nothing is encoded or sent.
+
+**Cost.** RNNoise runs only on audio actually captured: never with voice off, in push-to-talk
+only while the key transmits (and not at all with denoise off), and in a self-test while it runs.
+Open mic pays it for every 10 ms of the session while armed. It runs in pairs, one per complete
+960-sample frame, so a tick at 60 fps runs zero, two or four RNNoise frames (1.7 on average) and
+one Opus encode per pair; a catch-up tick after a hitch is capped at twelve
+([Capture and sending](#capture-and-sending)). Each RNNoise frame runs the v0.2 model (two convolutions and three 384-unit GRUs, about 2.9
+million multiply-adds over 1.4 MB of int8 weights) on the SSE2 int8 path, since the build sets
+neither SSSE3 nor AVX2. That is estimated, not measured, at roughly 0.1–0.4 ms per frame: about
+0.2–0.8 ms on a two-frame tick and up to about 1.2–4.8 ms on a capped catch-up tick. The design's 0.5 ms
+gate may not hold and is owed an Optick run. †
 
 ## Host: check and relay
 
@@ -190,7 +264,8 @@ evicts one that is not in an utterance and whose speaker has no avatar here any 
 player leaves (`xrr_voice_on_peer_left`) or the session ends. Mute is not held in a slot
 ([Mute](#mute)). Each holds an Opus decoder (created on the first packet; a failure logs once and
 leaves that speaker silent), a reorder buffer of four packets plus the one being decoded, one AL
-source and 15 AL buffers of one frame each (300 ms). †
+source and 15 AL buffers of one frame each (300 ms). A fifth slot past these (`SELFTEST_SLOT`) is
+the [self-test](#microphone-self-test)'s alone, so it never takes or evicts a player's. †
 
 **Arrival** (`xrr_voice_play_packet`), with voice enabled: †
 
@@ -234,6 +309,11 @@ PLC frames (`opus_decode` with no data) and skipped. A second lost packet in a r
 frame between, resets the decoder and jumps to the oldest held packet; audio already queued plays
 on. A frame `opus_decode` fails on is replaced by a PLC frame. †
 
+**END.** Decoding the last frame of a packet flagged `XRR_VOICE_FLAG_END` marks the utterance as
+ending and resets the decoder: the speaker resets its encoder before any frame after an END (a
+new transmission, or the open-mic gate reopening), and a packet that follows quickly continues the
+same utterance here, with no `begin_utterance` to reset it. †
+
 ## Position, gain, occlusion and reverb
 
 Each tick during an utterance (`place_source`): †
@@ -244,13 +324,14 @@ Each tick during an utterance (`place_source`): †
 - **Occlusion:** `::Sound->get_occlusion(head, 0.2, occluder)` with a per-speaker occluder cache, as
   an emitter calls it. The first value of an utterance is taken as is; after that a new ray every
   third tick, followed at the emitter's `volume_lerp` speed of 1 per second.
-- **Gain:** `AL_GAIN = xrr_voice_volume × psSoundVEffects × psSoundVFactor × lin × occ`, clamped to
-  0..1, where `lin = (range − dist) / (range − 2)` clamped to 0..1 and `dist` is from the sound
+- **Gain:** `AL_GAIN = xrr_voice_volume × psSoundVFactor × lin × occ`, clamped to 0..2
+  (`MAX_GAIN`, also the source's `AL_MAX_GAIN`, set in `create_source`), where `lin = (range − dist) / (range − 2)` clamped to 0..1 and `dist` is from the sound
   listener's position.
 - **AL distance:** `AL_REFERENCE_DISTANCE` 2 m, `AL_MAX_DISTANCE` the range, `AL_ROLLOFF_FACTOR`
   `psSoundRolloff`, so OpenAL's inverse-clamped model applies on top of `lin`, as it does for an
   emitter ([sound.md](../engine/sound.md#emitter-gain)). The master volume is the listener gain
-  and applies to every source.
+  and applies to every source. The effects volume (`psSoundVEffects`) does not apply: the voice
+  has its own slider, and above 100 % it is louder than an NPC line at the same distance. †
 - **Doppler:** `AL_DOPPLER_FACTOR` 0 on the source and velocity zero, so a walking speaker's voice
   does not shift in pitch.
 - **Reverb:** send 0 goes to `::Sound->reverb_slot()`, read when the source is created, or to
@@ -259,7 +340,8 @@ Each tick during an utterance (`place_source`): †
 ## Threading
 
 Everything runs on the main tick: `xrr_voice_tick` is a frame poll of `XrrNetManager::update`,
-called from `CLevel::OnFrame` inside `FrameMove`. The sound update runs on the `GameThread` worker
+called from `CLevel::OnFrame` inside `FrameMove`; `xrr_voice_selftest_tick` runs at the end of the
+same `update`, which `CMainMenu::OnFrame` (also in `seqFrame`) drives when no level is framed. The sound update runs on the `GameThread` worker
 after `FrameMove` and is joined before the next frame (or on the main thread's `seqFrame` with
 `mt_sound` off), so the voice module's `al*` calls and its `get_occlusion` rays never overlap the
 emitter update, and a device switch from that update lands between two voice ticks. OpenAL-soft's
@@ -274,7 +356,8 @@ that sees a new owner's key never reads the previous owner's state. `xrr_voice_t
 ## AL sources and the device generation
 
 The voice module owns its sources and buffers in xrSound's context. The engine leaves eight sources
-free for it (two per speaker in the full design, one per speaker today). `create_source` makes
+free for it (two per speaker in the full design, one per speaker and one for the self-test today).
+`create_source` makes
 one source and 15 buffers; if `alGenSources` or `alGenBuffers` fails it logs and stops trying until
 the next device generation (`s_create_failed`). †
 
@@ -290,14 +373,25 @@ its own device and does not need the context, so such a machine can still talk. 
 
 ## The transmit rules
 
-`xrr_voice_ptt(down)` sets or clears a latch, `s_ptt_down` (`xrr_voice_capture.cpp`), from the
-key edges. The press edge sits in
+One key, `kXRR_VOICE_PTT`, serves both voice modes (`xrr_voice_mode`, [Settings](#settings)). In
+push-to-talk, `xrr_voice_ptt(down)` sets or clears a latch, `s_ptt_down` (`xrr_voice_capture.cpp`),
+from the key edges; in open mic it leaves the latch clear and a press toggles the mute
+([Mic toggle](#mic-toggle)). The press edge sits in
 `CLevel::IR_OnKeyboardPress` below the text-field divert and above the `level_input` functors and
-the UI receivers, with no `return`; it sets the latch only in a session with voice enabled. The
+the UI receivers, with no `return`; it acts only in a session with voice enabled. The
 release edge is the first line of `CLevel::IR_OnKeyboardRelease`, above its `bReady` test. Mouse
 buttons reach the same function through `CLevel::IR_OnMousePress`. The talk key ships unbound. †
 
-Each tick `wants_to_transmit` reconciles: †
+Each tick `transmit_reason` names why the microphone is open: `TALK_KEY`, `OPEN_MIC`, `SELFTEST`
+(which outranks both) or `NONE`; the running transmission keeps its reason in `s_reason`, and a
+change of reason first finishes the old transmission through its own route, so no frame of one
+reaches the other's listeners. With `xrr_voice_mode open` the reason is `OPEN_MIC` whenever the
+rules below allow a transmission; with `ptt` it is `TALK_KEY` while the latch is set. An `OPEN_MIC` transmission keeps capture running (the device open and started) for
+as long as it lasts and sends only what the gate passes
+([Noise suppression and the open-mic gate](#noise-suppression-and-the-open-mic-gate)), so with
+open mic the microphone is live for the whole session whenever a world is live, voice is on, the
+player is alive and not typing or in the main menu, the mic is not toggled off, and (on a host) a
+peer is connected. `wants_to_transmit` reconciles every role tick, a self-test running or not: †
 
 - The latch clears when neither binding of `kXRR_VOICE_PTT` (`get_action_dik(action, 0)` and `1`) is
   physically down (`iGetAsyncKeyState`, mouse buttons included), so a swallowed release stops the
@@ -306,7 +400,10 @@ Each tick `wants_to_transmit` reconciles: †
   main menu, and no text field with the keyboard (`IsTextInputFocused`). A missing or dead actor,
   the main menu and a focused text field also clear the latch: a key held through them transmits
   again only when pressed again, so a dead player's held key does not resume on its own after a
-  respawn or a revive.
+  respawn or a revive. The same three stop open mic; it resumes by itself once they pass.
+- The mic toggle ([Mic toggle](#mic-toggle)) blocks open mic; push-to-talk never sees it set.
+- Open mic never sets the latch, so a key held through a switch to push-to-talk transmits only
+  once pressed again. A latch left set by a switch to open mic is ignored there and clears on release.
 - A host also needs at least one peer in its player manager (`peers()`), so a host alone never
   opens the microphone or encodes. A peer always has the host.
 - A failed encoder blocks transmission for the session ([Capture and sending](#capture-and-sending)).
@@ -315,6 +412,22 @@ Each tick `wants_to_transmit` reconciles: †
 - Inventory, PDA and dialogs do not block. A downed player is alive and talks; a dead one does not
   talk and still hears.
 
+## Mic toggle
+
+In open mic, a press of the talk key flips `s_mic_muted` (`xrr_voice_ptt`, `xrr_voice_capture.cpp`,
+logged as `[xrRazom][voice] microphone muted` / `unmuted`), only in a session with voice enabled.
+The press edge is below the text-field divert, so it works while dead or in a dialog and a press
+typed into a text field never reaches it. †
+
+- While set, `wants_to_transmit` returns false: a running open-mic transmission ends with its END
+  packet on the next tick and capture stops.
+- It exists only in open mic: `capture_tick` clears it on every tick in push-to-talk, where the
+  key cannot unset it. Switching back to open mic starts unmuted.
+- The self-test ignores it.
+- It lasts the session: `xrr_voice_capture_end_session` clears it.
+- The local mic state reads `XRR_VMIC_MUTED` while it is set and voice is on, ahead of
+  `XRR_VMIC_TRANSMITTING`.
+
 ## Talker state and the icons
 
 **Talker state** (`publish_talk`), per speaker: talking while the source plays in an utterance (for a
@@ -322,7 +435,9 @@ muted speaker, while the utterance lasts) and the newest packet's `loudness` is 
 `XRR_VOICE_TALK_LOUDNESS`, −45 dBFS on the wire scale (65), held 150 ms after. An unmuted speaker
 that cannot be played (no sound context, a failed decoder, no AL source) reads not talking. The value is `XRR_VTALK_DIRECT`, or `XRR_VTALK_MUTED` for a muted speaker.
 `XRR_VTALK_RADIO` exists for stage 4 and is never set. With voice off every speaker reads
-`XRR_VTALK_NONE`. The local mic reads `XRR_VMIC_TRANSMITTING` during a transmission. †
+`XRR_VTALK_NONE`. The local mic (`mic_state`, `xrr_voice_capture.cpp`) reads `XRR_VMIC_MUTED`
+while the mic toggle is on, else `XRR_VMIC_TRANSMITTING` during a talk-key transmission or while
+an open mic's gate is open, never during a self-test. †
 
 **`XrrVoiceIcon`** (`ui/xrr_voice_icon.cpp`) is a `CUIStatic` subclass exported to Lua with
 `SetPeer(netid_string)` and `SetSelf()`. Its `Update()` reads the state and switches its texture
@@ -339,7 +454,9 @@ frame. †
   leaves.
 - One more icon in self mode, a child of the panel's `dialog`, sits under the bottom slot in the
   icons' column and shows the local mic. `Repaint` sets its visibility from the session and the
-  main HUD before the `xrr_show_players_hp` early return, so that option does not hide it.
+  main HUD before the `xrr_show_players_hp` early return, so that option does not hide it. The
+  window is shown whenever the HUD is, and the glyph alone follows the state, so a muted mic stays
+  visible while nothing is sent.
 - Slots exist only for players whose avatar exists here, and on the host the panel exists only once
   a peer does (`refresh_party`).
 
@@ -355,6 +472,7 @@ viewport. Nameplate rules apply: no marker with nameplates off or for a dead ava
 | Radio | `ui_xrr_voice_radio` | `0xffffe060`, the chat's nick amber | `XRR_VTALK_RADIO` (never set) |
 | Crossed speaker | `ui_xrr_voice_speaker_muted` | `0xff6e6e6e`, the panel's dead tint | `XRR_VTALK_MUTED`; on the nameplate, any muted player |
 | Microphone | `ui_xrr_voice_mic` | `0xff60e060` | the local mic transmitting |
+| Microphone, red | `ui_xrr_voice_mic` | `0xffe04040` | the local mic toggled off (`XRR_VMIC_MUTED`) |
 
 The four ids (`configs/ui/textures_descr/ui_xrrazom.xml`, file `ui\ui_xrr_voice`) are the cells of
 `textures/ui/ui_xrr_voice.dds`: 256×64, four 64×64 cells in the table's order, uncompressed
@@ -412,14 +530,92 @@ stays muted.
 A muted speaker's packets are not decoded, its talker state reads `XRR_VTALK_MUTED` while they
 arrive, and either edge restarts its stream. †
 
+## Microphone self-test
+
+The **Test microphone** button at the bottom of the Sound page plays the local microphone back to
+the local player through the whole path a listener's copy takes: capture, RNNoise, mic volume, the
+open-mic gate when `xrr_voice_mode` is `open`, Opus encode, `xrr_voice_parse`,
+`xrr_voice_play_packet`, the jitter buffer and decode. Nothing goes on the wire. The mic toggle
+does not silence it. †
+
+- **Switch.** The console command `xrr_voice_selftest on|off` (`CCC_XrrVoiceSelftest`, never saved
+  to `user.ltx`) calls `xrr_voice_selftest(on)` (`xrr_voice_capture.cpp`); its status reads `on` or
+  `off`. A start is refused, and logged, with voice off, a failed encoder, no sound device
+  (generation 0), the main menu closed, or no capture device listed by
+  `ALC_CAPTURE_DEVICE_SPECIFIER`. The start then creates the encoder and opens the capture device
+  at once, not on the next tick, reopening it if it is open on a stale `xrr_voice_device`. A failure
+  of either refuses the start too, so a microphone that will not open is reported while the options
+  can still show it. `xrr_voice_selftest` returns the reason as a string-table id
+  (`ui_xrr_selftest_voice_off`, `_no_sound`, `_no_mic`, `_mic_open_failed`, `_failed`), and the
+  command's status reads `off <id>` until its next call. †
+- **Route.** While it runs the transmit reason is `SELFTEST`: `send_packet` writes no type byte,
+  numbers the packets with a sequence of its own (`s_selftest_seq`, so the session stream has no
+  holes) and hands them to `xrr_voice_play_packet` under `XRR_VOICE_SELFTEST_KEY` (all ones,
+  `xrr_voice_detail.h`). The talk key and open mic are ignored and the mic state never reads
+  transmitting, so the local mic icon does not light green; other speakers keep playing. †
+- **Playback.** The self-test slot's source is created source-relative with no reverb send
+  (`create_source`), and `place_selftest_source` puts it at the listener with rolloff 0 and
+  `AL_GAIN = xrr_voice_volume × psSoundVFactor`, clamped to 0..2: no falloff, occlusion or room. The
+  depth target is the normal one, so the delay is the 80–240 ms jitter buffer plus capture. †
+- **Where it ticks.** A role tick runs it with everything else. `xrr_voice_selftest_tick`, called at
+  the end of every `XrrNetManager::update`, covers the frames no role tick served: the main menu
+  with no level, the solo ESC menu (whose level frame is removed, so `xrr_menu_tick` drives
+  `update`) and in-game with no session. It runs capture with no session sink and ticks the
+  self-test slot only, after `sync_generation`, and does nothing while the test is off.
+  `xrr_voice_capture_tick_selftest` also does nothing while a talk-key or open-mic transmission is
+  running: finishing that one with no session sink would lose its END packet, so it is left to the
+  next role tick. †
+- **Switching the voice mode** while the test runs finishes the test's transmission and starts a new one
+  on the same tick (`capture_tick`, when `s_gated` no longer matches the setting), so the gate is
+  applied or dropped at once. In a session the same switch changes the reason between `OPEN_MIC`
+  and `TALK_KEY`, which already finishes one transmission and starts the other. †
+- **Stops** at the top of the next capture tick when voice is off, the encoder failed, the sound
+  device went to generation 0, the main menu closed (Options exists only under it), or
+  `xrr_session_active()` differs from its value at the start (a session started or ended); and
+  when the capture device fails to open or is lost. `stop_selftest` drops the pending audio, closes
+  the capture device unless a key transmission holds it, and releases the self-test slot
+  (`xrr_voice_release_selftest_speaker`). Session end and application exit clear it with the rest
+  in `xrr_voice_capture_end_session`. †
+- **Options.** The button is a `type = "button"` row whose `functor_ui` (`toggle_selftest`,
+  `modxml_xrr_options.script`) flips the command and sets the caption to
+  `ui_mm_xrrazom_xrr_sound_voice_selftest` or its `_stop` form from the command's status; the
+  wrapped `Reset_opt` refreshes it when the page is rebuilt. A test that ended on its own (a lost
+  device) is caught by the wrapped `UIOptions.Update`, which, only while the stop caption is shown,
+  reads the command's status each frame and refreshes the caption once it reads off; a click under
+  a stale caption still only refreshes it. A refused start shows its reason in the
+  dialog's own `message_box` (`message_box_ok`, whose click is not the Discard callback's
+  `MESSAGE_BOX_YES_CLICKED`). †
+- **Live values.** The options normally hold a change until Accept, which closes Settings. The
+  wrapped `UIOptions.CacheValue` therefore applies a change to Microphone, Voice volume, Microphone
+  volume, Voice mode or Noise suppression (`LIVE_ROWS`) through its console command at once,
+  test running or not, and first keeps the command's value from before the dialog changed it
+  (`live_restore`). A list caches its entry's value, the token string the command takes and its
+  status returns; a checkbox caches a boolean, which goes to its mask command as `on` / `off`. The
+  capture tick already closes and reopens the device when `xrr_voice_device` changes, reads both
+  volumes and the denoise flag every frame, and restarts the test when the voice mode changes, so a
+  running test follows. Restoring the mode does not restore a mute the switch to push-to-talk
+  cleared. †
+- **Closing.** Accept, Cancel, Discard and Esc all leave through `UIOptions.On_Cancel`; the wrapper
+  turns the test off and puts the kept values back (`restore_live_rows`). The wrapped `On_Accept`
+  empties `live_restore` first, so Accept keeps the new values (it also applies and saves them as
+  usual). The Reset button on the Sound page restores them before the page is rebuilt, since the
+  rows read the console. †
+
 ## Settings
 
 | Variable | Kind | Default | Where |
 |---|---|---|---|
-| `xrr_voice_enable` | `CCC_XrrMask`, `XRR_SET_VOICE_ENABLE` | on | Player page. Off: the talk key does nothing, packets are ignored, talker state clears; a host still relays |
-| `xrr_voice_device` | `CCC_XrrVoiceDevice` (`core/xrr_console_commands.cpp`) | `default`, stored as empty | Player page, a `list` whose content functor (`cont_voice_device`, `modxml_xrr_options.script`) reads `get_token_list` when the list is built |
-| `xrr_voice_volume` | `CCC_Integer` 0..100 | 100 | Player page |
+| `xrr_voice_enable` | `CCC_XrrMask`, `XRR_SET_VOICE_ENABLE` | on | Sound page. Off: the talk key does nothing, packets are ignored, talker state clears; a host still relays |
+| `xrr_voice_device` | `CCC_XrrVoiceDevice` (`core/xrr_console_commands.cpp`) | `default`, stored as empty | Sound page, a `list` whose content functor (`cont_voice_device`, `modxml_xrr_options.script`) reads `get_token_list` when the list is built |
+| `xrr_voice_volume` | `CCC_Integer` 0..200 % | 100 | Sound page; playback gain, master volume applies but the effects volume does not |
+| `xrr_voice_mic_volume` | `CCC_Integer` 0..300 % | 100 | Sound page; `process_frame` (`xrr_voice_capture.cpp`) scales the PCM after RNNoise, clamped to 16 bits, before the loudness byte and the encoder, so it also moves the talking threshold; the open-mic gate is decided before it, so it does not move the gate |
+| `xrr_voice_mode` | `CCC_Token` `ptt` \| `open` over `g_xrr_voice_mode` (`XrrVoiceMode`, `core/xrr_settings.h`) | `ptt` | Sound page, the Voice mode list (Push to talk, Open microphone). `open`: the transmit reason is `OPEN_MIC` and the talk key toggles the mute ([The transmit rules](#the-transmit-rules), [Mic toggle](#mic-toggle)) |
+| `xrr_voice_denoise` | `CCC_XrrMask`, `XRR_SET_VOICE_DENOISE` | on | Sound page. Off: the sent audio is not denoised; open mic still runs RNNoise for the gate |
 | `xrr_voice_range` | `CCC_Integer` 5..100 m | 30 | Session page; the `voice_range` session rule |
+
+The Sound page (`xrr_sound`, `build_page`) holds text chat, chat sound and the six voice rows,
+then the self-test button. Every row is console-backed with a `curr` and no `def`, so nothing is
+stored under its options path and the values in `user.ltx` follow the rows to any page.
 
 `CCC_XrrVoiceDevice` stores any name, since `user.ltx` replays before devices are enumerated, and
 enumerates the capture devices afresh on every token read. Names are shown and stored in the
@@ -429,13 +625,13 @@ removed. A saved device that is no longer listed falls back to the default at op
 The range is a session rule (`SESSION_RULES` in `xrr_travel_settings_authority.script`).
 `xrr_voice_range` reads it the way `xrr_wounded.cpp` reads its rules: the host its own variable, a
 peer the host's pushed value once it has arrived (`XrrMcmSync::overlay_tag`), its own variable
-before †. The bind is `kb_xrr_voice_ptt` in the mod's keybind group (`KB_GROUP`). Strings are in
-`ui_xrrazom.xml` in eng, rus and ukr.
+before †. The bind is `kb_xrr_voice_ptt` ("Co-op voice chat (talk / mute)") in the mod's keybind
+group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
 
 ## Lifecycle
 
 - **Session end:** `xrr_voice_end_session` from `reset_session_modules` closes the capture device,
-  frees the encoder and resets the capture state, clears the relay's windows and counters, and
+  frees the encoder and the denoiser and resets the capture state, the mic toggle included, clears the relay's windows and counters, and
   releases every speaker: AL names deleted where still valid, decoder freed, talker state cleared;
   then it empties the mute table. †
 - **A player leaves:** `xrr_voice_on_peer_left(netid)` from `release_player_dummy`, on both roles,
@@ -461,7 +657,13 @@ before †. The bind is `kb_xrr_voice_ptt` in the mod's keybind group (`KB_GROUP
   frames".
 - A packet four or more ahead jumps the stream only when the expected packet is lost.
 - Capture is started and stopped per transmission; a stall is a tick gap or backlog over 250 ms,
-  discarded whole.
+  discarded whole. An open-mic transmission spans the whole armed time; its utterances are the
+  gate's openings.
+- In open-mic mode the talk key toggles the mic mute instead of a separate key, and a self-test is
+  gated as open mic is.
+- The gate keeps a 40 ms pre-roll (two Opus frames) and closes on a 20 ms frame boundary.
+- A failed `rnnoise_create` leaves open mic unable to open its gate rather than falling back to an
+  energy threshold.
 - The END packet always carries a frame, silence-padded.
 - The 600-byte cap excludes the type byte.
 - NoNagle is forced by type in `XrrRpcDispatcher::send_unreliable`, not by the caller.
@@ -470,7 +672,8 @@ before †. The bind is `kb_xrr_voice_ptt` in the mod's keybind group (`KB_GROUP
 - The panel icon sits left of the role marker at 1.5 times its size, not on the portrait's corner
   from `slot.icon`'s rectangle.
 - The nameplate marker is drawn in the UI phase from `xrr_render_hud`, not in the render slot.
-- Four glyph ids, not five (the muted mic is stage 3), all one placeholder square.
+- Four glyph ids, not five: the muted mic is the mic glyph tinted red.
+- The gain is not multiplied by the effects volume, and the volume slider reaches 200 %.
 - Names: the writer is `send_packet`, the reader `xrr_voice_handle_packet`, the forward
   `xrr_relay_unreliable_to`; `xrr_voice_detail.h` is added.
 
@@ -478,17 +681,36 @@ before †. The bind is `kb_xrr_voice_ptt` in the mod's keybind group (`KB_GROUP
 
 - **Nothing here has been compiled or run in-game.** Every stage-1 test gate the design lists is
   owed, including the three-player run: this is the first per-listener relay in the tree.
-- **Placeholder art.** All four icon ids map to one white square.
 - **Talking threshold.** −45 dBFS is a starting value on the shared scale, not tuned against real
   microphones.
-- **Stages 2–5 are not built:** the avatar's mouth, noise suppression with open mic and the mic
-  toggle, the radio path (`XRR_VTALK_RADIO` and its glyph are unused), and interference (the
-  `interference` byte is always 0).
+- **Stage 3 is implemented, not built or run in-game:** none of its gates (typing beside the mic,
+  gate timing, denoise audible on the listener, the toggle and its icon, the 0.5 ms tick) has run.
+- **Denoise cost** is estimated only ([Noise suppression and the open-mic gate](#noise-suppression-and-the-open-mic-gate)):
+  open mic runs RNNoise for the whole armed session on the SSE2 int8 path, and the estimate brackets
+  the design's 0.5 ms gate.
+- **Denoise switched back on** mid-transmission resumes RNNoise from its state at the switch-off,
+  so the first 10 ms may carry audio from before it.
+- **A self-test under a stranded session transmission.** If role ticks stop while a talk-key or
+  open-mic transmission is running and the player then starts a self-test, the self-test tick
+  skips capture until a role tick ends that transmission; the test shows as running and is silent.
+- **A hitch at the end of a transmission.** Stopping drains one capped read, so after a hitch the
+  backlog beyond 120 ms is dropped rather than sent before the END packet.
+- **Pre-roll on a quick reopen.** When the gate reopens while the listener still has the previous
+  utterance queued, those queued frames plus the new burst can exceed the depth target plus two,
+  and the backlog rule then decodes and discards the oldest pending frames, which are the pre-roll.
+- **Gate thresholds** (0.6 / 0.3, two frames, 400 ms) are the design's starting values, not tuned
+  against real microphones. Speakers instead of headphones feed the other players' voices back
+  into an open mic; no echo cancellation exists.
+- **Stages 4–5 are not built:** the radio path (`XRR_VTALK_RADIO` and its glyph are unused), and
+  interference (the `interference` byte is always 0).
 - **Capture loss** relies on `ALC_CONNECTED` turning false for an unplugged capture device; whether
   OpenAL-soft does that is unverified.
 - **Device names** with non-ASCII characters go through `UTF8_to_CP1251`; untried with a
   Cyrillic-named microphone.
 - **Mute** needs the player's avatar here to resolve the nick, and folds case for ASCII only.
+- **Live option values outside On_Cancel.** A Settings dialog that closes without passing
+  `UIOptions.On_Cancel` leaves the live Microphone and volume values applied but not accepted, and
+  a later `cfg_save` from elsewhere would store them.
 - **Underrun residuals.** Step 6 of the tick takes every buffer queued by the feed as unplayed. If
   the main thread is preempted for 20 ms or more between the queueing and the state read, the source
   can play them and stop in between, and they play twice. The opposite window is one mixer update

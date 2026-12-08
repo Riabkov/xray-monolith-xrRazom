@@ -32,7 +32,8 @@ void xrr_render_hud();
 // Co-op text chat
 void xrr_chat_toggle_input();
 
-// The talk key's press and release edges. A no-op without a session or with voice off.
+// The talk key's press and release edges: held to talk in push-to-talk, a press toggles
+// the mic mute in open mic. A no-op without a session or with voice off.
 void xrr_voice_ptt(bool down);
 
 // Wounded / rescue-teammate

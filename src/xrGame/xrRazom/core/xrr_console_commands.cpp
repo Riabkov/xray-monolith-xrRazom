@@ -228,6 +228,37 @@ public:
     }
 };
 
+// The options button's switch, so never saved: a test must not resume on the next launch.
+// Until the next call, a refused start reads "off <string id>" for the options to show.
+class CCC_XrrVoiceSelftest : public IConsole_Command
+{
+    pcstr m_refused = nullptr;
+
+public:
+    CCC_XrrVoiceSelftest(LPCSTR name) : IConsole_Command(name) {};
+    virtual void Execute(LPCSTR args)
+    {
+        m_refused = xrr_voice_selftest(0 == xr_strcmp(args, "on") || 0 == xr_strcmp(args, "1"));
+    }
+    virtual void Status(TStatus& status)
+    {
+        if (xrr_voice_selftest_running())
+            xr_strcpy(status, sizeof(status), "on");
+        else if (m_refused)
+            xr_sprintf(status, sizeof(status), "off %s", m_refused);
+        else
+            xr_strcpy(status, sizeof(status), "off");
+    }
+    virtual void Info(TInfo& info) { xr_strcpy(info, "on|off - hear your own microphone as other players would"); }
+    virtual void Save(IWriter*) {}
+};
+
+xr_token voice_mode_tokens[] = {
+    { "ptt", XRR_VOICE_MODE_PTT },
+    { "open", XRR_VOICE_MODE_OPEN },
+    { nullptr, 0 },
+};
+
 } // namespace
 
 void xrr_register_console_commands()
@@ -281,8 +312,13 @@ void xrr_register_console_commands()
     CMD3(CCC_XrrMask, "xrr_chat_sound", &g_xrr_flags, XRR_SET_CHAT_SOUND);
     CMD3(CCC_XrrMask, "xrr_voice_enable", &g_xrr_flags, XRR_SET_VOICE_ENABLE);
     CMD1(CCC_XrrVoiceDevice, "xrr_voice_device");
-    CMD4(CCC_Integer, "xrr_voice_volume", &g_xrr_voice_volume, 0, 100);
+    CMD4(CCC_Integer, "xrr_voice_volume", &g_xrr_voice_volume, 0, 200);
+    CMD4(CCC_Integer, "xrr_voice_mic_volume", &g_xrr_voice_mic_volume, 0, 300);
+    CMD3(CCC_Token, "xrr_voice_mode", &g_xrr_voice_mode, voice_mode_tokens);
+    CMD3(CCC_XrrMask, "xrr_voice_denoise", &g_xrr_flags, XRR_SET_VOICE_DENOISE);
     CMD4(CCC_Integer, "xrr_voice_range", &g_xrr_voice_range, 5, 100);
+
+    CMD1(CCC_XrrVoiceSelftest, "xrr_voice_selftest");
 
     // GNS fake-network simulator for local latency testing (lag is per direction:
     // "xrr_net_sim 50 2" ≈ a 100 ms-ping peer with 2% loss).

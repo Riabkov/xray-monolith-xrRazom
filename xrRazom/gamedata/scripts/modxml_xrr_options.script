@@ -40,6 +40,50 @@ local function cont_voice_device()
     return cont
 end
 
+local SOUND_PATH    = "xrrazom/xrr_sound"
+local SELFTEST_CMD  = "xrr_voice_selftest"
+local SELFTEST_CAP  = "xrrazom_xrr_sound_voice_selftest"
+local selftest_shown = false
+
+local function selftest_running()
+    return get_console_cmd(0, SELFTEST_CMD) == "on"
+end
+
+local function show_selftest_state(dlg)
+    local cap = dlg._Cap[SELFTEST_CAP]
+    if not cap then return end
+    selftest_shown = selftest_running()
+    cap:TextControl():SetText(game.translate_string(
+        "ui_mm_" .. SELFTEST_CAP .. (selftest_shown and "_stop" or "")))
+end
+
+-- The test can end on its own under a "stop" caption; a click on that only refreshes it.
+-- A refused start leaves its reason's string id in the command's status.
+local function toggle_selftest(dlg)
+    if selftest_running() == selftest_shown then
+        exec_console_cmd(SELFTEST_CMD .. (selftest_shown and " off" or " on"))
+        local refused = get_console_cmd(0, SELFTEST_CMD):match("^off (%S+)$")
+        if refused then
+            dlg.message_box:InitMessageBox("message_box_ok")
+            dlg.message_box:SetText(game.translate_string(refused))
+            dlg.message_box:ShowDialog(true)
+        end
+    end
+    show_selftest_state(dlg)
+end
+
+-- Applied as they change so a running test plays them; Cancel restores these originals.
+local LIVE_ROWS    = { voice_device = true, voice_volume = true, voice_mic_volume = true,
+                       voice_mode = true, voice_denoise = true }
+local live_restore = {}
+
+local function restore_live_rows()
+    for cmd, value in pairs(live_restore) do
+        exec_console_cmd(cmd .. " " .. value)
+    end
+    live_restore = {}
+end
+
 local function slide(page_id)
     return { id = "slide_" .. page_id, type = "slide",
              link = "ui_options_slider_other", text = "ui_mm_menu_" .. page_id,
@@ -61,6 +105,9 @@ local function build_page()
                 -- Wire-carried, but it is the placer's own value: not a peer-locked session rule.
                 ob.track { id = "tag_duration", cmd = "xrr_tag_duration", step = 5,
                            curr = { curr_num, "xrr_tag_duration" } },
+            }, },
+            { id = "xrr_sound", sh = true, gr = {
+                slide("xrr_sound"),
                 chk("chat_enable",     "xrr_chat_enable"),
                 chk("chat_sound",      "xrr_chat_sound"),
                 chk("voice_enable",    "xrr_voice_enable"),
@@ -69,6 +116,16 @@ local function build_page()
                   content = { cont_voice_device }, no_str = true },
                 ob.track { id = "voice_volume", cmd = "xrr_voice_volume", step = 5,
                            curr = { curr_num, "xrr_voice_volume" } },
+                ob.track { id = "voice_mic_volume", cmd = "xrr_voice_mic_volume", step = 5,
+                           curr = { curr_num, "xrr_voice_mic_volume" } },
+                -- no_str: the entries name their own string ids instead of ui_mm_lst_*.
+                { id = "voice_mode", type = "list", val = 0, cmd = "xrr_voice_mode",
+                  curr = { get_console_cmd, 0, "xrr_voice_mode" },
+                  content = { { "ptt",  "ui_mm_xrrazom_xrr_sound_voice_mode_ptt" },
+                              { "open", "ui_mm_xrrazom_xrr_sound_voice_mode_open" } },
+                  no_str = true },
+                chk("voice_denoise",   "xrr_voice_denoise"),
+                { id = "voice_selftest", type = "button", functor_ui = { toggle_selftest } },
             }, },
             { id = "xrr_hosting", sh = true, gr = {
                 slide("xrr_hosting"),
@@ -138,6 +195,51 @@ local function install_medkit_row_dependency(cls)
     end
 end
 
+-- Accept, Cancel, Discard and Esc all leave through On_Cancel; Accept empties the
+-- originals first, so only the others restore them.
+local function install_selftest_button(cls)
+    local reset, cancel, accept = cls.Reset_opt, cls.On_Cancel, cls.On_Accept
+    local cache, reset_button   = cls.CacheValue, cls.OnButton_Reset
+    local update                = cls.Update
+
+    cls.Reset_opt = function(self, curr_tree, path, flags)
+        reset(self, curr_tree, path, flags)
+        if path == SOUND_PATH then show_selftest_state(self) end
+    end
+
+    cls.CacheValue = function(self, path, opt, value, v)
+        cache(self, path, opt, value, v)
+        if path ~= SOUND_PATH or not LIVE_ROWS[opt] or value == nil then return end
+        live_restore[v.cmd] = live_restore[v.cmd] or get_console_cmd(0, v.cmd)
+        -- A checkbox caches a boolean; its mask command reads on/off.
+        if type(value) == "boolean" then value = value and "on" or "off" end
+        exec_console_cmd(v.cmd .. " " .. tostring(value))
+    end
+
+    -- Follows a test that ended by itself under the stop caption.
+    cls.Update = function(self)
+        update(self)
+        if selftest_shown and not selftest_running() then show_selftest_state(self) end
+    end
+
+    -- The rebuilt rows read the console, so the originals must be back first.
+    cls.OnButton_Reset = function(self)
+        if self.last_path == SOUND_PATH then restore_live_rows() end
+        reset_button(self)
+    end
+
+    cls.On_Accept = function(self)
+        live_restore = {}
+        accept(self)
+    end
+
+    cls.On_Cancel = function(self)
+        exec_console_cmd(SELFTEST_CMD .. " off")
+        restore_live_rows()
+        cancel(self)
+    end
+end
+
 -- Carries no strings: the captions live in the additive ui_xrrazom.xml table in
 -- all three locales, so dxml_core's eng/rus-only filter never applies.
 local KB_GROUP = [[
@@ -171,5 +273,6 @@ function on_xml_read()
     xrr_ui_option_lock.install(ui_options, "UIOptions", lock_session_panel,
                                "ui_xrr_session_host_owned")
     install_medkit_row_dependency(ui_options.UIOptions)
+    install_selftest_button(ui_options.UIOptions)
     inject_keybinds()
 end

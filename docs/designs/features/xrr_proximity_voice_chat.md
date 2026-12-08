@@ -1,9 +1,10 @@
 # Voice chat: proximity, radio, interference
 
-**Status: in progress.** Stages 0 and 1 are implemented in the working tree, not built and not
-run in-game; the mechanism as built is in [voice_chat.md](../../guides/voice_chat.md), which also
-lists where the code differs from this design. Stages 2–5 are not started. Nothing here has run
-in-game, so every behavioural claim about the finished feature is †. Engine facts were read from
+**Status: in progress.** Stages 0 and 1 are built, run in-game with a host and one peer, and
+committed; the three-player relay has not been run. Stages 2 and 3 are implemented, not yet built
+or run in-game. Stages 4 and 5 are not started. The mechanism as built is in
+[voice_chat.md](../../guides/voice_chat.md), which also lists where the code differs from this
+design. Behavioural claims beyond what stages 0 and 1 ran are †. Engine facts were read from
 source.
 
 What the finished feature includes:
@@ -165,7 +166,7 @@ sketched in §9 only far enough to show the stages do not block it.
 | OpenAL ownership | The voice module in `xrRazom` owns its AL sources and buffers in xrSound's context. Three engine additions on the sound core: eight reserved sources, a device generation counter, the reverb slot accessor. | xrSound cannot play PCM, and a second context has nothing to offer in a one-OpenAL image. Without the reservation there is no source to get; the counter is the only reliable signal that AL names died. |
 | Threading | No new thread. Capture drain, denoise, encode, send, decode, radio processing and buffer feed run on the main tick. | Main-tick `al*` is safe by frame structure (§1); OpenAL-soft's capture and mixer threads are the real-time edges. The cost is frame-quantised jitter on three hops, which the playback buffer is sized for (§4.3). |
 | Wire | One row, `PLAYER_VOICE`, unreliable, reach `NONE`. Peer → host; the host validates the packet and forwards the received bytes to the listeners it chooses. Dispatched ahead of the budget, dropped by age. | The host chooses the listeners of each packet, so no fan-out by reach is wanted; forwarding the bytes as received needs a one-connection raw forward the tree lacks (§4.1). |
-| Direct path | The emitter's gain copied: linear falloff × effects volume × lerped `get_occlusion`, with the same three AL distance parameters. | A voice at 20 m sounds like an NPC line at 20 m, with no third attenuation model. |
+| Direct path | The emitter's gain copied: linear falloff × the voice's own volume (the effects volume does not apply) × lerped `get_occlusion`, with the same three AL distance parameters. | A voice at 20 m sounds like an NPC line at 20 m, with no third attenuation model. |
 | Radio path | A second, listener-relative source per speaker carrying the same speech after a software radio chain. The path switches, with hysteresis and a short crossfade, on the direct voice's real level (§7.2). | One rule covers distance, walls and a missing avatar: what is too quiet to hear directly arrives by radio. A steady blend of the two sources would comb-filter: they cannot be kept sample-aligned. |
 | Radio processing | Software, on the decoded PCM, not EFX. | Per 20 ms frame it is two biquads, a `tanh` and a noise generator. EFX objects die with the context on every device switch, the static would need a noise asset xrRazom does not ship, and interference is a multiply in software. |
 | Interference input | One stateless zone query four times a second, no Lua and no HUD value; an emission flag latched in C++ from the existing `EMISSION` edges. | The DAO glitch value exists only with that mod and only in Lua; the HUD's value mixes scales and misses electric zones (§1). |
@@ -343,7 +344,7 @@ Direct source, each tick while playing:
 - Position: the avatar's `bip01_head` transform, the bone id cached per object as nameplates
   do; `Position() + 1.6 m` without a visual. Written with the engine's z-flip.
 - `AL_REFERENCE_DISTANCE` 2 m, `AL_MAX_DISTANCE` = range, `AL_ROLLOFF_FACTOR` = `psSoundRolloff`.
-- `AL_GAIN = voice_volume × psSoundVEffects × psSoundVFactor × lin × occ`: `lin` the emitter's
+- `AL_GAIN = voice_volume × psSoundVFactor × lin × occ` (0..2): `lin` the emitter's
   linear falloff, `occ` its lerped `get_occlusion` with a per-speaker occluder cache, the ray
   every third tick.
 - Doppler off (`AL_DOPPLER_FACTOR` 0 on the source †): a walking speaker's voice must not
@@ -436,9 +437,9 @@ until drawn.
 
 | Variable | Kind | Default | Where |
 |---|---|---|---|
-| `xrr_voice_enable` | `CCC_XrrMask` | on | Player page |
-| `xrr_voice_device` | a string variable holding the device name, with a token list for the options, as `CCC_soundDevice` does | empty = default device | Player page; a `list` row whose `content` functor is assigned after building, as `ui_options_modded_exes.script` does for `snd_device` |
-| `xrr_voice_volume` | `CCC_Integer` 0..100 | 100 | Player page |
+| `xrr_voice_enable` | `CCC_XrrMask` | on | Sound page |
+| `xrr_voice_device` | a string variable holding the device name, with a token list for the options, as `CCC_soundDevice` does | empty = default device | Sound page; a `list` row whose `content` functor is assigned after building, as `ui_options_modded_exes.script` does for `snd_device` |
+| `xrr_voice_volume` | `CCC_Integer` 0..100 | 100 | Sound page |
 | `xrr_voice_range` | `CCC_Integer` 5..100 m | 30 | Session page; a `SESSION_RULES` entry |
 
 - A saved device that no longer exists falls back to the default device. OpenAL returns device
@@ -457,8 +458,9 @@ Strings in eng, rus and ukr (`ui_xrrazom.xml`, the cp1251 tables spliced, not ed
 `kb_xrr_voice_ptt`, the option captions and descriptions, `st_xrr_voice_muted`,
 `st_xrr_voice_unmuted`, `st_xrr_voice_no_such_player`.
 
-Options layout. Player page, a voice group in this order: enable, microphone (list), voice
-volume, radio volume (stage 4), open mic (stage 3), noise suppression (stage 3). Session page:
+Options layout. Sound page, after text chat and chat sound, in this order: enable, microphone
+(list), voice volume, microphone volume, the microphone test button, radio volume (stage 4), open
+mic (stage 3), noise suppression (stage 3). Session page:
 voice range, radio (stage 4), interference (stage 5); locked on peers like the other session
 rules. Controls: talk (hold) and mute microphone (toggle, stage 3) in the mod's keybind group.
 
@@ -498,7 +500,7 @@ Host and one peer unless stated.
 4. Speaker behind a wall: quieter, no cut-out.
 5. Change the Windows default output device mid-session, and change `snd_device` from the
    options: voice continues within a second each time.
-6. Master volume, effects volume and `xrr_voice_volume` each scale the voice. A speaker in a
+6. Master volume and `xrr_voice_volume` each scale the voice; the effects volume does not. A speaker in a
    tunnel or hall has the room's reverb, as an NPC line there does, and keeps it after a device
    switch.
 7. `/mute nick` silences that speaker only and shows the crossed icon; `/unmute` restores. A
@@ -556,18 +558,19 @@ Per 10 ms frame: denoise in place, take the speech probability `p`.
   both modes.
 - The typing and death rules of §4.4 apply to open mic as they do to the key.
 
-Mic toggle: `kXRR_VOICE_MUTE`, a second bind, routed through `CLevel::IR_OnKeyboardPress` like
-the hold key so it works while dead or in a dialog, and ignored while a text field has the
-keyboard. It flips a session-scoped *mic muted* state that blocks transmission in either mode;
-the local mic icon shows it. In push-to-talk the hold key does not clear it.
+Mic toggle: no second bind. In open mic a press of the talk key, through the same
+`CLevel::IR_OnKeyboardPress` edge, flips a session-scoped *mic muted* state that blocks
+transmission, so it works while dead or in a dialog and is ignored while a text field has the
+keyboard; the local mic icon shows it. Mute exists only in open mic: push-to-talk clears it.
 
 | Variable | Kind | Default |
 |---|---|---|
-| `xrr_voice_open_mic` | `CCC_XrrMask` | off (push-to-talk) |
+| `xrr_voice_mode` | `CCC_Token`, `ptt` \| `open` | `ptt` |
 | `xrr_voice_denoise` | `CCC_XrrMask` | on |
 
-Strings: `kb_xrr_voice_mute`, the two captions and descriptions; the open-mic description says
-it assumes headphones.
+Strings: the talk key's caption names both uses; the Voice mode list's caption, description and
+two entries; the denoise caption and description. The mode description says open mic assumes
+headphones.
 
 Gates: typing beside the mic does not open the gate; speech opens it within about 100 ms and
 it closes about 400 ms after the last word; toggling denoise is audible on the listener; the
@@ -628,7 +631,7 @@ On each decoded 20 ms frame, into the radio source's buffer:
 State per speaker: two biquads and a noise generator, reset when the radio path starts. PLC
 frames go through the chain like decoded ones, so the filter state stays continuous. The radio
 source is listener-relative (`AL_SOURCE_RELATIVE`, position zero, rolloff 0), with no reverb
-send and no doppler, gain `voice_volume × radio_volume × psSoundVEffects × psSoundVFactor`
+send and no doppler, gain `voice_volume × radio_volume × psSoundVFactor`
 times the crossfade weight. Static is heard only while someone transmits. The chain does not
 run while the path is direct.
 

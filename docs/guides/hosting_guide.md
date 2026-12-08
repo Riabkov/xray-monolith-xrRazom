@@ -109,7 +109,7 @@ different name starts a new character, and a name already in use is refused.
 
 ## Settings
 
-Everything is in **Settings → xrRazom Co-op**, on three pages.
+Everything is in **Settings → xrRazom Co-op**, on four pages.
 
 **Player**: your own settings, on every machine.
 
@@ -121,13 +121,25 @@ Everything is in **Settings → xrRazom Co-op**, on three pages.
 | Show other players' health bars | on | a player list with health in the top-right of the HUD |
 | Show connection warnings | on | an on-screen warning when the connection degrades |
 | Ping tag lifetime (s) | 60 | how long your ping tag stays up |
+
+**Sound**: chat and voice, on every machine.
+
+| Setting | Default | |
+| --- | --- | --- |
 | Text chat / Chat sound | on / on | co-op chat, and a blip on incoming messages |
 | Voice chat | on | talk to nearby players while holding the voice key, and hear them from their position; off = you neither send nor hear voice † |
 | Microphone | `default` | the recording device; `default` follows the Windows default, and a device no longer connected falls back to it † |
-| Voice volume (%) | 100 | how loud other players' voices are for you † |
+| Voice volume (%) | 100 | how loud other players' voices are for you, 0–200; independent of the effects volume † |
+| Microphone volume (%) | 100 | how much your own microphone is amplified before it is sent, 0–300 † |
+| Voice mode | Push to talk | Push to talk: your voice is sent while you hold the voice key. Open microphone: it is sent whenever you speak, and the voice key mutes and unmutes your microphone; use headphones, or the others hear themselves back through your microphone † |
+| Noise suppression | on | filters keyboard, fan and other background noise out of your microphone before it is sent † |
+| Test microphone | — | a button: you hear your own microphone as the others would, and nothing is sent; press again to stop. While Settings are open, a changed microphone or volume applies at once, and cancelling undoes it. It stops when you leave Settings † |
 
 The ping tag, chat and voice keys have no default binding. Bind them under **Settings → Control →
-Keybinds**, group **xrRazom Co-op**; the voice key is **Co-op voice chat (hold to talk)** †. In
+Keybinds**, group **xrRazom Co-op**; the voice key is **Co-op voice chat (talk / mute)**. In push to
+talk you hold it to talk; with an open microphone each press switches your microphone off and on,
+shown by a red microphone under the party panel while it is off. A muted microphone stays muted
+until the session ends or you switch to push to talk †. In
 chat, `/mute <nick>` silences a player for you until the session ends and `/unmute <nick>` undoes
 it; neither is sent to anyone †.
 

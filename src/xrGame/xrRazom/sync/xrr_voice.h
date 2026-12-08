@@ -9,6 +9,7 @@ struct XrrHost;
 struct XrrPeer;
 struct XrrUp;
 struct XrrDown;
+class XrrNetManager;
 
 // PLAYER_VOICE payload: u64 speaker_netid (0 = the host), u16 seq, u8 flags,
 // u8 loudness, u8 interference, u8 frame_count, then frame_count × { u8 len; len bytes }
@@ -60,6 +61,9 @@ struct XrrVoicePacket
 
 void xrr_voice_tick(XrrHost& host);
 void xrr_voice_tick(XrrPeer& peer);
+// Every XrrNetManager::update: runs a microphone self-test on a frame no role tick served
+// (no session, the solo ESC menu).
+void xrr_voice_selftest_tick(XrrNetManager& net);
 // Session end and application exit: capture closed, every AL name and decoder freed.
 void xrr_voice_end_session();
 void xrr_voice_on_peer_left(u64 netid);
@@ -91,6 +95,7 @@ enum XrrVoiceMic : u8
 {
     XRR_VMIC_IDLE         = 0,
     XRR_VMIC_TRANSMITTING = 1,
+    XRR_VMIC_MUTED        = 2,   // open mic, muted with the talk key; nothing is sent
 };
 
 // Any thread: written on the main tick, read from the render slot and the GameThread task.
@@ -101,9 +106,17 @@ bool         xrr_voice_is_muted(u64 speaker_key);
 // On this machine, for the session: a leaving player stays muted if they rejoin.
 void xrr_voice_set_muted(u64 speaker_key, bool muted);
 
+// Plays this machine's microphone back to it through capture, encode and decode, at the
+// listener and the voice volume; nothing is sent. Runs only while the main menu is up and
+// ends by itself on a session edge, voice off, or a lost capture device. A refused start
+// returns the reason's string-table id, otherwise null.
+pcstr xrr_voice_selftest(bool on);
+bool xrr_voice_selftest_running();
+
 // This machine's capture and playback only: a host with voice off still relays.
 bool  xrr_voice_enabled();
-float xrr_voice_volume();   // 0..1
+float xrr_voice_volume();       // 0..2
+float xrr_voice_mic_volume();   // 0..3
 // Metres. The session rule: the host's value on a peer once it has arrived.
 float xrr_voice_range();
 // "" = the system default capture device.

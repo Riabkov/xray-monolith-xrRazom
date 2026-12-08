@@ -33,7 +33,7 @@ confirmed in-game. The [glossary](../glossary.md) defines the terms they use.
 | [quest_task_sync.md](quest_task_sync.md) | Quests and tasks: the host-owned journal, rewards, info portions, news, achievements |
 | [vehicle_sync.md](vehicle_sync.md) | Cars, passengers and mounted guns |
 | [coop_ui.md](coop_ui.md) | What players see of each other: the party panel, map marks, ping tags, connection health |
-| [voice_chat.md](voice_chat.md) † | Proximity voice: capture, the host's relay by range, playback from the avatar, push-to-talk, talker icons, `/mute`, settings; built, never compiled or run in-game |
+| [voice_chat.md](voice_chat.md) † | Proximity voice: capture, the host's relay by range, playback from the avatar, push-to-talk, noise suppression and open mic, the mic toggle, talker icons, mouth movement, `/mute`, settings; built, never compiled or run in-game |
 | [xrr_sync_reference.md](xrr_sync_reference.md) | Wire tables and layouts: transfers, release-gate ownership, item intents |
 
 ## Tools

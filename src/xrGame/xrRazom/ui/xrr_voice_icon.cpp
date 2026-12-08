@@ -11,10 +11,11 @@
 
 namespace {
 
-const XrrVoiceGlyph GLYPH_DIRECT = { "ui_xrr_voice_speaker",       0xffffffff };
-const XrrVoiceGlyph GLYPH_RADIO  = { "ui_xrr_voice_radio",         0xffffe060 };   // the chat's nick amber
-const XrrVoiceGlyph GLYPH_MUTED  = { "ui_xrr_voice_speaker_muted", 0xff6e6e6e };   // the party panel's dead portrait tint
-const XrrVoiceGlyph GLYPH_MIC    = { "ui_xrr_voice_mic",           0xff60e060 };
+const XrrVoiceGlyph GLYPH_DIRECT    = { "ui_xrr_voice_speaker",       0xffffffff };
+const XrrVoiceGlyph GLYPH_RADIO     = { "ui_xrr_voice_radio",         0xffffe060 };   // the chat's nick amber
+const XrrVoiceGlyph GLYPH_MUTED     = { "ui_xrr_voice_speaker_muted", 0xff6e6e6e };   // the party panel's dead portrait tint
+const XrrVoiceGlyph GLYPH_MIC       = { "ui_xrr_voice_mic",           0xff60e060 };
+const XrrVoiceGlyph GLYPH_MIC_MUTED = { "ui_xrr_voice_mic",           0xffe04040 };
 
 class CXrrVoiceIcon : public CUIStatic
 {
@@ -52,8 +53,13 @@ public:
         const XrrVoiceGlyph* glyph = nullptr;
         if (m_binding == Binding::Peer)
             glyph = xrr_voice_talk_glyph(xrr_voice_talk_state(m_speaker_key));
-        else if (m_binding == Binding::Self && xrr_voice_mic_state() == XRR_VMIC_TRANSMITTING)
-            glyph = &GLYPH_MIC;
+        else if (m_binding == Binding::Self)
+        {
+            const XrrVoiceMic mic = xrr_voice_mic_state();
+            glyph = mic == XRR_VMIC_TRANSMITTING ? &GLYPH_MIC
+                  : mic == XRR_VMIC_MUTED        ? &GLYPH_MIC_MUTED
+                  :                                nullptr;
+        }
 
         if (glyph == m_shown) return;
         m_shown = glyph;

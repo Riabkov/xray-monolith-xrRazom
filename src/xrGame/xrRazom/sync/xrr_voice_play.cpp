@@ -25,6 +25,8 @@ namespace {
 constexpr pcstr XRR_RULE_VOICE_RANGE = "options/xrrazom/xrr_session/voice_range";
 
 constexpr u32   MAX_SPEAKERS           = 4;
+// One slot past the remote speakers, so a self-test never takes a player's.
+constexpr u32   SELFTEST_SLOT          = MAX_SPEAKERS;
 constexpr u32   MAX_MUTED              = 16;
 constexpr u32   REORDER_WINDOW         = 4;
 constexpr u32   FRAME_MS               = 20;
@@ -38,6 +40,8 @@ constexpr float REFERENCE_DISTANCE     = 2.f;
 constexpr float HEAD_FALLBACK_HEIGHT   = 1.6f;
 constexpr float OCCLUSION_RADIUS       = 0.2f;
 constexpr u32   OCCLUSION_RAY_PERIOD   = 3;
+// xrr_voice_volume's 200%: AL clamps a source's gain to its AL_MAX_GAIN.
+constexpr float MAX_GAIN               = 2.f;
 
 struct ReorderedPacket
 {
@@ -105,13 +109,14 @@ struct TalkSlot
     std::atomic<u8>  talk{ XRR_VTALK_NONE };
 };
 
-Speaker    s_speakers[MAX_SPEAKERS];
-TalkSlot   s_talk[MAX_SPEAKERS];
+Speaker    s_speakers[MAX_SPEAKERS + 1];
+TalkSlot   s_talk[MAX_SPEAKERS + 1];
 // Muted netids, 0 = free; any-thread readers like TalkSlot. Stamps are main tick only.
 std::atomic<u64> s_muted[MAX_MUTED];
 u32        s_mute_stamp[MAX_MUTED];
 u32        s_mute_clock     = 0;
 u32        s_generation     = 0;
+u32        s_role_tick_frame = 0;
 bool       s_create_failed  = false;
 float      s_frame_ms       = 1000.f / 60.f;
 opus_int16 s_pcm[XRR_VOICE_FRAME_SAMPLES];
@@ -164,12 +169,23 @@ Speaker* evict_idle_speaker()
 {
     XrrNetManager* net = XrrNetManager::get();
     if (!net) return nullptr;
-    for (Speaker& sp : s_speakers)
+    for (u32 index = 0; index < MAX_SPEAKERS; ++index)
+    {
+        Speaker& sp = s_speakers[index];
         if (!sp.in_utterance && net->dummies().avatar_id(sp.key) == u16(-1))
         {
             release_speaker(sp);
             return &sp;
         }
+    }
+    return nullptr;
+}
+
+Speaker* free_remote_speaker()
+{
+    for (u32 index = 0; index < MAX_SPEAKERS; ++index)
+        if (!s_speakers[index].key)
+            return &s_speakers[index];
     return nullptr;
 }
 
@@ -177,7 +193,7 @@ Speaker* claim_speaker(u64 key)
 {
     if (!key) return nullptr;
     if (Speaker* sp = find_speaker(key)) return sp;
-    Speaker* sp = find_speaker(0);
+    Speaker* sp = key == XRR_VOICE_SELFTEST_KEY ? &s_speakers[SELFTEST_SLOT] : free_remote_speaker();
     if (!sp) sp = evict_idle_speaker();
     if (!sp) return nullptr;
     sp->key = key;
@@ -225,10 +241,12 @@ bool create_source(Speaker& sp)
         return false;
     }
 
+    // The self-test is heard at the listener, dry: no room, no distance.
+    const bool selftest = sp.key == XRR_VOICE_SELFTEST_KEY;
     alSourcei(source, AL_LOOPING, AL_FALSE);
-    alSourcei(source, AL_SOURCE_RELATIVE, AL_FALSE);
+    alSourcei(source, AL_SOURCE_RELATIVE, selftest ? AL_TRUE : AL_FALSE);
     alSourcef(source, AL_MIN_GAIN, 0.f);
-    alSourcef(source, AL_MAX_GAIN, 1.f);
+    alSourcef(source, AL_MAX_GAIN, MAX_GAIN);
     alSourcef(source, AL_GAIN, 0.f);
     alSourcef(source, AL_REFERENCE_DISTANCE, REFERENCE_DISTANCE);
     // A walking speaker's voice must not shift in pitch.
@@ -236,7 +254,7 @@ bool create_source(Speaker& sp)
     alSource3f(source, AL_VELOCITY, 0.f, 0.f, 0.f);
     const u32 slot = ::Sound->reverb_slot();
     alSource3i(source, AL_AUXILIARY_SEND_FILTER,
-               slot != u32(-1) ? ALint(slot) : AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
+               slot != u32(-1) && !selftest ? ALint(slot) : AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
     alGetError();
 
     sp.source = source;
@@ -368,7 +386,13 @@ bool decode_next_frame(Speaker& sp)
                 conceal(sp);
             if (++sp.current_frame == packet.frame_count)
             {
-                if (packet.end) sp.ending = true;
+                // The speaker resets its encoder before the next frame after every END, and a
+                // quick restart can arrive before this utterance has played out.
+                if (packet.end)
+                {
+                    sp.ending = true;
+                    opus_decoder_ctl(sp.decoder, OPUS_RESET_STATE);
+                }
                 packet.used = false;
                 sp.current  = -1;
             }
@@ -474,8 +498,23 @@ void occlusion_lerp(float& current, float target, float dt)
     current += (diff / diff_abs) * _min(dt, diff_abs);
 }
 
+void place_selftest_source(Speaker& sp)
+{
+    float gain = xrr_voice_volume() * psSoundVFactor;
+    clamp(gain, 0.f, MAX_GAIN);
+    alSource3f(sp.source, AL_POSITION, 0.f, 0.f, 0.f);
+    alSourcef(sp.source, AL_ROLLOFF_FACTOR, 0.f);
+    alSourcef(sp.source, AL_GAIN, gain);
+}
+
 void place_source(Speaker& sp, XrrNetManager& net)
 {
+    if (sp.key == XRR_VOICE_SELFTEST_KEY)
+    {
+        place_selftest_source(sp);
+        return;
+    }
+
     float gain = 0.f;
     const float range = xrr_voice_range();
     if (locate_head(sp, net))
@@ -495,8 +534,8 @@ void place_source(Speaker& sp, XrrNetManager& net)
         const float distance = ::Sound->listener_position().distance_to(sp.position);
         float linear = (range - distance) / (range - REFERENCE_DISTANCE);
         clamp(linear, 0.f, 1.f);
-        gain = xrr_voice_volume() * psSoundVEffects * psSoundVFactor * linear * sp.occlusion;
-        clamp(gain, 0.f, 1.f);
+        gain = xrr_voice_volume() * psSoundVFactor * linear * sp.occlusion;
+        clamp(gain, 0.f, MAX_GAIN);
     }
 
     alSource3f(sp.source, AL_POSITION, sp.position.x, sp.position.y, -sp.position.z);
@@ -612,6 +651,7 @@ void play_tick(XrrNetManager& net)
 
 void xrr_voice_tick(XrrHost& host)
 {
+    s_role_tick_frame = Device.dwFrame;
     xrr_voice_capture_tick(host);
     xrr_voice_relay_tick(host);
     play_tick(host.net);
@@ -619,8 +659,27 @@ void xrr_voice_tick(XrrHost& host)
 
 void xrr_voice_tick(XrrPeer& peer)
 {
+    s_role_tick_frame = Device.dwFrame;
     xrr_voice_capture_tick(peer);
     play_tick(peer.net);
+}
+
+// Only the self-test slot is ticked: remote speakers need a live world to be placed.
+void xrr_voice_selftest_tick(XrrNetManager& net)
+{
+    if (s_role_tick_frame == Device.dwFrame || !xrr_voice_selftest_running()) return;
+    sync_generation();
+    xrr_voice_capture_tick_selftest();
+    Speaker& sp = s_speakers[SELFTEST_SLOT];
+    if (sp.key)
+        tick_speaker(sp, net, Device.dwTimeContinual);
+}
+
+void xrr_voice_release_selftest_speaker()
+{
+    Speaker& sp = s_speakers[SELFTEST_SLOT];
+    if (sp.key)
+        release_speaker(sp);
 }
 
 void xrr_voice_end_session()

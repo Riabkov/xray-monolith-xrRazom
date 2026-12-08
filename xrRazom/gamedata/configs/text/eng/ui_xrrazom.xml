@@ -138,6 +138,9 @@
 	<string id="ui_mm_menu_xrr_player">
 		<text>Player</text>
 	</string>
+	<string id="ui_mm_menu_xrr_sound">
+		<text>Sound</text>
+	</string>
 	<string id="ui_mm_menu_xrr_hosting">
 		<text>Hosting</text>
 	</string>
@@ -185,16 +188,16 @@
 	<string id="ui_mm_xrrazom_xrr_player_tag_duration_desc">
 		<text>How long your ping tag stays visible to everyone. Bind the ping key in Settings -> Control -> Keybinds (xrRazom Co-op).</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_enable">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_enable">
 		<text>Text chat</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_enable_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_enable_desc">
 		<text>Enable the in-game co-op text chat. Bind the chat key in Settings -> Control -> Keybinds (xrRazom Co-op); press it to open the input box. Messages appear bottom-left for everyone in the session.</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_sound">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_sound">
 		<text>Chat sound</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_chat_sound_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_chat_sound_desc">
 		<text>Play a short blip when a chat message arrives from another player (never for your own). Volume follows the game's effects-volume setting.</text>
 	</string>
 
@@ -465,25 +468,73 @@
 		<text>A player</text>
 	</string>
 	<string id="kb_xrr_voice_ptt">
-		<text>Co-op voice chat (hold to talk)</text>
+		<text>Co-op voice chat (talk / mute)</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_enable">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_enable">
 		<text>Voice chat</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_enable_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_enable_desc">
 		<text>Talk to nearby players while holding the voice key and hear them in the world. Bind the key in Settings -> Control -> Keybinds (xrRazom Co-op). Off: you neither send nor hear voice.</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_device">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_device">
 		<text>Microphone</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_device_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_device_desc">
 		<text>The recording device voice chat uses. "default" follows the Windows default microphone. A saved device that is no longer connected falls back to the default.</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_volume">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_volume">
 		<text>Voice volume (%)</text>
 	</string>
-	<string id="ui_mm_xrrazom_xrr_player_voice_volume_desc">
+	<string id="ui_mm_xrrazom_xrr_sound_voice_volume_desc">
 		<text>How loud other players' voices are for you.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
+		<text>Microphone volume (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume_desc">
+		<text>How loud your voice is for other players. Raise it if they hear you too quietly.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode">
+		<text>Voice mode</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_desc">
+		<text>Push to talk: your voice is sent while you hold the voice key. Open microphone: it is sent whenever you speak, and each press of the voice key mutes or unmutes your microphone (the microphone icon is red while muted). With an open microphone use headphones: through speakers, the other players' voices reach your microphone and are sent back to them.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_ptt">
+		<text>Push to talk</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_open">
+		<text>Open microphone</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise">
+		<text>Noise suppression</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise_desc">
+		<text>Removes keyboard clatter, fan hum and other background noise from your microphone before it is sent. Open microphone still uses it to tell speech from noise when this is off.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_selftest">
+		<text>Test microphone</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_selftest_stop">
+		<text>Stop microphone test</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_selftest_desc">
+		<text>Hear your own microphone the way other players hear it; nothing is sent to anyone. While Settings are open, changes to the microphone and the volumes apply at once, and cancelling undoes them. Press again to stop; the test also stops when you leave Settings.</text>
+	</string>
+	<string id="ui_xrr_selftest_voice_off">
+		<text>Voice chat is off. Turn it on, accept, and open Settings again to test the microphone.</text>
+	</string>
+	<string id="ui_xrr_selftest_no_sound">
+		<text>No sound output device is available, so the test cannot play.</text>
+	</string>
+	<string id="ui_xrr_selftest_no_mic">
+		<text>No microphone was found. Connect one and try again.</text>
+	</string>
+	<string id="ui_xrr_selftest_mic_open_failed">
+		<text>The microphone could not be opened. Check that it is connected and enabled in Windows and that no other program holds it, then try again.</text>
+	</string>
+	<string id="ui_xrr_selftest_failed">
+		<text>The microphone test could not start. The log has the reason.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_session_voice_range">
 		<text>Voice range (m)</text>
