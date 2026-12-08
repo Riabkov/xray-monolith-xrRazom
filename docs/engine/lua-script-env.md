@@ -286,7 +286,10 @@ be wrapped. For example, `actor_effects.script`'s local `actor_on_item_use` only
    - in `local a, b = …`, one listed name unlocalizes the whole line.
 4. Lines are rewritten in place, so line numbers in stack traces stay valid.
 
-An indented `local`, and several `local` statements on one line, are left alone. Sections merge across
+An indented `local` is left alone. On a line with several `local` statements (`local a=1;local b=2`),
+only the first statement's names can match: the line is split at its first `=`, and only the leading
+`local` is stripped. A one-line `local function f(x) … end` whose body holds another `(` cannot match
+either: the name is taken up to the line's last `(` (`script_storage.cpp` `do_file`). Sections merge across
 files: the first file to name a section creates its list, and later files add to it. So an xrRazom file
 can extend a section that an upstream file already declares. The upstream files are in repo-root
 `gamedata/configs/unlocalizers/`; xrRazom's are in `xrRazom/gamedata/configs/unlocalizers/` (for
