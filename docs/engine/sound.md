@@ -25,7 +25,9 @@ current context, the one `CSoundRender_CoreA` makes current, and any other `al*`
 
 `CSoundRender_CoreA::_initialize` (stage 1) pre-creates one target, an AL source with its buffers,
 per slot up to `target_limit`: `min(snd_targets, ALC_MONO_SOURCES − reserved_al_sources)`, with
-`reserved_al_sources` = 8. A device reporting eight mono sources or fewer gets `snd_targets` alone.
+`reserved_al_sources` = 9: co-op voice holds a direct and a radio source for each of up to four
+remote speakers and one for its microphone self-test. A device reporting nine mono sources or fewer
+gets `snd_targets` alone.
 If a target's `_initialize` fails first, the loop stops there and writes the count back with the
 console command `snd_targets <n>`. `snd_targets` (`psSoundTargets`) defaults to 1024, range 32–1024
 (`xr_ioc_cmd.cpp`).
@@ -33,7 +35,7 @@ console command `snd_targets <n>`. `snd_targets` (`psSoundTargets`) defaults to 
 OpenAL-soft sizes a device's sources in `UpdateDeviceParams` (`alc/alc.cpp`): 256 by default, one
 of them stereo, so `ALC_MONO_SOURCES` is 255; an `alsoft.ini` `sources` value overrides it.
 `alGenSources` (`al/source.cpp`) refuses past the device's total. With the default the engine makes
-247 targets, no `alGenSources` fails, `snd_targets` is not written back, and nine sources stay free
+246 targets, no `alGenSources` fails, `snd_targets` is not written back, and ten sources stay free
 for other owners.
 
 `switch_device` re-creates `s_targets.size()` targets in the new context, so the reservation carries

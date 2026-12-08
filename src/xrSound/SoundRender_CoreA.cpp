@@ -57,9 +57,10 @@ extern CConsole* Console;
 
 CSoundRender_CoreA* SoundRenderA = nullptr;
 
-// Sources left free in every context for an owner outside xrSound. switch_device re-creates
-// only s_targets.size() targets, so the cap set here carries into each new context.
-constexpr u32 reserved_al_sources = 8;
+// Sources left free in every context for an owner outside xrSound: co-op voice takes two per
+// remote speaker and one for its self-test. switch_device re-creates only s_targets.size()
+// targets, so the cap set here carries into each new context.
+constexpr u32 reserved_al_sources = 9;
 
 static u32 target_limit(ALCdevice* device)
 {
