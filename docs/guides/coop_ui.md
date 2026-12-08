@@ -48,7 +48,7 @@ column is moved left to make room (`PlaceCompanionList`); `axr_companions` itsel
   ([wounded and rescue](player_sync.md#wounded-and-rescue)).
 - Voice chat adds a talker icon left of each slot's role marker, shown while that player talks (a
   grey crossed speaker if the local player muted them), and one more icon under the bottom slot that
-  shows while the local microphone transmits, and in red while open mic is muted with the talk key. The nameplate above a player in the world gets a marker left of the
+  shows while the local microphone transmits, and in red while open mic is muted with the talk key. The nameplate above a player in the world gets a marker right of the
   nick: the talk glyph while they talk, the muted glyph for as long as they are muted. The panel
   icons are self-updating C++ windows (`XrrVoiceIcon`) and the marker is drawn from C++, so no Lua
   runs per frame ([voice_chat.md](voice_chat.md#talker-state-and-the-icons)) †. The glyphs are the

@@ -172,7 +172,7 @@ static void xrr_render_nameplates()
 
         if (const XrrVoiceGlyph* glyph = nameplate_voice_glyph(kv.first))
         {
-            const float left = x - pFont->SizeOf_(nick) * 0.5f - VOICE_GAP * line_h - line_h;
+            const float left = x + pFont->SizeOf_(nick) * 0.5f + VOICE_GAP * line_h;
             s_voice_markers.push_back({ left, y, line_h, glyph });
         }
     }
