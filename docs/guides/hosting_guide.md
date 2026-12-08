@@ -131,8 +131,10 @@ Everything is in **Settings → xrRazom Co-op**, on four pages.
 | Microphone | `default` | the recording device; `default` follows the Windows default, and a device no longer connected falls back to it |
 | Voice volume (%) | 100 | how loud other players' voices are for you, 0–200; independent of the effects volume |
 | Radio volume (%) | 80 | how loud a player heard over the radio is, 0–100, on top of the voice volume † |
+| Radio noise (%) | 100 | how much of the radio's own hiss and its static burst at the start and end of a transmission you hear, 0–100; at 0 the radio is a clean, narrow-band voice. Radio interference is heard in full at any value † |
 | Microphone volume (%) | 100 | how much your own microphone is amplified before it is sent, 0–300 |
 | Voice mode | Push to talk | Push to talk: your voice is sent while you hold the voice key. Open microphone: it is sent whenever you speak, and the voice key mutes and unmutes your microphone; use headphones, or the others hear themselves back through your microphone |
+| Open microphone sensitivity | 50 | how readily an open microphone starts sending, 0–100: higher catches quieter speech and more noise, lower needs clearer speech; the microphone test lets you hear it. Greyed out with push to talk † |
 | Noise suppression | on | filters keyboard, fan and other background noise out of your microphone before it is sent |
 | Test microphone | — | a button: you hear your own microphone as the others would, and nothing is sent; press again to stop. While Settings are open, a changed microphone or volume applies at once, and cancelling undoes it. It stops when you leave Settings |
 

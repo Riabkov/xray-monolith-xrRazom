@@ -556,6 +556,10 @@ Per 10 ms frame: denoise in place, take the speech probability `p`.
 
 - The gate opens when `p > 0.6` on two consecutive frames and closes when `p < 0.3` for a
   400 ms hangover. The packet that closes it carries the end-of-utterance flag.
+- As built, `p > 0.6` and `p < 0.3` are the thresholds at the default sensitivity. The player's
+  `xrr_voice_sensitivity` (0..100, default 50) shifts them in `update_gate`
+  (`xrr_voice_capture.cpp`): open = 0.6 + 0.3 × (50 − s) / 50, close = open × 0.5, so 50 gives
+  0.6 / 0.3, 0 gives 0.9 / 0.45 and 100 gives 0.3 / 0.15. It has no effect in push-to-talk mode.
 - Open mic transmits while the gate is open. Push-to-talk ignores the gate. Denoise runs in
   both modes.
 - The typing and death rules of §4.4 apply to open mic as they do to the key.
@@ -569,6 +573,7 @@ keyboard; the local mic icon shows it. Mute exists only in open mic: push-to-tal
 |---|---|---|
 | `xrr_voice_mode` | `CCC_Token`, `ptt` \| `open` | `ptt` |
 | `xrr_voice_denoise` | `CCC_XrrMask` | on |
+| `xrr_voice_sensitivity` | `CCC_Integer` 0..100 | 50 |
 
 Strings: the talk key's caption names both uses; the Voice mode list's caption, description and
 two entries; the denoise caption and description. The mode description says open mic assumes
@@ -637,7 +642,8 @@ send and no doppler, gain `voice_volume × radio_volume × psSoundVFactor`
 times the crossfade weight. Static is heard only while someone transmits. The chain does not
 run while the path is direct.
 
-Settings: session rule `voice_radio`; player `xrr_voice_radio_volume` (0..100, default 80).
+Settings: session rule `voice_radio`; player `xrr_voice_radio_volume` (0..100, default 80) and
+`xrr_voice_radio_noise` (0..100, default 100; see §7.4).
 
 Gates: walking away from a talking player, the voice switches to the radio while it is still
 intelligible, with no silent stretch before the switch and no audible doubling longer than the
@@ -666,6 +672,10 @@ Where the code departs from §7.1–7.3 (mechanism in
   the clip, so one filter pair band-limits both.
 - **Squelch.** The closing burst is an extra frame queued after the utterance's last frame, also
   after a 300 ms timeout; a switch from radio to direct fades out without it.
+- **Radio noise.** The listener's `xrr_voice_radio_noise` (0..100, default 100, read through
+  `xrr_voice_radio_noise()` in `xrr_voice_play.cpp`) scales the squelch bursts and the baseline hiss,
+  the hiss at interference 0, in `xrr_voice_radio_process` (`xrr_voice_radio.cpp`). What interference
+  adds (extra hiss, crackle, dropouts, band narrowing, speech fade) stays at full strength.
 - **The peer reads the rule.** A listener in range with the rule off stays direct, so `voice_radio`
   is read on peers through the overlay as well as by the host's relay.
 - **Wire.** Nothing on the wire changed; no protocol bump.

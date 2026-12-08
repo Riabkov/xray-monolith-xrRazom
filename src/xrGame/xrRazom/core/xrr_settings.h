@@ -51,10 +51,12 @@ extern int      g_xrr_tag_duration;      // seconds
 extern string64 g_xrr_player_name;
 extern int       g_xrr_voice_volume;   // percent, 0..200
 extern int       g_xrr_voice_radio_volume;   // percent, 0..100
+extern int       g_xrr_voice_radio_noise;    // percent of the squelch and the baseline hiss, 0..100
 extern int       g_xrr_voice_mic_volume;   // percent, 0..300
 extern int       g_xrr_voice_range;    // metres; a session rule
 extern string256 g_xrr_voice_device;   // "" = the system default capture device
 extern u32       g_xrr_voice_mode;     // XrrVoiceMode
+extern int       g_xrr_voice_sensitivity;    // the open-mic gate, 0..100; 50 = the default thresholds
 
 inline bool xrr_setting(u32 mask) { return !!g_xrr_flags.test(mask); }
 

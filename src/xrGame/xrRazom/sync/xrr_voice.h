@@ -117,6 +117,7 @@ bool xrr_voice_selftest_running();
 bool  xrr_voice_enabled();
 float xrr_voice_volume();       // 0..2
 float xrr_voice_radio_volume(); // 0..1
+float xrr_voice_radio_noise();  // 0..1
 float xrr_voice_mic_volume();   // 0..3
 // Metres the direct voice carries. A session rule: the host's value on a peer once it has arrived.
 float xrr_voice_range();

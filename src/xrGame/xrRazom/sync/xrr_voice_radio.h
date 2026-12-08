@@ -32,5 +32,7 @@ void xrr_voice_radio_arm_close(XrrVoiceRadio& radio);
 // An armed burst has samples left to process.
 bool xrr_voice_radio_squelching(const XrrVoiceRadio& radio);
 // XRR_VOICE_FRAME_SAMPLES in, the same out; input null is a silent frame. interference is the
-// frame's target, 0..1; the first frame after a begin takes it as is.
-void xrr_voice_radio_process(XrrVoiceRadio& radio, const s16* input, s16* output, float interference);
+// frame's target, 0..1; the first frame after a begin takes it as is. noise_scale, 0..1, scales
+// the squelch and the hiss heard without interference.
+void xrr_voice_radio_process(XrrVoiceRadio& radio, const s16* input, s16* output, float interference,
+                             float noise_scale);

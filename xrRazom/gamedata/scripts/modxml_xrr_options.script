@@ -74,8 +74,14 @@ end
 
 -- Applied as they change so a running test plays them; Cancel restores these originals.
 local LIVE_ROWS    = { voice_device = true, voice_volume = true, voice_radio_volume = true,
-                       voice_mic_volume = true, voice_mode = true, voice_denoise = true }
+                       voice_radio_noise = true, voice_mic_volume = true, voice_mode = true,
+                       voice_sensitivity = true, voice_denoise = true }
 local live_restore = {}
+
+-- Only open mic has a gate. voice_mode is a live row, so the console already holds a new pick.
+local function sync_sensitivity_row(dlg)
+    dlg._Track[SOUND_PATH .. "/voice_sensitivity"].ctrl:Enable(get_console_cmd(0, "xrr_voice_mode") == "open")
+end
 
 local function restore_live_rows()
     for cmd, value in pairs(live_restore) do
@@ -118,6 +124,8 @@ local function build_page()
                            curr = { curr_num, "xrr_voice_volume" } },
                 ob.track { id = "voice_radio_volume", cmd = "xrr_voice_radio_volume", step = 5,
                            curr = { curr_num, "xrr_voice_radio_volume" } },
+                ob.track { id = "voice_radio_noise", cmd = "xrr_voice_radio_noise", step = 5,
+                           curr = { curr_num, "xrr_voice_radio_noise" } },
                 ob.track { id = "voice_mic_volume", cmd = "xrr_voice_mic_volume", step = 5,
                            curr = { curr_num, "xrr_voice_mic_volume" } },
                 -- no_str: the entries name their own string ids instead of ui_mm_lst_*.
@@ -126,6 +134,8 @@ local function build_page()
                   content = { { "ptt",  "ui_mm_xrrazom_xrr_sound_voice_mode_ptt" },
                               { "open", "ui_mm_xrrazom_xrr_sound_voice_mode_open" } },
                   no_str = true },
+                ob.track { id = "voice_sensitivity", cmd = "xrr_voice_sensitivity", step = 5,
+                           curr = { curr_num, "xrr_voice_sensitivity" } },
                 chk("voice_denoise",   "xrr_voice_denoise"),
                 { id = "voice_selftest", type = "button", functor_ui = { toggle_selftest } },
             }, },
@@ -210,7 +220,10 @@ local function install_selftest_button(cls)
 
     cls.Reset_opt = function(self, curr_tree, path, flags)
         reset(self, curr_tree, path, flags)
-        if path == SOUND_PATH then show_selftest_state(self) end
+        if path == SOUND_PATH then
+            show_selftest_state(self)
+            sync_sensitivity_row(self)
+        end
     end
 
     cls.CacheValue = function(self, path, opt, value, v)
@@ -220,6 +233,7 @@ local function install_selftest_button(cls)
         -- A checkbox caches a boolean; its mask command reads on/off.
         if type(value) == "boolean" then value = value and "on" or "off" end
         exec_console_cmd(v.cmd .. " " .. tostring(value))
+        if opt == "voice_mode" then sync_sensitivity_row(self) end
     end
 
     -- Follows a test that ended by itself under the stop caption.

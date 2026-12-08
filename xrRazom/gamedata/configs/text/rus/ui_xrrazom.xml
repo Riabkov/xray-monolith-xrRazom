@@ -493,6 +493,12 @@
 	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume_desc">
 		<text>Насколько громко вы слышите других игроков по рации, когда они слишком далеко или за стенами, чтобы слышать их напрямую.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_noise">
+		<text>Шум рации (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_noise_desc">
+		<text>Сколько собственного шума рации вы слышите под голосами других игроков: ровное шипение и треск в начале и в конце передачи. При 0 рация передаёт чистый голос в узкой полосе. Радиопомехи слышны полностью при любом значении.</text>
+	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
 		<text>Громкость микрофона (%)</text>
 	</string>
@@ -510,6 +516,12 @@
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_open">
 		<text>Открытый микрофон</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_sensitivity">
+		<text>Чувствительность открытого микрофона</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_sensitivity_desc">
+		<text>Насколько легко открытый микрофон начинает передачу: чем выше, тем лучше он ловит тихую или неразборчивую речь, но пропускает и больше шума; чем ниже, тем чётче нужно говорить. Проверка микрофона позволяет услышать разницу. В режиме «Нажми и говори» не действует.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise">
 		<text>Шумоподавление</text>

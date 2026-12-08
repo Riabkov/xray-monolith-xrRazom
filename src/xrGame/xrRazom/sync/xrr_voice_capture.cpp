@@ -60,9 +60,13 @@ constexpr float FULL_SCALE = 32768.f;
 constexpr u32 DENOISE_FRAME_SAMPLES = 480;
 static_assert(2 * DENOISE_FRAME_SAMPLES == XRR_VOICE_FRAME_SAMPLES, "two RNNoise frames make an Opus frame");
 
-// The open-mic gate, counted in RNNoise frames (10 ms).
+// The open-mic gate, counted in RNNoise frames (10 ms). The thresholds are those at the default
+// sensitivity; each step from it moves the open threshold by GATE_OPEN_SPAN / GATE_SENSITIVITY_MID,
+// down for a higher sensitivity, and the close threshold stays the open one × GATE_CLOSE_RATIO.
 constexpr float GATE_OPEN_PROBABILITY  = 0.6f;
-constexpr float GATE_CLOSE_PROBABILITY = 0.3f;
+constexpr float GATE_OPEN_SPAN         = 0.3f;
+constexpr float GATE_CLOSE_RATIO       = 0.5f;
+constexpr int   GATE_SENSITIVITY_MID   = 50;
 constexpr u32   GATE_OPEN_FRAMES       = 2;
 constexpr u32   GATE_HANGOVER_FRAMES   = 400 / 10;
 // Opus frames kept while the gate is closed and sent ahead of the one that opens it. With
@@ -311,8 +315,11 @@ void encode_frame(const VoiceSink& sink, const s16* pcm)
 
 void update_gate(float speech_probability)
 {
-    s_speech_frames = speech_probability > GATE_OPEN_PROBABILITY  ? s_speech_frames + 1 : 0;
-    s_quiet_frames  = speech_probability < GATE_CLOSE_PROBABILITY ? s_quiet_frames + 1 : 0;
+    const float open_at  = GATE_OPEN_PROBABILITY + GATE_OPEN_SPAN *
+                           float(GATE_SENSITIVITY_MID - g_xrr_voice_sensitivity) / float(GATE_SENSITIVITY_MID);
+    const float close_at = open_at * GATE_CLOSE_RATIO;
+    s_speech_frames = speech_probability > open_at  ? s_speech_frames + 1 : 0;
+    s_quiet_frames  = speech_probability < close_at ? s_quiet_frames + 1 : 0;
     if (!s_gate_open)
         s_gate_open = s_speech_frames >= GATE_OPEN_FRAMES;
     else if (s_quiet_frames >= GATE_HANGOVER_FRAMES)

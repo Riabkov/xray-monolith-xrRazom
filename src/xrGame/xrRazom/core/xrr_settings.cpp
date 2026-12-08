@@ -25,10 +25,12 @@ int      g_xrr_tag_duration   = 60;
 string64 g_xrr_player_name    = "Player";
 int       g_xrr_voice_volume  = 100;
 int       g_xrr_voice_radio_volume = 80;
+int       g_xrr_voice_radio_noise  = 100;
 int       g_xrr_voice_mic_volume = 100;
 int       g_xrr_voice_range   = 30;
 string256 g_xrr_voice_device  = "";
 u32       g_xrr_voice_mode    = XRR_VOICE_MODE_PTT;
+int       g_xrr_voice_sensitivity  = 50;
 
 namespace {
 

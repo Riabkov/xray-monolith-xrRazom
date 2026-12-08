@@ -18,9 +18,12 @@ constexpr float FILTER_Q                = 0.9f;
 // the output never reaches the 16-bit limit.
 constexpr float DRIVE                   = 6.f;
 constexpr float MAKEUP_GAIN             = 0.55f;
-// The hiss also keeps the filter state off denormals through silence.
+// The player's radio noise scales HISS_LEVEL and the squelch; what interference adds above
+// HISS_LEVEL stays at full strength.
 constexpr float HISS_LEVEL              = 0.05f;
 constexpr float HISS_LEVEL_FULL         = 0.35f;
+// Keeps the filter state off denormals when nothing else is added; below one output LSB.
+constexpr float DENORMAL_DITHER         = 1e-6f;
 // The speech's own level falls by this fraction at full interference.
 constexpr float SPEECH_FADE_FULL        = 0.5f;
 // Single-sample clicks; none without interference.
@@ -134,9 +137,11 @@ void xrr_voice_radio_arm_close(XrrVoiceRadio& radio)
 
 bool xrr_voice_radio_squelching(const XrrVoiceRadio& radio) { return radio.squelch_left != 0; }
 
-void xrr_voice_radio_process(XrrVoiceRadio& radio, const s16* input, s16* output, float interference)
+void xrr_voice_radio_process(XrrVoiceRadio& radio, const s16* input, s16* output, float interference,
+                             float noise_scale)
 {
     clamp(interference, 0.f, 1.f);
+    clamp(noise_scale, 0.f, 1.f);
     radio.interference = radio.primed ? radio.interference + (interference - radio.interference) * INTERFERENCE_SMOOTHING
                                       : interference;
     radio.primed = true;
@@ -144,7 +149,9 @@ void xrr_voice_radio_process(XrrVoiceRadio& radio, const s16* input, s16* output
 
     const BiquadCoefficients high_pass = biquad(by_interference(LOW_CUT_HZ, LOW_CUT_HZ_FULL, level), true);
     const BiquadCoefficients low_pass  = biquad(by_interference(HIGH_CUT_HZ, HIGH_CUT_HZ_FULL, level), false);
-    const float hiss           = by_interference(HISS_LEVEL, HISS_LEVEL_FULL, level);
+    const float hiss           = _max(HISS_LEVEL * noise_scale + (HISS_LEVEL_FULL - HISS_LEVEL) * level,
+                                      DENORMAL_DITHER);
+    const float squelch_level  = SQUELCH_LEVEL * noise_scale;
     const float speech_level   = 1.f - SPEECH_FADE_FULL * level;
     const float crackle_chance = CRACKLE_PER_SECOND_FULL * level / float(XRR_VOICE_SAMPLE_RATE);
     maybe_start_dropout(radio, level);
@@ -165,7 +172,7 @@ void xrr_voice_radio_process(XrrVoiceRadio& radio, const s16* input, s16* output
             --radio.squelch_delay;
         else if (radio.squelch_left)
         {
-            sample += SQUELCH_LEVEL * noise(radio.noise_seed) * (float(radio.squelch_left) / float(radio.squelch_length));
+            sample += squelch_level * noise(radio.noise_seed) * (float(radio.squelch_left) / float(radio.squelch_length));
             --radio.squelch_left;
         }
         sample = filter(radio.low_pass, low_pass, filter(radio.high_pass, high_pass, sample));

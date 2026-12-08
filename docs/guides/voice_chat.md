@@ -203,9 +203,17 @@ mic, having no probability, never opens its gate. †
 **The gate** (`update_gate`) runs only in a gated transmission: open mic, or a self-test with
 `xrr_voice_mode open`, so the test sounds as the others would hear it. Per 10 ms half:
 
-- It opens when the probability is above 0.6 on two consecutive halves (`GATE_OPEN_FRAMES`).
-- It closes once the probability has been below 0.3 for 40 consecutive halves, a 400 ms hangover
-  (`GATE_HANGOVER_FRAMES`). A value between the two thresholds keeps it as it is.
+- It opens when the probability is above the open threshold on two consecutive halves
+  (`GATE_OPEN_FRAMES`).
+- It closes once the probability has been below the close threshold for 40 consecutive halves, a
+  400 ms hangover (`GATE_HANGOVER_FRAMES`). A value between the two thresholds keeps it as it is.
+- **Sensitivity.** The player's `xrr_voice_sensitivity` (0..100) sets both thresholds, read on every
+  half, so a slider moved mid-utterance applies at once: open = `GATE_OPEN_PROBABILITY` (0.6) +
+  `GATE_OPEN_SPAN` (0.3) × (50 − sensitivity) / 50, close = open × `GATE_CLOSE_RATIO` (0.5). That is
+  0.9 / 0.45 at 0, exactly 0.6 / 0.3 at the default 50, and 0.3 / 0.15 at 100; open always stays
+  twice close and both stay inside 0..1. Since RNNoise runs for every gated transmission, the
+  slider works the same with denoise off. Push-to-talk has no gate, so the slider does nothing
+  there; the options grey its row out unless `xrr_voice_mode` is `open`. †
 - **Pre-roll.** While it is closed the last two processed frames are kept (`PREROLL_FRAMES`,
   40 ms), after the gain. The frame that opens it resets the encoder and is sent after them, so the
   first packet of an utterance carries up to three frames: the onset that tripped the gate is not
@@ -416,8 +424,9 @@ every frame queued on the radio output, PLC frames included, with the frame's in
 
 1. The speech, scaled by `1 − SPEECH_FADE_FULL × level` and by the dropout gain, plus hiss
    (xorshift32), crackle, and the squelch burst where armed. Everything is added before the filters,
-   so one filter pair band-limits it all, and the hiss keeps the filter state off denormals through
-   silence.
+   so one filter pair band-limits it all. The hiss never drops below `DENORMAL_DITHER` (1e-6, under
+   one output LSB, so the 16-bit write truncates it to 0), which keeps the filter state off
+   denormals through silence and dropouts even with no hiss and no interference.
 2. A high-pass and a low-pass biquad (RBJ, `FILTER_Q` 0.9, a slight peak at each edge), their
    cutoffs moved by `level` and recomputed once per frame.
 3. Drive into a Padé `tanh` (flat beyond ±3), then make-up, written back to 16 bits. The clip is
@@ -425,7 +434,8 @@ every frame queued on the radio output, PLC frames included, with the frame's in
    16 bits.
 
 Every level is a named constant at the top of `xrr_voice_radio.cpp`, on the 0..1 full scale before
-the filters; each `…_FULL` constant is its value at `level` 1, and the value in between is linear: †
+the filters; each `…_FULL` constant is its value at `level` 1, and the value in between is linear
+(the hiss and the squelch at full Radio noise; see below the table): †
 
 | Constant | Value | Controls |
 |---|---|---|
@@ -434,7 +444,8 @@ the filters; each `…_FULL` constant is its value at `level` 1, and the value i
 | `FILTER_Q` | 0.9 | Both biquads' Q |
 | `DRIVE` | 6 | Gain into the clip: how hard speech is compressed and distorted |
 | `MAKEUP_GAIN` | 0.55 | Gain after the clip; the output's peak, and with `DRIVE` the small-signal gain (3.3) |
-| `HISS_LEVEL` / `_FULL` | 0.05 / 0.35 | The hiss under speech, about −31 dBFS at the output at `level` 0 |
+| `HISS_LEVEL` / `_FULL` | 0.05 / 0.35 | The hiss under speech, about −31 dBFS at the output at `level` 0 and full radio noise |
+| `DENORMAL_DITHER` | 1e-6 | The hiss's floor, inaudible; keeps the biquads off denormals |
 | `SPEECH_FADE_FULL` | 0.5 | The fraction the speech loses at `level` 1 |
 | `CRACKLE_PER_SECOND_FULL`, `CRACKLE_LEVEL` | 30 /s, 0.6 | Single-sample clicks, at `level` × that rate |
 | `DROPOUT_FROM_LEVEL` | 0.2 | No dropouts at or below this `level` |
@@ -445,6 +456,19 @@ the filters; each `…_FULL` constant is its value at `level` 1, and the value i
 | `INTERFERENCE_SMOOTHING` | 0.1 | Per frame: how fast `level` follows its target, a time constant of about 200 ms |
 | `SQUELCH_LEVEL` | 0.4 | The squelch bursts' peak, fading linearly over each burst |
 | `SQUELCH_OPEN_MS` / `SQUELCH_CLOSE_MS` | 40 / 130 ms | The opening and the closing burst |
+
+**Radio noise.** The listener's `xrr_voice_radio_noise` (0..100 %, `noise_scale` 0..1, passed by
+`queue_on` and read every frame, so a slider moved mid-utterance applies from the next frame) scales
+the radio's own noise and nothing interference adds:
+
+- the squelch: `SQUELCH_LEVEL × noise_scale`, both bursts;
+- the hiss: `HISS_LEVEL × noise_scale + (HISS_LEVEL_FULL − HISS_LEVEL) × level`, so only the
+  baseline at `level` 0 is scaled and the hiss interference adds above it stays whole;
+- unscaled: crackle, dropouts, the band's narrowing and the speech fade.
+
+At 0 the plain radio is band-passed, driven speech with no hiss and no squelch. The closing tail
+still queues its seven frames, then silent (dither only, or interference's hiss), so `close_radio`,
+`radio_closing` and the talker hold run exactly as at any other setting. †
 
 The state (`XrrVoiceRadio`: two biquads, the noise seed, the squelch counters, the smoothed level,
 the dropout counter and gain) is per speaker and reset (`xrr_voice_radio_begin`) whenever the radio
@@ -519,7 +543,8 @@ about a second of leaving a field: up to 250 ms until the next pass, then the sm
 frame after a chain reset takes the target as is, so an utterance during an emission starts degraded
 rather than ramping in. As the smoothed level rises: †
 
-- the hiss rises from `HISS_LEVEL` to `HISS_LEVEL_FULL` and crackle appears;
+- the hiss rises by `HISS_LEVEL_FULL − HISS_LEVEL` over the listener's Radio-noise-scaled
+  baseline (from `HISS_LEVEL` to `HISS_LEVEL_FULL` at full Radio noise) and crackle appears;
 - the band narrows from 400–2600 Hz to 800–1700 Hz;
 - the speech itself falls by up to half;
 - above 0.2, dropouts: at the start of a frame with no dropout running, one starts with a chance
@@ -760,7 +785,9 @@ does not silence it.
 - **Playback.** The self-test slot's source is created source-relative with no reverb send
   (`create_source`), and `place_selftest_source` puts it at the listener with rolloff 0 and
   `AL_GAIN = xrr_voice_volume × psSoundVFactor`, clamped to 0..2: no falloff, occlusion or room. The
-  depth target is the normal one, so the delay is the 80–240 ms jitter buffer plus capture.
+  depth target is the normal one, so the delay is the 80–240 ms jitter buffer plus capture. It never
+  goes through the radio chain, so Radio noise and Radio volume are not heard in it; Open
+  microphone sensitivity is, since in open-mic mode only what the gate passes is encoded. †
 - **Where it ticks.** A role tick runs it with everything else. `xrr_voice_selftest_tick`, called at
   the end of every `XrrNetManager::update`, covers the frames no role tick served: the main menu
   with no level, the solo ESC menu (whose level frame is removed, so `xrr_menu_tick` drives
@@ -791,14 +818,17 @@ does not silence it.
   `MESSAGE_BOX_YES_CLICKED`).
 - **Live values.** The options normally hold a change until Accept, which closes Settings. The
   wrapped `UIOptions.CacheValue` therefore applies a change to Microphone, Voice volume, Radio
-  volume, Microphone volume, Voice mode or Noise suppression (`LIVE_ROWS`) through its console command at once,
+  volume, Radio noise, Microphone volume, Voice mode, Open microphone sensitivity or Noise
+  suppression (`LIVE_ROWS`) through its console command at once,
   test running or not, and first keeps the command's value from before the dialog changed it
   (`live_restore`). A list caches its entry's value, the token string the command takes and its
   status returns; a checkbox caches a boolean, which goes to its mask command as `on` / `off`. The
   capture tick already closes and reopens the device when `xrr_voice_device` changes, reads both
-  volumes and the denoise flag every frame, and restarts the test when the voice mode changes, so a
-  running test follows. Restoring the mode does not restore a mute the switch to push-to-talk
-  cleared.
+  volumes and the denoise flag every frame, `update_gate` reads the sensitivity every 10 ms half,
+  and the test restarts when the voice mode changes, so a running test follows. Restoring the mode
+  does not restore a mute the switch to push-to-talk cleared. After a Voice mode change, and when
+  the page is rebuilt, `sync_sensitivity_row` enables the sensitivity slider only while the console
+  reads `open`. †
 - **Closing.** Accept, Cancel, Discard and Esc all leave through `UIOptions.On_Cancel`; the wrapper
   turns the test off and puts the kept values back (`restore_live_rows`). The wrapped `On_Accept`
   empties `live_restore` first, so Accept keeps the new values (it also applies and saves them as
@@ -813,14 +843,16 @@ does not silence it.
 | `xrr_voice_device` | `CCC_XrrVoiceDevice` (`core/xrr_console_commands.cpp`) | `default`, stored as empty | Sound page, a `list` whose content functor (`cont_voice_device`, `modxml_xrr_options.script`) reads `get_token_list` when the list is built |
 | `xrr_voice_volume` | `CCC_Integer` 0..200 % | 100 | Sound page; playback gain, master volume applies but the effects volume does not |
 | `xrr_voice_radio_volume` | `CCC_Integer` 0..100 % | 80 | Sound page, after Voice volume; multiplies the radio output's gain on top of `xrr_voice_volume` ([Radio](#radio)) |
+| `xrr_voice_radio_noise` | `CCC_Integer` 0..100 % | 100 | Sound page, after Radio volume; scales the squelch bursts and the hiss at interference 0, on this machine's playback, never what interference adds ([Radio](#radio)) † |
 | `xrr_voice_mic_volume` | `CCC_Integer` 0..300 % | 100 | Sound page; `process_frame` (`xrr_voice_capture.cpp`) scales the PCM after RNNoise, clamped to 16 bits, before the loudness byte and the encoder, so it also moves the talking threshold; the open-mic gate is decided before it, so it does not move the gate |
 | `xrr_voice_mode` | `CCC_Token` `ptt` \| `open` over `g_xrr_voice_mode` (`XrrVoiceMode`, `core/xrr_settings.h`) | `ptt` | Sound page, the Voice mode list (Push to talk, Open microphone). `open`: the transmit reason is `OPEN_MIC` and the talk key toggles the mute ([The transmit rules](#the-transmit-rules), [Mic toggle](#mic-toggle)) |
+| `xrr_voice_sensitivity` | `CCC_Integer` 0..100 | 50 | Sound page, after Voice mode, greyed out unless `open`; sets the open-mic gate's thresholds, 0.9 / 0.45 at 0, 0.6 / 0.3 at 50, 0.3 / 0.15 at 100 ([Noise suppression and the open-mic gate](#noise-suppression-and-the-open-mic-gate)) † |
 | `xrr_voice_denoise` | `CCC_XrrMask`, `XRR_SET_VOICE_DENOISE` | on | Sound page. Off: the sent audio is not denoised; open mic still runs RNNoise for the gate |
 | `xrr_voice_range` | `CCC_Integer` 5..100 m | 30 | Session page; the `voice_range` session rule |
 | `xrr_voice_radio` | `CCC_XrrMask`, `XRR_SET_VOICE_RADIO` | on | Session page, after Voice range; the `voice_radio` session rule ([Host: check and relay](#host-check-and-relay), [Radio](#radio)) |
 | `xrr_voice_interference` | `CCC_XrrMask`, `XRR_SET_VOICE_INTERFERENCE` | on | Session page, after Radio; the `voice_interference` session rule ([Interference](#interference)) |
 
-The Sound page (`xrr_sound`, `build_page`) holds text chat, chat sound and the seven voice rows,
+The Sound page (`xrr_sound`, `build_page`) holds text chat, chat sound and the nine voice rows,
 then the self-test button. Every row is console-backed with a `curr` and no `def`, so nothing is
 stored under its options path and the values in `user.ltx` follow the rows to any page.
 
@@ -923,8 +955,9 @@ group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
 - **Pre-roll on a quick reopen.** When the gate reopens while the listener still has the previous
   utterance queued, those queued frames plus the new burst can exceed the depth target plus two,
   and the backlog rule then decodes and discards the oldest pending frames, which are the pre-roll.
-- **Gate thresholds** (0.6 / 0.3, two frames, 400 ms) are the design's starting values, not tuned
-  against real microphones. Speakers instead of headphones feed the other players' voices back
+- **Gate thresholds** (0.6 / 0.3 at the default sensitivity, two frames, 400 ms) are the design's
+  starting values, not tuned against real microphones; the sensitivity slider's range (0.9 / 0.45
+  to 0.3 / 0.15) is unverified too. Speakers instead of headphones feed the other players' voices back
   into an open mic; no echo cancellation exists.
 - **Interference is not built or run in-game:** none of its gates (static graded with a field's
   strength, clearing within a second, an emission degrading all radio and recovering, clean direct
@@ -949,7 +982,7 @@ group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
 - **The radio icon** does not flicker with the level.
 - **Talking through the closing squelch.** The talker state holds while the source plays and the
   newest packet was loud, so a speaker on the radio shows talking, and their mouth moves, for the
-  130 ms of the closing squelch as well.
+  130 ms of the closing squelch as well, which is silent at Radio noise 0.
 - **A re-key during the closing squelch** plays behind the tail frames already queued (up to the
   depth target), with the rest of the tail dropped and the new speech's own opening burst.
 - **The radio path's gates** (the switch distance and the absence of chatter, the crossfade without

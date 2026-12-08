@@ -580,7 +580,7 @@ void queue_on(Speaker& sp, u8 path, const s16* pcm)
         // Static from either end of the link.
         const float interference = xrr_voice_interference()
                                  ? _max(xrr_voice_own_interference(), sp.packet_interference) : 0.f;
-        xrr_voice_radio_process(sp.radio, pcm, s_radio_pcm, interference);
+        xrr_voice_radio_process(sp.radio, pcm, s_radio_pcm, interference, xrr_voice_radio_noise());
         pcm = s_radio_pcm;
     }
     else if (!pcm)
@@ -1126,6 +1126,8 @@ bool xrr_voice_enabled() { return xrr_setting(XRR_SET_VOICE_ENABLE); }
 float xrr_voice_volume() { return g_xrr_voice_volume / 100.f; }
 
 float xrr_voice_radio_volume() { return g_xrr_voice_radio_volume / 100.f; }
+
+float xrr_voice_radio_noise() { return g_xrr_voice_radio_noise / 100.f; }
 
 bool xrr_voice_radio()
 {

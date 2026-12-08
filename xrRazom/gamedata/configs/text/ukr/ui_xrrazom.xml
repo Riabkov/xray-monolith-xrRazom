@@ -493,6 +493,12 @@
 	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume_desc">
 		<text>Наскільки гучно ви чуєте інших гравців по рації, коли вони надто далеко або за стінами, щоб чути їх напряму.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_noise">
+		<text>Шум рації (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_noise_desc">
+		<text>Скільки власного шуму рації ви чуєте під голосами інших гравців: рівне шипіння й тріск на початку та в кінці передачі. При 0 рація передає чистий голос у вузькій смузі. Радіозавади чутно повністю за будь-якого значення.</text>
+	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
 		<text>Гучність мікрофона (%)</text>
 	</string>
@@ -510,6 +516,12 @@
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_open">
 		<text>Відкритий мікрофон</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_sensitivity">
+		<text>Чутливість відкритого мікрофона</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_sensitivity_desc">
+		<text>Наскільки легко відкритий мікрофон починає передачу: що вище, то краще він ловить тихе чи нечітке мовлення, але пропускає й більше шуму; що нижче, то чіткіше треба говорити. Перевірка мікрофона дає змогу почути різницю. У режимі «Натисни й говори» не діє.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise">
 		<text>Шумозаглушення</text>

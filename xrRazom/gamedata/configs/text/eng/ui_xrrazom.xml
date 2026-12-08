@@ -494,6 +494,12 @@
 	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume_desc">
 		<text>How loud other players are for you when they come over the radio: too far away or behind walls to hear directly.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_noise">
+		<text>Radio noise (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_noise_desc">
+		<text>How much of the radio's own noise you hear under other players' voices: the steady hiss, and the burst of static when a transmission starts and ends. At 0 the radio is a clean, narrow-band voice. Radio interference is heard in full at any setting.</text>
+	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
 		<text>Microphone volume (%)</text>
 	</string>
@@ -511,6 +517,12 @@
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mode_open">
 		<text>Open microphone</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_sensitivity">
+		<text>Open microphone sensitivity</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_sensitivity_desc">
+		<text>How readily an open microphone starts sending: higher picks up quieter or less distinct speech, and lets more noise through with it; lower needs clearer speech. The microphone test lets you hear the effect. Has no effect with push to talk.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_denoise">
 		<text>Noise suppression</text>
