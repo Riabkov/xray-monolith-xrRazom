@@ -93,7 +93,6 @@ struct PlayerStateSample
     float health = 0, radiation = 0;
     u8 flags = 0, slot = 0;
     u32 mstate = 0;
-    u64 wound_episode = 0;
     u8 weapon_state = 0, weapon_substate = 0;
     bool have_vel = false;
 
@@ -127,8 +126,6 @@ struct PlayerStateSample
             flags  = rd.r_u8();
             slot   = rd.r_u8();
             mstate = rd.r_u32();   // PLAYER_STATE-only extension of the AI_FLAGS slice
-            if (mstate & XRR_MSTATE_WOUNDED)
-                wound_episode = rd.r_u64();
         }
         if (mask & AI_WEAPON_STATE)
         {
@@ -170,7 +167,7 @@ static bool apply_player_state(XrrNetManager& net, const PlayerStateSample& samp
 
     // Before the alive test: the wounded tracker also runs before the avatar spawns.
     if (sample.mask & AI_FLAGS)
-        xrr_wounded_observe(sample.sender_netid, sample.wound_episode);
+        xrr_wounded_observe(sample.sender_netid, (sample.mstate & XRR_MSTATE_WOUNDED) != 0);
 
     if (!avatar || !avatar->g_Alive()) return false;
 

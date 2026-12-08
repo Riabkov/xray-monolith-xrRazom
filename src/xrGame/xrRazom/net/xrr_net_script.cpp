@@ -594,7 +594,7 @@ static bool lua_players_is_peer_wounded_at(XrrPlayersFacade* players, u32 idx_1b
     return netid != 0 && xrr_wounded_is_netid(netid);
 }
 
-// Lua numbers cannot represent every netid or episode. Parse the entire decimal string.
+// Lua numbers cannot represent every netid. Parse the entire decimal string.
 static bool parse_rescue_id(pcstr text, u64& id)
 {
     if (!text || !*text) return false;
@@ -609,21 +609,10 @@ static bool rescue_target(pcstr text, u64& target)
     return (text && xr_strcmp(text, "local") == 0) || parse_rescue_id(text, target);
 }
 
-static pcstr lua_players_wounded_episode(XrrPlayersFacade*, pcstr player)
+static bool lua_players_script_rescue(XrrPlayersFacade*, pcstr player, pcstr name)
 {
-    static char buf[32];
     u64 target;
-    const u64 episode = rescue_target(player, target) ? xrr_wounded_episode(target) : 0;
-    if (!episode) return "";
-    snprintf(buf, sizeof(buf), "%llu", static_cast<unsigned long long>(episode));
-    return buf;
-}
-
-static bool lua_players_script_rescue(XrrPlayersFacade*, pcstr player, pcstr token, pcstr name)
-{
-    u64 target, episode;
-    return rescue_target(player, target) && parse_rescue_id(token, episode) &&
-        xrr_wounded_script_rescue(target, episode, name);
+    return rescue_target(player, target) && xrr_wounded_script_rescue(target, name);
 }
 
 static u32 lua_players_rescue_hold_ms(XrrPlayersFacade*) { return xrr_wounded_rescue_hold_ms(); }
@@ -1343,7 +1332,6 @@ void xrr_script_register(lua_State* L)
             .def("IsLocalWounded",               &lua_players_is_local_wounded)
             .def("RescueKeyDown",                &lua_players_rescue_key_down)
             .def("RescueKeyUp",                  &lua_players_rescue_key_up)
-            .def("GetWoundedEpisode",            &lua_players_wounded_episode)
             .def("RequestScriptedRescue",        &lua_players_script_rescue)
             .def("GetRescueHoldMs",              &lua_players_rescue_hold_ms)
             .def("RescueEnabled",                &lua_players_rescue_enabled)

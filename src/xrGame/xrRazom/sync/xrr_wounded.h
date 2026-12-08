@@ -14,15 +14,14 @@ struct XrrDown;
 struct XrrHost;
 struct XrrPeer;
 
-// PLAYER_STATE carries the wound episode. Reliable death and subsequent ENTER
-// delimit the interval in which the peer cannot be a rescue target.
+// PLAYER_STATE carries the wounded bit. Reliable ENTER/EXIT signal transitions to scripts.
 enum XrrWoundedSub : u8
 {
     XRR_WND_ENTER          = 0,  // u64 snetid, u8 cause
     XRR_WND_EXIT           = 1,  // u64 snetid, u8 reason, u64 rescuer_snetid (0 = none), optional str scripted rescuer
-    XRR_WND_RESCUE_REQUEST = 2,  // u64 rescuer_snetid, u64 target_snetid, str medkit_section, u64 episode
+    XRR_WND_RESCUE_REQUEST = 2,  // u64 rescuer_snetid, u64 target_snetid, str medkit_section
     XRR_WND_RESCUE_RESULT  = 3,  // u64 target_snetid, u64 rescuer_snetid, u8 granted, str medkit_section
-    XRR_WND_SCRIPT_RESCUE  = 4,  // host -> owner only: u64 episode, str rescuer_name
+    XRR_WND_SCRIPT_RESCUE  = 4,  // host -> owner only: str rescuer_name
 };
 
 // ENTER cause (log only) / EXIT reason (news + log) bytes.
@@ -31,9 +30,8 @@ enum XrrWoundedReason : u8 { XRR_WREASON_RESCUED = 0, XRR_WREASON_SELF = 1,
                              XRR_WREASON_DIED = 2, XRR_WREASON_GATE = 3 };
 
 bool xrr_wounded_local();
-u64 xrr_wounded_episode(u64 netid); // 0 selects the local actor
 u32 xrr_wounded_rescue_hold_ms();
-bool xrr_wounded_script_rescue(u64 target, u64 episode, pcstr name);
+bool xrr_wounded_script_rescue(u64 target, pcstr name);
 
 // Any player, self included.
 bool xrr_wounded_is_netid(u64 netid);
@@ -57,8 +55,8 @@ void xrr_wounded_on_local_actor_spawn();
 
 void xrr_wounded_on_peer_left(u64 netid);
 
-// Observe a remote PLAYER_STATE sample. A confirmed death takes precedence.
-void xrr_wounded_observe(u64 netid, u64 episode);
+// Only PLAYER_STATE samples update remote membership during play. Own netid ignored.
+void xrr_wounded_observe(u64 netid, bool wounded);
 
 void xrr_wounded_host_frame(XrrHost& host);
 void xrr_wounded_peer_frame(XrrPeer& peer);

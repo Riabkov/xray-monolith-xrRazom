@@ -1022,7 +1022,7 @@ once health is above `ENTER_T`. The state is not in PeerDb; it is re-derived fro
 outfit regeneration; `DIED` (`xrr_wounded_notify_death`), which leaves camera and weapon to the death
 flow; `GATE`, the feature is no longer armed (fewer than two players, the rule off, the session ended),
 at current health. The exit zeroes the clamp, restores `eacFirstEye`, and undoes the weapon block only
-if `enter_wounded` issued it. `RESCUED` and `SELF` raise `xrr_on_actor_revived(reason, medkit_section)`
+if `enter_wounded` issued it. `RESCUED` and `SELF` raise `xrr_on_actor_revived(reason, medkit_section[, rescuer_name])`
 for mods with their own health model (`xrr_patch_bhs.script`, `xrr_patch_arszi_psy.script`).
 
 **A recreated local actor** forgets the state instead of undoing it (no unblock, no news edge,
@@ -1081,19 +1081,17 @@ if none is left; `xrr_wounded.on_rescue_granted(sect)` then removes the section 
 |---|---|---|
 | `ENTER` | `u64 snetid, u8 cause` | owner → host → everyone else |
 | `EXIT` | `u64 snetid, u8 reason, u64 rescuer` (0 = none), optional `str rescuer_name` for a scripted rescue | owner → host → everyone else |
-| `RESCUE_REQUEST` | `u64 rescuer, u64 target, str medkit_section, u64 episode` | rescuer → host → target |
+| `RESCUE_REQUEST` | `u64 rescuer, u64 target, str medkit_section` | rescuer → host → target |
 | `RESCUE_RESULT` | `u64 target, u64 rescuer, u8 granted, str medkit_section` | target → host → rescuer |
-| `SCRIPT_RESCUE` | `u64 episode, str rescuer_name` | host → casualty only |
+| `SCRIPT_RESCUE` | `str rescuer_name` | host → casualty only |
 
-† The owner appends a `u64` wound episode to the `AI_FLAGS` slice of `PLAYER_STATE`
-whenever `XRR_MSTATE_WOUNDED` is set, including the join seed. Human holds capture that episode when
-armed. Both kinds of rescue must match the casualty's current episode when applied.
-The first successful request exits wounded synchronously. A later request cannot raise the
-same actor after another wound, death or reload. The native health floor, wound clearing,
-radiation cap and exit replication are shared. The casualty receives
-`xrr_on_actor_revived(0, "", rescuer_name)` on scripted rescue. Human rescues retain their
-two-argument callback and inventory handling. A script can observe completion through
-the revived callback locally and the replicated episode change remotely.
+Only the host can send `SCRIPT_RESCUE`. If rescue is enabled and the casualty
+is still down and alive, their machine runs the normal rescue path, clears wounds,
+applies the health floor and radiation cap, and fires
+`xrr_on_actor_revived(0, "", rescuer_name)`. The first grant exits wounded
+synchronously. An add-on cancels pending aid on the reliable exit event.
+If a player gets up and goes down again while a request is already in transit,
+the owner evaluates it against the current downing.
 
 There is no fixed time-to-death clock. The engine limits damage per tick against the wounded
 health budget. Further damage, bleeding and healing determine when the actor dies or recovers.
@@ -1101,10 +1099,11 @@ health budget. Further damage, bleeding and healing determine when the actor die
 The host forwards a request or a result to the addressee's netid unless it is the addressee itself
 (`xrr_wounded_handle_msg`). It first refuses one whose sender field (the request's rescuer, the
 result's target) is not the sending connection's netid (`xrr_sent_by`), so a peer can only speak for
-itself. Remote `ENTER` and `EXIT` drive the party notifications. A reliable
-`EXIT(DIED)` also removes the rescue target immediately because the dead actor
-stops sending movement samples. After death, a new reliable `ENTER` and a fresh
-wound episode are needed to make that peer a target again.
+itself. A reliable remote `ENTER` or `EXIT` raises the same
+`xrr_on_player_wounded_changed` callback as a local transition. Own echoes
+are ignored. Remote wounded membership comes from `PLAYER_STATE`; when a
+remote avatar exists and is dead, `IsPeerWoundedAt` reports false even if
+the last sample still carries the wounded bit.
 
 ### What the rescuer sees
 

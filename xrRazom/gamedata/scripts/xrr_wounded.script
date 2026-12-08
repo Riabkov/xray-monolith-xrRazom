@@ -53,9 +53,16 @@ end
 
 -- Fired when the local player is back up: (reason, medkit_section) — 0 = rescued
 -- (medkit_section names what was spent, "" for a rescue without one), 1 =
--- self-recovery (section ""). Mods
+-- self-recovery (section ""). Scripted rescue adds the rescuer's name as a third argument. Mods
 -- with their own lethal-health state should hook here: a rescue never dies.
 AddScriptCallback("xrr_on_actor_revived")
+AddScriptCallback("xrr_on_player_wounded_changed")
+
+function on_player_wounded_changed(netid, wounded, reason)
+    if not netid or netid == "" or netid == "0" then return end
+    if wounded then reason = nil end
+    SendScriptCallback("xrr_on_player_wounded_changed", netid, wounded, reason)
+end
 
 -- The engine calls these by name.
 
