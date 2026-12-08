@@ -460,11 +460,13 @@ Strings in eng, rus and ukr (`ui_xrrazom.xml`, the cp1251 tables spliced, not ed
 `kb_xrr_voice_ptt`, the option captions and descriptions, `st_xrr_voice_muted`,
 `st_xrr_voice_unmuted`, `st_xrr_voice_no_such_player`.
 
-Options layout. Sound page, after text chat and chat sound, in this order: enable, microphone
-(list), voice volume, microphone volume, the microphone test button, radio volume (stage 4), open
-mic (stage 3), noise suppression (stage 3). Session page:
-voice range, radio (stage 4), interference (stage 5); locked on peers like the other session
-rules. Controls: talk (hold) and mute microphone (toggle, stage 3) in the mod's keybind group.
+Options layout. Sound page, after Text chat and Chat sound, in this order: Voice chat, Microphone
+(list), Voice volume, Radio volume, Radio noise, Microphone volume, Voice mode (drop-down: Push to
+talk / Open microphone), Open microphone sensitivity (enabled only in open-microphone mode), Noise
+suppression, the Test microphone button. Session page, after the other rows:
+Voice range, Radio, Radio interference; locked on peers like the other session
+rules. Controls: one key in the mod's keybind group, "Co-op voice chat (talk / mute)": held to talk
+in push-to-talk mode, a toggle that mutes and unmutes the microphone in open-microphone mode.
 
 ### 4.7 Files
 
