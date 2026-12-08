@@ -1,0 +1,144 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Project INVERNO: each machine freezes its own actor; the day's base temperature
+  and the snow state are the host's, mirrored through one world m_data key. A
+  peer's frostbite, stim and drink warmth persist per player across rejoins.
+]]
+
+local WORLD_KEY = "xrr_inverno_world"
+local PUBLISH_MS = 1000
+local REFRESH_MS = 5000
+
+local _applied = false
+
+-- Host
+
+local next_publish = 0
+
+local function host_publish()
+    if not XrrHosting then return end
+    local now = time_global()
+    if now < next_publish and next_publish - now <= PUBLISH_MS then return end
+    next_publish = now + PUBLISH_MS
+
+    local day_temp = inverno_freezing_mechanic.base_day_temp
+    local snow = inverno_snowfall_system.target_weather_state
+    local manual = inverno_snowfall_system.is_manual_weather
+    if not day_temp then return end
+
+    local m_data = alife_storage_manager.get_state()
+    local world = m_data[WORLD_KEY]
+    if not world then
+        world = {}
+        m_data[WORLD_KEY] = world
+    end
+    if world.day_temp == day_temp and world.snow == snow and world.manual == manual then return end
+    world.day_temp = day_temp
+    world.snow = snow
+    world.manual = manual
+    printf("[xrRazom][inverno] host publish day_temp=%s snow=%s manual=%s",
+        tostring(day_temp), tostring(snow), tostring(manual))
+    XrrWorld():TouchWorldMData(WORLD_KEY)
+end
+
+-- Peer
+
+local host_day_temp, host_snow, host_manual
+
+local function peer_apply(world)
+    host_day_temp = world and world.day_temp
+    host_snow = world and world.snow
+    host_manual = world and world.manual
+    printf("[xrRazom][inverno] peer apply day_temp=%s snow=%s manual=%s season=%s",
+        tostring(host_day_temp), tostring(host_snow), tostring(host_manual),
+        tostring(project_inverno_mcm.get_config("season_mode")))
+end
+
+-- The mod rolls the day's temperature from time_global(), different on every machine.
+-- Its own reroll at the peer's day turn is overwritten until the host's new value lands.
+local function install_peer_temperature()
+    local fm = inverno_freezing_mechanic
+    local orig = fm.update_ambient_temperature
+    fm.update_ambient_temperature = function()
+        orig()
+        if XrrPeering and host_day_temp and fm.base_day_temp ~= host_day_temp then
+            fm.base_day_temp = host_day_temp
+            orig()
+        end
+    end
+end
+
+-- Snow is weather: the peer's hourly roll and its manual toggle give way to the host's.
+-- A manual state snaps, as on the host, since current_weather_state also sizes campfire heat.
+local function install_peer_snow()
+    local sf = inverno_snowfall_system
+    local orig_roll = sf.process_dynamic_weather_logic
+    sf.process_dynamic_weather_logic = function()
+        if not XrrPeering then return orig_roll() end
+        if not host_snow then return end
+        sf.is_manual_weather = host_manual == true
+        sf.target_weather_state = host_snow
+        if host_manual then sf.current_weather_state = host_snow end
+    end
+
+    local orig_toggle = sf.toggle_next_weather_state
+    sf.toggle_next_weather_state = function()
+        if XrrPeering then return end
+        return orig_toggle()
+    end
+end
+
+-- The mod writes its m_data keys only in save_state, which a peer rarely fires.
+local next_refresh = 0
+
+local function refresh_peer_mdata()
+    local now = time_global()
+    if now < next_refresh and next_refresh - now <= REFRESH_MS then return end
+    next_refresh = now + REFRESH_MS
+    if not XrrIsConnected() then return end
+    inverno_freezing_mechanic.save_state(alife_storage_manager.get_state())
+end
+
+local function on_update()
+    if XrrPeering then
+        refresh_peer_mdata()
+    else
+        host_publish()
+    end
+end
+
+function on_game_start()
+    if _applied then return end
+    _applied = true
+    if not (inverno_freezing_mechanic and inverno_snowfall_system) then return end
+
+    if type(inverno_freezing_mechanic.update_ambient_temperature) ~= "function"
+        or type(inverno_snowfall_system.process_dynamic_weather_logic) ~= "function" then
+        printe("![xrRazom][inverno] INSTALL FAILED: unknown Project INVERNO version, "
+            .. "temperature and snow stay per machine")
+        return
+    end
+
+    for _, key in ipairs({ "season_mode", "enable_inverno_mechanics", "freeze_speed", "melt_speed" }) do
+        xrr_mcm_authority.declare("project_inverno/" .. key, "host")
+    end
+
+    for _, key in ipairs({
+        "inverno_freeze_level",
+        "inverno_heating_pad_active_time",
+        "inverno_alcohol_warmth_buffer",
+        "inverno_hud_visible",
+    }) do
+        xrr_peer_mdata.register(key)
+    end
+
+    table.insert(xrr_world_mdata.manifest, WORLD_KEY)
+    xrr_world_mdata.on_apply(WORLD_KEY, peer_apply)
+
+    install_peer_temperature()
+    install_peer_snow()
+
+    RegisterScriptCallback("actor_on_update", on_update)
+end

@@ -39,6 +39,7 @@ anything, patches it.
 | [pda_taskboard.md](mods/pda_taskboard.md) | implemented | A peer's board shows the host's tasks for nearby NPCs |
 | [perk_based_artefacts.md](mods/perk_based_artefacts.md) | implemented | Peer hit and death perks work; the Cell crash is open |
 | [powered_exos.md](mods/powered_exos.md) | implemented | Recipe books unlock through the shared encyclopedia |
+| [project_inverno.md](mods/project_inverno.md) | implemented † | Day temperature, snow and difficulty settings are the host's; frostbite persists per player; shared temperature confirmed by a tester, the rest untested |
 | [psy_rework.md](mods/psy_rework.md) | implemented | Its psy-health latch no longer re-downs a rescued player |
 | [quick_action_wheel.md](mods/quick_action_wheel.md) | implemented | Wheel layout carried per player, ids checked at first update |
 | [streamlined_upgrades.md](mods/streamlined_upgrades.md) | reference | Its upgrade-part releases replicate as item facts; no patch needed |
