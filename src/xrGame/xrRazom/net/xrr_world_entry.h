@@ -128,7 +128,10 @@ struct XrrWorldEntry
     void mark_host_auto_attempted()  { m_host_auto_attempted = true; }
     void rearm_host_auto()           { m_host_auto_attempted = false; }
 
-    void arm_show_connecting()  { m_pending_show_connecting = true; }
+    // Only the menu's Update consumes it, and that runs only while the menu is shown: the host's
+    // first answer disarms it, or a join answered behind a hidden menu raises the box in-world.
+    void arm_show_connecting()    { m_pending_show_connecting = true; }
+    void disarm_show_connecting() { m_pending_show_connecting = false; }
     bool consume_show_connecting()
          { const bool value = m_pending_show_connecting; m_pending_show_connecting = false; return value; }
 

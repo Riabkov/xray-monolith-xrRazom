@@ -120,7 +120,11 @@ calls `Connect` under `pcall`: a throw becomes `SetPendingError`, a call that le
 
 **`Update` drives the rest from polls** (after the base `Update`):
 - the `ConsumeShowConnecting` edge raises the connecting box; its OK (`OnXrrMsgOk`) is `EndSession`,
-  which cancels the connect. `ShowFactionUI` and `StartGame` close it;
+  which cancels the connect. `ShowFactionUI` and `StartGame` close it. The edge is consumed only
+  while the menu is shown, so the host's first answer disarms it in C++ (`handle_show_start`, and
+  `handle_load_level`'s pre-game branch for a returning peer): an answer the box never saw (a hidden
+  menu, or a trial hand-off that drains `SHOW_START` in the arming tick) would otherwise raise it on
+  the first in-world ESC, where its Cancel ends the session under a world that stays;
 - connecting and no longer connected → `OnXrrConnectFailed(PendingError())` (a token is translated,
   else the text is shown, else `ui_xrr_connection_failed`);
 - otherwise a non-empty `PendingError()` (a mid-game loss, kept across the disconnect) is shown once;
@@ -177,8 +181,9 @@ join (overlay Join Game or a cold-start `+connect`, in `service_session_lifecycl
   `SESSION_RESET`; its own host sees it leave), then `Console->Execute("disconnect")`. Once the menu's
   pump finds no level, `XrrLink::adopt_trial` moves the handle into `m_client` and latches the trial's
   LAN flag, `enter_session` runs, the `MCM_AUTHORITY` is enqueued, `receive_peer` drains the rest in
-  order with their receive times, and `arm_show_connecting` raises the box: from here it is a join
-  from the menu, a plain boot.
+  order with their receive times, and `arm_show_connecting` arms the box: from here it is a join
+  from the menu, a plain boot. The host's `SHOW_START` has usually arrived during the disconnect, so
+  that same tick opens the faction screen and disarms the box before the menu could raise it.
 - `adopt_trial` sets `m_client` before it releases `m_trial`, and the close callback tries `m_trial`
   first, so a close racing the hand-off lands on exactly one of them.
 - A loss after the acceptance has no world to tip in: it goes to `m_pending_error` for the menu.

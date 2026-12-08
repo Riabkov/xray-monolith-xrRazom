@@ -712,6 +712,8 @@ static void handle_load_level(XrrDown& down)
     }
     else if (!was_in_game && !mgr->is_game_loaded())
     {
+        // A returning peer's first answer: it skips SHOW_START.
+        xrr_world_entry().disarm_show_connecting();
         // Superseded with a rejoin queued: the hold is armed, but no boot of its own.
         xrr_world_entry().enter(xrr_world_entry().auto_rejoin_pending() ? XrrEntryPhase::Superseded
                                                                         : XrrEntryPhase::Booting,
@@ -796,6 +798,7 @@ static void handle_show_start(XrrDown& down)
     xrr_world_entry().set_join_health(1.f);
     // Before try_show_faction_ui: the loadout dialog reads it while constructing.
     xrr_world_entry().set_host_eco_tier(eco_tier);
+    xrr_world_entry().disarm_show_connecting();
 
     write_game_mode_config(L, game_flags);
     try_show_faction_ui(L);
