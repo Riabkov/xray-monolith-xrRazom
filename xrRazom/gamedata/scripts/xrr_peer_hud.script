@@ -6,7 +6,7 @@
 local MAX_SLOTS   = 4   -- the xrr_max_players console var's upper bound
 local REFRESH_MS  = 500
 local EDGE_GAP_PX = 10  -- panel right margin, physical pixels
-local COMP_GAP_PX = 8   -- gap between companion column and party panel
+local GAP_PX      = 8   -- panel to companion column, slimmed slot to its talker icon
 local VOICE_SCALE = 1.5 -- talker icon size, in role markers
 
 -- Fallback when the peer's outfit has no character_portrait.
@@ -74,8 +74,9 @@ function on_console_execute(name)
     end
 end
 
--- The widest piece: a HUD restyle (GAMMA's Minimalist companion UI) can shrink
--- `background` inside the slot bounds.
+-- The widest piece, hidden ones included: the companion column shows `distance`.
+-- A HUD restyle (GAMMA's Minimalist companion UI) can shrink `background` inside
+-- the slot bounds.
 local function slot_width(slot)
     local width = 0
     for _, ele in pairs(slot) do
@@ -83,6 +84,38 @@ local function slot_width(slot)
         if right > width then width = right end
     end
     return width
+end
+
+-- Bounds of the shown, non-empty pieces, relative to the slot. Not `background`
+-- alone: the same restyle shrinks it and zero-sizes the portrait and role marker.
+local function slot_extent(slot)
+    local left, top, bottom = math.huge, math.huge, -math.huge
+    for key, ele in pairs(slot) do
+        if key ~= "base" and ele:IsShown() and ele:GetWidth() > 0 and ele:GetHeight() > 0 then
+            local pos = ele:GetWndPos()
+            left   = math.min(left,   pos.x)
+            top    = math.min(top,    pos.y)
+            bottom = math.max(bottom, pos.y + ele:GetHeight())
+        end
+    end
+    return { left = left, top = top, bottom = bottom }
+end
+
+-- Vanilla's slot: beside the role marker, which holds the portrait's top-right
+-- corner. A slot without both (a slimmed restyle): outside the slot's left edge,
+-- as high as the row and square in pixels.
+local function talker_rect(slot, extent)
+    local role_w, role_h = slot.role:GetWidth(), slot.role:GetHeight()
+    if role_w > 0 and role_h > 0 and slot.icon:GetWidth() > 0 and slot.icon:GetHeight() > 0 then
+        local voice_w = role_w * VOICE_SCALE
+        local voice_h = role_h * VOICE_SCALE
+        return slot.role:GetWndPos().x - voice_w, slot.icon:GetWndPos().y, voice_w, voice_h
+    end
+    local ratio_w = 1024 / device().width
+    local ratio_h = 768 / device().height
+    local voice_h = extent.bottom - extent.top
+    local voice_w = voice_h / ratio_h * ratio_w
+    return extent.left - GAP_PX * ratio_w - voice_w, extent.top, voice_w, voice_h
 end
 
 -- Not a CUIScriptWnd: the engine would call its Lua Update every frame.
@@ -125,6 +158,7 @@ function UIPeerList:InitControls()
 
     self.dialog = hud_xml:InitStatic("companion_list", self.wnd)
 
+    local extent
     for i = 1, MAX_SLOTS do
         local slot = {}
         slot.base       = hud_xml:InitStatic     ("companion_list:slot",            self.dialog)
@@ -154,14 +188,13 @@ function UIPeerList:InitControls()
         slot.role_shadow:SetWndPos(vector2():set(rp.x + 1, rp.y + 2))
         slot.role_shadow:SetTextureColor(GetARGB(255, 0, 0, 0))
 
-        -- Beside the role marker, which holds the portrait's top-right corner; sized off
-        -- it because it is square in pixels after correct_ratio.
-        local voice_w = slot.role:GetWidth()  * VOICE_SCALE
-        local voice_h = slot.role:GetHeight() * VOICE_SCALE
+        -- Every slot is the same template, so any slot's extent serves the panel.
+        extent = slot_extent(slot)
+        local voice_x, voice_y, voice_w, voice_h = talker_rect(slot, extent)
         slot.voice = XrrVoiceIcon()
         slot.base:AttachChild(slot.voice)
         slot.voice:SetWndSize(vector2():set(voice_w, voice_h))
-        slot.voice:SetWndPos(vector2():set(rp.x - voice_w, slot.icon:GetWndPos().y))
+        slot.voice:SetWndPos(vector2():set(voice_x, voice_y))
 
         -- The companion column's bottom-up stacking, so the rows line up.
         local height = slot.background:GetHeight()
@@ -172,7 +205,8 @@ function UIPeerList:InitControls()
     end
 
     -- The local mic: the panel has no slot for the local player, so it sits under
-    -- the bottom slot, in line with the slots' talker icons.
+    -- the bottom slot, in line with the slots' talker icons and as far below the
+    -- row's visible bottom as the talker is below its top.
     local bottom = self.slots[1]
     local talker = bottom.voice:GetWndPos()
     self.self_voice = XrrVoiceIcon()
@@ -180,13 +214,15 @@ function UIPeerList:InitControls()
     self.self_voice:SetSelf()
     self.self_voice:SetWndSize(vector2():set(bottom.voice:GetWidth(), bottom.voice:GetHeight()))
     self.self_voice:SetWndPos(vector2():set(
-        talker.x, bottom.base:GetWndPos().y + bottom.background:GetHeight() + talker.y))
+        talker.x, bottom.base:GetWndPos().y + extent.bottom + (talker.y - extent.top)))
 
     -- Slots are pixel-sized after correct_ratio, but the container's XML x is
     -- in stretched 1024-space; re-anchor off the right edge in pixels.
     local ratio_w = 1024 / device().width
     local pos = self.dialog:GetWndPos()
     self.col_w = slot_width(self.slots[1])
+    -- How far the icons reach left of the slots; the companion column clears it.
+    self.lead_w = math.max(0, -talker.x)
     self.dialog:SetWndPos(vector2():set(1024 - self.col_w - EDGE_GAP_PX * ratio_w, pos.y))
 end
 
@@ -219,8 +255,8 @@ function UIPeerList:PlaceCompanionList(in_session)
         local cpos = chud.dialog:GetWndPos()
         self._comp_orig_x = cpos.x
         local my  = self.dialog:GetWndPos()
-        local gap = COMP_GAP_PX * (1024 / device().width)
-        chud.dialog:SetWndPos(vector2():set(my.x - self.col_w - gap, cpos.y))
+        local gap = GAP_PX * (1024 / device().width)
+        chud.dialog:SetWndPos(vector2():set(my.x - self.lead_w - self.col_w - gap, cpos.y))
         self._comp_shifted = true
     elseif not in_session and self._comp_shifted then
         local cpos = chud.dialog:GetWndPos()

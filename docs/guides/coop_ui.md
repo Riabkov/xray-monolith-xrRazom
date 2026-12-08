@@ -48,7 +48,12 @@ column is moved left to make room (`PlaceCompanionList`); `axr_companions` itsel
   ([wounded and rescue](player_sync.md#wounded-and-rescue)).
 - Voice chat adds a talker icon left of each slot's role marker, shown while that player talks (a
   grey crossed speaker if the local player muted them), and one more icon under the bottom slot that
-  shows while the local microphone transmits, and in red while open mic is muted with the talk key. The nameplate above a player in the world gets a marker right of the
+  shows while the local microphone transmits, and in red while open mic is muted with the talk key.
+  The placement is chosen from the cloned slot's geometry, not from the HUD mod: a slot whose role
+  marker or portrait has no area (GAMMA's Minimalist companion UI zero-sizes both) gets the talker
+  icon outside its left edge instead, as high as the slot's visible pieces and vertically on them,
+  with the mic icon in the same column under the bottom slot. The companion column then moves left
+  by the icons' overhang as well (`PlaceCompanionList`) †. The nameplate above a player in the world gets a marker right of the
   nick: the talk glyph while they talk, the muted glyph for as long as they are muted. The panel
   icons are self-updating C++ windows (`XrrVoiceIcon`) and the marker is drawn from C++, so no Lua
   runs per frame ([voice_chat.md](voice_chat.md#talker-state-and-the-icons)) †. The glyphs are the

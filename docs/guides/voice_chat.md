@@ -675,13 +675,19 @@ frame.
 
 **Party panel** (`xrr_peer_hud.script`, [coop_ui.md](coop_ui.md#the-party-panel)):
 
-- `UIPeerList:InitControls` attaches one icon to each slot's `base`, 1.5 times the role marker's
-  size, left of the marker at the portrait's top edge.
+- `UIPeerList:InitControls` attaches one icon to each slot's `base`, placed by `talker_rect`. On a
+  slot whose role marker and portrait both have an area (vanilla's) it is 1.5 times the marker's
+  size, left of the marker at the portrait's top edge. On a slot lacking either (a slimmed HUD
+  restyle) it sits `GAP_PX` outside the slot's left edge, as high as the slot's visible extent and
+  square in pixels †. The visible extent (`slot_extent`) spans the shown pieces with an area, so a
+  restyle that shrinks `background` or zero-sizes the portrait does not shrink it.
 - `UIPeerList:Repaint` binds it by netid from `XrrPlayers():GetPeerNetidAt(i)` only when the slot's
   player changed, and unbinds the unused slots; an index would name another player after someone
   leaves.
 - One more icon in self mode, a child of the panel's `dialog`, sits under the bottom slot in the
-  icons' column and shows the local mic. `Repaint` sets its visibility from the session and the
+  icons' column, at the slot talker's size, and shows the local mic. It is as far below the bottom
+  slot's visible extent as the talker icon is below its top; on the slimmed layout that leaves no
+  gap †. Being the dialog's child, it shows with no slot shown. `Repaint` sets its visibility from the session and the
   main HUD before the `xrr_show_players_hp` early return, so that option does not hide it. The
   window is shown whenever the HUD is, and the glyph alone follows the state, so a muted mic stays
   visible while nothing is sent.
@@ -913,7 +919,8 @@ group (`KB_GROUP`). Strings are in `ui_xrrazom.xml` in eng, rus and ukr.
 - A mute lasts the session, not until the player leaves: a rejoining player stays muted. Mutes are
   their own table of 16 netids, not a property of a speaker slot.
 - The panel icon sits left of the role marker at 1.5 times its size, not on the portrait's corner
-  from `slot.icon`'s rectangle.
+  from `slot.icon`'s rectangle; a slot without a role marker or portrait puts it outside its left
+  edge.
 - The nameplate marker is drawn in the UI phase from `xrr_render_hud`, not in the render slot.
 - Four glyph ids, not five: the muted mic is the mic glyph tinted red.
 - The gain is not multiplied by the effects volume, and the volume slider reaches 200 %.

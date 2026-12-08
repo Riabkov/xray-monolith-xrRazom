@@ -601,7 +601,7 @@ Asset/config/text-only mods (old verdict SAFE). Identical on both machines; the 
 | 308- Tactical Fonts for Anomaly 1k - CryoManne | Replaces UI fonts with a tactical style — purely visual, local to each machine's UI. |
 | 306- Modular Compass Minimap -  lifestorock | Adds a modular compass/minimap HUD style — UI asset/config, local to each machine's screen. |
 | 304- Dark Signal Weather and Ambiance Audio - Shrike | New weather/ambiance sound design — audio asset only. |
-| 302- Minimalist companion UI - Kageeskl | Simplifies the companion-management UI style — local UI skin, no shared state. |
+| 302- Minimalist companion UI - Kageeskl | Simplifies the companion-management UI style — local UI skin, no shared state. Its `ui_hud.xml` `companion_list:slot` gives `icon` and `team_role` zero size and shrinks `background` to a 55×9 strip; the party panel clones that slot, so `xrr_peer_hud.script` (`talker_rect`) puts the voice talker and mic icons left of the slot instead of beside the role marker † ([coop_ui.md](../guides/coop_ui.md#the-party-panel)). |
 | 299- Blind Dogs Remodel and Retexture - KynesPeace | Remodels/retextures Blind Dog mutants — cosmetic asset swap. |
 | 298- Pseudodogs and Psydogs Remodel and Retexture - KynesPeace | Remodels/retextures Pseudodog and Psydog mutants — cosmetic asset swap. |
 | 297- Safer Hip Model Replacer -  gyiafdsgyil | Replaces the SAFER Hip weapon model — cosmetic asset swap. |
