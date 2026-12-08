@@ -105,21 +105,24 @@ void xrr_voice_relay(XrrHost& host, const XrrVoicePacket& packet, const xr_vecto
     CObject* const host_actor = Actor() && !Actor()->getDestroy() ? Actor() : nullptr;
     CObject* const speaker = host_speaks ? host_actor
                                          : existing_object(net.dummies().avatar_id(packet.speaker_netid));
-    if (!speaker) return;
+    const bool radio = xrr_voice_radio();
+    if (!speaker && !radio) return;
 
-    const Fvector& origin   = speaker->Position();
-    const float    range_sq = _sqr(xrr_voice_range());
+    // Only without radio, where the speaker always resolved.
+    const float range_sq = _sqr(xrr_voice_range());
+    auto in_range = [&](const CObject* listener) {
+        return listener && listener->Position().distance_to_sqr(speaker->Position()) <= range_sq;
+    };
     XrrPlayerManager& players = *net.get_player_manager();
     for (const XrrPlayerManager::PeerInfo& peer : players.peers())
     {
         if (peer.netid == packet.speaker_netid || peer.departing || !players.is_live(peer.netid)) continue;
-        CObject* const listener = existing_object(net.dummies().avatar_id(peer.netid));
-        if (!listener || listener->Position().distance_to_sqr(origin) > range_sq) continue;
+        if (!radio && !in_range(existing_object(net.dummies().avatar_id(peer.netid)))) continue;
         xrr_relay_unreliable_to(peer.conn, raw_packet);
         count_forward(peer.netid);
     }
 
-    if (host_speaks || !host_actor || host_actor->Position().distance_to_sqr(origin) > range_sq) return;
+    if (host_speaks || (!radio && !in_range(host_actor))) return;
     xrr_voice_play_packet(packet.speaker_netid, packet);
     ++s_local_plays;
 }
@@ -149,8 +152,9 @@ void xrr_voice_handle_packet(XrrDown& down)
     if (!xrr_voice_parse(down.raw.data() + 1, static_cast<u32>(down.raw.size() - 1), packet)) return;
     const u64 speaker_key = packet.speaker_netid ? packet.speaker_netid
                                                  : down.peer.net.online_bulk().inbound_source_netid();
-    // Playback needs the speaker's avatar, so a speaker without one never takes a stream slot.
-    if (down.peer.net.dummies().avatar_id(speaker_key) == u16(-1)) return;
+    // Without radio, playback needs the speaker's avatar, so a speaker without one never takes
+    // a stream slot. With it, such a speaker is heard as radio.
+    if (!xrr_voice_radio() && down.peer.net.dummies().avatar_id(speaker_key) == u16(-1)) return;
     xrr_voice_play_packet(speaker_key, packet);
 }
 

@@ -2,8 +2,8 @@
 
 // Proximity voice chat. Every speaker's packet goes to the host, which validates it
 // and forwards the received bytes to the listeners it chooses; each listener decodes
-// and plays it from the speaker's avatar. Main tick only, except the readers marked
-// "any thread".
+// and plays it from the speaker's avatar, or as radio when that is too quiet to hear.
+// Main tick only, except the readers marked "any thread".
 
 struct XrrHost;
 struct XrrPeer;
@@ -116,9 +116,13 @@ bool xrr_voice_selftest_running();
 // This machine's capture and playback only: a host with voice off still relays.
 bool  xrr_voice_enabled();
 float xrr_voice_volume();       // 0..2
+float xrr_voice_radio_volume(); // 0..1
 float xrr_voice_mic_volume();   // 0..3
-// Metres. The session rule: the host's value on a peer once it has arrived.
+// Metres the direct voice carries. A session rule: the host's value on a peer once it has arrived.
 float xrr_voice_range();
+// A session rule, read like the range. On: every packet reaches every live listener, and a voice
+// too quiet to hear directly plays as radio. Off: only listeners within the range hear, directly.
+bool  xrr_voice_radio();
 // "" = the system default capture device.
 pcstr xrr_voice_device_name();
 // In the console's encoding, as xrr_voice_device stores them; OpenAL's are UTF-8.

@@ -1,8 +1,9 @@
-// Voice playback: per-speaker decoders and sources, talker state, mute, and the module's
-// tick and lifecycle hooks.
+// Voice playback: per-speaker decoders, the direct and radio sources and the path between
+// them, talker state, mute, and the module's tick and lifecycle hooks.
 #include "stdafx.h"
 #include "xrr_voice.h"
 #include "xrr_voice_detail.h"
+#include "xrr_voice_radio.h"
 
 #include "../core/xrr_roles.h"
 #include "../core/xrr_settings.h"
@@ -23,6 +24,7 @@
 namespace {
 
 constexpr pcstr XRR_RULE_VOICE_RANGE = "options/xrrazom/xrr_session/voice_range";
+constexpr pcstr XRR_RULE_VOICE_RADIO = "options/xrrazom/xrr_session/voice_radio";
 
 constexpr u32   MAX_SPEAKERS           = 4;
 // One slot past the remote speakers, so a self-test never takes a player's.
@@ -42,6 +44,30 @@ constexpr float OCCLUSION_RADIUS       = 0.2f;
 constexpr u32   OCCLUSION_RAY_PERIOD   = 3;
 // xrr_voice_volume's 200%: AL clamps a source's gain to its AL_MAX_GAIN.
 constexpr float MAX_GAIN               = 2.f;
+// The direct level the path switches on, with hysteresis: where direct speech stops being
+// intelligible, not where it becomes inaudible.
+constexpr float RADIO_ENTER_LEVEL      = 0.12f;
+constexpr float RADIO_LEAVE_LEVEL      = 0.20f;
+constexpr u32   PATH_SWITCH_DWELL_MS   = 300;
+constexpr u32   CROSSFADE_MS           = 200;
+
+enum VoicePath : u8
+{
+    PATH_DIRECT = 0,
+    PATH_RADIO  = 1,
+};
+
+struct Output
+{
+    ALuint source         = 0;
+    ALuint buffers[AL_BUFFER_COUNT]      = {};
+    ALuint free_buffers[AL_BUFFER_COUNT] = {};
+    u32    free_count     = 0;
+    bool   play_requested = false;
+
+    u32  queued() const   { return source ? AL_BUFFER_COUNT - free_count : 0; }
+    bool sounding() const { return play_requested || queued() != 0; }
+};
 
 struct ReorderedPacket
 {
@@ -81,11 +107,26 @@ struct Speaker
     float jitter_ms           = 0.f;
     u32   target_frames       = TARGET_MIN_MS / FRAME_MS;
 
-    ALuint source         = 0;
-    ALuint buffers[AL_BUFFER_COUNT]      = {};
-    ALuint free_buffers[AL_BUFFER_COUNT] = {};
-    u32    free_count     = 0;
-    bool   play_requested = false;
+    // Indexed by VoicePath. The path's output is fed and started; during a crossfade the
+    // other is fed too and fades out, otherwise it is idle.
+    Output output[2];
+    u8     path            = PATH_DIRECT;
+    bool   fading          = false;
+    u32    fade_start_ms   = 0;
+    bool   switch_pending  = false;
+    u32    switch_since_ms = 0;
+    bool   located         = false;   // the avatar's head was found this tick
+    float  direct_falloff  = 0.f;     // lin × occ: the direct gain before the volumes
+    float  direct_level    = 0.f;     // lin × inv × occ: what the listener hears of it
+
+    XrrVoiceRadio radio;
+    bool          radio_open = false;   // the chain has begun and no closing squelch is queued
+
+    // The PCM of the frames queued on the path's output, oldest first: a switch replays it
+    // on the other output from the same play position.
+    s16 history[AL_BUFFER_COUNT][XRR_VOICE_FRAME_SAMPLES];
+    u32 history_head  = 0;
+    u32 history_count = 0;
 
     Fvector              position{};
     u16                  bone_object = u16(-1);
@@ -118,8 +159,11 @@ u32        s_mute_clock     = 0;
 u32        s_generation     = 0;
 u32        s_role_tick_frame = 0;
 bool       s_create_failed  = false;
+bool       s_radio_create_failed = false;
 float      s_frame_ms       = 1000.f / 60.f;
 opus_int16 s_pcm[XRR_VOICE_FRAME_SAMPLES];
+s16        s_radio_pcm[XRR_VOICE_FRAME_SAMPLES];
+const s16  s_silence[XRR_VOICE_FRAME_SAMPLES] = {};
 
 TalkSlot& talk_slot(const Speaker& sp) { return s_talk[&sp - s_speakers]; }
 
@@ -131,22 +175,34 @@ Speaker* find_speaker(u64 key)
     return nullptr;
 }
 
+void reset_path(Speaker& sp)
+{
+    sp.path           = PATH_DIRECT;
+    sp.fading         = false;
+    sp.switch_pending = false;
+    sp.radio_open     = false;
+    sp.history_count  = 0;
+}
+
 void forget_al(Speaker& sp)
 {
-    sp.source         = 0;
-    sp.free_count     = 0;
-    sp.play_requested = false;
+    for (Output& out : sp.output)
+        out = Output{};
+    reset_path(sp);
 }
 
 void delete_al(Speaker& sp)
 {
-    if (!sp.source) return;
     if (::Sound && ::Sound->device_generation() == s_generation && alcGetCurrentContext())
     {
-        alSourceStop(sp.source);
-        alSourcei(sp.source, AL_BUFFER, 0);
-        alDeleteSources(1, &sp.source);
-        alDeleteBuffers(AL_BUFFER_COUNT, sp.buffers);
+        for (Output& out : sp.output)
+        {
+            if (!out.source) continue;
+            alSourceStop(out.source);
+            alSourcei(out.source, AL_BUFFER, 0);
+            alDeleteSources(1, &out.source);
+            alDeleteBuffers(AL_BUFFER_COUNT, out.buffers);
+        }
         alGetError();
     }
     forget_al(sp);
@@ -164,7 +220,8 @@ void release_speaker(Speaker& sp)
     sp = Speaker{};
 }
 
-// A silent speaker with no avatar here can play nothing, so its slot is taken first.
+// A silent speaker with no avatar here is most likely gone, so its slot is taken first; if it
+// talks again it claims a slot anew.
 Speaker* evict_idle_speaker()
 {
     XrrNetManager* net = XrrNetManager::get();
@@ -209,70 +266,106 @@ void sync_generation()
     bool held = false;
     for (Speaker& sp : s_speakers)
     {
-        held |= sp.source != 0;
+        held |= sp.output[PATH_DIRECT].source || sp.output[PATH_RADIO].source;
         forget_al(sp);
     }
     if (held)
         Msg("[xrRazom][voice] sound device changed; voice sources are rebuilt");
-    s_generation    = generation;
-    s_create_failed = false;
+    s_generation          = generation;
+    s_create_failed       = false;
+    s_radio_create_failed = false;
 }
 
-bool create_source(Speaker& sp)
+// At the listener, without distance, room or doppler: the self-test and the radio.
+bool create_output(Output& out, bool at_listener)
 {
-    if (s_create_failed || !alcGetCurrentContext()) return false;
-
     alGetError();
     ALuint source = 0;
     alGenSources(1, &source);
     if (alGetError() != AL_NO_ERROR)
     {
         Msg("![xrRazom][voice] no free AL source for a speaker");
-        s_create_failed = true;
         return false;
     }
-    alGenBuffers(AL_BUFFER_COUNT, sp.buffers);
+    alGenBuffers(AL_BUFFER_COUNT, out.buffers);
     if (alGetError() != AL_NO_ERROR)
     {
         alDeleteSources(1, &source);
         alGetError();
         Msg("![xrRazom][voice] AL buffers for a speaker could not be created");
-        s_create_failed = true;
         return false;
     }
 
-    // The self-test is heard at the listener, dry: no room, no distance.
-    const bool selftest = sp.key == XRR_VOICE_SELFTEST_KEY;
     alSourcei(source, AL_LOOPING, AL_FALSE);
-    alSourcei(source, AL_SOURCE_RELATIVE, selftest ? AL_TRUE : AL_FALSE);
+    alSourcei(source, AL_SOURCE_RELATIVE, at_listener ? AL_TRUE : AL_FALSE);
     alSourcef(source, AL_MIN_GAIN, 0.f);
     alSourcef(source, AL_MAX_GAIN, MAX_GAIN);
     alSourcef(source, AL_GAIN, 0.f);
     alSourcef(source, AL_REFERENCE_DISTANCE, REFERENCE_DISTANCE);
+    if (at_listener)
+    {
+        alSource3f(source, AL_POSITION, 0.f, 0.f, 0.f);
+        alSourcef(source, AL_ROLLOFF_FACTOR, 0.f);
+    }
     // A walking speaker's voice must not shift in pitch.
     alSourcef(source, AL_DOPPLER_FACTOR, 0.f);
     alSource3f(source, AL_VELOCITY, 0.f, 0.f, 0.f);
     const u32 slot = ::Sound->reverb_slot();
     alSource3i(source, AL_AUXILIARY_SEND_FILTER,
-               slot != u32(-1) && !selftest ? ALint(slot) : AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
+               slot != u32(-1) && !at_listener ? ALint(slot) : AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
     alGetError();
 
-    sp.source = source;
+    out.source = source;
     for (u32 index = 0; index < AL_BUFFER_COUNT; ++index)
-        sp.free_buffers[index] = sp.buffers[index];
-    sp.free_count     = AL_BUFFER_COUNT;
-    sp.play_requested = false;
+        out.free_buffers[index] = out.buffers[index];
+    out.free_count     = AL_BUFFER_COUNT;
+    out.play_requested = false;
     return true;
+}
+
+bool create_source(Speaker& sp)
+{
+    if (s_create_failed || !alcGetCurrentContext()) return false;
+    if (create_output(sp.output[PATH_DIRECT], sp.key == XRR_VOICE_SELFTEST_KEY)) return true;
+    s_create_failed = true;
+    return false;
+}
+
+// A failure leaves the speaker on the direct path; direct sources stay creatable.
+bool create_radio_source(Speaker& sp)
+{
+    Output& radio = sp.output[PATH_RADIO];
+    if (radio.source) return true;
+    if (s_radio_create_failed || !alcGetCurrentContext()) return false;
+    if (create_output(radio, true)) return true;
+    s_radio_create_failed = true;
+    return false;
+}
+
+void stop_output(Speaker& sp, u8 path)
+{
+    Output& out = sp.output[path];
+    if (out.source)
+    {
+        alSourceStop(out.source);
+        alSourcei(out.source, AL_BUFFER, 0);
+        for (u32 index = 0; index < AL_BUFFER_COUNT; ++index)
+            out.free_buffers[index] = out.buffers[index];
+        out.free_count = AL_BUFFER_COUNT;
+    }
+    out.play_requested = false;
+    if (path == sp.path)
+        sp.history_count = 0;
+    if (path == PATH_RADIO)
+        sp.radio_open = false;
 }
 
 void stop_source(Speaker& sp)
 {
-    alSourceStop(sp.source);
-    alSourcei(sp.source, AL_BUFFER, 0);
-    for (u32 index = 0; index < AL_BUFFER_COUNT; ++index)
-        sp.free_buffers[index] = sp.buffers[index];
-    sp.free_count     = AL_BUFFER_COUNT;
-    sp.play_requested = false;
+    stop_output(sp, PATH_DIRECT);
+    stop_output(sp, PATH_RADIO);
+    sp.fading         = false;
+    sp.switch_pending = false;
 }
 
 bool ensure_decoder(Speaker& sp)
@@ -436,32 +529,78 @@ bool decode_next_frame(Speaker& sp)
     }
 }
 
-void unqueue(Speaker& sp, ALint count)
+void unqueue(Speaker& sp, u8 path, ALint count)
 {
-    for (; count > 0; --count)
+    Output& out = sp.output[path];
+    for (; count > 0 && out.queued(); --count)
     {
         ALuint buffer = 0;
-        alSourceUnqueueBuffers(sp.source, 1, &buffer);
-        sp.free_buffers[sp.free_count++] = buffer;
+        alSourceUnqueueBuffers(out.source, 1, &buffer);
+        out.free_buffers[out.free_count++] = buffer;
+        if (path == sp.path && sp.history_count)
+        {
+            sp.history_head = (sp.history_head + 1) % AL_BUFFER_COUNT;
+            --sp.history_count;
+        }
     }
 }
 
-void queue_pcm(Speaker& sp)
+void unqueue_processed(Speaker& sp, u8 path)
 {
-    const ALuint buffer = sp.free_buffers[--sp.free_count];
-    alBufferData(buffer, AL_FORMAT_MONO16, s_pcm, sizeof(s_pcm), XRR_VOICE_SAMPLE_RATE);
-    alSourceQueueBuffers(sp.source, 1, &buffer);
+    if (!sp.output[path].source) return;
+    ALint processed = 0;
+    alGetSourcei(sp.output[path].source, AL_BUFFERS_PROCESSED, &processed);
+    unqueue(sp, path, processed);
+}
+
+const s16* history_frame(const Speaker& sp, u32 index)
+{
+    return sp.history[(sp.history_head + index) % AL_BUFFER_COUNT];
+}
+
+// pcm null is silence. The radio output gets it through the chain; only as the path does it
+// open with a squelch, never while fading out.
+void queue_on(Speaker& sp, u8 path, const s16* pcm)
+{
+    Output& out = sp.output[path];
+    if (!out.free_count) return;
+    if (path == PATH_RADIO)
+    {
+        if (!sp.radio_open && path == sp.path)
+        {
+            xrr_voice_radio_begin(sp.radio, 0);
+            sp.radio_open = true;
+        }
+        xrr_voice_radio_process(sp.radio, pcm, s_radio_pcm);
+        pcm = s_radio_pcm;
+    }
+    else if (!pcm)
+        pcm = s_silence;
+
+    const ALuint buffer = out.free_buffers[--out.free_count];
+    alBufferData(buffer, AL_FORMAT_MONO16, pcm, sizeof(s_pcm), XRR_VOICE_SAMPLE_RATE);
+    alSourceQueueBuffers(out.source, 1, &buffer);
+}
+
+void deliver(Speaker& sp, const s16* pcm)
+{
+    if (!sp.output[sp.path].free_count) return;
+    s16* slot = sp.history[(sp.history_head + sp.history_count++) % AL_BUFFER_COUNT];
+    memcpy(slot, pcm ? pcm : s_silence, sizeof(s_pcm));
+    queue_on(sp, sp.path, pcm);
+    if (sp.fading)
+        queue_on(sp, sp.path ^ 1, pcm);
 }
 
 void feed(Speaker& sp)
 {
-    const u32 queued = AL_BUFFER_COUNT - sp.free_count;
+    const Output& lead = sp.output[sp.path];
     // Decoded and discarded, so the decoder's state stays continuous.
-    if (queued + pending_frames(sp) > sp.target_frames + BACKLOG_SLACK_FRAMES)
+    if (lead.queued() + pending_frames(sp) > sp.target_frames + BACKLOG_SLACK_FRAMES)
         decode_next_frame(sp);
 
-    while (sp.free_count && AL_BUFFER_COUNT - sp.free_count < sp.target_frames && decode_next_frame(sp))
-        queue_pcm(sp);
+    while (lead.free_count && lead.queued() < sp.target_frames && decode_next_frame(sp))
+        deliver(sp, s_pcm);
 }
 
 bool locate_head(Speaker& sp, XrrNetManager& net)
@@ -498,26 +637,45 @@ void occlusion_lerp(float& current, float target, float dt)
     current += (diff / diff_abs) * _min(dt, diff_abs);
 }
 
-void place_selftest_source(Speaker& sp)
+void set_gain(const Output& out, float gain)
 {
-    float gain = xrr_voice_volume() * psSoundVFactor;
+    if (!out.source) return;
     clamp(gain, 0.f, MAX_GAIN);
-    alSource3f(sp.source, AL_POSITION, 0.f, 0.f, 0.f);
-    alSourcef(sp.source, AL_ROLLOFF_FACTOR, 0.f);
-    alSourcef(sp.source, AL_GAIN, gain);
+    alSourcef(out.source, AL_GAIN, gain);
 }
 
-void place_source(Speaker& sp, XrrNetManager& net)
+// The weight of the path's output; the other's is the rest.
+float path_weight(const Speaker& sp, u32 now)
+{
+    if (!sp.fading) return 1.f;
+    return _min(float(now - sp.fade_start_ms) / float(CROSSFADE_MS), 1.f);
+}
+
+void apply_gains(Speaker& sp, u32 now)
 {
     if (sp.key == XRR_VOICE_SELFTEST_KEY)
     {
-        place_selftest_source(sp);
+        set_gain(sp.output[PATH_DIRECT], xrr_voice_volume() * psSoundVFactor);
         return;
     }
+    const float weight       = path_weight(sp, now);
+    const float radio_weight = sp.path == PATH_RADIO ? weight : 1.f - weight;
+    set_gain(sp.output[PATH_DIRECT], xrr_voice_volume() * psSoundVFactor * sp.direct_falloff * (1.f - radio_weight));
+    set_gain(sp.output[PATH_RADIO],
+             xrr_voice_volume() * xrr_voice_radio_volume() * psSoundVFactor * radio_weight);
+}
 
-    float gain = 0.f;
+// Positions the direct source and measures the direct level the path is chosen on.
+void place_source(Speaker& sp, XrrNetManager& net)
+{
+    if (sp.key == XRR_VOICE_SELFTEST_KEY) return;
+
+    const Output& direct = sp.output[PATH_DIRECT];
+    sp.direct_level   = 0.f;
+    sp.direct_falloff = 0.f;
     const float range = xrr_voice_range();
-    if (locate_head(sp, net))
+    sp.located = locate_head(sp, net);
+    if (sp.located)
     {
         Fvector probe = sp.position;
         if (!sp.occlusion_fresh)
@@ -534,14 +692,100 @@ void place_source(Speaker& sp, XrrNetManager& net)
         const float distance = ::Sound->listener_position().distance_to(sp.position);
         float linear = (range - distance) / (range - REFERENCE_DISTANCE);
         clamp(linear, 0.f, 1.f);
-        gain = xrr_voice_volume() * psSoundVFactor * linear * sp.occlusion;
-        clamp(gain, 0.f, MAX_GAIN);
+        // OpenAL's inverse-clamped model with the parameters set below.
+        const float clamped_distance = _min(_max(distance, REFERENCE_DISTANCE), range);
+        const float inverse = REFERENCE_DISTANCE /
+                              (REFERENCE_DISTANCE + psSoundRolloff * (clamped_distance - REFERENCE_DISTANCE));
+        sp.direct_falloff = linear * sp.occlusion;
+        sp.direct_level   = sp.direct_falloff * inverse;
     }
 
-    alSource3f(sp.source, AL_POSITION, sp.position.x, sp.position.y, -sp.position.z);
-    alSourcef(sp.source, AL_MAX_DISTANCE, range);
-    alSourcef(sp.source, AL_ROLLOFF_FACTOR, psSoundRolloff);
-    alSourcef(sp.source, AL_GAIN, gain);
+    alSource3f(direct.source, AL_POSITION, sp.position.x, sp.position.y, -sp.position.z);
+    alSourcef(direct.source, AL_MAX_DISTANCE, range);
+    alSourcef(direct.source, AL_ROLLOFF_FACTOR, psSoundRolloff);
+}
+
+// Replays the path's queued frames on the other output, from the position the path's output
+// is playing, and crossfades to it; with nothing heard yet it just takes over.
+void switch_path(Speaker& sp, u32 now, bool playing)
+{
+    const u8 from = sp.path;
+    const u8 to   = from ^ 1;
+    if (to == PATH_RADIO && !create_radio_source(sp)) return;
+
+    stop_output(sp, to);
+    // Stopped from an earlier utterance, it would count the replayed buffers as processed.
+    alSourceRewind(sp.output[to].source);
+    ALint offset = 0;
+    if (playing)
+        alGetSourcei(sp.output[from].source, AL_SAMPLE_OFFSET, &offset);
+    if (to == PATH_RADIO)
+    {
+        xrr_voice_radio_begin(sp.radio, u32(_max(offset, 0)));
+        sp.radio_open = true;
+    }
+    for (u32 index = 0; index < sp.history_count; ++index)
+        queue_on(sp, to, history_frame(sp, index));
+
+    sp.path           = to;
+    sp.switch_pending = false;
+    if (!playing)
+    {
+        stop_output(sp, from);
+        return;
+    }
+    Output& incoming = sp.output[to];
+    alSourcef(incoming.source, AL_GAIN, 0.f);
+    alSourcei(incoming.source, AL_SAMPLE_OFFSET, offset);
+    alSourcePlay(incoming.source);
+    incoming.play_requested = true;
+    sp.fading        = true;
+    sp.fade_start_ms = now;
+}
+
+void choose_path(Speaker& sp, u32 now, bool playing)
+{
+    if (sp.fading || sp.key == XRR_VOICE_SELFTEST_KEY) return;
+    // Nothing left to carry: a switch now would only add a lone squelch.
+    if (!sp.output[sp.path].queued() && !pending_frames(sp)) return;
+
+    const bool radio_rule = xrr_voice_radio();
+    const bool want_radio = radio_rule &&
+                            (!sp.located || (sp.path == PATH_DIRECT ? sp.direct_level < RADIO_ENTER_LEVEL
+                                                                    : sp.direct_level <= RADIO_LEAVE_LEVEL));
+    if (want_radio == (sp.path == PATH_RADIO))
+    {
+        sp.switch_pending = false;
+        return;
+    }
+    // Before anything is heard, and when the direct voice cannot be heard at all, at once.
+    const bool at_once = !playing || !radio_rule || !sp.located;
+    if (!at_once)
+    {
+        if (!sp.switch_pending)
+        {
+            sp.switch_pending  = true;
+            sp.switch_since_ms = now;
+        }
+        if (now - sp.switch_since_ms < PATH_SWITCH_DWELL_MS) return;
+    }
+    switch_path(sp, now, playing);
+}
+
+void end_fade(Speaker& sp, u32 now)
+{
+    if (!sp.fading || now - sp.fade_start_ms < CROSSFADE_MS) return;
+    sp.fading = false;
+    stop_output(sp, sp.path ^ 1);
+}
+
+// The closing squelch, once, behind the last frame the radio carries.
+void close_radio(Speaker& sp)
+{
+    if (sp.path != PATH_RADIO || !sp.radio_open || !sp.output[PATH_RADIO].free_count) return;
+    xrr_voice_radio_arm_squelch(sp.radio);
+    deliver(sp, nullptr);
+    sp.radio_open = false;
 }
 
 void publish_talk(Speaker& sp, u32 now, bool sounding)
@@ -551,6 +795,7 @@ void publish_talk(Speaker& sp, u32 now, bool sounding)
     const bool talking = s32(sp.talk_until_ms - now) > 0;
     const XrrVoiceTalk talk = !talking                     ? XRR_VTALK_NONE
                             : xrr_voice_is_muted(sp.key) ? XRR_VTALK_MUTED
+                            : sp.path == PATH_RADIO      ? XRR_VTALK_RADIO
                                                          : XRR_VTALK_DIRECT;
     talk_slot(sp).talk.store(u8(talk), std::memory_order_relaxed);
 }
@@ -562,10 +807,11 @@ void tick_speaker(Speaker& sp, XrrNetManager& net, u32 now)
 
     const bool muted   = xrr_voice_is_muted(sp.key);
     const bool audible = !muted && sp.decoder && s_generation != 0 &&
-                         (sp.source || (sp.in_utterance && create_source(sp)));
+                         (sp.output[PATH_DIRECT].source || (sp.in_utterance && create_source(sp)));
+    const bool sounding = sp.output[PATH_DIRECT].sounding() || sp.output[PATH_RADIO].sounding();
     if (!audible)
     {
-        if (sp.source && (sp.play_requested || sp.free_count != AL_BUFFER_COUNT))
+        if (sounding)
             stop_source(sp);
         if (sp.ending)
             sp.in_utterance = false;
@@ -573,16 +819,17 @@ void tick_speaker(Speaker& sp, XrrNetManager& net, u32 now)
         return;
     }
 
-    if (!sp.in_utterance && !sp.play_requested && sp.free_count == AL_BUFFER_COUNT)
+    if (!sp.in_utterance && !sounding)
     {
         publish_talk(sp, now, false);
         return;
     }
 
-    ALint processed = 0;
-    alGetSourcei(sp.source, AL_BUFFERS_PROCESSED, &processed);
-    unqueue(sp, processed);
-    const u32 queued_before_feed = AL_BUFFER_COUNT - sp.free_count;
+    end_fade(sp, now);
+    unqueue_processed(sp, sp.path);
+    if (sp.fading)
+        unqueue_processed(sp, sp.path ^ 1);
+    const u32 queued_before_feed = sp.output[sp.path].queued();
     if (sp.in_utterance)
     {
         feed(sp);
@@ -590,27 +837,40 @@ void tick_speaker(Speaker& sp, XrrNetManager& net, u32 now)
     }
 
     ALint state = AL_INITIAL;
-    alGetSourcei(sp.source, AL_SOURCE_STATE, &state);
-    // Ran dry this tick. Stopped, it counts the fresh buffers processed too and would replay
-    // from the queue's head, so only what it held before the feed goes, then the rewind.
-    if (state == AL_STOPPED)
     {
-        unqueue(sp, ALint(queued_before_feed));
-        alSourceRewind(sp.source);
-        sp.play_requested = false;
-        state = AL_INITIAL;
+        Output& lead = sp.output[sp.path];
+        alGetSourcei(lead.source, AL_SOURCE_STATE, &state);
+        // Ran dry this tick. Stopped, it counts the fresh buffers processed too and would replay
+        // from the queue's head, so only what it held before the feed goes, then the rewind.
+        if (state == AL_STOPPED)
+        {
+            unqueue(sp, sp.path, ALint(queued_before_feed));
+            alSourceRewind(lead.source);
+            lead.play_requested = false;
+            state = AL_INITIAL;
+        }
     }
 
-    const u32 queued = AL_BUFFER_COUNT - sp.free_count;
-    // A start and a re-play after underrun both wait for the target depth.
-    if (state != AL_PLAYING && queued && (queued >= sp.target_frames || sp.ending))
+    // Before the start below, so an utterance starts on its path. A switch leaves the new
+    // path's output in the state the old one was in.
+    if (sp.in_utterance)
     {
-        alSourcePlay(sp.source);
-        sp.play_requested = true;
+        choose_path(sp, now, state == AL_PLAYING);
+        apply_gains(sp, now);
+    }
+
+    Output& lead = sp.output[sp.path];
+    if (sp.ending && !pending_frames(sp))
+        close_radio(sp);
+    // A start and a re-play after underrun both wait for the target depth.
+    if (state != AL_PLAYING && lead.queued() && (lead.queued() >= sp.target_frames || sp.ending))
+    {
+        alSourcePlay(lead.source);
+        lead.play_requested = true;
         state = AL_PLAYING;
     }
 
-    if (sp.ending && !queued && !pending_frames(sp))
+    if (sp.ending && !sp.output[sp.path].queued() && !pending_frames(sp))
     {
         sp.in_utterance = false;
         stop_source(sp);
@@ -634,7 +894,7 @@ void play_tick(XrrNetManager& net)
             talk_slot(sp).talk.store(XRR_VTALK_NONE, std::memory_order_relaxed);
             sp.talk_until_ms = now;
             if (!sp.in_utterance) continue;
-            if (sp.source) stop_source(sp);
+            stop_source(sp);
             reset_stream(sp);
             sp.in_utterance = false;
             sp.stream_open  = false;
@@ -691,7 +951,8 @@ void xrr_voice_end_session()
             release_speaker(sp);
     for (std::atomic<u64>& entry : s_muted)
         entry.store(0, std::memory_order_relaxed);
-    s_create_failed = false;
+    s_create_failed       = false;
+    s_radio_create_failed = false;
 }
 
 void xrr_voice_on_peer_left(u64 netid)
@@ -820,6 +1081,15 @@ void xrr_voice_set_muted(u64 speaker_key, bool muted)
 bool xrr_voice_enabled() { return xrr_setting(XRR_SET_VOICE_ENABLE); }
 
 float xrr_voice_volume() { return g_xrr_voice_volume / 100.f; }
+
+float xrr_voice_radio_volume() { return g_xrr_voice_radio_volume / 100.f; }
+
+bool xrr_voice_radio()
+{
+    if (xrr_peer() && XrrMcmSync::overlay_tag(XRR_RULE_VOICE_RADIO) >= 0)
+        return XrrMcmSync::overlay_bool(XRR_RULE_VOICE_RADIO);
+    return xrr_setting(XRR_SET_VOICE_RADIO);
+}
 
 float xrr_voice_range()
 {

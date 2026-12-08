@@ -478,6 +478,7 @@
     <ClCompile Include="sync\xrr_possession.cpp" />
     <ClCompile Include="sync\xrr_voice_capture.cpp" />
     <ClCompile Include="sync\xrr_voice_play.cpp" />
+    <ClCompile Include="sync\xrr_voice_radio.cpp" />
     <ClCompile Include="sync\xrr_voice_relay.cpp" />
     <ClInclude Include="sync\xrr_achievement_sync.h" />
     <ClInclude Include="sync\xrr_route_sync.h" />
@@ -545,6 +546,7 @@
     <ClInclude Include="sync\xrr_possession.h" />
     <ClInclude Include="sync\xrr_voice.h" />
     <ClInclude Include="sync\xrr_voice_detail.h" />
+    <ClInclude Include="sync\xrr_voice_radio.h" />
     <!-- ui/ -->
     <ClCompile Include="ui\xrr_nameplates.cpp" />
     <ClInclude Include="ui\xrr_nameplates.h" />

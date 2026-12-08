@@ -473,7 +473,7 @@
 		<text>Голосовой чат</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_enable_desc">
-		<text>Говорите с игроками поблизости, удерживая клавишу голоса, и слышьте их в мире. Клавиша назначается в Настройки -> Управление (xrRazom Co-op). Выключено: вы не передаёте и не слышите голос.</text>
+		<text>Говорите с другими игроками клавишей голоса или через открытый микрофон (Режим голоса) и слышьте их там, где они стоят, или по рации, когда они слишком далеко и сессия это разрешает. Клавиша назначается в Настройки -> Управление (xrRazom Co-op). Выключено: вы не передаёте и не слышите голос.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_device">
 		<text>Микрофон</text>
@@ -486,6 +486,12 @@
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_volume_desc">
 		<text>Насколько громко вы слышите голоса других игроков.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume">
+		<text>Громкость рации (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume_desc">
+		<text>Насколько громко вы слышите других игроков по рации, когда они слишком далеко или за стенами, чтобы слышать их напрямую.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
 		<text>Громкость микрофона (%)</text>
@@ -539,7 +545,13 @@
 		<text>Дальность голоса (м)</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_session_voice_range_desc">
-		<text>Как далеко слышен голос игрока. Дальше этого расстояния говорящего не слышно.</text>
+		<text>Как далеко голос игрока слышен напрямую. Дальше говорящего слышно только по рации, а с выключенной рацией не слышно вовсе.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_radio">
+		<text>Рация</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_radio_desc">
+		<text>Игрока, которого не слышно напрямую, потому что он слишком далеко или за стенами, слышно по рации на любом расстоянии. Если выключено, слышно только игроков в пределах дальности голоса.</text>
 	</string>
 	<string id="st_xrr_voice_muted">
 		<text>Игрок %s заглушён</text>

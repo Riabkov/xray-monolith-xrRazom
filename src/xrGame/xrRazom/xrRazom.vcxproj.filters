@@ -527,6 +527,9 @@
     <ClCompile Include="sync\xrr_voice_play.cpp">
       <Filter>sync</Filter>
     </ClCompile>
+    <ClCompile Include="sync\xrr_voice_radio.cpp">
+      <Filter>sync</Filter>
+    </ClCompile>
     <ClCompile Include="sync\xrr_voice_relay.cpp">
       <Filter>sync</Filter>
     </ClCompile>
@@ -675,6 +678,9 @@
       <Filter>sync</Filter>
     </ClInclude>
     <ClInclude Include="sync\xrr_voice_detail.h">
+      <Filter>sync</Filter>
+    </ClInclude>
+    <ClInclude Include="sync\xrr_voice_radio.h">
       <Filter>sync</Filter>
     </ClInclude>
     <ClInclude Include="sync\xrr_chat.h">

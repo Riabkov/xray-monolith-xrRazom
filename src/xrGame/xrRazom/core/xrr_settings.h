@@ -30,6 +30,7 @@ enum XrrSettingsFlag : u32
     XRR_SET_DEBUG_RELATIONS      = 1u << 15,  // xrr_debug_relations
     XRR_SET_VOICE_ENABLE         = 1u << 16,  // xrr_voice_enable
     XRR_SET_VOICE_DENOISE        = 1u << 17,  // xrr_voice_denoise
+    XRR_SET_VOICE_RADIO          = 1u << 18,  // xrr_voice_radio; a session rule
 };
 
 enum XrrVoiceMode : u32
@@ -48,6 +49,7 @@ extern int      g_xrr_tag_duration;      // seconds
 // to m_nickname_hello[64].
 extern string64 g_xrr_player_name;
 extern int       g_xrr_voice_volume;   // percent, 0..200
+extern int       g_xrr_voice_radio_volume;   // percent, 0..100
 extern int       g_xrr_voice_mic_volume;   // percent, 0..300
 extern int       g_xrr_voice_range;    // metres; a session rule
 extern string256 g_xrr_voice_device;   // "" = the system default capture device

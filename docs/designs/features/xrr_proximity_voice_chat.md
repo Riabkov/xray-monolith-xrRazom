@@ -1,11 +1,11 @@
 # Voice chat: proximity, radio, interference
 
-**Status: in progress.** Stages 0 and 1 are built, run in-game with a host and one peer, and
-committed; the three-player relay has not been run. Stages 2 and 3 are implemented, not yet built
-or run in-game. Stages 4 and 5 are not started. The mechanism as built is in
-[voice_chat.md](../../guides/voice_chat.md), which also lists where the code differs from this
-design. Behavioural claims beyond what stages 0 and 1 ran are †. Engine facts were read from
-source.
+**Status: in progress.** Stages 0 to 3 are built, run in-game with a host and one peer, and
+committed; the three-player relay has not been run. Stage 4 is implemented and type-checked, not
+built or run in-game; §7.4 lists where it departs from §7. Stage 5 is not started. The mechanism as
+built is in [voice_chat.md](../../guides/voice_chat.md), which also lists where the code differs
+from this design. Behavioural claims beyond what stages 0 to 3 ran are †. Engine facts were read
+from source.
 
 What the finished feature includes:
 
@@ -163,7 +163,7 @@ sketched in §9 only far enough to show the stages do not block it.
 
 | Area | Decision | Reason |
 |---|---|---|
-| OpenAL ownership | The voice module in `xrRazom` owns its AL sources and buffers in xrSound's context. Three engine additions on the sound core: eight reserved sources, a device generation counter, the reverb slot accessor. | xrSound cannot play PCM, and a second context has nothing to offer in a one-OpenAL image. Without the reservation there is no source to get; the counter is the only reliable signal that AL names died. |
+| OpenAL ownership | The voice module in `xrRazom` owns its AL sources and buffers in xrSound's context. Three engine additions on the sound core: nine reserved sources, a device generation counter, the reverb slot accessor. | xrSound cannot play PCM, and a second context has nothing to offer in a one-OpenAL image. Without the reservation there is no source to get; the counter is the only reliable signal that AL names died. |
 | Threading | No new thread. Capture drain, denoise, encode, send, decode, radio processing and buffer feed run on the main tick. | Main-tick `al*` is safe by frame structure (§1); OpenAL-soft's capture and mixer threads are the real-time edges. The cost is frame-quantised jitter on three hops, which the playback buffer is sized for (§4.3). |
 | Wire | One row, `PLAYER_VOICE`, unreliable, reach `NONE`. Peer → host; the host validates the packet and forwards the received bytes to the listeners it chooses. Dispatched ahead of the budget, dropped by age. | The host chooses the listeners of each packet, so no fan-out by reach is wanted; forwarding the bytes as received needs a one-connection raw forward the tree lacks (§4.1). |
 | Direct path | The emitter's gain copied: linear falloff × the voice's own volume (the effects volume does not apply) × lerped `get_occlusion`, with the same three AL distance parameters. | A voice at 20 m sounds like an NPC line at 20 m, with no third attenuation model. |
@@ -229,9 +229,10 @@ All three are what a foreign owner of AL sources needs and are correct with no c
 so they are ungated, in their own commit, with a row in
 [upstream-divergence.md](../../engine/upstream-divergence.md).
 
-- **Reserved sources.** `_initialize` stops creating targets eight short of the device's source
-  limit (`ALC_MONO_SOURCES`), so eight stay free in the first context and in every one
-  `switch_device` builds: two per remote speaker.
+- **Reserved sources.** `_initialize` stops creating targets nine short of the device's source
+  limit (`ALC_MONO_SOURCES`), so nine stay free in the first context and in every one
+  `switch_device` builds: two per remote speaker and one for the microphone self-test (eight at
+  stage 0, raised at stage 4).
 - **Device generation.** A `u32` on `CSoundRender_Core` incremented wherever a context is made
   current or destroyed (`_initialize`, `switch_device`, `_clear`), exposed as
   `CSound_manager_interface::device_generation()`.
@@ -646,6 +647,28 @@ range; a three-player run where one listener is near and one far hears direct an
 once; a speaker whose peer is behind its load screen is neither heard by it nor broken for the
 others.
 
+### 7.4 As built
+
+Where the code departs from §7.1–7.3 (mechanism in
+[voice_chat.md](../../guides/voice_chat.md#radio)):
+
+- **Sources.** Four remote speakers with two sources each plus the self-test's need nine; the
+  engine's reservation was raised from eight to nine (row E14).
+- **The switch replays the queue.** The radio source is not fed "only from the moment it is
+  needed": the frames still queued on the old source, which the listener has not heard, are kept as
+  PCM and replayed on the new source, which starts at the old one's `AL_SAMPLE_OFFSET`. The
+  crossfade then starts at once, with the same speech on both within a mixer update, instead of
+  waiting for the new source to buffer. The radio chain runs over those frames at the switch.
+- **No dwell when nothing is heard.** The 300 ms hold is waived when the path's source is not
+  playing yet (an utterance's start), when the speaker has no avatar, and when the rule is off.
+- **Noise before the filters.** The noise floor and the squelch are added before the band-pass and
+  the clip, so one filter pair band-limits both.
+- **Squelch.** The closing burst is an extra frame queued after the utterance's last frame, also
+  after a 300 ms timeout; a switch from radio to direct fades out without it.
+- **The peer reads the rule.** A listener in range with the rule off stays direct, so `voice_radio`
+  is read on peers through the overlay as well as by the host's relay.
+- **Wire.** Nothing on the wire changed; no protocol bump.
+
 ## 8. Stage 5: radio interference
 
 An interference level `i` in 0..1, computed on each machine for its own player, 4 times a
@@ -708,7 +731,7 @@ listeners'.
 | 1 | Proximity voice, push-to-talk, party-panel talking icons, nameplate marker, settings, mute | bind, two input edges | 0 |
 | 2 | Mouth | `xrr_head_motion` hook | 1 |
 | 3 | RNNoise, open mic, mic toggle | second bind | 1 |
-| 4 | Radio path | none | 1 |
+| 4 | Radio path | reserved sources 8 → 9 | 1 |
 | 5 | Interference | none | 4 |
 
 Stages 2, 3 and 4 are independent of one another. No stage changes the payload of an earlier

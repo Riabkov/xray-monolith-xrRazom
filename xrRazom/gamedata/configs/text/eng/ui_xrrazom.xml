@@ -474,7 +474,7 @@
 		<text>Voice chat</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_enable_desc">
-		<text>Talk to nearby players while holding the voice key and hear them in the world. Bind the key in Settings -> Control -> Keybinds (xrRazom Co-op). Off: you neither send nor hear voice.</text>
+		<text>Talk to the other players with the voice key or an open microphone (Voice mode) and hear them where they stand, or over the radio when they are too far away and the session allows it. Bind the key in Settings -> Control -> Keybinds (xrRazom Co-op). Off: you neither send nor hear voice.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_device">
 		<text>Microphone</text>
@@ -487,6 +487,12 @@
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_volume_desc">
 		<text>How loud other players' voices are for you.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume">
+		<text>Radio volume (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_sound_voice_radio_volume_desc">
+		<text>How loud other players are for you when they come over the radio: too far away or behind walls to hear directly.</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_sound_voice_mic_volume">
 		<text>Microphone volume (%)</text>
@@ -540,7 +546,13 @@
 		<text>Voice range (m)</text>
 	</string>
 	<string id="ui_mm_xrrazom_xrr_session_voice_range_desc">
-		<text>How far a player's voice carries. Beyond this distance a speaker is not heard.</text>
+		<text>How far a player's voice carries directly. Beyond it a speaker is heard only over the radio, or not at all with the radio off.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_radio">
+		<text>Radio</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_voice_radio_desc">
+		<text>A player too far away or behind walls to hear directly is heard over the radio, at any distance. Off: only players within the voice range are heard.</text>
 	</string>
 	<string id="st_xrr_voice_muted">
 		<text>%s is muted</text>

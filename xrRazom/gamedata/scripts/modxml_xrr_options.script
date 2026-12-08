@@ -73,8 +73,8 @@ local function toggle_selftest(dlg)
 end
 
 -- Applied as they change so a running test plays them; Cancel restores these originals.
-local LIVE_ROWS    = { voice_device = true, voice_volume = true, voice_mic_volume = true,
-                       voice_mode = true, voice_denoise = true }
+local LIVE_ROWS    = { voice_device = true, voice_volume = true, voice_radio_volume = true,
+                       voice_mic_volume = true, voice_mode = true, voice_denoise = true }
 local live_restore = {}
 
 local function restore_live_rows()
@@ -116,6 +116,8 @@ local function build_page()
                   content = { cont_voice_device }, no_str = true },
                 ob.track { id = "voice_volume", cmd = "xrr_voice_volume", step = 5,
                            curr = { curr_num, "xrr_voice_volume" } },
+                ob.track { id = "voice_radio_volume", cmd = "xrr_voice_radio_volume", step = 5,
+                           curr = { curr_num, "xrr_voice_radio_volume" } },
                 ob.track { id = "voice_mic_volume", cmd = "xrr_voice_mic_volume", step = 5,
                            curr = { curr_num, "xrr_voice_mic_volume" } },
                 -- no_str: the entries name their own string ids instead of ui_mm_lst_*.
@@ -157,6 +159,8 @@ local function build_page()
                            curr = { curr_rule, "gather_radius" } },
                 ob.track { id = "voice_range", cmd = "xrr_voice_range", step = 5,
                            curr = { curr_rule, "voice_range" } },
+                chk("voice_radio",          "xrr_voice_radio",
+                    { curr_rule, "voice_radio" }),
             }, },
         }
     }
