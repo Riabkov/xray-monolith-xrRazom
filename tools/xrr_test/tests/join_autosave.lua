@@ -107,7 +107,18 @@ return {
                 "the peer was not reset as unknown")
         t.check(count_between(lines, from, nil, "PEER_CHARACTER_SELECT: nick=" .. nick .. " ") == 0,
                 "no second character select after the load")
-        t.check(count_between(lines, from, nil, SAVED) == 0, "a returning player arms no autosave")
+
+        -- A wrong arm happens at PEER_LIVE and its save lands one delay later.
+        local live = "HOST: peer " .. netid .. " is live"
+        t.wait_until(function()
+            lines = log_lines(t)
+            local live_at = last_index(lines, live)
+            return live_at ~= nil and live_at > from
+        end, 60, "the returning peer's PEER_LIVE")
+        t.wait(7)   -- past XRR_JOIN_AUTOSAVE_DELAY_MS
+        lines = log_lines(t)
+        t.check(count_between(lines, from, nil, ARMED) == 0, "a returning player arms no autosave")
+        t.check(count_between(lines, from, nil, SAVED) == 0, "a returning player writes no join autosave")
     end,
 
     peer = function(t)
