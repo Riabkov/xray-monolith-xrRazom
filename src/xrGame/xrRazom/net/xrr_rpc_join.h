@@ -37,5 +37,9 @@ void xrr_join_notify_transition_pending(
 // Retracts an announced transition that was then refused.
 void xrr_join_notify_transition_cancel(XrrHost& host);
 
+// WORLD_START to one peer: the host's world has started, so the peer's held load screen goes,
+// straight away or, with peer_prompt, at the peer's own "Press Any Key".
+void xrr_join_send_world_start(XrrHost& host, u64 netid, bool peer_prompt);
+
 // Host-only re-send of the JOIN_DIFFICULTY blob to every ready peer.
 void xrr_join_resync_difficulty();

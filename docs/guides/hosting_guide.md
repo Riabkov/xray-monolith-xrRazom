@@ -148,6 +148,7 @@ greyed out.
 | Teleport follow radius (m) | 30 | how near a teammate must be to the one teleported; 0 = the whole level |
 | Require whole party for fast travel | on | fast travel needs everyone within the gather radius |
 | Party gather radius (m) | 10 | that radius, which also applies to time-skip books |
+| Wait for players on load | on | after a level change or save load, the world stays paused until everyone has loaded; the host then presses a key to start it for all |
 
 The host's fast-travel and backpack-travel settings under **Settings → Gameplay** also apply to
 everyone.

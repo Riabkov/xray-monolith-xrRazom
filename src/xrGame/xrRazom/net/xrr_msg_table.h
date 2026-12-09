@@ -52,6 +52,7 @@ XRR_MSG( JOIN_SQUAD_REGISTRY,     0, DOWN, NONE,      LEVEL, "JOIN_SQD_R"    )  
 XRR_MSG( WORLD_ROWS,              1, DOWN, NONE,      LEVEL, "WORLD_ROWS"    )  // one world cut: BEGIN, packed row chunks, END
 XRR_MSG( JOIN_PRE_COMPLETE,       1, DOWN, NONE,      LEVEL, "JOIN_PRE_C"    )  // end of Phase A; held with the task bulk so it replays behind it
 XRR_MSG( JOIN_BULK_COMPLETE,      0, DOWN, NONE,      LEVEL, "JOIN_BULK_C"   )  // the peer's world-ready signal
+XRR_MSG( WORLD_START,             0, DOWN, NONE,      LEVEL, "WORLD_START"   )  // host → one live peer: the host has started its world; the peer's load screen goes
 
 // World / environment
 XRR_MSG( TIME_SYNC,               0, DOWN, READY,     LEVEL, "TIME_SYNC"     )

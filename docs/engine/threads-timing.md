@@ -437,12 +437,16 @@ new load's first frame, after `LoadBegin`, and the whole load then spawns under 
 `xrr_should_hold_load()` (`net/xrr_net_level_change.cpp`) is the first statement of
 `CGamePersistent::game_loaded`. While it returns true, `m_intro_event` stays bound, so
 `load_screen_renderer.stop()` is skipped and the "press any key" prompt never appears, while
-`FrameMove` and `GameThread` run normally. It is true while the peer's entry phase is behind the load screen
-(`XrrWorldEntry::behind_load_screen()`) and `world_sync_ready()` is false, that is, until
-`JOIN_BULK_COMPLETE` has landed and the mirror spawn queue has drained. A `LOAD_LEVEL` or
-`SESSION_RESET` teardown and the session-end reset end it too. The hold
-has no timeout. Unlike the `g_loading_events`
-steps, it does not freeze `dwTimeGlobal`.
+`FrameMove` and `GameThread` run normally. On a peer it is true while the entry phase is behind the
+load screen (`XrrWorldEntry::behind_load_screen()`): past `world_sync_ready()` (`JOIN_BULK_COMPLETE`
+landed, the mirror spawn queue drained) the peer waits in `AwaitStart` for the host's `WORLD_START`.
+A `LOAD_LEVEL` or `SESSION_RESET` teardown and the session-end reset end it too. The peer's hold
+has no timeout. Unlike the `g_loading_events` steps, it does not freeze `dwTimeGlobal`. On the host
+it is true while the world-start gate holds (armed by a host move, until no peer is in flight or
+120 s), and the host's timer is paused meanwhile
+([session_lifecycle.md](../guides/session_lifecycle.md#the-world-start-gate)) †. `game_loaded` is called
+from `CGamePersistent::OnFrame` ahead of its paused-frame return, so the hold and the prompt run on
+paused frames.
 
 While the hold is up, `XrrNetManager::shroud_reconcile` (run on every `update`, above the `game_live`
 gate) mutes master volume, sets `g_bDisableAllInput` and `AF_GODMODE_RT`. `shroud_release` undoes all

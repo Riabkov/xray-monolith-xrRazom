@@ -73,3 +73,17 @@ bool xrr_level_handle_peer_request(XrrHost& host, u16 gvid, u32 lvid,
 // True while a peer with a character is not yet live; yields its nickname.
 // Peers still on the faction screen never block.
 bool xrr_level_any_peer_in_flight(XrrHost& host, xr_string& out_nick);
+
+// The world-start gate (host): a world rebuild arms it; the new world waits paused behind the
+// load screen until every peer is in, then the host's prompt dismissal starts every world.
+// world_live flags the new world's first pass (any thread); the tick, from tick_host on every
+// frame, pauses, waits and shows the prompt; reset releases it at session end.
+void xrr_start_gate_arm(pcstr why);
+void xrr_start_gate_world_live();
+void xrr_start_gate_tick(XrrHost& host, bool live);
+void xrr_start_gate_reset();
+// No world waiting on a start: a peer that goes live is started at once.
+bool xrr_start_gate_open();
+
+// The load screen's status line (the tip-number line); nullptr clears it.
+void xrr_level_set_load_status(pcstr text);

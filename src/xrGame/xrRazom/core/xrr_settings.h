@@ -28,6 +28,8 @@ enum XrrSettingsFlag : u32
     XRR_SET_RESCUE_MEDKIT        = 1u << 14,  // xrr_rescue_medkit
     // Console only: the host logs [rel-dbg] goodwill writes and NPC attitudes.
     XRR_SET_DEBUG_RELATIONS      = 1u << 15,  // xrr_debug_relations
+    // Off: the host's world starts without waiting for peers to load in.
+    XRR_SET_WAIT_FOR_PLAYERS     = 1u << 16,  // xrr_wait_for_players
 };
 
 extern Flags32  g_xrr_flags;

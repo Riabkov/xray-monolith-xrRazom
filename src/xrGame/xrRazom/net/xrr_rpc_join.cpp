@@ -93,7 +93,7 @@ void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
     if (next == m_phase) return;
     using Phase = XrrEntryPhase;
     static constexpr pcstr names[] = { "Idle", "Booting", "Superseded", "Resetting", "Hold",
-                                       "HoldJoined", "HoldBulk", "Live", "LiveUnjoined" };
+                                       "HoldJoined", "HoldBulk", "Live", "LiveUnjoined", "AwaitStart" };
     static constexpr struct { Phase from, to; } legal_edges[] = {
         { Phase::Idle,         Phase::Booting      }, { Phase::Idle,       Phase::Superseded   },
         { Phase::Idle,         Phase::LiveUnjoined },
@@ -106,7 +106,9 @@ void XrrWorldEntry::enter(XrrEntryPhase next, pcstr why)
         { Phase::HoldJoined,   Phase::HoldBulk     }, { Phase::HoldJoined, Phase::LiveUnjoined },
         { Phase::HoldJoined,   Phase::Idle         },
         { Phase::HoldBulk,     Phase::Live         }, { Phase::HoldBulk,   Phase::LiveUnjoined },
-        { Phase::HoldBulk,     Phase::Idle         },
+        { Phase::HoldBulk,     Phase::Idle         }, { Phase::HoldBulk,   Phase::AwaitStart   },
+        { Phase::AwaitStart,   Phase::Live         }, { Phase::AwaitStart, Phase::LiveUnjoined },
+        { Phase::AwaitStart,   Phase::Idle         }, { Phase::AwaitStart, Phase::Booting      },
         { Phase::Live,         Phase::LiveUnjoined }, { Phase::Live,       Phase::Idle         },
         // A queued rejoin outlives a late first update of the dying world, whose hold a
         // JOIN_PRE_COMPLETE or JOIN_BULK_COMPLETE can advance before the menu consumes it.
@@ -1321,6 +1323,44 @@ static void handle_peer_live(XrrUp& up)
         up.sender);
     fire_peer_new_character(up.host, up.L, up.sender);
     xrr_level_music_send_current(up.conn);
+    // A peer that comes into a world already running (a join, a late peer, xrr_wait_for_players
+    // off) starts at its own key press.
+    if (xrr_start_gate_open())
+        xrr_join_send_world_start(up.host, up.sender, true);
+}
+
+void xrr_join_send_world_start(XrrHost& host, u64 netid, bool peer_prompt)
+{
+    XrrWriter writer;
+    writer.w_u8(peer_prompt ? 1 : 0);
+    xrr_send_to(host, netid, XrrMsgType::WORLD_START, writer.buf);
+    Msg("[xrRazom] HOST: sent WORLD_START to peer %llu (own prompt=%d)", netid, peer_prompt ? 1 : 0);
+}
+
+// Set by each WORLD_START: whether this peer's load screen shows the "Press Any Key" prompt.
+static bool s_world_start_prompt = false;
+
+bool xrr_peer_skips_load_prompt()
+{
+    return xrr_peer_world() && !s_world_start_prompt;
+}
+
+// The host has started its world: the world held in AwaitStart is let in, and game_loaded
+// drops the load screen on its next call. Anywhere else it is stale (a teardown since, or a
+// world that never held) and ignored.
+static void handle_world_start(XrrDown& down)
+{
+    const bool prompt = down.rd.r_u8() != 0;
+    if (!down.rd.good()) return;
+    XrrWorldEntry& entry = xrr_world_entry();
+    if (!entry.awaiting_start())
+    {
+        Msg("[xrRazom] WORLD_START ignored — not awaiting the start");
+        return;
+    }
+    s_world_start_prompt = prompt;
+    entry.enter(XrrEntryPhase::Live, "WORLD_START");
+    down.peer.net.shroud_release("world start");
 }
 
 static void handle_peer_level_request(XrrUp& up)
@@ -1422,6 +1462,7 @@ bool xrr_dispatch_join_down(XrrMsgType type, XrrDown& down)
     case XrrMsgType::WORLD_CREATE:           handle_world_create(down); return true;
     case XrrMsgType::JOIN_PRE_COMPLETE:      handle_join_pre_complete(down); return true;
     case XrrMsgType::JOIN_BULK_COMPLETE:     handle_join_bulk_complete(down); return true;
+    case XrrMsgType::WORLD_START:            handle_world_start(down); return true;
     case XrrMsgType::JOIN_DESTROYED_OBJECTS: xrr_handle_join_destroyed_objects(down.rd); return true;
     case XrrMsgType::TRANSITION_PENDING:     handle_transition_pending(down); return true;
     case XrrMsgType::JOIN_TORRID_ZONES:      handle_join_torrid_zones(down); return true;

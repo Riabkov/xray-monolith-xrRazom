@@ -25,7 +25,7 @@ Where files live:
 - [Connect: the HELLO checks](#connect-the-hello-checks) — what the host checks, in order, before a
   peer may join; the config diff; the nickname as identity and the rename.
 - [Join](#join) — known player or new character, the one ordered stream, the boot hold, the
-  load-screen hold, join notices.
+  load-screen hold, the world-start gate, join notices.
 - [Ids in a session](#ids-in-a-session) — the lease and the stable gear ids.
 - [Moving the party](#moving-the-party) — `LOAD_LEVEL` and its three branches, the wrong-level
   redirect, the loading-peer barrier, the host's save load.
@@ -466,23 +466,59 @@ bulk and `JOIN_BULK_COMPLETE` are in [a join, end to end](world_sync_overview.md
 
 ### The load-screen hold
 
-**Peer: "press any key" waits for the join bulk.** `CGamePersistent::game_loaded` returns at once
-while `xrr_should_hold_load()` holds, so the load image stays until `JOIN_BULK_COMPLETE` has landed and
-the mirror spawn queue has drained; the engine runs behind it
-([threads-timing.md](../engine/threads-timing.md#the-level-loader)). Only a peer arms it:
+**Peer: the load screen stays until the host starts the world; the host decides whether the peer gets a prompt.**
+`CGamePersistent::game_loaded` returns at once while `xrr_should_hold_load()` holds, so the load image
+stays while the engine runs behind it ([threads-timing.md](../engine/threads-timing.md#the-level-loader)).
+Once `JOIN_BULK_COMPLETE` has landed and the mirror spawn queue has drained, the peer enters
+`AwaitStart`: the world is in, its load screen reads `ui_xrr_await_world_start`, and it sends
+`PEER_LIVE`. The host's `WORLD_START` enters `Live` and lifts the shroud; the next `game_loaded`
+skips the "press any key" prompt unless the message's byte asks for it (`xrr_peer_skips_load_prompt`,
+set when the peer comes into a host world already running) and drops the load screen
+([the world-start gate](#the-world-start-gate)) †. Only a peer arms the hold:
 `handle_load_level` enters the `Booting` phase on the fresh-rejoin and pre-game branches, and on the
 ChangeLevel branch only once `lua_change_level` returned true, so a refused ChangeLevel never arms.
 The hold is the set of phases `XrrWorldEntry::behind_load_screen()` names (`Booting`, `Superseded`,
-`Hold`, `HoldJoined`, `HoldBulk`); the release enters `Live`, and a `LOAD_LEVEL` or `SESSION_RESET`
-teardown and `reset` leave the set too. Every change of phase is one `[xrRazom][phase] entry` line
-in the peer's log.
+`Hold`, `HoldJoined`, `HoldBulk`, `AwaitStart`); `WORLD_START` enters `Live`, and a `LOAD_LEVEL` or
+`SESSION_RESET` teardown and `reset` leave the set too. A `WORLD_START` outside `AwaitStart` is stale
+and ignored. Every change of phase is one `[xrRazom][phase] entry` line in the peer's log.
+
+### The world-start gate
+
+**After a world rebuild every world starts together, at the host's key press, and nothing moves
+before it** †. A host level change (`XrrHostTransition::begin`) or save load (`begin_save_load`)
+arms the gate (`xrr_start_gate_arm`, `net/xrr_net_level_change.cpp`). The host's new world then:
+1. **Holds**, from its first live tick (`xrr_start_gate_tick`, flagged at `on_world_pass_end`):
+   the device is paused, timer and sound, which `CGamePersistent::CanBePaused` allows with peers
+   connected only while the gate holds (`xrr_start_gate_holds_pause`); the host's load screen stays
+   (`xrr_should_hold_load`), reading `ui_xrr_waiting_for_player` with the nick still loading; input is
+   off (`g_bDisableAllInput`). The world must be live before the pause: a peer's `CLIENT_READY` waits
+   for the host's first scheduler pass, which a paused timer never runs. Paused, the host still pumps
+   and serves the whole entry: `CLIENT_READY`, the join bulk, the avatar's spawn and gear, `PEER_LIVE`
+   (`CLevel::OnFrame` runs the pump and the spawn events on paused frames).
+2. **Shows its prompt, still paused**, once no peer is in flight
+   ([the barrier's predicate](#who-starts-a-transition)), or after 120 s
+   (`XRR_START_GATE_CEILING_MS`) with the straggler named in the log. The vanilla prompt finds the
+   device paused and leaves the pause alone, on start and on stop.
+3. **Starts** at the dismissal (`xrr_on_load_screen_dismissed`, from `update_game_loaded` and the
+   no-prompt branch of `game_loaded`): unpause, then `WORLD_START` to every live peer.
+
+A peer that goes live while the gate is open (a join, a straggler past the ceiling) gets
+`WORLD_START` at once from `handle_peer_live`, with the byte that gives it its own prompt: it comes
+into a running world. The host's session rule `xrr_wait_for_players`
+(on by default) decides whether `xrr_start_gate_arm` arms at all; off, the gate stays open, so the
+host's world starts at its own prompt and each peer, once its `PEER_LIVE` lands, at its own prompt
+(`handle_peer_live`'s path) †. The pause is re-asserted each tick if something
+lifts it, and `end_session` releases it (`xrr_start_gate_reset`). Why pause rather than hide the
+players from the AI: invisible players still load in among the NPCs that walked onto their spawn
+during the load.
 
 While it is up, the *shroud* seals the peer (`XrrNetManager::shroud_reconcile`, mechanism in
 [threads-timing.md](../engine/threads-timing.md#the-level-loader)), and a level-changer touch is dropped, not deferred
 (`xrr_intercept_level_change`): a queued request would fire a stale group transition at the release,
 and stepping back into the changer re-triggers it.
 
-**A peer's disconnect dismisses its prompt.** †`CLevel::net_Stop` (`Level_network.cpp`) runs
+**A peer's disconnect dismisses its prompt.** A peer has a prompt only when it comes into a
+running host world (a join, a straggler, `xrr_wait_for_players` off), or when a mod starts one. †`CLevel::net_Stop` (`Level_network.cpp`) runs
 `CGamePersistent::DismissIntro` while `xrr_peer_world()` still holds, as vanilla stops `g_tutorial`
 there. A prompt left alive outlives the level: `CGamePersistent::OnFrame` stops the load screen only
 once `m_intro` is gone, so the load image draws over the main menu (seqRender priority 0, after the
@@ -648,11 +684,11 @@ logged `level change or save load already in flight — dropped`) is carried by 
 `LOAD_LEVEL`, or by the save load's `DETACH` †, and a game vertex out of range is unreachable from an
 unmodified client. Both log on the host.
 
-**`PEER_LIVE` is sent at the peer's first live tick.** `send_peer_live_if_settled` runs in
+**`PEER_LIVE` is sent once the world is in.** `send_peer_live_if_settled` runs in
 `XrrNetManager::update`'s `game_live` block once per live world, when the gear restore has
-settled or the actor is dead; a failed send leaves `m_live_sent` clear, so it is retried on each live
-tick †. It does not wait for `JOIN_PRE_COMPLETE`, nor for the load-screen hold to
-release. A `LOAD_LEVEL` replayed earlier in the same tick ends the block: `game_live` is re-tested
+settled or the actor is dead, and, behind a load-screen hold, only from `AwaitStart` (the bulk landed,
+the mirrors spawned): the host's [world-start gate](#the-world-start-gate) waits on it †. A failed send
+leaves `m_live_sent` clear, so it is retried on each live tick †. A `LOAD_LEVEL` replayed earlier in the same tick ends the block: `game_live` is re-tested
 after `replay_deferred_load_level`, so the peer never reports live for the world it is leaving †. On
 the host a peer is live only behind its `CLIENT_READY` (`Joining` → `Ready` → `Live`,
 `XrrPlayerManager::mark_live`). A `PEER_LIVE` whose sender's `CLIENT_READY` is held (the m_data
@@ -911,7 +947,7 @@ registered by `xrr_register_console_commands`, which the engine's `CCC_RegisterC
 |---|---|---|---|
 | Local preference | each player | editable | `xrr_player` (name, marks, names, players' HP, net health, tag duration, chat, chat sound) |
 | Host-only | the host machine | — | `xrr_hosting` (host session, Steam, LAN port, max players) |
-| Session rule | the host | locked, shown | `xrr_session` (friendly fire, rescue, rescue medkit, peer save/load, sync teleport, teleport radius, party fast travel, gather radius) |
+| Session rule | the host | locked, shown | `xrr_session` (friendly fire, rescue, rescue medkit, peer save/load, sync teleport, teleport radius, party fast travel, gather radius, wait for players) |
 | World-affecting mod setting | the host, by declaration | locked, shown | [the MCM overlay](#the-mcm-overlay) |
 | Identity | the player, host-validated | editable | [`xrr_player_name`](#the-nickname-is-the-identity) |
 
@@ -921,7 +957,8 @@ travels in the message: it is the placer's own value.
 **A session rule is read where it is evaluated.**
 - Host-evaluated, so the peer's copy is never read: `xrr_allow_peer_save_load`
   (`check_peer_save_load_allowed`), `xrr_max_players` (the `HELLO` check and
-  `xrr_gear_reserve_floor`, `sync/xrr_possession.cpp`), `xrr_skip_mod_check`, and `xrr_friendly_fire`.
+  `xrr_gear_reserve_floor`, `sync/xrr_possession.cpp`), `xrr_skip_mod_check`, `xrr_wait_for_players`
+  (`xrr_start_gate_arm`), and `xrr_friendly_fire`.
   The host sits on every PvP path: `xrr_handle_peer_actor_hit_up` returns on the host's
   `!xrr_friendly_fire()`, and `xrr_relay_npc_hit_to_peer` runs on the host only
   (`net/xrr_rpc_npc_hit.cpp`).
@@ -1364,10 +1401,13 @@ in the ruck: `Take` auto-slots an item, and the restore's un-slot step undoes th
   sources of truth), the group ahead of `LOAD_LEVEL` (it applied into the world being discarded), and
   booting on the bundle instead of the DETACH (it serialises the two loads). The replay waits for the
   world's first scheduler pass because `give_info` needs `db.actor`.
-- **No engine pause during the load-screen hold.** The release needs a running engine (the pump runs
-  on a paused frame, but mirror spawns need live ones), and a running world hands the player a
-  caught-up world at the prompt. The player is simply not an agent until then. Game time advancing
-during the hold is no leak: the peer's clock is the host's. The shroud is derived
+- **No engine pause during a peer's load-screen hold; the host's world is the one paused.** The
+  peer's release needs a running engine (the pump runs on a paused frame, but mirror spawns need live
+  ones), and nothing on a peer decides to attack: its creatures are mirrors of the host's. So the
+  host's [world-start gate](#the-world-start-gate) pauses the host's world, the only one with AI,
+  and the peer is simply not an agent until `WORLD_START`. Rejected: making the loading players
+  invisible to the AI, which still lets NPCs walk onto the spawn during a long load. Game time
+  advancing during the peer's hold is no leak: the peer's clock is the host's. The shroud is derived
   from `behind_load_screen()` every tick, not a latch of its own, and mutes by master volume, since
   `pause_emitters` would let emitters started during the hold play.
 - **A host move waits for a loading peer by refusal, with no queue, timeout or override.** A replay

@@ -251,6 +251,12 @@
 	<string id="ui_mm_xrrazom_xrr_session_gather_radius_desc">
 		<text>Швидке переміщення та книги, що прискорюють час, вимагають, щоб усі гравці були в межах цієї відстані від того, хто їх запускає. Значення хоста діє на всю сесію.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_session_wait_for_players">
+		<text>Чекати гравців під час завантаження</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_wait_for_players_desc">
+		<text>Після зміни рівня або завантаження збереження світ стоїть на паузі, доки всі гравці не завантажаться; потім хост натискає клавішу й запускає його для всіх. Вимк.: світ запускається одразу, а кожен гравець входить, щойно завантажиться. Значення хоста діє на всю сесію.</text>
+	</string>
 
 	<string id="ui_mm_xrrazom_xrr_hosting_host_session">
 		<text>Хостити сесію при запуску гри</text>
@@ -334,6 +340,9 @@
 	</string>
 	<string id="ui_xrr_waiting_for_player">
 		<text>Очікування завантаження гравця %s</text>
+	</string>
+	<string id="ui_xrr_await_world_start">
+		<text>Очікування, поки хост почне гру</text>
 	</string>
 	<string id="ui_xrr_session_full">
 		<text>Сесія заповнена</text>

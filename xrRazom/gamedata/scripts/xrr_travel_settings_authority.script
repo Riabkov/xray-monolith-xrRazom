@@ -49,6 +49,7 @@ local SESSION_RULES = {
     teleport_radius      = "number",
     party_fast_travel    = "bool",
     gather_radius        = "number",
+    wait_for_players     = "bool",
 }
 
 local function local_rule(id, kind)

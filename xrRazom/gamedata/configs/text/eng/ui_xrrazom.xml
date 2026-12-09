@@ -252,6 +252,12 @@
 	<string id="ui_mm_xrrazom_xrr_session_gather_radius_desc">
 		<text>Fast travel and time-skip books require every player within this distance of the one starting them. The host's value applies to the whole session.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_session_wait_for_players">
+		<text>Wait for players on load</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_wait_for_players_desc">
+		<text>After a level change or save load, the world stays paused until every player has loaded in; the host then presses a key to start it for everyone. Off: the world starts at once and each player joins as they finish loading. The host's value applies to the whole session.</text>
+	</string>
 
 	<string id="ui_mm_xrrazom_xrr_hosting_host_session">
 		<text>Host session on game start</text>
@@ -335,6 +341,9 @@
 	</string>
 	<string id="ui_xrr_waiting_for_player">
 		<text>Waiting for %s to finish loading</text>
+	</string>
+	<string id="ui_xrr_await_world_start">
+		<text>Waiting for the host to start the game</text>
 	</string>
 	<string id="ui_xrr_session_full">
 		<text>The session is full</text>

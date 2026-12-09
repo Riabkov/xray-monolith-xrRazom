@@ -579,11 +579,13 @@ void CGamePersistent::game_loaded()
 		if (xrr_session_active())
 			DismissIntro("co-op reload struck while prompt was up");
 
+		// xrRazom: a peer has no prompt; the host's start (WORLD_START) released its load screen.
 		if (g_pGameLevel &&
 			g_pGameLevel->bReady &&
 			(allow_intro() && psDeviceFlags2.test(rsKeypress)) &&
 			load_screen_renderer.b_need_user_input &&
-			m_game_params.m_e_game_type == eGameIDSingle)
+			m_game_params.m_e_game_type == eGameIDSingle &&
+			!xrr_peer_skips_load_prompt())
 		{
 			VERIFY(NULL == m_intro);
 			m_intro = xr_new<CUISequencer>();
@@ -623,6 +625,8 @@ void CGamePersistent::game_loaded()
             // Enable crash saving here
             crash_saving::save_impl = &crash_saving::_save_impl;
 
+            xrr_on_load_screen_dismissed();  // xrRazom: the host's world start
+
             // Callback for when player dismisses loading screen after "Press Any Key to Continue" pressed
             if (ai().script_engine().functor("_G.OnLoadingScreenDismissed", funct))
             {
@@ -651,6 +655,7 @@ void CGamePersistent::update_game_loaded()
 {
 	xr_delete(m_intro);
 	load_screen_renderer.stop();
+	xrr_on_load_screen_dismissed();  // xrRazom: the host's world start
 	start_game_intro();
 
 	// demonized
@@ -1072,7 +1077,7 @@ void CGamePersistent::LoadTitle(bool change_tip, shared_str map_name)
 
 bool CGamePersistent::CanBePaused()
 {
-	if (xrr_has_active_peers()) return false;  // xrRazom
+	if (xrr_has_active_peers() && !xrr_start_gate_holds_pause()) return false;  // xrRazom
 	return IsGameTypeSingle() || (g_pGameLevel && Level().IsDemoPlay());
 }
 

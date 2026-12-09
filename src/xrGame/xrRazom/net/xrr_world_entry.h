@@ -4,10 +4,11 @@
 
 // A peer's progress into a world. Superseded: a boot overtaken by a newer LOAD_LEVEL;
 // Resetting: a SESSION_RESET mid-boot; LiveUnjoined: a world no join completed for
-// (after a teardown or a refused ChangeLevel). The host and solo stay Idle.
+// (after a teardown or a refused ChangeLevel); AwaitStart: the world is in, still behind the
+// load screen until the host's WORLD_START. The host and solo stay Idle.
 enum class XrrEntryPhase : u8
 {
-    Idle, Booting, Superseded, Resetting, Hold, HoldJoined, HoldBulk, Live, LiveUnjoined
+    Idle, Booting, Superseded, Resetting, Hold, HoldJoined, HoldBulk, Live, LiveUnjoined, AwaitStart
 };
 
 // How the last LOAD_LEVEL boots: a new game from the menu (also the reset value),
@@ -169,20 +170,26 @@ struct XrrWorldEntry
          {
              return m_phase == XrrEntryPhase::Booting || m_phase == XrrEntryPhase::Superseded
                  || m_phase == XrrEntryPhase::Hold || m_phase == XrrEntryPhase::HoldJoined
-                 || m_phase == XrrEntryPhase::HoldBulk;
+                 || m_phase == XrrEntryPhase::HoldBulk || m_phase == XrrEntryPhase::AwaitStart;
          }
 
     // Read it through XrrNetManager::is_join_complete(), true for solo/host.
     bool joined() const noexcept
          {
              return m_phase == XrrEntryPhase::HoldJoined || m_phase == XrrEntryPhase::HoldBulk
-                 || m_phase == XrrEntryPhase::Live;
+                 || m_phase == XrrEntryPhase::AwaitStart || m_phase == XrrEntryPhase::Live;
          }
 
     // Only half the question: XrrNetManager::world_sync_ready() also asks the
     // mirror registry.
     bool bulk_landed() const noexcept
-         { return m_phase == XrrEntryPhase::HoldBulk || m_phase == XrrEntryPhase::Live; }
+         {
+             return m_phase == XrrEntryPhase::HoldBulk || m_phase == XrrEntryPhase::AwaitStart
+                 || m_phase == XrrEntryPhase::Live;
+         }
+
+    // In: held only for the host's WORLD_START.
+    bool awaiting_start() const noexcept { return m_phase == XrrEntryPhase::AwaitStart; }
 
     // The applied state of the hold shroud, not the request.
     bool shroud_on() const   { return m_shroud_on; }

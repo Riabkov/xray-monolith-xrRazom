@@ -37,6 +37,9 @@
 #include "../sync/xrr_map_mark_sync.h"
 #include "../sync/xrr_possession.h"
 #include "ai_space.h"
+#include "string_table.h"
+#include "../../../xrEngine/x_ray.h"
+#include <atomic>
 #include "script_engine.h"
 #include "game_graph.h"
 #include "Level.h"
@@ -53,7 +56,7 @@
 static XrrHostTransition s_host_transition;
 
 XrrHostTransition& xrr_host_transition() { return s_host_transition; }
-void xrr_host_transition_end_session()   { s_host_transition.reset(); }
+void xrr_host_transition_end_session()   { s_host_transition.reset(); xrr_start_gate_reset(); }
 
 void XrrHostTransition::enter(XrrTransitionPhase next, pcstr why)
 {
@@ -79,11 +82,13 @@ void XrrHostTransition::begin()
     enter(XrrTransitionPhase::Transitioning, in_flight() ? "host level change during transition"
                                                          : "host level change");
     m_peerdb_keep_live = true;
+    xrr_start_gate_arm("host level change");
 }
 
 void XrrHostTransition::begin_save_load()
 {
     enter(XrrTransitionPhase::SaveLoading, "host save load");
+    xrr_start_gate_arm("host save load");
 }
 
 bool XrrHostTransition::on_level_live()
@@ -1047,18 +1052,22 @@ void xrr_on_alife_load(const char* game_name, bool loaded_from_save)
         xrr_level_flush_save_load_notify(*host);
 }
 
+static bool start_gate_holds_load();
+
+// Host: the start gate holds it. Peer: the hold lasts until the world is in, then on in
+// AwaitStart until the host's WORLD_START, which releases it.
 bool xrr_should_hold_load()
 {
+    if (xrr_host())
+        return start_gate_holds_load();
     XrrNetManager* mgr = XrrNetManager::get();
-    if (!mgr || !xrr_world_entry().behind_load_screen())
+    XrrWorldEntry& entry = xrr_world_entry();
+    if (!mgr || !entry.behind_load_screen())
         return false;
-    if (mgr->world_sync_ready())
+    if (!entry.awaiting_start() && mgr->world_sync_ready())
     {
-        xrr_world_entry().enter(XrrEntryPhase::Live, "world ready");
-        // Here rather than in shroud_reconcile a tick later: this runs inside the
-        // game_loaded() call that creates the prompt, so input returns this frame.
-        mgr->shroud_release("world ready");
-        return false;
+        entry.enter(XrrEntryPhase::AwaitStart, "world ready");
+        xrr_level_set_load_status(CStringTable().translate("ui_xrr_await_world_start").c_str());
     }
     return true;
 }
@@ -1116,6 +1125,147 @@ bool xrr_level_any_peer_in_flight(XrrHost& host, xr_string& out_nick)
         return true;
     }
     return false;
+}
+
+// The world-start gate (host). A host move that rebuilds the world arms it; the new world goes
+// live paused behind the host's load screen until every peer with a character is in (or the
+// ceiling passes), then shows the host's prompt still paused. The prompt's dismissal unpauses
+// and sends WORLD_START to every live peer, so all worlds start together; a peer that goes live
+// later is started at once from handle_peer_live. The world-live edge runs on the scheduler
+// pass's thread, so it only flags; the main-thread tick pauses.
+enum class XrrStartGate : u8 { Off, Armed, NewWorld, Holding, Prompt };
+static std::atomic<XrrStartGate> s_start_gate{ XrrStartGate::Off };
+static u32       s_start_gate_since = 0;
+static xr_string s_start_gate_waiting;
+
+// A peer still loading after this keeps no one waiting: the host's prompt shows, and the peer
+// starts on its own PEER_LIVE.
+static constexpr u32 XRR_START_GATE_CEILING_MS = 120000;
+
+extern bool g_bDisableAllInput;   // the flag behind level.disable_input()
+
+void xrr_level_set_load_status(pcstr text)
+{
+    xr_strcpy(pApp->ls_tip_number, text ? text : "");
+}
+
+static void start_gate_show_waiting(const xr_string& nick)
+{
+    if (nick == s_start_gate_waiting) return;
+    s_start_gate_waiting = nick;
+    string512 line;
+    xr_sprintf(line, CStringTable().translate("ui_xrr_waiting_for_player").c_str(), nick.c_str());
+    xrr_level_set_load_status(line);
+    Msg("[xrRazom] start gate: waiting for %s", nick.c_str());
+}
+
+static void start_gate_to_prompt(pcstr why)
+{
+    s_start_gate = XrrStartGate::Prompt;
+    g_bDisableAllInput = false;
+    s_start_gate_waiting.clear();
+    xrr_level_set_load_status(nullptr);
+    Msg("[xrRazom] start gate: prompt (%s) after %u ms", why, Device.dwTimeContinual - s_start_gate_since);
+}
+
+static bool start_gate_holds_load()
+{
+    const XrrStartGate gate = s_start_gate;
+    return gate == XrrStartGate::Armed || gate == XrrStartGate::NewWorld || gate == XrrStartGate::Holding;
+}
+
+void xrr_start_gate_arm(pcstr why)
+{
+    // Off: each peer is sent WORLD_START as soon as its PEER_LIVE lands.
+    if (!g_xrr_flags.test(XRR_SET_WAIT_FOR_PLAYERS))
+    {
+        s_start_gate = XrrStartGate::Off;
+        Msg("[xrRazom] start gate: off by xrr_wait_for_players (%s)", why);
+        return;
+    }
+    s_start_gate = XrrStartGate::Armed;
+    Msg("[xrRazom] start gate: armed (%s)", why);
+}
+
+void xrr_start_gate_world_live()
+{
+    XrrStartGate armed = XrrStartGate::Armed;
+    s_start_gate.compare_exchange_strong(armed, XrrStartGate::NewWorld);
+}
+
+bool xrr_start_gate_open()
+{
+    return s_start_gate == XrrStartGate::Off;
+}
+
+bool xrr_start_gate_holds_pause()
+{
+    const XrrStartGate gate = s_start_gate;
+    return gate == XrrStartGate::Holding || gate == XrrStartGate::Prompt;
+}
+
+void xrr_start_gate_tick(XrrHost& host, bool live)
+{
+    XrrStartGate gate = s_start_gate;
+    if (gate == XrrStartGate::NewWorld && live)
+    {
+        // The state first: CanBePaused reads it.
+        s_start_gate       = gate = XrrStartGate::Holding;
+        s_start_gate_since = Device.dwTimeContinual;
+        Device.Pause(TRUE, TRUE, TRUE, "xrr_start_gate");
+        g_bDisableAllInput = true;
+        Msg("[xrRazom] start gate: holding, world paused=%d", (int)Device.Paused());
+    }
+    if (gate != XrrStartGate::Holding && gate != XrrStartGate::Prompt) return;
+
+    // Something lifted the pause (a menu closing): the world stays still until the start.
+    if (!Device.Paused())
+    {
+        Device.Pause(TRUE, TRUE, FALSE, "xrr_start_gate");
+        Msg("[xrRazom] start gate: pause lifted by something else, re-paused");
+    }
+    if (gate != XrrStartGate::Holding) return;
+
+    xr_string nick;
+    if (!xrr_level_any_peer_in_flight(host, nick))
+        start_gate_to_prompt("every peer in");
+    else if (Device.dwTimeContinual - s_start_gate_since >= XRR_START_GATE_CEILING_MS)
+    {
+        Msg("![xrRazom] start gate: %s still loading after %u s — the host starts without them",
+            nick.c_str(), XRR_START_GATE_CEILING_MS / 1000);
+        start_gate_to_prompt("ceiling");
+    }
+    else
+        start_gate_show_waiting(nick);
+}
+
+void xrr_on_load_screen_dismissed()
+{
+    XrrHost* host = xrr_host();
+    if (!host || s_start_gate != XrrStartGate::Prompt) return;
+    s_start_gate = XrrStartGate::Off;
+    Device.Pause(FALSE, TRUE, TRUE, "xrr_start_gate");
+    u32 started = 0;
+    XrrPlayerManager* players = host->net.get_player_manager();
+    for (const XrrPlayerManager::PeerInfo& info : players->peers())
+    {
+        if (!players->is_live(info.netid)) continue;
+        xrr_join_send_world_start(*host, info.netid, false);
+        ++started;
+    }
+    Msg("[xrRazom] start gate: world started, %u peer(s) started with it", started);
+}
+
+void xrr_start_gate_reset()
+{
+    const XrrStartGate gate = s_start_gate;
+    s_start_gate = XrrStartGate::Off;
+    s_start_gate_waiting.clear();
+    if (gate != XrrStartGate::Holding && gate != XrrStartGate::Prompt) return;
+    g_bDisableAllInput = false;
+    xrr_level_set_load_status(nullptr);
+    Device.Pause(FALSE, TRUE, TRUE, "xrr_start_gate");
+    Msg("[xrRazom] start gate: released at session end");
 }
 
 void xrr_level_send_peer_request(XrrPeer& peer, u16 gvid, u32 lvid,

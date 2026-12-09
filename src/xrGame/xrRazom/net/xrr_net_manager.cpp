@@ -5,6 +5,7 @@
 #include "xrr_host_transition.h"
 #include "xrr_world_entry.h"
 #include "xrr_net_handshake.h"
+#include "xrr_net_level_change.h"
 #include "xrr_net_rpc.h"
 #include "xrr_send.h"
 #include "xrr_perf_probe.h"
@@ -278,6 +279,8 @@ void XrrNetManager::on_world_pass_end()
     Msg("[xrRazom] set_game_loaded(true): actor money=%u, pending_restore=%s",
         actor ? actor->get_money() : 0, m_pending_restore.has_pending() ? "yes" : "no");
     m_live_sent = false;
+    if (m_is_host)
+        xrr_start_gate_world_live();
 
     // Queued PEER_LEVEL_REQUESTs survived the transition and name the level
     // just left; dispatching one would re-run the transition.
@@ -563,6 +566,7 @@ void XrrNetManager::shroud_release(pcstr reason)
     g_bDisableAllInput = false;
     // Unconditional, as show_indicators() does; the user's g_god is AF_GODMODE, untouched.
     psActorFlags.set(AF_GODMODE_RT, FALSE);
+    xrr_level_set_load_status(nullptr);   // AwaitStart's line, however the hold ended
     Msg("[xrRazom] hold shroud OFF (%s)", reason);
 }
 
@@ -573,6 +577,8 @@ void XrrNetManager::send_peer_live_if_settled()
     CActor* actor = Actor();
     const bool alive = actor && actor->g_Alive();
     if (m_pending_restore.has_pending() && alive) return;
+    // The world in, not just ticking: the host's start gate waits on it.
+    if (xrr_world_entry().behind_load_screen() && !xrr_world_entry().awaiting_start()) return;
 
     if (!xrr_send(m_peer_ctx, XrrMsgType::PEER_LIVE, xr_vector<u8>{})) return;
     m_live_sent = true;
@@ -674,6 +680,7 @@ void XrrNetManager::tick_host(XrrHost& host, lua_State* L, bool live)
     xrr_probe_zone_end(XPZ_SQUAD);
 
     update_host_connection_health();
+    xrr_start_gate_tick(host, live);
 
     if (Device.dwTimeGlobal >= xrr_stats().next_log_ms)
         m_mirrors.sample_stats();

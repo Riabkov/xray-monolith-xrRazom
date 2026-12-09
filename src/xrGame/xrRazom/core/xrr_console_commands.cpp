@@ -215,6 +215,7 @@ void xrr_register_console_commands()
     CMD3(CCC_XrrMask, "xrr_party_fast_travel", &g_xrr_flags, XRR_SET_PARTY_FAST_TRAVEL);
     CMD3(CCC_XrrMask, "xrr_rescue", &g_xrr_flags, XRR_SET_RESCUE);
     CMD3(CCC_XrrMask, "xrr_rescue_medkit", &g_xrr_flags, XRR_SET_RESCUE_MEDKIT);
+    CMD3(CCC_XrrMask, "xrr_wait_for_players", &g_xrr_flags, XRR_SET_WAIT_FOR_PLAYERS);
     CMD4(CCC_Integer, "xrr_tag_duration", &g_xrr_tag_duration, 5, 300);
     CMD3(CCC_XrrMask, "xrr_show_marks", &g_xrr_flags, XRR_SET_SHOW_MARKS);
     CMD3(CCC_XrrMask, "xrr_show_names", &g_xrr_flags, XRR_SET_SHOW_NAMES);
@@ -245,6 +246,5 @@ void xrr_register_console_commands()
         CMD1(CCC_XrrTestHoldDispatch, "xrr_test_hold_dispatch");
         CMD1(CCC_XrrTestFailSend, "xrr_test_fail_send");
         CMD1(CCC_XrrTestHoldClientReady, "xrr_test_hold_client_ready");
-        CMD1(CCC_XrrTestState, "xrr_test_state");
-    }
+        CMD1(CCC_XrrTestState, "xrr_test_state");    }
 }

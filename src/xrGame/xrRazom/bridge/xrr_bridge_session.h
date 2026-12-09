@@ -61,6 +61,18 @@ void xrr_apply_join_world();
 // Releases any device pause, timer and sound, while a level exists.
 void xrr_net_unpause_for_multiplayer();
 
+// True while the host's world-start gate holds the world paused; CanBePaused lets that pause
+// through with peers connected.
+bool xrr_start_gate_holds_pause();
+
+// From both places the load screen is dismissed (the prompt's key press, or no prompt):
+// on the host, the gate's start — unpause and WORLD_START to every live peer.
+void xrr_on_load_screen_dismissed();
+
+// A peer's load screen drops without the "Press Any Key" prompt: the host started its world,
+// unless the host's WORLD_START asked for the peer's own prompt (a world already running).
+bool xrr_peer_skips_load_prompt();
+
 // Poll every frame from game_loaded; while true, do not show the "Press Any Key"
 // prompt and keep the world simulating behind the load screen.
 bool xrr_should_hold_load();

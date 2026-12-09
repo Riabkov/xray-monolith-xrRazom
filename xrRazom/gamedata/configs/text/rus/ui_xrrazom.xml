@@ -251,6 +251,12 @@
 	<string id="ui_mm_xrrazom_xrr_session_gather_radius_desc">
 		<text>Ѕыстрое перемещение и книги, ускор€ющие врем€, требуют, чтобы все игроки были в пределах этого рассто€ни€ от того, кто их запускает. «начение хоста действует на всю сессию.</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_session_wait_for_players">
+		<text>∆дать игроков при загрузке</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_session_wait_for_players_desc">
+		<text>ѕосле смены уровн€ или загрузки сохранени€ мир стоит на паузе, пока все игроки не загруз€тс€; затем хост нажимает клавишу и запускает его дл€ всех. ¬ыкл.: мир запускаетс€ сразу, а каждый игрок входит, как только загрузитс€. «начение хоста действует на всю сессию.</text>
+	</string>
 
 	<string id="ui_mm_xrrazom_xrr_hosting_host_session">
 		<text>’остить сессию при запуске игры</text>
@@ -334,6 +340,9 @@
 	</string>
 	<string id="ui_xrr_waiting_for_player">
 		<text>ќжидание загрузки игрока %s</text>
+	</string>
+	<string id="ui_xrr_await_world_start">
+		<text>ќжидание, пока хост начнЄт игру</text>
 	</string>
 	<string id="ui_xrr_session_full">
 		<text>—есси€ заполнена</text>

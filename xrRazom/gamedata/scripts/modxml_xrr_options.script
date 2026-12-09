@@ -83,6 +83,8 @@ local function build_page()
                     { curr_rule, "party_fast_travel" }),
                 ob.track { id = "gather_radius", cmd = "xrr_gather_radius", step = 5,
                            curr = { curr_rule, "gather_radius" } },
+                chk("wait_for_players",     "xrr_wait_for_players",
+                    { curr_rule, "wait_for_players" }),
             }, },
         }
     }
