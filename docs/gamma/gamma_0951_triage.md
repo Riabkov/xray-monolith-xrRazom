@@ -63,11 +63,23 @@ default (`xrSheduler.cpp`, `SchedulerBatchSize`) is 256. Only new installs pick 
   on the peer (the flag is host m_data). Minor visual divergence.
 - **External mods already in the list:** no version or md5 bump.
 
+## External mods
+
+0.9.5.1 adds seven external mods at the top of the list (priority 500 down to 494). Five were
+read from their downloaded archives; none is in GAMMA's repo.
+
+| Mod (archive) | What it does | Co-op verdict |
+|---|---|---|
+| Prone Fix - Dorns (`Dorns_Prone_Fix.0.1.18`) | `dorn_prone_fix_main`: on `actor_on_update`, when the camera sits at prone height, `db.actor:play_cycle("dorn_prone")` every frame, hides thigh and upper-arm bones, toggles `blend_move_anims`; `actor_on_before_hit` multiplies damage taken while prone. Ships `meshes\actors\stalker_smart_cover_animation.omf` with `dorn_prone` added | **Conflicts with the xrMPE add-on.** That OMF is the same file xAGNA ships as "xrRazom xrMPE Animations", which `Set-XrrModlist` places right below the co-op mod, above Prone Fix. With the add-on on, `dorn_prone` is missing: `CScriptGameObject::play_cycle` logs `has not cycle dorn_prone` every frame while prone, and the third-person body shows crouch with its limbs hidden. With it off, Prone Fix's OMF (RemadeAnimations' motion set plus `dorn_prone`) drops xAGNA's `loophole_animpoint_sit_mechanic_visual` and `loophole_animpoint_stay_lean_on_bar_visual`. Avatars never show prone either way: the actor's `play_cycle` is not replicated (`xrr_send_npc_script_anim` is stalker-only), so other players see a crouch. Fix shape: merge `dorn_prone` into the add-on's OMF, or ship the add-on below Prone Fix |
+| Pathfinder Clash Routing and A-life Pathing Manager (`Pathfinder_CRAP_v1.0`, `clash_manager_mcm`) | Every 2 s on `actor_on_update`, picks two hostile squads (or a mutant pack near a stalker squad) on the current level, sets `always_online`, `scripted_target` and the target smart, then restores them when one side dies or leaves. State is in the actor's pstor | Host: works as solo; companion squads are excluded through `axr_companions.companion_squads`, which the host fills for every player's companions. Peer: the sweep also runs over the peer's squad rows and writes their target fields; the rows are pinned and smarts are passive, so no effect is expected, but `assign_target_smart_terrain` on a peer row is unread †. Fix shape if it misbehaves: a peer mute of `check_clash_conditions` / `actor_first_update` |
+| UI Fixes (`UI_Fixes_v0.65`, `ui_fixes`, `bed_bugs`) | `ui_fixes`: closes stale cooking, workshop and ammo-wheel GUIs on Esc or dialog open, sets the numpad's owner, Enter / Space loot-all in `UIMutantLoot`. `bed_bugs`: a "sleep here" prompt in sleep zones that calls `ui_sleep_dialog.sleep()`, and blanks the zone's `db.storage` scheme while the actor is inside | No conflict found. Its `UIMutantLoot.Loot` wrap is installed at `on_game_load`, outside `xrr_loot_gesture`'s, and its extra `Close` raises `GUI_on_hide`, which sends the terminal edge. The workshop peer chain is synchronous (`xrr_patch_workshop.run_peer_chain`), so an Esc close cannot cut a request. Sleep goes through the wrapped `UISleep` |
+| Smart Melee Targeting (`Smart_Melee_Targetingv1`, `melee_hits_fix`) | On `actor_on_weapon_before_fire` with a knife, ray-casts a cone and turns the actor toward the nearest living stalker or monster | Actor-local. Avatars fail `IsStalker`, so the knife never snaps toward another player; peer mirrors pass, so it works against NPCs on a peer |
+| Better Upgrade Tooltips (`better_upgrade_tooltips_verdatim_v1.1.1`) | Replaces `inventory_upgrades.property_functor_a/b/c` and `utils_ui.parse_list`, wraps `utils_ui.UIInfoUpgr.Update` / `InitControls`, `ui_workshop.UIWorkshopUpgrade.On_CC_Mouse1`, `ui_itm_details.UIItemSheet.Reset`; two `mod_*` ltx files | UI only. Its wraps are taken at file load, so `xrr_patch_currency`'s `UIInfoUpgr.Update` wrap sits outside and composes; nothing of ours touches the property functors. Its `mod_system_` ltx enters the config fingerprint, so host and peers need it alike |
+
+Not downloaded, so not read: Drop Disassemble On Press, Weapon Armor Trading Fix.
+
 ## Not covered
 
-- The seven new external mods, not in GAMMA's repo: Pathfinder Clash Routing and A-life Pathing
-  Manager, UI Fixes, Smart Melee Targeting, Prone Fix, Drop Disassemble On Press, Weapon Armor
-  Trading Fix, Better Upgrade Tooltips.
 - Rewrites whose live file comes from an external archive: `xrr_nta.ltx`
   `[tasks_vengence_amplified]` (misses GAMMA's own `Pre-0.9.3.1 Saves Fix` copy on both
   branches) and `xrr_silent_kills.ltx`.

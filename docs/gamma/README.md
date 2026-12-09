@@ -12,7 +12,7 @@ changes, update its row here.
 | [SUPPORT_STATUS.md](SUPPORT_STATUS.md) | in-progress | Per-mod co-op support matrix, with status and open findings |
 | [HOOK_SURFACE.md](HOOK_SURFACE.md) | reference | How xrRazom wraps, rewrites and replaces vanilla and mod scripts, where GAMMA collides with it, and a first-pass triage for a new mod |
 | [PEER_PERSISTENCE.md](PEER_PERSISTENCE.md) | reference | Which GAMMA mods save per-player state, and whether a peer keeps each key across a rejoin |
-| [gamma_0951_triage.md](gamma_0951_triage.md) | in-progress | What GAMMA 0.9.5.1 changes for co-op: two broken fixes, new gaps, what was not covered; nothing fixed yet † |
+| [gamma_0951_triage.md](gamma_0951_triage.md) | in-progress | What GAMMA 0.9.5.1 changes for co-op: two broken fixes, new gaps, five of its seven external mods (Prone Fix conflicts with the xrMPE add-on), what was not covered; nothing fixed yet † |
 | [nito_pack_triage_2026-09-21.md](nito_pack_triage_2026-09-21.md) | implemented | A third-party 18-package GAMMA fix collection: what was imported or adapted; 14 and 15 left external |
 
 ## mods/
