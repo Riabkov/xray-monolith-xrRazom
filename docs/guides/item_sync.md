@@ -1391,7 +1391,8 @@ below cover what sits on top.
 Some mods read a whole world registry in `m_data` to find stashes near the player. A peer has no such
 table, because a peer never saves the host's `m_data`. `WORLD_MDATA` mirrors a short manifest of keys
 (`xrr_world_mdata.script`): `player_created_stashes`, `workshop_stashes`, `anomalous_hidden_stash`,
-`anomalous_stashes`, `multifetch_data`.
+`anomalous_stashes`, `multifetch_data`. A mod patch may append its own key at `on_game_start`;
+`xrr_patch_inverno.script` adds `xrr_inverno_world`, the host's day temperature and snow state.
 
 The rotation, the immediate push (`XrrWorld():TouchWorldMData`) and the apply are described for mod
 authors in [modding_guide.md](modding_guide.md) §5.6. The host side (`sync/xrr_world_mdata.cpp`):

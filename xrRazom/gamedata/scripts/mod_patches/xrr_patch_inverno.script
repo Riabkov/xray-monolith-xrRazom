@@ -24,6 +24,7 @@ local function host_publish()
     next_publish = now + PUBLISH_MS
 
     local day_temp = inverno_freezing_mechanic.base_day_temp
+    local season = project_inverno_mcm.get_config("season_mode")
     local snow = inverno_snowfall_system.target_weather_state
     local manual = inverno_snowfall_system.is_manual_weather
     if not day_temp then return end
@@ -34,60 +35,59 @@ local function host_publish()
         world = {}
         m_data[WORLD_KEY] = world
     end
-    if world.day_temp == day_temp and world.snow == snow and world.manual == manual then return end
+    if world.day_temp == day_temp and world.season == season and world.snow == snow
+        and world.manual == manual then return end
     world.day_temp = day_temp
+    world.season = season
     world.snow = snow
     world.manual = manual
-    printf("[xrRazom][inverno] host publish day_temp=%s snow=%s manual=%s",
-        tostring(day_temp), tostring(snow), tostring(manual))
+    printf("[xrRazom][inverno] host publish day_temp=%s season=%s snow=%s manual=%s",
+        tostring(day_temp), tostring(season), tostring(snow), tostring(manual))
     XrrWorld():TouchWorldMData(WORLD_KEY)
 end
 
 -- Peer
 
-local host_day_temp, host_snow, host_manual
+local host_day_temp, host_season, host_snow, host_manual
 
 local function peer_apply(world)
     host_day_temp = world and world.day_temp
+    host_season = world and world.season
     host_snow = world and world.snow
     host_manual = world and world.manual
-    printf("[xrRazom][inverno] peer apply day_temp=%s snow=%s manual=%s season=%s",
-        tostring(host_day_temp), tostring(host_snow), tostring(host_manual),
+    printf("[xrRazom][inverno] peer apply day_temp=%s season=%s snow=%s manual=%s local_season=%s",
+        tostring(host_day_temp), tostring(host_season), tostring(host_snow), tostring(host_manual),
         tostring(project_inverno_mcm.get_config("season_mode")))
 end
 
 -- The mod rolls the day's temperature from time_global(), different on every machine.
--- Its own reroll at the peer's day turn is overwritten until the host's new value lands.
+-- The season check keeps a host value from the old season off a peer that already has the new one.
 local function install_peer_temperature()
     local fm = inverno_freezing_mechanic
     local orig = fm.update_ambient_temperature
     fm.update_ambient_temperature = function()
         orig()
-        if XrrPeering and host_day_temp and fm.base_day_temp ~= host_day_temp then
+        if host_day_temp and fm.base_day_temp ~= host_day_temp
+            and project_inverno_mcm.get_config("season_mode") == host_season then
             fm.base_day_temp = host_day_temp
             orig()
         end
     end
 end
 
--- Snow is weather: the peer's hourly roll and its manual toggle give way to the host's.
--- A manual state snaps, as on the host, since current_weather_state also sizes campfire heat.
+-- Snow is weather: the peer's roll and its manual toggle give way to the host's.
+-- Entering or leaving manual snaps, as on the host: current_weather_state also sizes campfire heat.
 local function install_peer_snow()
     local sf = inverno_snowfall_system
-    local orig_roll = sf.process_dynamic_weather_logic
     sf.process_dynamic_weather_logic = function()
-        if not XrrPeering then return orig_roll() end
         if not host_snow then return end
+        local was_manual = sf.is_manual_weather
         sf.is_manual_weather = host_manual == true
         sf.target_weather_state = host_snow
-        if host_manual then sf.current_weather_state = host_snow end
+        if was_manual or host_manual then sf.current_weather_state = host_snow end
     end
 
-    local orig_toggle = sf.toggle_next_weather_state
-    sf.toggle_next_weather_state = function()
-        if XrrPeering then return end
-        return orig_toggle()
-    end
+    sf.toggle_next_weather_state = function() end
 end
 
 -- The mod writes its m_data keys only in save_state, which a peer rarely fires.
@@ -99,14 +99,6 @@ local function refresh_peer_mdata()
     next_refresh = now + REFRESH_MS
     if not XrrIsConnected() then return end
     inverno_freezing_mechanic.save_state(alife_storage_manager.get_state())
-end
-
-local function on_update()
-    if XrrPeering then
-        refresh_peer_mdata()
-    else
-        host_publish()
-    end
 end
 
 function on_game_start()
@@ -135,10 +127,13 @@ function on_game_start()
     end
 
     table.insert(xrr_world_mdata.manifest, WORLD_KEY)
-    xrr_world_mdata.on_apply(WORLD_KEY, peer_apply)
 
-    install_peer_temperature()
-    install_peer_snow()
-
-    RegisterScriptCallback("actor_on_update", on_update)
+    if XrrPeering then
+        xrr_world_mdata.on_apply(WORLD_KEY, peer_apply)
+        install_peer_temperature()
+        install_peer_snow()
+        RegisterScriptCallback("actor_on_update", refresh_peer_mdata)
+    else
+        RegisterScriptCallback("actor_on_update", host_publish)
+    end
 end
