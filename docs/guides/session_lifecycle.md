@@ -894,7 +894,7 @@ frame poll, then runs the console's `save <user> - autosave`, vanilla's new-game
 while `XrrHostTransition::settled()`. The pending save is per-level state, so a transition or save load
 drops it; a transition's own autosave writes the sidecar anyway. A console save runs no
 `on_before_save_input` chain, so campfire, base or hardcore saving never refuses it, as it never refuses
-vanilla's own autosaves; that bypass is intended †. A dead host's save is refused by `CCC_ALifeSave` and
+vanilla's own autosaves; that bypass is intended. A dead host's save is refused by `CCC_ALifeSave` and
 not retried. A returning player arms nothing. `tests/join_autosave.lua` saves, loads the autosave and
 sees the peer detached as a known player; two joiners in one window are not run †.
 
