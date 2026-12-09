@@ -106,10 +106,9 @@ bool         xrr_voice_is_muted(u64 speaker_key);
 // On this machine, for the session: a leaving player stays muted if they rejoin.
 void xrr_voice_set_muted(u64 speaker_key, bool muted);
 
-// Plays this machine's microphone back to it through capture, encode and decode, at the
-// listener and the voice volume; nothing is sent. Runs only while the main menu is up and
-// ends by itself on a session edge, voice off, or a lost capture device. A refused start
-// returns the reason's string-table id, otherwise null.
+// Plays this machine's microphone back to it, sending nothing. Runs only while the main menu
+// is up; ends by itself on a session edge, voice off, or a lost capture device. A refused
+// start returns the reason's string-table id, otherwise null.
 pcstr xrr_voice_selftest(bool on);
 bool xrr_voice_selftest_running();
 

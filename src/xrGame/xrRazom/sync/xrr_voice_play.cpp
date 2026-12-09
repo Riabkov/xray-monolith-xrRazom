@@ -143,9 +143,9 @@ struct Speaker
     u32 talk_until_ms = 0;
 };
 
-// Read from the render slot and the GameThread task; written on the main tick. A slot's
-// talk value is cleared before its key is released, and the key is published with release,
-// so a reader that acquires a new key never sees the previous owner's value.
+// Read from the render slot and the GameThread task; written on the main tick, each store a
+// release. A reader checks the key again after loading talk, so a slot handed to another
+// speaker meanwhile never lends its value to the key the reader matched.
 struct TalkSlot
 {
     std::atomic<u64> key{ 0 };
@@ -214,7 +214,7 @@ void delete_al(Speaker& sp)
 void release_speaker(Speaker& sp)
 {
     TalkSlot& slot = talk_slot(sp);
-    slot.talk.store(XRR_VTALK_NONE, std::memory_order_relaxed);
+    slot.talk.store(XRR_VTALK_NONE, std::memory_order_release);
     slot.key.store(0, std::memory_order_release);
 
     delete_al(sp);
@@ -825,7 +825,7 @@ void publish_talk(Speaker& sp, u32 now, bool sounding)
                             : xrr_voice_is_muted(sp.key) ? XRR_VTALK_MUTED
                             : sp.path == PATH_RADIO      ? XRR_VTALK_RADIO
                                                          : XRR_VTALK_DIRECT;
-    talk_slot(sp).talk.store(u8(talk), std::memory_order_relaxed);
+    talk_slot(sp).talk.store(u8(talk), std::memory_order_release);
 }
 
 void tick_speaker(Speaker& sp, XrrNetManager& net, u32 now)
@@ -930,7 +930,7 @@ void play_tick(XrrNetManager& net)
         for (Speaker& sp : s_speakers)
         {
             if (!sp.key) continue;
-            talk_slot(sp).talk.store(XRR_VTALK_NONE, std::memory_order_relaxed);
+            talk_slot(sp).talk.store(XRR_VTALK_NONE, std::memory_order_release);
             sp.talk_until_ms = now;
             if (!sp.in_utterance) continue;
             stop_source(sp);
@@ -1076,8 +1076,11 @@ XrrVoiceTalk xrr_voice_talk_state(u64 speaker_key)
 {
     if (!speaker_key) return XRR_VTALK_NONE;
     for (const TalkSlot& slot : s_talk)
-        if (slot.key.load(std::memory_order_acquire) == speaker_key)
-            return XrrVoiceTalk(slot.talk.load(std::memory_order_relaxed));
+    {
+        if (slot.key.load(std::memory_order_acquire) != speaker_key) continue;
+        const u8 talk = slot.talk.load(std::memory_order_acquire);
+        return slot.key.load(std::memory_order_relaxed) == speaker_key ? XrrVoiceTalk(talk) : XRR_VTALK_NONE;
+    }
     return XRR_VTALK_NONE;
 }
 

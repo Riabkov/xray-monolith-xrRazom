@@ -491,7 +491,7 @@ pcstr selftest_blocker()
 {
     if (!xrr_voice_enabled()) return "ui_xrr_selftest_voice_off";
     if (s_encoder_failed) return "ui_xrr_selftest_failed";
-    if (!::Sound || !::Sound->device_generation()) return "ui_xrr_selftest_no_sound";
+    if (!::Sound || !alcGetCurrentContext()) return "ui_xrr_selftest_no_sound";
     if (!g_pGamePersistent->m_pMainMenu || !g_pGamePersistent->m_pMainMenu->IsActive())
         return "ui_xrr_selftest_failed";
     return nullptr;
