@@ -100,7 +100,9 @@ Start Anomaly and stay at the main menu. Then:
 
 *Connecting…* shows while the host checks your install. Then:
 
-- **First time with this player name:** pick a faction, then load into the host's level.
+- **First time with this player name:** pick a faction, then load into the host's level. A few
+  seconds later the host autosaves, even where save rules such as campfire saving would refuse a
+  save, so a reload keeps the new character †.
 - **A name the host already knows:** you get that character back, with its gear, where you
   left it if that is on the host's current level, otherwise next to the host.
 

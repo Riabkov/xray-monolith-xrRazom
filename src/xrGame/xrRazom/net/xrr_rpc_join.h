@@ -39,3 +39,6 @@ void xrr_join_notify_transition_cancel(XrrHost& host);
 
 // Host-only re-send of the JOIN_DIFFICULTY blob to every ready peer.
 void xrr_join_resync_difficulty();
+
+// Host frame poll: the save a new peer character arms, so a reload keeps it.
+void xrr_join_autosave_tick();

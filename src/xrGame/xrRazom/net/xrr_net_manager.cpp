@@ -12,6 +12,7 @@
 #include "xrr_transport.h"
 #include "xrr_item_intent_send.h"
 #include "xrr_rpc_world.h"
+#include "xrr_rpc_join.h"
 #include "xrr_sched_views.h"
 #include "xrr_time_authority.h"
 #include "../core/xrr_engine_bridge.h"
@@ -1153,6 +1154,7 @@ void XrrNetManager::run_host_frame_polls(XrrHost& host, lua_State* L)
     xrr_map_focus_host_update(host);
     xrr_world_mdata_tick(host, L);
     xrr_voice_tick(host);
+    xrr_join_autosave_tick();
     xrr_probe_zone_end(XPZ_POLLS);
 }
 

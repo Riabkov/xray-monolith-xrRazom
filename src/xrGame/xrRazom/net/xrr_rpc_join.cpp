@@ -27,6 +27,7 @@
 #include "../sync/xrr_news_i18n.h"
 #include "../sync/xrr_destroyable_sync.h"
 #include "../core/xrr_id_space.h"
+#include "../core/xrr_lifetime.h"
 #include "../sync/xrr_possession.h"
 #include "../sync/xrr_achievement_sync.h"
 #include "../sync/xrr_route_sync.h"
@@ -908,6 +909,31 @@ static void handle_peer_character_select(XrrUp& up)
     }
 }
 
+// Vanilla's new-game autosave waits 4 s for its kit; this one waits for a mod's
+// starter grants to come back from the peer into PeerDb, which the save writes.
+static constexpr u32 XRR_JOIN_AUTOSAVE_DELAY_MS = 5000;
+
+struct JoinAutosaveLevelState
+{
+    bool pending{ false };
+    u32  due_ms{ 0 };
+};
+static XrrPerLevel<JoinAutosaveLevelState> s_join_autosave;
+
+// A console save, as vanilla's own autosaves are, so no on_before_save_input
+// gate (campfire or base saving) can refuse it.
+void xrr_join_autosave_tick()
+{
+    if (!s_join_autosave->pending || Device.dwTimeGlobal < s_join_autosave->due_ms) return;
+    if (!xrr_host_transition().settled()) return;
+    s_join_autosave->pending = false;
+
+    string_path cmd;
+    strconcat(sizeof(cmd), cmd, "save ", Core.UserName, " - autosave");
+    Msg("[xrRazom] join autosave: %s", cmd);
+    Console->Execute(cmd);
+}
+
 // A peer never runs vanilla's new-game equipment step (xrr_patch_client stubs
 // it), so starter items a mod adds there are granted to the avatar from here.
 static void fire_peer_new_character(XrrHost& host, lua_State* L, u64 netid)
@@ -925,6 +951,11 @@ static void fire_peer_new_character(XrrHost& host, lua_State* L, u64 netid)
     lua_pushnumber(L, avatar_id);
     if (!xrr_lua_call_safe(L, "xrr_host_on_peer_new_character", 1))
         Msg("![xrRazom] xrr_host_on_peer_new_character missing/failed for '%s'", nick.c_str());
+
+    // A later joiner in the window moves the save back, so one save covers both.
+    s_join_autosave->pending = true;
+    s_join_autosave->due_ms  = Device.dwTimeGlobal + XRR_JOIN_AUTOSAVE_DELAY_MS;
+    Msg("[xrRazom] join autosave armed for new character '%s'", nick.c_str());
 }
 
 static void handle_join_task_bulk(XrrDown& down)

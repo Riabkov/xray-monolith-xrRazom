@@ -162,6 +162,9 @@ on one PC. The defect each one fails on:
 unregistered before the load, no leased id is lost at an alife load in the whole launch, and none
 of its in-flight messages is logged as from an unknown sender.
 
+`join_autosave` (`-Peer`): a new character's join writes one host autosave whose sidecar holds it,
+and loading that autosave detaches the peer as a known player with no second character select.
+
 Each command is `.\test.ps1 -Test tools\xrr_test\tests\<test>.lua` plus the column. The
 Steam-overlay join from a solo ESC menu needs Steam and has no test.
 
