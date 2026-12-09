@@ -89,6 +89,14 @@ public:
     // True = a join is under way: a session entered, or with a world loaded a join trial.
     bool connect(pcstr input);
 
+    // Peer at the menu whose host has not answered yet (SHOW_START, or a returning peer's
+    // pre-game LOAD_LEVEL). The menu's "Connecting..." box mirrors it; false with a level loaded.
+    bool is_connecting() const;
+    // The connecting box's Cancel: ends the session only while is_connecting() holds, so a
+    // box left over from an answered join cannot end a session under a world that stays.
+    void cancel_connect();
+    void on_host_answered();
+
     // Fires OnConnected(true) once hosting. Falls back to LAN when Steam isn't up.
     // Returns 0 = failed (no session entered), 1 = LAN, 2 = Steam.
     int start_host_auto(u16 port, bool want_steam);
@@ -395,6 +403,7 @@ private:
     XrrPlayerDummyRegistry   m_dummies;
     bool               m_pending_session_reset{ false };
     bool               m_had_peers{ false };
+    bool               m_awaiting_host{ false };   // peer: from enter_session to the host's first answer
     xr_string          m_pending_error;
 
     XrrHost            m_host_ctx{ *this };

@@ -78,7 +78,6 @@ void XrrWorldEntry::reset()
     m_await_bundle_since      = 0;
     m_await_bundle            = false;
     m_await_group             = false;
-    m_pending_show_connecting = false;
     enter(XrrEntryPhase::Idle, "session end");
     // Kept once booted: m_coop_boot_latch (it reports a mid-boot end_session),
     // m_host_auto_attempted (no re-host after a disconnect) and m_shroud_on.
@@ -436,43 +435,29 @@ static void handle_join_actor_pstor(XrrDown& down)
 }
 
 // Walks xrr_menu.INSTANCE directly: xrr_net_client.script may not be loaded yet
-// when SHOW_START arrives on a reconnect.
-static void try_show_faction_ui(lua_State* L)
+// when SHOW_START arrives on a reconnect. False when there was no menu to call or it threw.
+static bool call_menu_method(lua_State* L, pcstr method)
 {
     lua_getglobal(L, "xrr_menu");
-    if (lua_istable(L, -1))
-    {
-        lua_getfield(L, -1, "INSTANCE");
-        if (!lua_isnil(L, -1))
-        {
-            lua_getfield(L, -1, "ShowFactionUI");
-            if (lua_isfunction(L, -1))
-            {
-                lua_pushvalue(L, -2);   // self
-                xrr_lua_pcall(L, 1, 0, "ShowFactionUI");
-            }
-            else lua_pop(L, 1);
-        }
-        lua_pop(L, 1);  // INSTANCE or nil
-    }
-    lua_pop(L, 1);  // xrr_menu
-}
-
-static void try_start_game(lua_State* L)
-{
-    lua_getglobal(L, "xrr_menu");
-    if (!lua_istable(L, -1)) { lua_pop(L, 1); return; }
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); return false; }
     lua_getfield(L, -1, "INSTANCE");
-    if (lua_isnil(L, -1))    { lua_pop(L, 2); return; }
-    lua_getfield(L, -1, "StartGame");
+    if (lua_isnil(L, -1))    { lua_pop(L, 2); return false; }
+    lua_getfield(L, -1, method);
+    bool called = false;
     if (lua_isfunction(L, -1))
     {
         lua_pushvalue(L, -2);   // self
-        xrr_lua_pcall(L, 1, 0, "StartGame");
+        called = xrr_lua_pcall(L, 1, 0, method);
     }
     else lua_pop(L, 1);
     lua_pop(L, 2);  // INSTANCE + xrr_menu
+    if (!called)
+        Msg("! [xrRazom] %s not reached on xrr_menu.INSTANCE — the connect stays waiting", method);
+    return called;
 }
+
+static bool try_show_faction_ui(lua_State* L) { return call_menu_method(L, "ShowFactionUI"); }
+static bool try_start_game(lua_State* L)      { return call_menu_method(L, "StartGame"); }
 
 // Vanilla ChangeLevel, so the peer's transition is the vanilla one. True only
 // when the call returned: a throw inside it leaves the peer where it is.
@@ -712,8 +697,6 @@ static void handle_load_level(XrrDown& down)
     }
     else if (!was_in_game && !mgr->is_game_loaded())
     {
-        // A returning peer's first answer: it skips SHOW_START.
-        xrr_world_entry().disarm_show_connecting();
         // Superseded with a rejoin queued: the hold is armed, but no boot of its own.
         xrr_world_entry().enter(xrr_world_entry().auto_rejoin_pending() ? XrrEntryPhase::Superseded
                                                                         : XrrEntryPhase::Booting,
@@ -724,7 +707,9 @@ static void handle_load_level(XrrDown& down)
         if (!xrr_world_entry().auto_rejoin_pending())
         {
             xrr_world_entry().arm_coop_boot_latch();
-            try_start_game(L);
+            // A returning peer's first answer: it skips SHOW_START. Unreached, the connect stays waiting.
+            if (try_start_game(L))
+                mgr->on_host_answered();
         }
         else
             Msg("[xrRazom] LOAD_LEVEL | pre-game boot skipped — auto-rejoin already pending");
@@ -798,10 +783,11 @@ static void handle_show_start(XrrDown& down)
     xrr_world_entry().set_join_health(1.f);
     // Before try_show_faction_ui: the loadout dialog reads it while constructing.
     xrr_world_entry().set_host_eco_tier(eco_tier);
-    xrr_world_entry().disarm_show_connecting();
 
     write_game_mode_config(L, game_flags);
-    try_show_faction_ui(L);
+    // Unreached, the box stays up and its Cancel still ends the session.
+    if (try_show_faction_ui(L))
+        down.peer.net.on_host_answered();
 }
 
 void xrr_join_send_character_select(XrrPeer& peer, pcstr faction, u32 money,

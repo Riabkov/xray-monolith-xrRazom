@@ -59,7 +59,7 @@ Lifetime classes:
 | `m_own_pstor_kept` (K) | peer | world entry | **false:** every `LOAD_LEVEL` (`handle_load_level`, before branching); `reset()`. **true:** ChangeLevel branch, **before** `lua_change_level`, so it also stays true when the change is refused | `sync/xrr_peer_mdata.cpp` (the apply keeps the host-held cache); `sync/xrr_peer_pstor.cpp` (keep own pstor) | ≡ "this entry's shape is ChangeLevel (issued or refused)". Shape payload |
 | `m_shroud_on` (S) | peer | session (kept by `reset`, but released first) | **set:** `shroud_reconcile`, when W. **clear:** `shroud_release` (from `shroud_reconcile` when W is clear, from `xrr_should_hold_load`, from `reset_session_flags`) | `shroud_reconcile`, `shroud_release` (idempotence) | ≈ W with up to one tick of lag. Actuator state |
 | `m_host_auto_attempted` | both (acts on host intent) | actor-spawn | **set:** `maybe_host_auto_start`. **clear:** `on_local_actor_net_spawned` (`rearm_host_auto`) | `maybe_host_auto_start` | No. Orthogonal |
-| `m_pending_show_connecting` | peer | edge | **set:** `connect`, `service_session_lifecycle` (Steam join). **clear:** consumed by `xrr_menu.script` `Update`; `reset` | Lua menu | UI edge. Orthogonal |
+| `m_awaiting_host` (`XrrNetManager`) | peer | session | **set:** `enter_session` (every peer join). **clear:** `on_host_answered`, from `handle_show_start` and the pre-game branch of `handle_load_level`, each only once its `xrr_menu.INSTANCE` call ran; `reset_session_flags` | `is_connecting` (with a peer link and no level) → Lua `IsConnecting`, `cancel_connect` | No. Orthogonal |
 | `m_join_relocated` | peer | boot | **set:** `xrr_relocate_join_actor`. **clear:** `take_join_relocated` in `xrr_seed_join_health`; `reset` | `xrr_seed_join_health` | No. Data within one boot |
 | `m_join_died` | peer | world entry | **set:** `xrr_seed_join_health`. **clear:** `tick_peer_world_entry` (after the kill), `reset` | `tick_peer_world_entry` | No. Data |
 | `m_pending_faction`, `m_join_health`, `m_host_eco_tier`, `m_pending_world_modes` (-1 = none), `m_pending_clock_*` (0 = none) | peer | session | `handle_world_create`, `handle_show_start`, `xrr_await_world_cut` (clock); taken in `xrr_apply_world_create`; `reset` | `xrr_apply_world_create`, `xrr_seed_join_health`, Lua `PendingJoinFaction`/`HostEcoTier` | Data stashes with sentinel-encoded presence |
@@ -473,7 +473,7 @@ stateDiagram-v2
 | S `m_shroud_on` | applied actuator state (volume, input, god RT); needed for idempotent release |
 | K, `join_died`, `join_relocated`, faction/health/clock/modes/eco | per-entry data |
 | deferred `LOAD_LEVEL`, held actor state, deferred `CLIENT_READY`, save-load notify, redirect counts | data queues (their *gates* become phase comparisons) |
-| `m_host_auto_attempted`, `m_pending_show_connecting`, `m_peer_chain_window`, `m_pending_session_reset`, `s_client_create_gate` | per-spawn, UI-edge, dynamic-extent, command and VM-scoped latches |
+| `m_host_auto_attempted`, `m_awaiting_host`, `m_peer_chain_window`, `m_pending_session_reset`, `s_client_create_gate` | per-spawn, connect-wait, dynamic-extent, command and VM-scoped latches |
 | report discard, world subscription | per-peer facts whose lifetimes deliberately cross the ready resets |
 | `has_character` | world-scoped PeerDb identity, not session progression |
 | GL on the host | written by three paths (Lua, raw write, save load) with different meanings |

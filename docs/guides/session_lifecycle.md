@@ -119,12 +119,19 @@ calls `Connect` under `pcall`: a throw becomes `SetPendingError`, a call that le
 `ui_xrr_invalid_address`.
 
 **`Update` drives the rest from polls** (after the base `Update`):
-- the `ConsumeShowConnecting` edge raises the connecting box; its OK (`OnXrrMsgOk`) is `EndSession`,
-  which cancels the connect. `ShowFactionUI` and `StartGame` close it. The edge is consumed only
-  while the menu is shown, so the host's first answer disarms it in C++ (`handle_show_start`, and
-  `handle_load_level`'s pre-game branch for a returning peer): an answer the box never saw (a hidden
-  menu, or a trial hand-off that drains `SHOW_START` in the arming tick) would otherwise raise it on
-  the first in-world ESC, where its Cancel ends the session under a world that stays;
+- the connecting box mirrors `IsConnecting`, which C++ owns: a peer session (`m_awaiting_host`, set
+  by `enter_session` for every peer join) whose host has not answered, at no level. The answer is
+  `on_host_answered`, called by `handle_show_start` and by `handle_load_level`'s pre-game branch for
+  a returning peer † only once their `xrr_menu.INSTANCE` call (`ShowFactionUI`, `StartGame`) ran: a
+  call that found no menu or threw leaves the connect waiting, so the box stays up with its Cancel
+  (after a `LOAD_LEVEL` the branch has already entered `Booting`, so `shroud_reconcile` keeps input
+  locked and that Cancel cannot be clicked †).
+  The box rises while it holds; when it drops, an answered connect closes the box (`ShowFactionUI`
+  and `StartGame` usually closed it already) and a lost one shows the failure below. Its OK
+  (`OnXrrMsgOk`) is `CancelConnect`, which ends the session only while `IsConnecting` still holds.
+  Being a state, not an edge, nothing stays armed for a menu that was hidden when the host answered
+  (a trial hand-off that drains `SHOW_START` in its own tick, or a Steam overlay join behind a
+  sub-dialog †): an in-world ESC can neither raise the box nor end a session under a world that stays;
 - connecting and no longer connected → `OnXrrConnectFailed(PendingError())` (a token is translated,
   else the text is shown, else `ui_xrr_connection_failed`);
 - otherwise a non-empty `PendingError()` (a mid-game loss, kept across the disconnect) is shown once;
@@ -181,9 +188,9 @@ join (overlay Join Game or a cold-start `+connect`, in `service_session_lifecycl
   `SESSION_RESET`; its own host sees it leave), then `Console->Execute("disconnect")`. Once the menu's
   pump finds no level, `XrrLink::adopt_trial` moves the handle into `m_client` and latches the trial's
   LAN flag, `enter_session` runs, the `MCM_AUTHORITY` is enqueued, `receive_peer` drains the rest in
-  order with their receive times, and `arm_show_connecting` arms the box: from here it is a join
-  from the menu, a plain boot. The host's `SHOW_START` has usually arrived during the disconnect, so
-  that same tick opens the faction screen and disarms the box before the menu could raise it.
+  order with their receive times: from here it is a join from the menu, a plain boot. The host's
+  `SHOW_START` has usually arrived during the disconnect, so that same tick answers the connect and
+  opens the faction screen before the menu could raise the box.
 - `adopt_trial` sets `m_client` before it releases `m_trial`, and the close callback tries `m_trial`
   first, so a close racing the hand-off lands on exactly one of them.
 - A loss after the acceptance has no world to tip in: it goes to `m_pending_error` for the menu.
@@ -1226,7 +1233,7 @@ What C++ may call depends on which Lua VM exists. The export rule (a C++-called 
 
 | Phase | Lua VM | How C++ reaches Lua |
 |---|---|---|
-| Main menu | the menu VM; `xrr_net_client.script` may not be loaded | Mostly not at all: `xrr_menu.script`'s `Update` polls `ConsumeShowConnecting`, `PendingError`, `ConsumePendingAutoRejoin`. Two exceptions walk `xrr_menu.INSTANCE` directly: `SHOW_START` calls its `ShowFactionUI` (`try_show_faction_ui`), and a pre-game `LOAD_LEVEL` calls its `StartGame` (`try_start_game`) |
+| Main menu | the menu VM; `xrr_net_client.script` may not be loaded | Mostly not at all: `xrr_menu.script`'s `Update` polls `IsConnecting`, `PendingError`, `ConsumePendingAutoRejoin`. Two exceptions walk `xrr_menu.INSTANCE` directly: `SHOW_START` calls its `ShowFactionUI` (`try_show_faction_ui`), and a pre-game `LOAD_LEVEL` calls its `StartGame` (`try_start_game`) |
 | Loading screen | none yet, then the join's new VM | Not at all. The cut await is pure C++; the boot hold's handlers keep state in C++ and gate any Lua call on `is_game_loaded()` |
 | In game | the game VM | `xrr_lua_call_safe(L, "OnFoo", n)` on a `_G` export of `xrr_net_client.script` (peer) or `xrr_net_server.script` (host) |
 

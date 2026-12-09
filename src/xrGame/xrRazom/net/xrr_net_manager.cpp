@@ -930,7 +930,6 @@ void XrrNetManager::service_join_trial()
     const XrrRawMessage& acc = m_join_trial.acceptance;
     m_rpc.enqueue(acc.sender, acc.data.data(), (u32)acc.data.size(), acc.recv_ms);
     m_join_trial = {};
-    xrr_world_entry().arm_show_connecting();
 }
 
 bool XrrNetManager::service_session_lifecycle(lua_State* L)
@@ -953,8 +952,7 @@ bool XrrNetManager::service_session_lifecycle(lua_State* L)
         else
         {
             Msg("[xrRazom] Steam overlay join → join_host(steam64=%llu)", sid);
-            if (join_host(sid))
-                xrr_world_entry().arm_show_connecting();
+            join_host(sid);
         }
     }
 
@@ -1616,6 +1614,8 @@ static void xrr_restore_always_active()
 void XrrNetManager::enter_session(bool as_host, pcstr presence_id)
 {
     m_is_host = as_host;
+    // Every peer join enters here: from the menu, the overlay, a cold-start +connect, a trial hand-off.
+    m_awaiting_host = !as_host;
     if (as_host && xrr_setting(XRR_SET_SKIP_MOD_CHECK))
         Msg("![xrRazom] UNSUPPORTED SESSION: xrr_skip_mod_check is on — peers with a "
             "different mod set will be admitted; no support for reports from this run");
@@ -1831,6 +1831,7 @@ void XrrNetManager::reset_session_flags()
     m_pending_join.clear();
     m_is_host       = false;
     m_had_peers     = false;
+    m_awaiting_host = false;
     m_host_directed_level_change = false;
     m_peer_chain_window = false;
     m_pending_actor_shots = 0;
@@ -1897,10 +1898,31 @@ bool XrrNetManager::connect(pcstr input)
     if (!strchr(buf, ':'))
         xr_strcat(buf, sizeof(buf), ":27015");
     if (join_host_lan(buf))
-    {
-        xrr_world_entry().arm_show_connecting();
         return true;
-    }
     // In a world, join_host_lan never enters a session; it starts a trial or refuses.
     return m_join_trial.active;
+}
+
+bool XrrNetManager::is_connecting() const
+{
+    return m_awaiting_host && m_link.is_peer_connected() && !g_pGameLevel;
+}
+
+void XrrNetManager::on_host_answered()
+{
+    if (!m_awaiting_host) return;
+    m_awaiting_host = false;
+    // Tests match this text.
+    Msg("[xrRazom] connect answered: the host's first answer reached the menu");
+}
+
+void XrrNetManager::cancel_connect()
+{
+    if (!is_connecting())
+    {
+        Msg("[xrRazom] cancel_connect ignored: no connect is waiting at the menu");
+        return;
+    }
+    Msg("[xrRazom] cancel_connect: the player cancelled the connect");
+    end_session();
 }

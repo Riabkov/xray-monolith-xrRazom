@@ -69,7 +69,7 @@ There is also a header constraint (`xrr_net_manager.h`): "game_live is passed, n
 **`service_session_lifecycle`**, in order:
 1. `m_link.drain_accepts(m_is_host)`
 2. `drain_pending_disconnects(L)`
-3. `take_steam_join()`, which may call `join_host` and `arm_show_connecting`
+3. `take_steam_join()`, which may call `join_host`
 4. † `L && take_client_connected()`, then `sync_lua_session_flags` and `OnConnected(false)`: "L first: take_client_connected consumes the flag."
 5. `if (m_pending_session_reset)`: `end_session()`, then return false
 6. `take_session_lost()`: `end_session()`, `m_pending_error`, `OnSessionLost`, then return false

@@ -210,8 +210,8 @@ in `net/xrr_rpc_world.cpp`, the boot aborts in `net/xrr_net_level_change.cpp`).
 pulled. A lost connection reaches the same place through `take_session_lost`.
 
 **xrRazom: the menu learns about the connection by polling.** C++ calls no Lua at menu time for the
-connect UI. Instead, `xrr_menu.script`'s `Update` polls the edge-triggered getters
-`ConsumeShowConnecting` and `PendingError`. `m_pending_error` is the only channel to a peer still at the menu.
+connect UI. Instead, `xrr_menu.script`'s `Update` polls `IsConnecting`, a state C++ owns (a peer
+at the menu its host has not answered), and the edge-triggered `PendingError`. `m_pending_error` is the only channel to a peer still at the menu.
 
 ## Gates around a transition
 

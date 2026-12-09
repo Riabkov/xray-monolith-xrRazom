@@ -56,7 +56,7 @@ local function xrr_connect(menu, input)
     elseif level.present() then
         exec_console_cmd("main_menu off")
     end
-    -- At the menu, Update raises "Connecting..." on the ConsumeShowConnecting edge.
+    -- At the menu, Update raises "Connecting..." while IsConnecting holds.
 end
 
 -- luabind resolves method names through the class rep on every call, so
@@ -89,22 +89,27 @@ local function install_methods()
             self:StartGame()
         end
 
-        -- Raise the "Connecting..." dialog for any connect in flight. No
-        -- ClearPendingError() here: the loss-fallback below still needs the reason.
-        if gm:ConsumeShowConnecting() and not self.xrr_connecting then
+        -- C++ decides whether a connect is waiting (IsConnecting: a peer at the menu its host
+        -- has not answered); the box only mirrors it. No ClearPendingError() on the way up:
+        -- the failure branch still needs the reason.
+        local connecting = gm:IsConnecting()
+        if connecting and not self.xrr_connecting then
             self.xrr_connecting = true
             self.xrr_msg_box:InitMessageBox("msg_box_xrr_connecting")
             self.xrr_msg_box:SetText(game.translate_string("ui_xrr_connecting"))
             self.xrr_msg_box:ShowDialog(true)
             self.mbox_mode = 5
-        end
-
-        -- Fallback for a session lost while "Connecting..." is up and the Lua
-        -- OnSessionLost callback didn't fire.
-        if self.xrr_connecting and not gm:IsConnected() then
-            local reason = gm:PendingError()
-            gm:ClearPendingError()
-            self:OnXrrConnectFailed(reason)
+        elseif self.xrr_connecting and not connecting then
+            if gm:IsConnected() then
+                -- Answered: ShowFactionUI or StartGame has usually closed it already.
+                clear_connecting(self)
+            else
+                -- Fallback for a session lost while the box is up whose Lua
+                -- OnSessionLost callback didn't fire.
+                local reason = gm:PendingError()
+                gm:ClearPendingError()
+                self:OnXrrConnectFailed(reason)
+            end
         end
 
         -- Show pending error from mid-game session loss (persists across disconnect).
@@ -164,11 +169,12 @@ local function install_methods()
         self.mbox_mode = 4
     end
 
+    -- C++ decides: CancelConnect ends the session only while the connect still waits.
     cls.OnXrrMsgOk = function(self)
         if not self.xrr_connecting then return end
-        XrrNet():EndSession()
         self.xrr_connecting = false
         self.mbox_mode = 0
+        XrrNet():CancelConnect()
     end
 
     cls.OnXrrConnectFailed = function(self, reason)
