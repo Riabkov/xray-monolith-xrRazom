@@ -67,7 +67,8 @@ local function constant_slots()
         -- create_release_item stays live for mod wrappers; these leaves gut its body.
         { death_manager,       "create_item",               NOP },
         { death_manager,       "try_spawn_ammo",            NOP },
-        -- GAMMA Economy's ammo-part and Sin-artefact leaves.
+        -- GAMMA Economy's own leaves.
+        { death_manager,       "try_spawn_ubgl_ammo",       NOP },
         { death_manager,       "try_spawn_powders",         NOP },
         { death_manager,       "try_spawn_bullets",         NOP },
         { death_manager,       "try_spawn_casings",         NOP },
