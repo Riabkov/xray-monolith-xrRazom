@@ -1,0 +1,36 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  New Safe Zones (Tweaki_Breeki), Jack Harris's Anti Lag copy: the emission map
+  icons go on the ids in the file-local active_cube_ids, which only the muted cube
+  spawner (xrr_patch_peer_world_init) and load_state fill. The host's cubes reach a
+  peer as world rows, so the peer refills the list from its own a-life by section.
+  Peer-only; the older copy has no such list and scans by section itself.
+]]
+
+local CUBE_SECTION = "tb_tiny_cube"
+
+local function host_cube_ids()
+    local ids = {}
+    alife():iterate_objects(function(se_obj)
+        if se_obj:section_name() == CUBE_SECTION then ids[#ids + 1] = se_obj.id end
+    end)
+    return ids
+end
+
+function on_game_start()
+    if not XrrPeering then return end
+    local safe_zones = tb_coordinate_based_safe_zones
+    if not safe_zones then return end
+    local add_icons = safe_zones.addsafeicons
+    local _, i_cubes = xrr_patch_common.upvalue(add_icons, "active_cube_ids")
+    if not i_cubes then return end
+    safe_zones.addsafeicons = function(msg_a, msg_b)
+        local ids = host_cube_ids()
+        -- Skipping the original leaves iconsplaced false, so the next update retries.
+        if #ids == 0 then return end
+        debug.setupvalue(add_icons, i_cubes, ids)
+        add_icons(msg_a, msg_b)
+    end
+end

@@ -16,7 +16,7 @@ local NOPS = {
     { "game_setup",                               "freedom_medic_fix" },
     { "game_setup",                               "bar_medic_remove_stuff" },
     { "game_setup",                               "darkscape_remove_physics_objects" },
-    -- The peer's safe-zone map icons find the host's cubes by section.
+    -- The host's cubes reach the peer as world rows; xrr_patch_tb_safe_zones finds them for the icons.
     { "tb_coordinate_based_safe_zones",           "add_tiny_cubes_to_world" },
     { "tb_coordinate_based_safe_zones",           "remove_tiny_cubes_from_world" },
     -- Keyed on zone_spawn_version, which the peer never loads.
