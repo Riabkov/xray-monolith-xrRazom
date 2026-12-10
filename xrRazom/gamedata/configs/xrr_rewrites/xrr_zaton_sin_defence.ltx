@@ -1,0 +1,13 @@
+; xrRazom — Blobs Zaton SIN Defence: the host's status functor starts and fails
+; the defence on its own actor's distance, so a peer holding the line fails it.
+; Each test reads the nearest alive player instead, through the engine call
+; behind XrrAnyPlayerWithin, which takes an object where these have a vector.
+; A miss logs INSTALL FAILED and the file runs untouched.
+
+[tasks_zaton_sin_defence]
+from_1 = "db.actor:position():distance_to(zone.middle) < 15"
+to_1   = "XrrPlayers():NearestPlayerDistSqr(zone.middle.x, zone.middle.y, zone.middle.z) < 15 * 15"
+from_2 = "db.actor:position():distance_to(zone.middle) > 200"
+to_2   = "XrrPlayers():NearestPlayerDistSqr(zone.middle.x, zone.middle.y, zone.middle.z) > 200 * 200"
+from_3 = "db.actor:position():distance_to(middle_of_battleground) > 200"
+to_3   = "XrrPlayers():NearestPlayerDistSqr(middle_of_battleground.x, middle_of_battleground.y, middle_of_battleground.z) > 200 * 200"

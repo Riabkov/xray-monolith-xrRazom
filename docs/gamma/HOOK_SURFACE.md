@@ -155,6 +155,7 @@ rewritten line therefore turns the fix off; the `INSTALL FAILED` log line is the
 | `xrr_silent_kills.ltx` | `stealth_kill_detection`, `gameplay_silent_kills` | the player tests accept a peer |
 | `xrr_trader_autoinject.ltx` | `trader_autoinject` | the 20 m `db.actor` check becomes `XrrAnyPlayerWithin` |
 | `xrr_useful_idiots.ltx` | `illish.patches.xr_danger`, `illish.patches.xr_combat_ignore` | the mod's `id() == 0` tests become `XrrIsPlayerId` |
+| `xrr_zaton_sin_defence.ltx` | `tasks_zaton_sin_defence` (Blobs Zaton SIN Defence, from 0.9.5.1) | the defence's start (15 m) and fail (200 m) distances use the nearest alive player, not `db.actor` † |
 
 Five unlocalizers (`configs/unlocalizers/unlocalizer_xrr_*.ltx`) turn file locals of `game_setup`,
 `bind_item`, `zz_glowstick_mcm`, `placeable_radio`, `ui_pda_radio_tab` and `release_item_manager`
