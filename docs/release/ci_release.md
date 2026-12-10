@@ -64,8 +64,7 @@ staging local exes under a release name.
   bundle needs nothing else.
 - **ModDB packages** (FDDA, the two UA archives): ModDB serves files only to a browser, so the Full
   bundle reads them from a draft release named `Mod Packages`, uploaded by hand with the exact file
-  names and MD5s in `tools\fetch_mods.ps1`. Drafts are visible only to collaborators. The older draft
-  `DB Assets` holds pre-packed archives the build no longer uses.
+  names and MD5s in `tools\fetch_mods.ps1`. Drafts are visible only to collaborators.
 
 ## Not verified
 
