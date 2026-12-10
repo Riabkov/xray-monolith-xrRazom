@@ -1,0 +1,272 @@
+# Builds xrRazom into a draft GitHub release, started by hand; publishing is manual.
+#   dev      v<version>-dev.<commit> pre-release; any branch
+#   rc       v<version>-rc.<n> pre-release, n counted from releases and drafts; develop-mt only
+#   release  v<version>; develop-mt only
+# <version> is XRR_MOD_VERSION; the build tag (-dev.<sha>, -rc.<n>, empty for a
+# release) is compiled into the exes, so only identical builds join each other.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: What to publish
+        type: choice
+        options: [dev, rc, release]
+        default: dev
+      bundle:
+        description: Which zips to build
+        type: choice
+        options: [Slim, Full, All]
+        default: Slim
+      configs:
+        description: Engine configurations (dev only may build one)
+        type: choice
+        options: [all, DX11-AVX]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xrr-release
+  cancel-in-progress: false
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    # Write only because the API lists draft releases to writers alone.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.id.outputs.version }}
+      tag: ${{ steps.id.outputs.tag }}
+      release_tag: ${{ steps.id.outputs.release_tag }}
+      matrix: ${{ steps.id.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KIND: ${{ inputs.kind }}
+          CONFIGS: ${{ inputs.configs }}
+        run: |
+          set -euo pipefail
+          version=$(grep -oP 'XRR_MOD_VERSION\s*=\s*"\K[^"]+' src/xrGame/xrRazom/net/xrr_net_handshake.cpp)
+          sha=${GITHUB_SHA::10}
+          # A draft has no git tag until it is published, so its name comes from the releases.
+          tags=$( (git ls-remote --tags origin | sed 's#.*refs/tags/##'; gh release list --limit 1000 --json tagName -q '.[].tagName') | sort -u)
+          if [ "$KIND" != dev ]; then
+            [ "$GITHUB_REF" = refs/heads/develop-mt ] || { echo "::error::$KIND builds come from develop-mt only"; exit 1; }
+            [ "$CONFIGS" = all ] || { echo "::error::$KIND builds carry all configurations"; exit 1; }
+            if grep -qx "v$version" <<<"$tags"; then
+              echo "::error::v$version is already released or drafted; bump XRR_MOD_VERSION, or delete the draft"; exit 1
+            fi
+          fi
+          case "$KIND" in
+            dev)     tag="-dev.$sha"; release_tag="v$version$tag"
+                     if grep -qx "$release_tag" <<<"$tags"; then
+                       echo "::error::$release_tag already exists; delete it to rebuild this commit"; exit 1
+                     fi ;;
+            rc)      last=$( (grep -oP "^v\Q$version\E-rc\.\K[0-9]+$" <<<"$tags" || true) | sort -n | tail -1)
+                     tag="-rc.$(( ${last:-0} + 1 ))"; release_tag="v$version$tag" ;;
+            release) tag=""; release_tag="v$version" ;;
+          esac
+          if [ "$CONFIGS" = all ]; then
+            matrix='[{"name":"sse","configs":"DX8,DX9,DX10,DX11"},{"name":"avx","configs":"DX8-AVX,DX9-AVX,DX10-AVX,DX11-AVX"}]'
+          else
+            matrix='[{"name":"avx","configs":"DX11-AVX"}]'
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "release_tag=$release_tag"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+          echo "xrRazom $version$tag -> $release_tag" >> "$GITHUB_STEP_SUMMARY"
+
+  # One job per project configuration: the four renderers of one share every
+  # object but the renderer's, so a job builds them in turn.
+  build:
+    needs: identity
+    runs-on: windows-2025-vs2026
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.identity.outputs.matrix) }}
+    steps:
+      - uses: al-cheb/configure-pagefile-action@v1.3
+        with:
+          minimum-size: 8GB
+          maximum-size: 8GB
+          disk-root: "C:"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Riabkov/xrr-ci-inputs
+          ssh-key: ${{ secrets.XRR_CI_INPUTS_KEY }}
+          path: _build/ci-inputs
+          persist-credentials: false
+
+      - name: Install the Steamworks SDK
+        shell: powershell
+        run: .\tools\setup_steamworks.ps1 -Sdk _build\ci-inputs\sdk
+
+      - name: Compile ${{ matrix.configs }}
+        shell: powershell
+        env:
+          CONFIGS: ${{ matrix.configs }}
+          BUILD_TAG: ${{ needs.identity.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . .\lib\xrr-common.ps1
+          . .\lib\xrr-compile.ps1
+          $xrr = Initialize-XrrBuild -Root $PWD.Path
+          $null = Invoke-XrrCompile -Xrr $xrr -Configs ($env:CONFIGS -split ',') -BuildTag $env:BUILD_TAG
+
+      - name: Zip the PDBs
+        shell: powershell
+        env:
+          FULL_VERSION: ${{ needs.identity.outputs.version }}${{ needs.identity.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force _build\pdb | Out-Null
+          foreach ($pdb in Get-ChildItem _build\_game\bin_dbg\Anomaly*.pdb) {
+            Compress-Archive -LiteralPath $pdb.FullName -DestinationPath "_build\pdb\xrRazom-$env:FULL_VERSION-$($pdb.BaseName)-pdb.zip"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-${{ matrix.name }}
+          path: _build/_game/bin_dbg/Anomaly*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdb-${{ matrix.name }}
+          path: _build/pdb/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  assemble:
+    needs: [identity, build]
+    runs-on: windows-2025-vs2026
+    permissions:
+      contents: write   # the "Mod Packages" draft, as in identity
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Riabkov/xrr-ci-inputs
+          ssh-key: ${{ secrets.XRR_CI_INPUTS_KEY }}
+          path: _build/ci-inputs
+          persist-credentials: false
+
+      - name: Install the networking runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\tools\setup_steamworks.ps1 -Sdk _build\ci-inputs\sdk
+          Copy-Item _build\ci-inputs\runtime\GameNetworkingSockets.dll xrRazom\bin\
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: exe-*
+          merge-multiple: true
+          path: _build/_game/bin_dbg
+
+      # ModDB serves files only to a browser, so the Full bundle's packages sit
+      # on the draft release "Mod Packages" for fetch_mods.ps1 -From.
+      - name: Download the ModDB packages
+        if: inputs.bundle != 'Slim'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $rel = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" |
+              Where-Object { $_.draft -and $_.name -eq 'Mod Packages' } | Select-Object -First 1
+          if (-not $rel) { throw "Draft release 'Mod Packages' not found" }
+          New-Item -ItemType Directory -Force _build\mod-packages | Out-Null
+          foreach ($asset in $rel.assets) {
+            Write-Host "$($asset.name) ($([math]::Round($asset.size / 1MB)) MB)"
+            Invoke-WebRequest -UseBasicParsing -Headers ($headers + @{ Accept = 'application/octet-stream' }) `
+              -Uri $asset.url -OutFile "_build\mod-packages\$($asset.name)"
+          }
+
+      - name: Fetch the mods
+        shell: powershell
+        run: |
+          if (Test-Path _build\mod-packages) { .\tools\fetch_mods.ps1 -From _build\mod-packages } else { .\tools\fetch_mods.ps1 }
+
+      - name: Assemble the bundles
+        shell: powershell
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD_TAG: ${{ needs.identity.outputs.tag }}
+          BUNDLE: ${{ inputs.bundle }}
+          CONFIGS: ${{ inputs.configs }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $partial = if ($env:CONFIGS -ne 'all') { @{ Config = $env:CONFIGS } } else { @{} }
+          .\release.ps1 -Version $env:VERSION -Tag $env:BUILD_TAG -Bundle $env:BUNDLE -SkipBuild @partial
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles
+          path: _build/_release_out/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [identity, assemble]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundles
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pdb-*
+          merge-multiple: true
+          path: dist
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KIND: ${{ inputs.kind }}
+          RELEASE_TAG: ${{ needs.identity.outputs.release_tag }}
+          FULL_VERSION: ${{ needs.identity.outputs.version }}${{ needs.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          title="xrRazom $FULL_VERSION"
+          # Every kind lands as a draft; dev and rc keep the pre-release flag when published.
+          case "$KIND" in
+            dev)
+              gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --prerelease --title "$title" \
+                --notes "Development build from \`$GITHUB_REF_NAME\` at $GITHUB_SHA. Untested; joins only the same build." \
+                dist/*.zip ;;
+            rc)
+              gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --prerelease --title "$title" \
+                --generate-notes dist/*.zip ;;
+            release)
+              gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "$title" \
+                --generate-notes dist/*.zip ;;
+          esac

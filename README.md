@@ -132,7 +132,8 @@ Related scripts:
 
 - [build_gamma.ps1](build_gamma.ps1) builds into a GAMMA / Mod Organizer 2
   environment.
-- [release.ps1](release.ps1) cuts the public zips.
+- [release.ps1](release.ps1) cuts the public zips; the Release workflow runs it
+  on GitHub ([docs/release/ci_release.md](docs/release/ci_release.md)).
 - [test.ps1](test.ps1) runs scripted in-game host + peer tests; see
   [tools/xrr_test/README.md](tools/xrr_test/README.md).
 - [check-cpp.ps1](check-cpp.ps1) parses and type-checks changed C++ without a
