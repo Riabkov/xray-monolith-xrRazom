@@ -76,9 +76,10 @@ function Invoke-XrrCompile {
     )
 
     if (-not $PSBoundParameters.ContainsKey('BuildTag')) {
-        # A fixed length: the default grows with the clone, and two machines must agree.
-        $BuildTag = "-local.$(& git -C $Xrr.Root rev-parse --short=10 HEAD)"
+        # Cut by hand: --short lengthens a hash that is ambiguous in one clone, and two machines must agree.
+        $head = & git -C $Xrr.Root rev-parse HEAD
         if ($LASTEXITCODE -ne 0) { throw "Not a git checkout: $($Xrr.Root)" }
+        $BuildTag = "-local.$($head.Substring(0, 10))"
     }
     # Reaches the compiler as a string literal through an MSBuild property.
     if ($BuildTag -notmatch '^(-[0-9A-Za-z.]+)?$') { throw "Build tag '$BuildTag' must be empty or '-' followed by letters, digits and dots." }

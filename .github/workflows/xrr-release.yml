@@ -62,13 +62,13 @@ jobs:
           if [ "$KIND" != dev ]; then
             [ "$GITHUB_REF" = refs/heads/develop-mt ] || { echo "::error::$KIND builds come from develop-mt only"; exit 1; }
             [ "$CONFIGS" = all ] || { echo "::error::$KIND builds carry all configurations"; exit 1; }
-            if grep -qx "v$version" <<<"$tags"; then
+            if grep -Fqx "v$version" <<<"$tags"; then
               echo "::error::v$version is already released or drafted; bump XRR_MOD_VERSION, or delete the draft"; exit 1
             fi
           fi
           case "$KIND" in
             dev)     tag="-dev.$sha"; release_tag="v$version$tag"
-                     if grep -qx "$release_tag" <<<"$tags"; then
+                     if grep -Fqx "$release_tag" <<<"$tags"; then
                        echo "::error::$release_tag already exists; delete it to rebuild this commit"; exit 1
                      fi ;;
             rc)      last=$( (grep -oP "^v\Q$version\E-rc\.\K[0-9]+$" <<<"$tags" || true) | sort -n | tail -1)
@@ -197,9 +197,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
-          $rel = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" |
-              Where-Object { $_.draft -and $_.name -eq 'Mod Packages' } | Select-Object -First 1
-          if (-not $rel) { throw "Draft release 'Mod Packages' not found" }
+          # Newest first, and dev drafts pile up above this old one.
+          $rel = $null
+          for ($page = 1; -not $rel; $page++) {
+            $json = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases?per_page=100&page=$page"
+            $batch = @($json | ForEach-Object { $_ })
+            if (-not $batch.Count) { throw "Draft release 'Mod Packages' not found" }
+            $rel = $batch | Where-Object { $_.draft -and $_.name -eq 'Mod Packages' } | Select-Object -First 1
+          }
           New-Item -ItemType Directory -Force _build\mod-packages | Out-Null
           foreach ($asset in $rel.assets) {
             Write-Host "$($asset.name) ($([math]::Round($asset.size / 1MB)) MB)"

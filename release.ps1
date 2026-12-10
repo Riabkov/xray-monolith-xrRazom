@@ -33,8 +33,9 @@
 
 .PARAMETER Tag
     Pre-release build tag appended to the version, such as -rc.2 or
-    -dev.8133ad8. It is compiled into the exes, so only builds with the same tag
-    can play together, and it lands in the zip names. Empty for a release.
+    -dev.8133ad8f2c. It is compiled into the exes, so only builds with the same tag
+    can play together, and it lands in the zip names. Empty for a release, which
+    then refuses a tree with uncommitted changes.
 
 .PARAMETER Bundle
     Which bundles to produce: All (default), Slim or Full.
@@ -116,7 +117,10 @@ Write-Host "  $engine  mod v$modVersion, protocol $protocol" -ForegroundColor Cy
 if ($modVersion -ne $Version) {
     throw "The checkout is at XRR_MOD_VERSION $modVersion, not $Version. Bump it in $handshakeCpp, or pass the version it really is."
 }
-if ($dirty) { Write-Host "      WARNING: uncommitted changes - not reproducible from $commit." -ForegroundColor Yellow }
+if ($dirty) {
+    if (-not $Tag) { throw "Uncommitted changes: an untagged build would join $Version players with other code. Commit, or pass a -Tag such as '-test.1'." }
+    Write-Host "      WARNING: uncommitted changes - not reproducible from $commit." -ForegroundColor Yellow
+}
 
 # ── Pack, then compile ───────────────────────────────────────────────────────
 # Packing goes first: it is cached and usually instant, and a missing mod source
@@ -134,9 +138,9 @@ if ($SkipBuild) {
         if ((Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $headTime) {
             Write-Host "  WARNING: $exe is older than the HEAD commit ($commit) and will be staged as built from it." -ForegroundColor Yellow
         }
-        # Latin-1 maps bytes 1:1. NUL on both sides, or "1.5" would match "_XRAY_1.5".
+        # Latin-1 maps bytes 1:1. No printable byte before it, or "1.5" would match "_XRAY_1.5".
         $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($path))
-        if ($bytes.IndexOf("`0$fullVersion`0", [StringComparison]::Ordinal) -lt 0) {
+        if (-not [regex]::IsMatch($bytes, '(?<![\x20-\x7E])' + [regex]::Escape($fullVersion) + '\x00')) {
             throw "$exe was not built as version $fullVersion; rebuild it with build tag '$Tag'."
         }
     }

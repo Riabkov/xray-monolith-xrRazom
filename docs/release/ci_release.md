@@ -18,6 +18,9 @@ Every kind lands as a **draft**, visible only to collaborators; publishing it is
 Releases page, and a dev or rc keeps its pre-release flag. A draft has no git tag until it is
 published.
 
+Runs go one at a time, and GitHub keeps only one waiting: starting a run while another already waits
+cancels the waiting one.
+
 `<version>` is `XRR_MOD_VERSION` in `net/xrr_net_handshake.cpp`. An rc or release whose `v<version>`
 is already released or drafted is refused: bump the version at the start of a release cycle, before
 the first rc.
@@ -37,9 +40,12 @@ property `XrrBuildTag` to the `XRR_BUILD_TAG` define on `xrr_net_handshake.cpp` 
 The host rejects a `HELLO` whose version differs from its own
 ([session_lifecycle.md](../guides/session_lifecycle.md#connect-the-hello-checks)), so a build only plays
 with the same build. Two machines building one commit with different uncommitted edits still match.
+Each commit changes the define, so the first compile after a commit relinks the exe; a script-only
+change deploys with `-SkipBuild`.
 
 `release.ps1 -SkipBuild` refuses an exe that does not contain the version it is cutting, which catches
-staging local exes under a release name.
+staging local exes under a release name. `release.ps1` without `-Tag` refuses uncommitted changes, so
+a bare release version always names committed code.
 
 ## Jobs
 

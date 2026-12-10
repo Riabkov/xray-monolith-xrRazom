@@ -33,7 +33,9 @@
     Compile and stop: no packing, staging, deploying or zipping.
 
 .PARAMETER SkipBuild
-    Skip MSBuild and use whatever is already in _build\_game\bin_dbg.
+    Skip MSBuild and use whatever is already in _build\_game\bin_dbg. Use it for
+    script-only changes: the exe carries the commit in its version, so a compile
+    after any new commit relinks it.
 
 .PARAMETER Mod
     Third-party mods to include, by key: fdda, ua, xrmpe, plus the test-only mas
