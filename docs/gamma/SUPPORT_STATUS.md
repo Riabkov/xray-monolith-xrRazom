@@ -443,7 +443,7 @@ Asset/config/text-only mods (old verdict SAFE). Identical on both machines; the 
 
 | Mod | In-game |
 | --- | --- |
-| 335- Auto-Stacking Items - Zatura | Stacks similar items automatically in your inventory — purely a local UI convenience, works the same for every player. |
+| 335- Auto-Stacking Items - Zatura | Stacks similar items automatically in your inventory — purely a local UI convenience, works the same for every player. Disabled in GAMMA 0.9.5.1, where Jack Harris's Anti Lag ships `zatura_autostack.script` and also stacks the open box, corpse or trader; on a peer `xrr_patch_zatura_autostack` keeps it to the player's own inventory, since a host item's uses write stays local and the donor's release is refused †. |
 | SaloEater's Double Click to Use Tools | Lets you double-click a tool item to use it — purely a local input convenience, identical on both machines. |
 | Anomaly 1.5.3 Shaders Fix | A visual shader correction — purely graphical, identical on both machines. |
 | G.A.M.M.A. New Main Menu | Restyles the main menu screen — purely visual/local, doesn't touch gameplay. |

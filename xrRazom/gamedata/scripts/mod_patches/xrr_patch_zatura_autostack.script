@@ -1,0 +1,26 @@
+--[[
+  xrRazom — STALKER Anomaly Co-op
+  Разом нас багато. (Together we are many.)
+
+  Zatura's auto-stacking (Jack Harris's Anti Lag copy): on a peer it stacks the
+  actor's own inventory only. The open box, corpse or trader holds host items,
+  whose uses writes stay local while the donor's release is refused.
+]]
+
+local function no_partner() end
+
+function on_game_start()
+    if not XrrPeering then return end
+    if not zatura_autostack then return end
+
+    local orig = zatura_autostack.autostack_playerinv
+    zatura_autostack.autostack_playerinv = function(...)
+        local UIInv = ui_inventory.UIInventory
+        local get_partner = UIInv.GetPartner
+        UIInv.GetPartner = no_partner
+        -- An error must not leave every inventory screen without its partner.
+        local ok, err = pcall(orig, ...)
+        UIInv.GetPartner = get_partner
+        if not ok then error(err, 0) end
+    end
+end
