@@ -180,7 +180,7 @@ an enabled mod of the `G.A.M.M.A` profile replaces:
 | `actor_status_sleep`, `ui_sleep_dialog` | 111- Immersive Sleep, G.A.M.M.A. Sleep Balance, G.A.M.M.A. UI | `xrr_patch_weather`, `mod_patches/_immersive_sleep` |
 | `xr_conditions` | G.A.M.M.A. AI Rework, G.A.M.M.A. Vices are free | `xrr_patch_client`, `_common`, `_meet`, `_quests`, `_restrictor_logic`, `_task_guards` |
 | `xr_effects` | G.A.M.M.A. Quests Rebalance | eleven scripts ([quest surface](#quest-dialog-and-task-surface)) |
-| `xr_danger`, `xr_combat_ignore`, `xr_meet`, `xr_wounded` | G.A.M.M.A. AI Rework, 45- Stealth Overhaul, 123- Modular Tweaks, 108- Remove dropping weapons | `xrr_patch_common`, `_client`, `_meet` |
+| `xr_danger`, `xr_combat_ignore`, `xr_meet`, `xr_wounded`, `ph_minigun` (from 0.9.5.1) | G.A.M.M.A. AI Rework, 45- Stealth Overhaul, 123- Modular Tweaks, 108- Remove dropping weapons | `xrr_patch_common`, `_client`, `_meet` |
 | `utils_ui`, `ui_item` | G.A.M.M.A. Guns Have No Condition, G.A.M.M.A. UI, 116- Dialogues Expanded | `xrr_patch_currency` |
 | `ui_workshop` | Serious Workshop optimization, G.A.M.M.A. Artefacts Reinvention | `xrr_patch_workshop` (button re-bind, order-independent) |
 | `axr_companions` | 15- Voiced Actor, G.A.M.M.A. UI | `xrr_patch_companions` |

@@ -466,6 +466,9 @@ named:
   ([the Lua enemy filter](npcs-against-players.md#the-lua-enemy-filter)). Without its own dispatch, every mod hooking it (truce
   zones, alliances, companion protection; e.g. `xrr_patch_rostok_peace_zone`, `xrr_patch_pba`) is inert
   for peers. On a peer the wrapper never runs ([What a mirror still runs](mirror-npcs.md#what-a-mirror-still-runs)).
+- `patch_minigun_avatar_target`: `ph_minigun`'s `action_mgun:update` runs in the swap, for AI
+  Rework's `IsStalker` target scan, and `fast_update` aims at an avatar as at `AC_ID`
+  ([vehicle_sync.md](../guides/vehicle_sync.md)) †.
 - PDA rankings (`xrr_patch_pda.script`): vanilla `calculate_rankings` runs untouched; the
   `on_game_start` wrapper then inserts each live avatar into the visible slice by `character_rank()`,
   and `on_ranking_request` builds avatar rows through `avatar_entry_obj` and counts the avatars above
