@@ -124,8 +124,9 @@ Every switch is documented in the header of [build.ps1](build.ps1).
 and xrRazom's own additions to it. The payloads are other authors' work and are
 gitignored: `.\tools\fetch_mods.ps1` downloads the
 GitHub-hosted ones and unpacks ModDB archives downloaded by hand (`-From`), and `build.ps1 -Mod xrmpe,fdda,ua -MCM` stages them. To join
-players who run a release build, include `-Mod xrmpe`. Release builds carry the
-xrMPE animations, and their config is part of the fingerprint the host checks.
+players who run a published build, use that build: a local one is stamped
+`-local.<commit>` and joins only the same build. Release builds carry the xrMPE
+animations (`-Mod xrmpe`), and their config is part of the fingerprint the host checks.
 
 Related scripts:
 

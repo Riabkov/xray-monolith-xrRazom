@@ -32,8 +32,13 @@ enum : u8
     XRR_DIFF_WORLD_REJECTED  = 2,
 };
 
-// Display version only; nothing rejects on it.
-static constexpr pcstr XRR_MOD_VERSION = "1.5";
+// XRR_BUILD_TAG is set by the build scripts (lib\xrr-compile.ps1), empty only in a release.
+// The host rejects any HELLO whose whole version differs: builds can differ in code
+// without a protocol change.
+#ifndef XRR_BUILD_TAG
+#define XRR_BUILD_TAG ""
+#endif
+static constexpr pcstr XRR_MOD_VERSION = "1.5" XRR_BUILD_TAG;
 
 pcstr xrr_mod_version()
 {
@@ -523,6 +528,15 @@ static void answer_hello(lua_State* L, HSteamNetConnection conn,
     {
         Msg("[xrRazom] HELLO rejected: message table mismatch (peer=%08x host=%08x)",
             tbl_hash, xrr_msg_table_fingerprint());
+        mgr.queue_join_notice(notice_nick, "reject", "ui_xrr_version_mismatch");
+        SteamNetworkingSockets()->CloseConnection(conn, 0, "ui_xrr_version_mismatch", false);
+        return;
+    }
+
+    if (mod_ver.len != xr_strlen(XRR_MOD_VERSION) || std::memcmp(mod_ver.ptr, XRR_MOD_VERSION, mod_ver.len) != 0)
+    {
+        Msg("[xrRazom] HELLO rejected: build mismatch (peer=%.*s host=%s)",
+            (int)mod_ver.len, mod_ver.ptr, XRR_MOD_VERSION);
         mgr.queue_join_notice(notice_nick, "reject", "ui_xrr_version_mismatch");
         SteamNetworkingSockets()->CloseConnection(conn, 0, "ui_xrr_version_mismatch", false);
         return;

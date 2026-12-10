@@ -63,12 +63,25 @@ function Invoke-XrrCompile {
         so a full sweep costs two real compiles plus renderer deltas rather than
         eight. They share intermediate directories accordingly, which is also why
         they cannot be built concurrently within one worktree.
+
+        -BuildTag is appended to XRR_MOD_VERSION, and the host rejects a peer
+        whose whole version differs. Unbound, it is -local.<commit>, so a local
+        build never passes for a published one; a release passes ''.
     #>
     param(
         [Parameter(Mandatory = $true)][object]   $Xrr,
         [Parameter(Mandatory = $true)][string[]] $Configs,
+        [string] $BuildTag,
         [switch] $Force
     )
+
+    if (-not $PSBoundParameters.ContainsKey('BuildTag')) {
+        # A fixed length: the default grows with the clone, and two machines must agree.
+        $BuildTag = "-local.$(& git -C $Xrr.Root rev-parse --short=10 HEAD)"
+        if ($LASTEXITCODE -ne 0) { throw "Not a git checkout: $($Xrr.Root)" }
+    }
+    # Reaches the compiler as a string literal through an MSBuild property.
+    if ($BuildTag -notmatch '^(-[0-9A-Za-z.]+)?$') { throw "Build tag '$BuildTag' must be empty or '-' followed by letters, digits and dots." }
 
     if (-not $Xrr.MSBuild) {
         throw "MSBuild not found. Install VS 2026 or its Build Tools (VCTools + MSVC v145 + Windows11SDK.22621), or set `$MSBuildPath in $($Xrr.LocalConfig)."
@@ -96,9 +109,9 @@ function Invoke-XrrCompile {
     }
 
     foreach ($cfg in $Configs) {
-        Write-Host "`nBuilding $cfg ..." -ForegroundColor Cyan
+        Write-Host "`nBuilding $cfg (build tag '$BuildTag') ..." -ForegroundColor Cyan
         & $Xrr.MSBuild $Xrr.Sln /p:Configuration=$cfg /p:WindowsTargetPlatformVersion=10.0.22621.0 `
-                       /p:PlatformToolset=v145 /m /v:m | Out-Host
+                       /p:PlatformToolset=v145 "/p:XrrBuildTag=$BuildTag" /m /v:m | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $cfg (exit $LASTEXITCODE)" }
 
         $exe = Join-Path $Xrr.BuildOut $XrrExeMap[$cfg]

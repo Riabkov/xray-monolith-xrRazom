@@ -91,7 +91,8 @@ line is `modxml_test.script` appending to `ui_st_game_version`, so it is missing
 
 **xrRazom: our version tag is stamped in C++, in every language.** `CStringTable::Init`
 (`string_table.cpp`) appends `- xrRazom v<version>` to `ui_st_game_version` and `ls_header`. The
-version is `XRR_MOD_VERSION` in `net/xrr_net_handshake.cpp`, read through `xrr_mod_version()`.
+version is `XRR_MOD_VERSION` in `net/xrr_net_handshake.cpp`, build tag included, read through
+`xrr_mod_version()`.
 
 **Vanilla: string tables merge into one table per language, and the last file wins.**
 `CStringTable::Init` and `Load` (`string_table.cpp`) fill a single `m_StringTable` for the language. A

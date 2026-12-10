@@ -733,6 +733,12 @@ row's `jf`, `dir` or `reach`, needs no bump, since the table fingerprint covers 
 install away at HELLO, but changing an existing message's payload, or HELLO's own
 shape, does, so a stale install is turned away instead of misreading.
 
+HELLO also carries `XRR_MOD_VERSION`, the base version plus the build tag the build scripts compile
+in (`XRR_BUILD_TAG`, set by `Invoke-XrrCompile` in `lib\xrr-compile.ps1`): `-local.<commit>` for a local
+build, `-dev.<commit>` or `-rc.<n>` from the release workflow, nothing for a release. The host rejects a
+peer whose whole version differs, so two builds that differ in code without a protocol change cannot
+meet.
+
 HELLO also carries a `u32` config fingerprint, computed once in `xrr_local_config_fingerprint()`: a CRC32
 over the merged `pSettings` without the per-install `[string_table]` section, plus the load-time rewrite
 files ([session_lifecycle.md](session_lifecycle.md#connect-the-hello-checks)). The host closes the connection of a peer whose fingerprint differs (a

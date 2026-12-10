@@ -264,6 +264,7 @@ return; "Last save" sends `SendPeerLoadLastSaveRequest()` (see [Saves](#saves)).
 | First byte = `XRR_PROTOCOL_VERSION` | `ui_xrr_version_mismatch` | The rest of `HELLO` is the other build's wire format, so nothing else is read first |
 | Readable to the end of the manifest † | `ui_xrr_version_mismatch` | Past a matching protocol byte, only a skewed build sends a `HELLO` that does not parse. No join notice |
 | Message-table fingerprint (`xrr_msg_table_fingerprint`) | `ui_xrr_version_mismatch` | The slots are numbered by row order in `net/xrr_msg_table.h`; a different table numbers them differently |
+| Mod version, build tag included (`XRR_MOD_VERSION`: `1.6`, `1.6-rc.2`, `1.6-dev.<commit>`, `1.6-local.<commit>`) † | `ui_xrr_version_mismatch` | Builds of one protocol can still differ in code; only identical builds play together. Not waived by `xrr_skip_mod_check` |
 | Config fingerprint (`xrr_local_config_fingerprint`) | `ui_xrr_mods_mismatch` | A different mod set behaves differently. Waived by the host's `xrr_skip_mod_check`, which logs the session as unsupported |
 | Task-ltx crc (`XrrPstorEssentials::sections_crc`) | `ui_xrr_mods_mismatch` | The task ltx is read outside `pSettings`, and it decides which pstor keys are the host's |
 | World fingerprint (`xrr_local_spawn_fingerprint`): the all.spawn header, spawn overlays and level packs, `game.ltx`'s level rows | `ui_xrr_world_mismatch` | The peer builds its world from the host's rows at the host's ids; a different spawn graph cannot hold them |

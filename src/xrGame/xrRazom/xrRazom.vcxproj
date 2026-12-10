@@ -313,7 +313,9 @@
     <!-- net/ -->
     <ClCompile Include="net\xrr_host_clock.cpp" />
     <ClCompile Include="net\xrr_info_filter.cpp" />
-    <ClCompile Include="net\xrr_net_handshake.cpp" />
+    <ClCompile Include="net\xrr_net_handshake.cpp">
+      <PreprocessorDefinitions Condition="'$(XrrBuildTag)' != ''">XRR_BUILD_TAG="$(XrrBuildTag)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="net\xrr_net_health.cpp" />
     <ClCompile Include="net\xrr_net_init.cpp" />
     <ClCompile Include="net\xrr_link.cpp" />
