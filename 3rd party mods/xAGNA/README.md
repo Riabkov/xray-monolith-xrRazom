@@ -5,18 +5,21 @@ animation set for Anomaly / GAMMA. It replaces
 `../xrMPE Animations (Anomaly-GAMMA VOL1.2)`, the same author's older package,
 and ships in every release bundle (`$XrrMods` key `xrmpe`, Slim).
 
-- **Source:** https://www.moddb.com/mods/stalker-anomaly/addons/xagna
-- **Package:** `xAGNA_1.05.zip`, a single-option FOMOD. `gamedata/` here is its
-  `xAGNA\gamedata`, `fomod/` beside it.
+- **Source:** https://github.com/chemzs-stalker/xAGNA, pinned to commit
+  `1e22420`, whose `gamedata/` matched, file for file, the payload installed
+  from the ModDB `xAGNA_1.05.zip`.
+  The repo's `1.05-snapshot` release is an older commit (`xagna_core.script`
+  differs). ModDB page:
+  https://www.moddb.com/mods/stalker-anomaly/addons/xagna
+- **Package:** `gamedata/` here is the repo's `gamedata/`.
 - **Licensing:** the xrMPE team permitted xrRazom to use their animations; this
   is the Anomaly-targeted redistributable of that work.
 
 ## Payload is not tracked in git
 
-The ~136 MB payload is gitignored, like FDDA; only this README is tracked. To
-restore it, unzip the package and copy `xAGNA\gamedata` and `fomod` here, or
-run `tools\fetch_mods.ps1 -From <folder>` on the folder holding the zip. The
-payload is used **unmodified**.
+The ~136 MB payload is gitignored, like FDDA; only this README is tracked.
+`tools\fetch_mods.ps1` downloads it from the pinned commit. The payload is used
+**unmodified**.
 
 ## GAMMA overlay (`gamma/`, tracked)
 

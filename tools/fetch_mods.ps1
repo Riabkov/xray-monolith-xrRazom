@@ -57,9 +57,9 @@ $packages = @(
        Page = 'https://www.moddb.com/mods/stalker-anomaly/addons/anomaly-ukrainian-voices'
        Parts = [ordered]@{ 'gamedata' = 'gamedata' }
        Skip = @('gamedata/configs/gameplay/character_desc_*.xml') }
-    @{ Dir = 'xAGNA'; File = 'xAGNA_1.05.zip'; Md5 = '470394fc62b20b6a89278e70d3cb8b54'
-       Page = 'https://www.moddb.com/mods/stalker-anomaly/addons/xagna'
-       Parts = [ordered]@{ 'xAGNA/gamedata' = 'gamedata'; 'fomod' = 'fomod' } }
+    @{ Dir = 'xAGNA'; File = 'xAGNA-1e2242073.zip'
+       Get = 'https://github.com/chemzs-stalker/xAGNA/archive/1e224207369ddfd5e156f42855ac506d6612c8a3.zip'
+       Parts = [ordered]@{ 'gamedata' = 'gamedata' } }
 )
 
 function Find-Package([hashtable] $Pkg) {
