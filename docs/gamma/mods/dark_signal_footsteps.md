@@ -28,7 +28,13 @@ A mod that mutes an engine layer and replaces it with a script that runs only fo
 a class, not a one-off. The fix shape is to run the scripted layer for each avatar from the
 `avatar_on_*` callbacks. `xrr_patch_oleh_movement.script` registers `avatar_on_footstep`,
 `avatar_on_jump` and `avatar_on_land`, and plays the mod's mono step and servo clips positionally at the
-avatar.
+avatar. It builds each path the way the winning MovementSFX copy does:
+- steps are `footstep\<material><walk|sprint><n>`, with the count from `footstep_sounds.limit`, or 16 for
+  a sprint on a `footstep_sounds.common_mats` surface;
+- jumps are `jump\jump_<material><1..3>`;
+- servos are `exo\servo_exo_<walk|jump|land>_<class>`, or `exo_legacy\` under the mod's legacy option,
+  with the class from `oleh_sound_utils.exo_classes`.
+The materials come from the mod's own `available_materials` tables.
 
 Two limits:
 - The engine plays a stereo clip in 2D, so every listener would hear it as their own. The mod's
@@ -37,7 +43,8 @@ Two limits:
   step twice: the engine step and the ported one.
 
 Verified in-game on the full GAMMA profile, where other mods also override step sounds and some ship
-no mono clips. This mod without that set is not run †.
+no mono clips. This mod without that set is not run †. The path scheme above replaced an older
+`footstep\n_<material><n>` one that no installed copy ships.
 
 ## 3. Diagnosing a missing remote-player sound
 
