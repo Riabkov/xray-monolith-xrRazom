@@ -35,6 +35,8 @@ struct PeerInventoryItem
     xr_vector<xr_string> upgrades;
     // Opaque, already-serialized Lua se_object blob; empty when the item has none.
     xr_vector<u8> se_data_blob;
+    // The item's instance record as CSE_InstanceRecord::write bytes; empty = no record.
+    xr_vector<u8> instance_record;
     // Field-mask form only (INV_F_FIXED): the shell is pinned at the host's exact pose.
     bool      fixed{ false };
     Fvector   fixed_pos  { 0.f, 0.f, 0.f };

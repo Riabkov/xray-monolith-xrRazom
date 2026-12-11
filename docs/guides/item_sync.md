@@ -247,6 +247,7 @@ a delta. One codec reads and writes the fields for every message (`xrr_read_inv_
 | `upgrades` | `INV_F_UPGRADES` | the installed upgrade list |
 | `se_data_blob` | `INV_F_SE_DATA` | the item's Lua data (below); always last on the wire |
 | `attached` | `INV_F_ATTACHED` | bone-attached to its NPC owner (below) |
+| `instance_record` | `INV_F_INSTANCE` | the engine's per-item instance record, as bytes ([below](#the-instance-record)) |
 | `fire_mode`, `gl_mode` | none | the weapon's fire mode and launcher mode |
 
 The delta has three bits with no snapshot field: `INV_F_SLOT`, `INV_F_PLACE` (where the owner keeps
@@ -658,6 +659,29 @@ that the export fills and `net_Spawn` never reads, and the record's default (0) 
   with its row's `client_data` has both set by its `load()` already, and the apply is a no-op.
 
 A copy built from a snapshot carries both in `fire_mode` / `gl_mode` and `apply_to` sets them.
+
+### The instance record
+
+An item's instance record (`CSE_InstanceRecord`, `src/xrServerEntities/InstanceRecord.h`, the
+engine's per-item overrides, script modifiers and runtime block; design in
+[instance_record.md](../instance_record.md)) is one opaque item field, `INV_F_INSTANCE`. It travels as
+the bytes `CSE_InstanceRecord::write` produces (`xrr_instance_record_bytes`,
+`sync/xrr_item_snapshot.cpp`), empty for an empty record, so two records compare as bytes and a clear
+is a stated empty field †.
+- **Rows** need nothing of their own: `CSE_Abstract::Spawn_Write` carries the record, and the peer's
+  `g_sv_Spawn` builds the generated section from it before `Load`.
+- **Snapshot:** `from_item` reads the game-side record, `xrr_item_snapshot_of_se` the server entity's.
+  `bake_into_cse` writes it into the entity, so the spawn builds the generated section, and
+  `apply_to` sets it on a live item after the upgrades and before the addons, only when the bytes
+  differ (`set_instance_record` queues the item's own rebuild). PeerDb keeps it per item (sidecar v21),
+  and the rejoin restore bakes it.
+- **Live changes:** `CInventoryItem::send_instance_record` calls `xrr_on_item_instance_record_changed`
+  (`net/xrr_item_intent_send.cpp`) on its event path, not on the direct write at save and
+  `net_Destroy`. That works like an upgrade: the host broadcasts `ITEM_STATE(INSTANCE)` for an item it
+  voices, a peer sends `MUTATE(INSTANCE)` for its own item, or `CONTAINER_MUTATE` for a box item in the
+  chain window. A record applied from another machine reaches the same seam but stops there, since
+  the host does not voice an avatar's item and a peer does not voice one it does not own.
+- `xrr_test_state <id> instance` broadcasts it by hand.
 
 ### Lua item data: se data and m_data riders
 
@@ -1703,6 +1727,15 @@ silently reads as "no bug".
 The gaps shared with all non-creature sync (client-only fields on a still-spawning item, the item
 props timer, the parks with no deadline) are in
 [world_sync_objects.md](world_sync_objects.md#known-gaps).
+
+Instance record:
+- † **Each machine rewrites the runtime block of its own copy.** `CWeapon::instance_runtime_sync` runs
+  on every copy from `UpdateCL`, so a copy whose magazine came from the ammo fields (one type) replaces
+  a mixed-magazine block it was sent. Only the holder's copy and what it reports keep the round order:
+  the host's copy of an avatar's weapon, and the rows built from it, end with the host's view.
+- † **Script modifiers run wherever their script does.** A modifier a script adds on every machine is
+  applied by each copy and also sent by the holder; the record is only consistent if such scripts run
+  on the holder alone.
 
 Ids:
 - **A `DROP` for an id the host has already destroyed re-creates the item only at a leased id.**

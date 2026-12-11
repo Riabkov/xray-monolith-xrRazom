@@ -487,9 +487,9 @@ void CObjectList::Unload()
     destroy_queue.clear();
 }
 
-CObject* CObjectList::Create(LPCSTR name)
+CObject* CObjectList::Create(LPCSTR name, LPCSTR load_section)
 {
-	CObject* O = g_pGamePersistent->ObjectPool.create(name);
+	CObject* O = g_pGamePersistent->ObjectPool.create(name, load_section);
 	// Msg("CObjectList::Create [%x]%s", O, name);
 
     if (O)

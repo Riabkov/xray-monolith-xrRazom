@@ -108,3 +108,6 @@ xrRazom/tools/_*.png
 !3rd party mods/DevTools/README.md
 
 __pycache__/
+
+# local test installers, kept out of the repo
+tests/*/install.ps1

@@ -109,6 +109,7 @@ static XrrItemSnapshot bundle_snapshot(const PeerInventoryItem& item)
     snap.upgrades.reserve(item.upgrades.size());
     for (const auto& upg : item.upgrades)
         snap.upgrades.emplace_back(upg);
+    snap.instance_record = item.instance_record;
     return snap;
 }
 

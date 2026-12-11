@@ -151,6 +151,7 @@ XrrItemSnapshot xrr_item_snapshot_of_se(CSE_Abstract* se, bool with_se_data)
         snapshot.upgrades.reserve(ii->m_upgrades.size());
         for (const shared_str& upg : ii->m_upgrades)
             snapshot.upgrades.emplace_back(upg.c_str());
+        snapshot.instance_record = xrr_instance_record_bytes(ii->m_instance);
     }
     if (CSE_ALifeItemWeapon* wpn = smart_cast<CSE_ALifeItemWeapon*>(se))
     {

@@ -11,6 +11,7 @@ class CSE_Abstract;
 class CSE_ALifeItemWeapon;
 class CWeapon;
 class CALifeSimulator;
+class CSE_InstanceRecord;
 
 // One inventory item's state on the wire, enough to re-create it with the
 // attached state the host sees.
@@ -44,6 +45,10 @@ struct XrrItemSnapshot
     // Only the item's holder may state it: the m_data half is a complete set, so a
     // capture taken elsewhere deletes every entry.
     xr_vector<u8>        se_data_blob;
+
+    // The item's instance record (overrides, script modifiers) as CSE_InstanceRecord::write
+    // bytes; empty = no record (xrr_instance_record_bytes).
+    xr_vector<u8>        instance_record;
 
     // Local-only, never on the wire: spawn at the section defaults instead of
     // baking the zeros above.
@@ -133,3 +138,9 @@ void xrr_write_weapon_record_normal_layout(CSE_Abstract* se, u16 primary_count, 
 
 // Peer: a mirror NPC's client-only prop attach (a head torch). No-op elsewhere.
 void xrr_apply_mirror_item_attached(CInventoryItem* itm, bool attached);
+
+// An instance record as the bytes snapshots, facts and PeerDb carry: CSE_InstanceRecord::write's
+// frame, empty for an empty record, so equal records compare equal as bytes.
+xr_vector<u8> xrr_instance_record_bytes(const CSE_InstanceRecord& record);
+// An empty vector clears the record; read() itself turns damaged bytes into an empty record.
+void xrr_instance_record_from_bytes(const xr_vector<u8>& bytes, CSE_InstanceRecord& record);

@@ -67,6 +67,10 @@ bool xrr_take_pending_scope(CWeapon* weapon, u8& index);
 // Fresh installs only (loading == false): a load-time install must not echo.
 void xrr_on_item_upgrade_installed(u16 item_id);
 
+// CInventoryItem::send_instance_record, the event path only: the direct write at
+// save and net_Destroy is no change of its own.
+void xrr_on_item_instance_record_changed(u16 item_id);
+
 // Call after every m_iRemainingUses change, engine and script paths alike.
 void xrr_on_remaining_uses_changed(u16 item_id, u8 new_uses);
 

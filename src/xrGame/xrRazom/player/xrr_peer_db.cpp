@@ -237,6 +237,7 @@ void XrrPeerDb::on_item_mutate(pcstr nickname, u32 peer_item_id,
     if (field_mask & INV_F_PLACE)          dst.place          = diff.place;
     if (field_mask & INV_F_REMAINING_USES) dst.remaining_uses = diff.remaining_uses;
     if (field_mask & INV_F_UPGRADES)       dst.upgrades       = diff.upgrades;
+    if (field_mask & INV_F_INSTANCE)       dst.instance_record = diff.instance_record;
     // An empty field states nothing; a clear arrives as a blob with the m_data pair.
     if ((field_mask & INV_F_SE_DATA) && !diff.se_data_blob.empty())
     {
@@ -259,7 +260,7 @@ static const u32 XRR_PEERS_MAGIC   = 0x52525058;
 // Fields since v12 are appended to the per-peer record, so an older record reads
 // as a prefix. Exceptions: v14 replaced v12's single mdata blob with a per-key
 // map; v16 dropped the torch section; v18 moved the fire and GL mode into the items.
-static const u32 XRR_PEERS_VERSION        = 20;
+static const u32 XRR_PEERS_VERSION        = 21;
 static const u32 XRR_PEERS_VERSION_MIN    = 12;   // v1.3
 static const char XRR_PEERS_EXT[]  = ".xrr_peers";
 // A trailer after the records, not a version bump: every loader stops after `count` records,
@@ -364,6 +365,9 @@ void XrrPeerDb::save(pcstr save_name, u16 host_car, u8 host_seat) const
             file->w_u8(item.fire_mode);     // v18
             file->w_u8(item.gl_mode);
             file->w_stringZ(item.scope_section.c_str());   // v20
+            file->w_u16(static_cast<u16>(item.instance_record.size()));   // v21
+            if (!item.instance_record.empty())
+                file->w(item.instance_record.data(), static_cast<u32>(item.instance_record.size()));
         }
 
         file->w_s32(pd.reputation);
@@ -594,6 +598,13 @@ void XrrPeerDb::load(pcstr save_name)
             // Older records have no section, so their index stands.
             if (version >= 20)
                 file->r_stringZ(item.scope_section);
+            if (version >= 21)
+            {
+                const u16 len = file->r_u16();
+                item.instance_record.resize(len);
+                if (len)
+                    file->r(item.instance_record.data(), len);
+            }
             // Filtered only after the full read: records carry no length prefix.
             if (xrr_section_is_untracked(item.section.c_str()))
             {

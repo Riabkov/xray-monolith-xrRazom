@@ -58,6 +58,7 @@ void xrr_apply_item_refresh(CSE_Abstract* se, CInventoryItem* itm,
         ii->m_upgrades.reserve(snap.upgrades.size());
         for (const xr_string& upgrade : snap.upgrades)
             ii->m_upgrades.push_back(shared_str(upgrade.c_str()));
+        xrr_instance_record_from_bytes(snap.instance_record, ii->m_instance);
     }
     if (CSE_ALifeItemAmmo* ammo = se->cast_item_ammo())
         ammo->a_elapsed = static_cast<u16>(snap.ammo_count);
@@ -844,6 +845,7 @@ namespace
         for (const auto& upg : it.upgrades)
             snap.upgrades.emplace_back(upg);
         snap.se_data_blob   = it.se_data_blob;
+        snap.instance_record = it.instance_record;
         return snap;
     }
 
@@ -1688,6 +1690,7 @@ void xrr_merge_inv_fields(u16 field_mask, const PeerInventoryItem& diff,
             snap.upgrades.emplace_back(upg);
     }
     if (field_mask & INV_F_ATTACHED)       snap.attached       = diff.attached;
+    if (field_mask & INV_F_INSTANCE)       snap.instance_record = diff.instance_record;
     // An empty field is no statement: a clear travels as a blob carrying the m_data pair.
     if ((field_mask & INV_F_SE_DATA) && !diff.se_data_blob.empty())
         snap.se_data_blob = diff.se_data_blob;
@@ -1729,6 +1732,10 @@ bool xrr_read_inv_fields(XrrReader& rd, u16 field_mask, PeerInventoryItem& out)
         }
     }
     if (field_mask & INV_F_ATTACHED)       out.attached       = rd.r_u8() != 0;
+    if (field_mask & INV_F_INSTANCE)
+    {
+        if (!xrr_read_se_blob_field(rd, out.instance_record)) return false;
+    }
     if (field_mask & INV_F_SE_DATA)
     {
         if (!xrr_read_se_blob_field(rd, out.se_data_blob)) return false;
@@ -1773,6 +1780,7 @@ void xrr_write_inv_fields(XrrWriter& writer, u16 field_mask, const XrrItemSnapsh
         }
     }
     if (field_mask & INV_F_ATTACHED)       writer.w_u8(src.attached ? 1u : 0u);
+    if (field_mask & INV_F_INSTANCE)       xrr_write_se_blob_field(writer, src.instance_record);
     if (field_mask & INV_F_SE_DATA)        xrr_write_se_blob_field(writer, src.se_data_blob);
 }
 
@@ -1788,6 +1796,7 @@ u16 xrr_inv_fields_diff(const XrrItemSnapshot& before, const XrrItemSnapshot& af
     if (before.upgrades       != after.upgrades)       mask |= INV_F_UPGRADES;
     if (before.ammo_type      != after.ammo_type)      mask |= INV_F_AMMO_TYPE;
     if (before.gl_grenades    != after.gl_grenades)    mask |= INV_F_GL_GRENADES;
+    if (before.instance_record != after.instance_record) mask |= INV_F_INSTANCE;
     if (!before.se_data_blob.empty() && !after.se_data_blob.empty()
         && before.se_data_blob != after.se_data_blob)
         mask |= INV_F_SE_DATA;
