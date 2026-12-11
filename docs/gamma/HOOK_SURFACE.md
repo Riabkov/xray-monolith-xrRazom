@@ -155,6 +155,7 @@ rewritten line therefore turns the fix off; the `INSTALL FAILED` log line is the
 | `xrr_silent_kills.ltx` | `stealth_kill_detection`, `gameplay_silent_kills` | the player tests accept a peer |
 | `xrr_trader_autoinject.ltx` | `trader_autoinject` | the 20 m `db.actor` check becomes `XrrAnyPlayerWithin` |
 | `xrr_useful_idiots.ltx` | `illish.patches.xr_danger`, `illish.patches.xr_combat_ignore` | the mod's `id() == 0` tests become `XrrIsPlayerId` |
+| `xrr_zaton_sin_defence.ltx` | `tasks_zaton_sin_defence` (Blobs Zaton SIN Defence, from 0.9.5.1) | the defence's start (15 m) and fail (200 m) distances use the nearest alive player, not `db.actor` † |
 
 Five unlocalizers (`configs/unlocalizers/unlocalizer_xrr_*.ltx`) turn file locals of `game_setup`,
 `bind_item`, `zz_glowstick_mcm`, `placeable_radio`, `ui_pda_radio_tab` and `release_item_manager`
@@ -180,7 +181,7 @@ an enabled mod of the `G.A.M.M.A` profile replaces:
 | `actor_status_sleep`, `ui_sleep_dialog` | 111- Immersive Sleep, G.A.M.M.A. Sleep Balance, G.A.M.M.A. UI | `xrr_patch_weather`, `mod_patches/_immersive_sleep` |
 | `xr_conditions` | G.A.M.M.A. AI Rework, G.A.M.M.A. Vices are free | `xrr_patch_client`, `_common`, `_meet`, `_quests`, `_restrictor_logic`, `_task_guards` |
 | `xr_effects` | G.A.M.M.A. Quests Rebalance | eleven scripts ([quest surface](#quest-dialog-and-task-surface)) |
-| `xr_danger`, `xr_combat_ignore`, `xr_meet`, `xr_wounded` | G.A.M.M.A. AI Rework, 45- Stealth Overhaul, 123- Modular Tweaks, 108- Remove dropping weapons | `xrr_patch_common`, `_client`, `_meet` |
+| `xr_danger`, `xr_combat_ignore`, `xr_meet`, `xr_wounded`, `ph_minigun` (from 0.9.5.1) | G.A.M.M.A. AI Rework, 45- Stealth Overhaul, 123- Modular Tweaks, 108- Remove dropping weapons | `xrr_patch_common`, `_client`, `_meet` |
 | `utils_ui`, `ui_item` | G.A.M.M.A. Guns Have No Condition, G.A.M.M.A. UI, 116- Dialogues Expanded | `xrr_patch_currency` |
 | `ui_workshop` | Serious Workshop optimization, G.A.M.M.A. Artefacts Reinvention | `xrr_patch_workshop` (button re-bind, order-independent) |
 | `axr_companions` | 15- Voiced Actor, G.A.M.M.A. UI | `xrr_patch_companions` |

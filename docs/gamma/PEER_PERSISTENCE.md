@@ -182,7 +182,7 @@ False positives of the sweep: dead code, vanilla bundles, rebuildable caches, du
 | --- | --- |
 | 108- Remove dropping weapons from damage, 11- Preblowout Murder, 420- Tactical Compass | vanilla-identical persistence (`actor_effects`, `xr_meet`, `surge_manager`, `bind_stalker`); 420's `init_markers` is rebuilt at every first update |
 | 119- HD Glowsticks, 86- G36Pack, 87- G36Pack patch | `trader_autoinject.load_state` only clears a legacy key; the glowstick table is the host's (row 396) |
-| 125- New Safe Zones | two display flags |
+| 125- New Safe Zones | two display flags; GAMMA 0.9.5.1's Anti Lag copy also saves `active_cube_ids`, which a peer rebuilds from the host's cubes instead (`xrr_patch_tb_safe_zones`) |
 | 189- Beef's NVG, No BNVG FDDA Redone Patch, Shaders cumulative pack for GAMMA | `device_condition`, shadowed by 447 and covered by the item snapshot's condition. The `USE_MARSHAL` guard is live code: vanilla `_g.script` sets it whenever `marshal` loads |
 | 190- Screen Space Shaders 15.0 | a per-section reload-time cache |
 | 207- Mags Redux (Disable G.A.M.M.A. Unjam Reload) | byte-identical to 207- Anomaly Magazines |

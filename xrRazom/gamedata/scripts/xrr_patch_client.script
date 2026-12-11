@@ -67,7 +67,8 @@ local function constant_slots()
         -- create_release_item stays live for mod wrappers; these leaves gut its body.
         { death_manager,       "create_item",               NOP },
         { death_manager,       "try_spawn_ammo",            NOP },
-        -- GAMMA Economy's ammo-part and Sin-artefact leaves.
+        -- GAMMA Economy's own leaves.
+        { death_manager,       "try_spawn_ubgl_ammo",       NOP },
         { death_manager,       "try_spawn_powders",         NOP },
         { death_manager,       "try_spawn_bullets",         NOP },
         { death_manager,       "try_spawn_casings",         NOP },
@@ -77,6 +78,9 @@ local function constant_slots()
         { death_manager,       "keep_item",                 RETURN_FALSE },
         -- Money is minted host-side; converting here would mint a divergent amount.
         { item_money,          "actor_on_loot_money",       NOP },
+        -- GAMMA's ammo converter merges a stash's or body's partial boxes on open and on
+        -- move; both are the host's, which merges them when it opens them.
+        { item_weapon,         "merge_box_ammo",            NOP },
         { treasure_manager,    "try_spawn_treasure",        NOP },
         -- Stash loot rolls an independent math.random per machine.
         { treasure_manager,    "create_random_stash",       NOP },

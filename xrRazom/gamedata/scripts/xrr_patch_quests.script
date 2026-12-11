@@ -269,6 +269,14 @@ end
 -- anomaly_measure_dist in tasks_measure: the radius the measurement arms in.
 local MEASURE_DIST = 10
 
+-- A copy that comments the ambush out drops its constant from the compiled
+-- function. A wrapper hides both constants: inconclusive, so assume the ambush.
+local function measure_task_spawns_ambush(status_fn)
+    local code = string.dump(status_fn)
+    local function has(text) return string.find(code, text, 1, true) ~= nil end
+    return has("task_measure_mutants") or not has("_measurment_finished")
+end
+
 -- The spawn stays host-relative: spawn_squad_dynamic takes only online smarts,
 -- so it quietly declines when the players are apart.
 local function measure_arm_peer_ambush(task_id, var)
@@ -1542,6 +1550,8 @@ function apply()
         end
     end
 
+    local measure_ambush = measure_task_spawns_ambush(task_status_functor.measure_task)
+    printf("[xrRazom][quest] measure_task ambush %s", measure_ambush and "present: peer arm on" or "absent: peer arm off")
     -- Same by-id scheme as delivery. The peer runs the measurement itself; the
     -- host sees only <tid>_measurment_finished.
     wrap_hosted_status("measure_task", function(orig, tsk, task_id)
@@ -1549,7 +1559,7 @@ function apply()
         if not (var and tsk) then return orig(tsk, task_id) end
         -- Before the original: its spawn fires on any stage-2 tick, so the flag
         -- must be latched first or both arms spawn.
-        measure_arm_peer_ambush(task_id, var)
+        if measure_ambush then measure_arm_peer_ambush(task_id, var) end
         local prev_stage = tsk.stage
         local ret = orig(tsk, task_id)
         if ret == "fail" then

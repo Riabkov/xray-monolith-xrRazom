@@ -442,7 +442,10 @@ manned once streams 11 B at 10 Hz for as long as it is online. The base game has
 only when the target is `AC_ID`; an avatar would fall into the stalker branch (`target_body_state`
 errors, aim at the feet). `patch_minigun_avatar_target` (`xrr_patch_common.script`) swaps `_G.AC_ID`
 to the avatar's id around the call when the target is a player and peers exist. The condlists keep
-reading the host's `db.actor`.
+reading the host's `db.actor`. GAMMA 0.9.5.1's AI Rework `ph_minigun` picks the target itself, by an
+`IsStalker` / `IsMonster` scan of `db.storage`, so the same patch runs that scan, `action_mgun:update`'s
+`find_valid_target` upvalue, under the `IsStalker` class swap: an avatar (in the host's `db.storage` through `heli_sync_proxy_targets`) is a
+candidate, and one within 8 m makes the gunner leave the gun †.
 
 ## Join
 

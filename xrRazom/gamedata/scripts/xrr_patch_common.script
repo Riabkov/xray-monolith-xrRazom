@@ -259,14 +259,26 @@ local function patch_before_hit_identity_swap()
     log("[xrRazom][common] before-hit dispatch: peer hits judged as player hits")
 end
 
--- A mounted gun aims at chest height only for `target:id() == AC_ID`; an avatar falls
--- to the stalker branch and its stalker-only target_body_state().
+-- AI Rework's find_valid_target (a local of update) admits only IsStalker/IsMonster
+-- candidates, so it alone runs under the class swap. fast_update aims at chest height
+-- only for AC_ID; an avatar would fall to the stalker branch and its target_body_state().
 local function patch_minigun_avatar_target()
     local cls = ph_minigun.action_mgun
     if not (cls and cls.fast_update) then
         log("[xrRazom][common] INSTALL FAILED: ph_minigun.action_mgun.fast_update missing")
         return
     end
+
+    local find_target, i_find = upvalue(cls.update, "find_valid_target")
+    if find_target then
+        debug.setupvalue(cls.update, i_find, function(...)
+            if XrrPeerCount == 0 then return find_target(...) end
+            local ok, result = call_with_proxy_isstalker(find_target, ...)
+            if not ok then error(result, 0) end
+            return result
+        end)
+    end
+
     local orig = cls.fast_update
     function cls:fast_update()
         local tid = XrrPeerCount > 0 and self.st.target_id

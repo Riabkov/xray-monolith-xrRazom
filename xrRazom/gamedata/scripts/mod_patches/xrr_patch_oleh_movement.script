@@ -7,18 +7,13 @@
   stereo-only cloth/gear/landing clips (every listener would hear them) are left out.
 ]]
 
--- Copied from the mod.
-local SERVO_DIR = "exo-gear-walk-jump-land\\servo_exo_"
-local STEP_DIR  = "footstep\\n_"
-local STEP_VARIANTS = 6
-local JUMP_DIR  = "jump\\jump_"
-local JUMP_VARIANTS = 5
-local EXO_KIND = {
-    outfit_exo_proto   = "light",
-    outfit_exo         = "medium",
-    outfit_exo_nosorog = "medium",
-}
+-- Paths as footstep_sounds / eft_jump_sounds build them; both hard-code the counts.
+local STEP_DIR = "footstep\\"
+local COMMON_SPRINT_VARIANTS = 16
+local JUMP_DIR = "jump\\jump_"
+local JUMP_VARIANTS = 3
 
+local servo_dir     = "exo\\servo_exo_"
 local step_enabled  = true
 local step_volume   = 0.5
 local jump_enabled  = true
@@ -27,7 +22,7 @@ local servo_enabled = true
 local servo_volume  = 0.5
 
 local _outfit_id  = {}   -- [avatar id] = outfit id the kind was read from
-local _outfit_kind = {}  -- [avatar id] = EXO_KIND value, or false
+local _outfit_kind = {}  -- [avatar id] = oleh_sound_utils.exo_classes value, or false
 local _walk_two   = {}   -- [avatar id] = next walk clip is variant 2
 local _last_step  = {}   -- [avatar id] = last step variant played
 
@@ -41,41 +36,45 @@ local function exo_kind(avatar)
         if string.find(sec, "proto") then class = "outfit_exo_proto" end
         if string.find(sec, "nosorog") then class = "outfit_exo_nosorog" end
         _outfit_id[id] = oid
-        _outfit_kind[id] = EXO_KIND[class] or false
+        _outfit_kind[id] = oleh_sound_utils.exo_classes[class] or false
     end
     return _outfit_kind[id] or nil
 end
 
-local function move_volume(mstate)
-    if IsMoveState("mcSprint", mstate) then return 2 end
+-- footstep_sounds.get_move_state, read from the avatar's state instead of the actor's.
+local function move_state(mstate)
+    if IsMoveState("mcSprint", mstate) then return "sprint", 1.7 end
     local accel = IsMoveState("mcAccel", mstate)
-    if IsMoveState("mcCrouch", mstate) then return accel and 0 or 0.5 end
-    return accel and 0.5 or 1
+    if IsMoveState("mcCrouch", mstate) then return "walk", accel and 0 or 0.5 end
+    return "walk", accel and 0.3 or 1
 end
 
 local function play(avatar, path, gain)
     if gain <= 0 then return end
     local snd = sound_object(path)
     snd:play_at_pos(avatar, avatar:position(), 0, sound_object.s3d)
-    -- Clamped: the mod's sprint gain of 2 would cancel distance falloff.
+    -- Clamped: the mod's sprint gain of 1.7 would cancel distance falloff.
     snd.volume = math.min(gain, 1)
 end
 
--- Never the same variant twice running, as the mod's shuffled queue ensures.
-local function step_variant(id)
+-- Never the same variant twice running, as the mod's reroll ensures.
+local function step_variant(id, count)
     local last = _last_step[id]
-    local variant = math.random(last and STEP_VARIANTS - 1 or STEP_VARIANTS)
+    if last and last > count then last = nil end
+    local variant = math.random(last and count - 1 or count)
     if last and variant >= last then variant = variant + 1 end
     _last_step[id] = variant
     return variant
 end
 
-local function play_step(avatar, material, mstate, volume)
+local function play_step(avatar, material, mstate, state, volume)
     if IsMoveState("mcClimb", mstate) then return end
     local mats = footstep_sounds.available_materials
     local mat = mats[material] or mats["default"]
     if mat == "water_" then return end
-    play(avatar, STEP_DIR .. mat .. step_variant(avatar:id()), volume * step_volume)
+    local count = state == "sprint" and footstep_sounds.common_mats[mat] and COMMON_SPRINT_VARIANTS
+        or footstep_sounds.limit[state]
+    play(avatar, STEP_DIR .. mat .. state .. step_variant(avatar:id(), count), volume * step_volume)
 end
 
 local function play_servo_walk(avatar, volume)
@@ -85,13 +84,13 @@ local function play_servo_walk(avatar, volume)
     local id = avatar:id()
     local two = _walk_two[id] ~= false
     _walk_two[id] = not two
-    play(avatar, SERVO_DIR .. "walk_" .. kind .. "_" .. (two and 2 or 1), volume * servo_volume)
+    play(avatar, servo_dir .. "walk_" .. kind .. (two and 2 or 1), volume * servo_volume)
 end
 
 local function on_footstep(avatar, material, power, mstate)
     if not step_enabled then return end
-    local volume = move_volume(mstate)
-    play_step(avatar, material, mstate, volume)
+    local state, volume = move_state(mstate)
+    play_step(avatar, material, mstate, state, volume)
     play_servo_walk(avatar, volume)
 end
 
@@ -105,13 +104,13 @@ local function on_jump(avatar)
     play(avatar, JUMP_DIR .. mat .. math.random(JUMP_VARIANTS), jump_volume)
     if not servo_enabled then return end
     local kind = exo_kind(avatar)
-    if kind then play(avatar, SERVO_DIR .. "jump_" .. kind, servo_volume) end
+    if kind then play(avatar, servo_dir .. "jump_" .. kind, servo_volume) end
 end
 
 local function on_land(avatar, speed)
     if not (jump_enabled and servo_enabled) then return end
     local kind = exo_kind(avatar)
-    if kind then play(avatar, SERVO_DIR .. "land_" .. kind, servo_volume) end
+    if kind then play(avatar, servo_dir .. "land_" .. kind, servo_volume) end
 end
 
 -- Both mods read the same keys; the prefix follows which MCM is installed.
@@ -125,11 +124,12 @@ local function load_settings()
     jump_volume   = ui_mcm.get(prefix .. "volume_jump_sounds") or 0.5
     servo_enabled = ui_mcm.get(prefix .. "enabled_servo_sounds")
     servo_volume  = ui_mcm.get(prefix .. "volume_servo_sounds") or 0.5
+    servo_dir     = ui_mcm.get(prefix .. "legacy_servo_sounds") and "exo_legacy\\servo_exo_" or "exo\\servo_exo_"
 end
 
 function on_game_start()
-    if not (oleh_sound_utils and oleh_sound_utils.get_outfit_params
-        and footstep_sounds and footstep_sounds.get_move_state and footstep_sounds.available_materials
+    if not (oleh_sound_utils and oleh_sound_utils.exo_classes
+        and footstep_sounds and footstep_sounds.limit and footstep_sounds.available_materials
         and eft_jump_sounds and eft_jump_sounds.get_material and eft_jump_sounds.available_materials
         and XrrPlayerIdentityCall) then return end
 

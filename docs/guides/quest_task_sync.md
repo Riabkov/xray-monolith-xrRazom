@@ -494,6 +494,17 @@ only in rewards) measures the host's actor at every stage, and keeps its state i
 `aggro()` still asks only whether a guard targets the host's actor, so a peer shooting the guards does
 not fail the task.
 
+**Zaton SIN defence** (GAMMA's Blobs Zaton SIN Defence). Its status functor starts the defence within
+15 m and fails it beyond 200 m (in a wave and between waves) of the host's actor.
+`xrr_rewrites/xrr_zaton_sin_defence.ltx` rewrites the three tests to the nearest alive player
+(`XrrPlayers():NearestPlayerDistSqr`), so a peer can start and hold it; spawns stay on the host †.
+
+**Measurement ambush.** `measure_arm_peer_ambush` (`xrr_patch_quests.script`) spawns the ambush when a
+peer reaches the target, since only the host runs the status functor. It is armed only when the
+installed `measure_task` has the ambush: `apply` probes its compiled constants once and logs
+`measure_task ambush present` / `absent`. A copy that comments the block out (Oleh's Tasks Crash
+Fixes in GAMMA 0.9.5.1) gets no ambush for anyone †.
+
 **Other party-aware wraps.** The Lost to the Zone held-item tasks (`LOSTZONE_HELD`), the agr_u boss
 documents, the assault "Unknown enemy" spot (`TASK_ENEMY_SPOT`) and the peer's measurement HUD
 (`peer_measure_update`, because the status functor that opens it does not run on a peer). A peer
