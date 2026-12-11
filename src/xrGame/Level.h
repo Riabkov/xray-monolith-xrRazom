@@ -280,6 +280,8 @@ public:
 	void SortSpawnEventsQueue();
 private:
 	bool closeSignal = false;
+	// xrRazom: size of the sorted queue the budget left; the queue needs sorting again only once it grew
+	u32 spawn_events_sorted = 0;
 	int GetSpawnEventPriority(const NET_Event& e) const;
 	bool PostponedSpawnFind(u16 id, const NET_Event& E) const;
 	bool PostponedSpawnFind(u16 id, NET_Packet& P) const;

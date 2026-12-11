@@ -74,6 +74,19 @@ void CSpecificCharacter::Load(shared_str id)
 	inherited_shared::load_shared(m_OwnId, NULL);
 }
 
+void CSpecificCharacter::PreloadAll()
+{
+	CTimer timer;
+	timer.Start();
+	const int count = GetMaxIndex() + 1;
+	for (int i = 0; i < count; ++i)
+	{
+		CSpecificCharacter spec_char;
+		spec_char.Load(IndexToId(i));
+	}
+	Msg("* specific characters preloaded: %d in %.0f ms", count, timer.GetElapsed_sec() * 1000.f);
+}
+
 
 void CSpecificCharacter::load_shared(LPCSTR)
 {

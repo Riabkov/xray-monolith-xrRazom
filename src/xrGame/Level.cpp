@@ -83,6 +83,8 @@ u32 lvInterpSteps = 0;
 #ifdef SPAWN_ANTIFREEZE
 BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
+// Microseconds ProcessSpawnEvents may spend per frame; 0 spawns the whole queue at once (upstream)
+int spawn_antifreeze_budget = 3000;
 static HANDLE prefetch_thread_signal;
 // set by the prefetch thread when it has left, so the level can wait for it before freeing what it uses
 static HANDLE prefetch_thread_done = nullptr;
@@ -458,6 +460,9 @@ void CLevel::cl_Process_Event(u16 dest, u16 type, NET_Packet& P)
     {
 #ifdef DEBUG
         Msg("* WARNING: c_EVENT[%d] to [%d]: unknown dest", type, dest);
+#elif defined(SPAWN_ANTIFREEZE)
+        // xrRazom: an event for an object whose spawn still waits in the antifreeze queue is lost here
+        if (spawn_antifreeze_debug) Msg("* WARNING: c_EVENT[%d] to [%d]: unknown dest", type, dest);
 #endif
         return;
     }
@@ -692,8 +697,17 @@ void CLevel::ProcessSpawnEvents()
         }
 	}
 
-	for (const auto& E : events_to_process)
+	CTimer budget_timer;
+	budget_timer.Start();
+	const float budget_sec = float(spawn_antifreeze_budget) / 1000000.f;
+	bool over_budget = false;
+	xr_vector<u16> spawned;            // objects spawned by this call
+	xr_vector<NET_Event> deferred;     // events the budget leaves for the next frame, in queue order
+	xr_vector<u16> deferred_ids;
+
+	for (auto it = events_to_process.begin(); it != events_to_process.end(); ++it)
 	{
+		const auto& E = *it;
 		auto data = make_intrusive<ProcessNetPacket>();
 		u16 ID, dest, type;
 		NET_Packet& P = data->P;
@@ -705,6 +719,21 @@ void CLevel::ProcessSpawnEvents()
 		u16 parent_id;
 		shared_str section;
 		u16 obj_id = GetSpawnInfo(P, parent_id, section);
+
+		// The budget is checked only before an object without a parent, and the queue is sorted
+		// parents first. Once it is spent, the remaining parentless objects wait for the next frame
+		// together with their children, while children of objects spawned in this call still spawn
+		// now: an NPC and its inventory come online in the same frame, as they did without the
+		// budget. At least one spawn runs per frame.
+		if (!over_budget && parent_id == 0xffff && budget_sec > 0.f && !spawned.empty()
+			&& budget_timer.GetElapsed_sec() >= budget_sec)
+			over_budget = true;
+		if (over_budget && (parent_id == 0xffff || std::find(spawned.begin(), spawned.end(), parent_id) == spawned.end()))
+		{
+			deferred.push_back(E);
+			deferred_ids.push_back(obj_id);
+			continue;
+		}
 
 		// Parent left the level while this spawn waited, so the item would drop where the parent stood
 		if (parent_id != 0xffff)
@@ -783,7 +812,24 @@ void CLevel::ProcessSpawnEvents()
 		u16 dummy16;
 		P.r_begin(dummy16);
 		cl_Process_Spawn(P);
+		spawned.push_back(obj_id);
 	}
+
+	// The deferred events go back ahead of what arrived meanwhile, still sorted, with their data
+	// so that SpawnQueued keeps seeing them.
+	xrSRWLockGuard g(prefetch_lock);
+	if (!deferred.empty())
+	{
+		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] budget spent, %d spawns deferred", int(deferred.size()));
+		for (u16 id : deferred_ids)
+		{
+			auto waiting = spawn_events_data_copy.find(id);
+			if (waiting != spawn_events_data_copy.end())
+				spawn_events_data->insert(*waiting);
+		}
+		spawn_events->queue.insert(spawn_events->queue.begin(), deferred.begin(), deferred.end());
+	}
+	spawn_events_sorted = u32(deferred.size());
 }
 #endif
 
@@ -1124,13 +1170,17 @@ void CLevel::OnFrame()
 #ifdef SPAWN_ANTIFREEZE
 	{
 		bool queueEmpty = false;
+		bool queueSorted = false;
 		{
 			xrSRWLockGuard g(prefetch_lock);
 			queueEmpty = spawn_events->queue.empty();
+			// xrRazom: only what the budget left is there, already sorted; nothing new arrived
+			queueSorted = spawn_events->queue.size() == spawn_events_sorted;
 		}
 		if (!queueEmpty)
 		{
-			SortSpawnEventsQueue();
+			if (!queueSorted)
+				SortSpawnEventsQueue();
 			ProcessSpawnEvents();
 		}
 	}
