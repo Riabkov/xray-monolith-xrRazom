@@ -11,11 +11,41 @@
 
 local CUBE_SECTION = "tb_tiny_cube"
 
-local function host_cube_ids()
+local cube_ids = {}   -- the last settled scan, reused while every id is still a cube
+local pending_count   -- size of the previous scan, waiting to be repeated
+
+local function is_cube(id)
+    local se_obj = alife_object(id)
+    return se_obj ~= nil and se_obj:section_name() == CUBE_SECTION
+end
+
+local function cached_ids_valid()
+    if #cube_ids == 0 then return false end
+    for i = 1, #cube_ids do
+        if not is_cube(cube_ids[i]) then return false end
+    end
+    return true
+end
+
+local function scan_cube_ids()
     local ids = {}
     alife():iterate_objects(function(se_obj)
         if se_obj:section_name() == CUBE_SECTION then ids[#ids + 1] = se_obj.id end
     end)
+    return ids
+end
+
+-- The host's rows arrive over several frames: a count repeated by the next call
+-- is taken as complete. Nil while unsettled.
+local function settled_cube_ids()
+    if cached_ids_valid() then return cube_ids end
+    local ids = scan_cube_ids()
+    if #ids == 0 or #ids ~= pending_count then
+        pending_count = #ids
+        return nil
+    end
+    pending_count = nil
+    cube_ids = ids
     return ids
 end
 
@@ -27,9 +57,9 @@ function on_game_start()
     local _, i_cubes = xrr_patch_common.upvalue(add_icons, "active_cube_ids")
     if not i_cubes then return end
     safe_zones.addsafeicons = function(msg_a, msg_b)
-        local ids = host_cube_ids()
+        local ids = settled_cube_ids()
         -- Skipping the original leaves iconsplaced false, so the next update retries.
-        if #ids == 0 then return end
+        if not ids then return end
         debug.setupvalue(add_icons, i_cubes, ids)
         add_icons(msg_a, msg_b)
     end
