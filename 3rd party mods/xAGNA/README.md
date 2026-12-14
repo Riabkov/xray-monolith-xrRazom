@@ -38,6 +38,14 @@ release FOMOD installs it when the player answers G.A.M.M.A., and
 fingerprint, so every player in a session must give the installer the same
 answer.
 
+`gamma/gamedata/meshes/actors/modded_stalker_animations/xrr_dorn_prone.omf`
+holds one clip, `dorn_prone`, extracted unchanged from GAMMA's "Prone Fix -
+Dorns" `stalker_smart_cover_animation.omf` by
+`xRazom-anims/build_dorn_prone_omf.py`. xAGNA's bank of the same name shadows
+Prone Fix's, and Prone Fix's `play_cycle("dorn_prone")` on a missing motion is
+a FATAL; this folder loads next to every bank, so the clip is back whichever
+bank wins. Rebuild it when Prone Fix updates the clip.
+
 Local edit over the Discord copy: 3DSS's world-position fixes move many rifles
 to `animation_slot = 8`, xAGNA's SMG hold. GFY moves them back to 2 but missed
 `wpn_ace52` and `wpn_ak5c_bas_5c_tik`. Their rows here add `animation_slot = 2`
