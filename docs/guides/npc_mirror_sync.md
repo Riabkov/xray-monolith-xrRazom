@@ -867,7 +867,9 @@ share one shape.
     `xrr_peer_world_live`.
   - `CompanionKnownCount` counts flagged ids online or not, but not a registered host creature that is
     dead.
-- `peer_roster()` holds the live online companion objects, cached for 500 ms (`ROSTER_MS`).
+- `peer_roster()` holds the live online companion objects, cached for 500 ms (`ROSTER_MS`). A
+  member's `npc_on_net_destroy` expires the cache, so no reader gets a destroyed object after the
+  host offlines that companion †.
 - `install_peer_orders` replaces three vanilla readers:
   - `list_actor_squad_by_id` with the roster ids;
   - `get_companion_count` with `CompanionKnownCount()`;

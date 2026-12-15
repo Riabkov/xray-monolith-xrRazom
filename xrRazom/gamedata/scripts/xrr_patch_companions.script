@@ -351,20 +351,29 @@ end
 -- recruit and load code only, so its walks see nothing there. Shared and read-only: Useful
 -- Idiots reads it every frame, so it is rebuilt at most every ROSTER_MS.
 local ROSTER_MS = 500
-local roster, roster_until = {}, 0
+local roster, roster_ids, roster_until = {}, {}, 0
 
 function peer_roster()
     local now = time_global()
     if now < roster_until then return roster end
     roster_until = now + ROSTER_MS
 
-    local mirrors, list = XrrMirrors(), {}
+    local mirrors, list, ids = XrrMirrors(), {}, {}
     for i = 0, mirrors:CompanionCount() - 1 do
-        local obj = level.object_by_id(mirrors:CompanionIdAt(i))
-        if obj and obj:alive() then list[#list + 1] = obj end
+        local id  = mirrors:CompanionIdAt(i)
+        local obj = level.object_by_id(id)
+        if obj and obj:alive() then
+            list[#list + 1] = obj
+            ids[id] = true
+        end
     end
-    roster = list
+    roster, roster_ids = list, ids
     return roster
+end
+
+-- A member going offline leaves a destroyed object in the cache; readers would call into it.
+local function expire_roster_on_destroy(npc)
+    if roster_ids[npc:id()] then roster_until = 0 end
 end
 
 ---------------------------------------------------------------------------
@@ -689,4 +698,5 @@ function apply()
     tasks_guide.is_not_guider_companion = function() return true end
 
     RegisterScriptCallback("actor_on_first_update", install_peer_orders)
+    RegisterScriptCallback("npc_on_net_destroy", expire_roster_on_destroy)
 end
