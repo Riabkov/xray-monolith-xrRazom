@@ -419,13 +419,17 @@ void xrr_peer_mdata_tick(XrrPeer& peer, lua_State* L)
 void xrr_peer_mdata_send(XrrPeer& peer, lua_State* L, pcstr reason, bool final)
 {
     if (!L) return;
-    if (!s_peer_world_state->armed)
+    // save_state bodies read the level; without one, level.name() is an AV pcall cannot catch.
+    pcstr const skip = !s_peer_world_state->armed ? "not armed"
+                     : !xrr_world_ready()         ? "no live world"
+                                                  : nullptr;
+    if (skip)
     {
         // Only a skipped LAST boundary is an error: the next join re-applies the
         // host's old keys over live state.
         if (peer.net.is_session_active())
-            Msg("%s[xrRazom][PeerMData] save skipped (%s): not armed",
-                final ? "!" : "", reason);
+            Msg("%s[xrRazom][PeerMData] save skipped (%s): %s",
+                final ? "!" : "", reason, skip);
         return;
     }
 

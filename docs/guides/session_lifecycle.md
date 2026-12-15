@@ -1214,8 +1214,9 @@ An empty map is `len 0`; a cross-level transition passes no record, so it is alw
 2. At world ready (`XrrNetManager::tick_peer_world_entry`: game live, no world sync pending)
    `xrr_peer_mdata_fire_if_ready` fires the `save_state` prime once and arms the sweep.
 3. At every `LOAD_LEVEL` and at session end, `xrr_peer_mdata_send` fires the prime, then sweeps; the
-   level change then disarms; only session end clears the cache. A skipped session-end boundary is an
-   error line.
+   level change then disarms; only session end clears the cache. A boundary with no live world
+   (`xrr_world_ready`) is skipped: `save_state` bodies such as Anti Lag's read `level.name()`, an AV
+   with no level. A skipped session-end boundary is an error line.
 
 **Which keys are exact.** A mod that keeps its live table in m_data and mutates it (alias class, e.g.
 `haru_skills`' `skills_levels`) is exact to 5 s plus the round trip; the world-ready prime is what

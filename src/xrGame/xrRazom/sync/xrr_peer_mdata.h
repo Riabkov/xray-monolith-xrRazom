@@ -33,8 +33,8 @@ bool xrr_mdata_push_state(lua_State* L);
 void xrr_peer_mdata_tick(XrrPeer& peer, lua_State* L);
 
 // Peer: a boundary — fire save_state, then sweep, so copy-class keys (rebuilt
-// inside save_state, invisible to a live read) reach the host too. Only
-// `final` (end_session) earns the error prefix on a skipped boundary.
+// inside save_state, invisible to a live read) reach the host too. Skipped without
+// a live world. Only `final` (end_session) earns the error prefix on a skipped boundary.
 void xrr_peer_mdata_send(XrrPeer& peer, lua_State* L, pcstr reason, bool final = false);
 
 // Peer: the boundary above; the world end after it disarms the channel. The new
