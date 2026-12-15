@@ -56,7 +56,7 @@ void CActor::IR_OnKeyboardPress(int cmd)
 	{
 	case kWPN_FIRE:
 		{
-			slPCLSetMarker(sl::PCLMarker::eTriggerFlash, *Device.PCL_currentFrame);
+            Device.SetStreamlineMarker(sl::PCLMarker::eTriggerFlash);
 
 			if ((mstate_wishful & mcLookout) && !IsGameTypeSingle()) return;
 

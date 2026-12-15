@@ -502,7 +502,9 @@ void dxRenderDeviceRender::End()
 		record->presented = false;
 	}
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady) {
+        Device.SetStreamlineMarker(sl::PCLMarker::ePresentStart);
 		const HRESULT hr = HW.m_pSwapChain->Present(present_interval, present_flags);
+        Device.SetStreamlineMarker(sl::PCLMarker::ePresentEnd);
 		// Occluded windows or failed Presents show nothing
 		if (record)
 			record->presented = hr == S_OK;
@@ -518,9 +520,9 @@ void dxRenderDeviceRender::End()
 
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady)
     {
-        slPCLSetMarker(sl::PCLMarker::ePresentStart, *Device.PCL_currentFrame);
+        Device.SetStreamlineMarker(sl::PCLMarker::ePresentStart);
         HW.pDevice->Present(NULL, NULL, NULL, NULL);
-        slPCLSetMarker(sl::PCLMarker::ePresentEnd, *Device.PCL_currentFrame);
+        Device.SetStreamlineMarker(sl::PCLMarker::ePresentEnd);
     }
 #endif //-USE_DX10
 	//HRESULT _hr		= HW.pDevice->Present( NULL, NULL, NULL, NULL );
