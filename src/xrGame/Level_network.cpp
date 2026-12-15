@@ -150,6 +150,7 @@ void CLevel::net_Stop()
 	// then spawns zones before the actor. Before remove_objects, which ends xrr_peer_world().
 	if (xrr_peer_world() && GamePersistent().DismissIntro("peer world torn down while prompt was up"))
 		load_screen_renderer.stop();
+	xrr_on_level_net_stop();  // xrRazom
 
 	bReady = false;
 	m_bGameConfigStarted = FALSE;

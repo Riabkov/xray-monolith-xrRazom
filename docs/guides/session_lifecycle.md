@@ -234,6 +234,14 @@ return; "Last save" sends `SendPeerLoadLastSaveRequest()` (see [Saves](#saves)).
 **Quit ends the session first.** `OnMessageQuitGame` / `OnMessageQuitWin` call `EndSession` (under
 `pcall`) before the base body, so the other side sees an application close, not a timeout.
 
+**Any other peer disconnect ends it too.** Every co-op exit leaves the live world (fresh rejoin,
+ChangeLevel, `SESSION_RESET`) or ends the session (the menu exits, a session loss, an accepted join
+trial) before its `disconnect`. A peer world still live at the top of `CLevel::net_Stop` is going down
+under a mod's bare `disconnect`, such as GAMMA's BusyHands "Return to Main Menu":
+`XrrNetManager::on_level_net_stop` ends the session there, while the level stands (`tests/peer_bare_disconnect.lua`). A console `quit`
+takes the same path. A same-level
+`load` never reaches `net_Stop`, so BusyHands' "load tempsave" on a peer is not covered.
+
 ## Connect: the HELLO checks
 
 1. **Peer:** the GNS connection comes up. The link's poll thread sends `HELLO` (protocol version,

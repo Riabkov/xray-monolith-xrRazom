@@ -193,6 +193,12 @@ void xrr_on_level_objects_removed()
         mgr->end_objects();
 }
 
+void xrr_on_level_net_stop()
+{
+    if (XrrNetManager* mgr = XrrNetManager::get())
+        mgr->on_level_net_stop();
+}
+
 XrrNetManager::XrrNetManager()
 {
     // Never the Steam persona. A Steam +connect cold start constructs this before

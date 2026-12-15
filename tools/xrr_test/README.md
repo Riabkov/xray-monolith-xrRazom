@@ -65,7 +65,8 @@ the probes (`aim_point_offset`, `is_enemy_cost`, `pda_ranking`, `npc_stream_budg
 `peer_live_held_with_ready` (it changes level twice, beside `peer_transition_latch`), `save_load_discards_items`, `stale_requests_after_save_load`,
 `drop_promoted_row` and `money_reported_at_once`, `peer_save_gate_identity`, `pstor_first_report` and `pstor_partial_report` (not run †), the tests under
 [Pump seat and world entry](#pump-seat-and-world-entry), the host + peer `send_buffer_full` (not run †;
-its peer is dropped and rejoins twice, `reloads`, so it may sit mid-world as `corpse_join` does), the host + peer `row_flags_join` and `join_behind_esc_menu` (they set state in solo,
+its peer is dropped and rejoins twice, `reloads`, so it may sit mid-world as `corpse_join` does), the host + peer
+`peer_bare_disconnect` (not run †; its peer leaves with a bare `disconnect` and rejoins, `reloads`), the host + peer `row_flags_join` and `join_behind_esc_menu` (they set state in solo,
 before the peer joins, so they run alone or first in a suite), the host + peer `drop_on_death` (the peer dies and quits
 itself, so it ends the launch), the four tests of the `player_singletons` suite
 (`-Suite player_singletons -Peer`),

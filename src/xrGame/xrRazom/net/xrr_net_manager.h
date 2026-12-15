@@ -207,6 +207,9 @@ public:
     // Phase 2: end of CLevel::remove_objects(), after every CObject is destroyed.
     void    end_objects();
 
+    // Start of CLevel::net_Stop, while the level stands.
+    void    on_level_net_stop();
+
     // Only the per-level sync caches; prefer end_level().
     void    clear_level_sync_state(pcstr level_reason);
 

@@ -178,8 +178,9 @@ before that logs "attempt to kill dead object".
   there the runner reconnects once.
 - On the host the avatar is released, `OnPlayerDisconnected` fires and
   `GetPeerCount()` drops in the same update.
-- Without `EndSession`, the link stays open and the host keeps the peer registered.
-  A plain `quit` skips the final reports.
+- A bare `disconnect` or `quit` ends the session too, at the unload
+  (`tests/peer_bare_disconnect.lua`), so every peer log carries the
+  `peer world unloading outside a co-op transition` line after `DONE`.
 - Between `EndSession` and the unload, the leftover world is still a peer world:
   `XrrPeering` is true and `XrrSessionActive` / `XrrIsConnected()` are false.
 
