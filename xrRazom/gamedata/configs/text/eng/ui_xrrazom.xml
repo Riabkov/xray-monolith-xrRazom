@@ -58,7 +58,7 @@
 		<text>Send to</text>
 	</string>
 	<string id="st_xrr_gift_received">
-		<text>%s sent you an item!</text>
+		<text>%s sent you: %s</text>
 	</string>
 
 	<!-- Money transfer (MONEY_TRANSFER) -->
@@ -70,6 +70,12 @@
 	</string>
 	<string id="st_xrr_send_money_title">
 		<text>Send money to %s</text>
+	</string>
+	<string id="st_xrr_send_items_title">
+		<text>Send %s to %s (%s owned)</text>
+	</string>
+	<string id="st_xrr_send_no_target">
+		<text>%s is no longer nearby</text>
 	</string>
 	<string id="st_xrr_money_sent">
 		<text>Sent %s %s to %s</text>

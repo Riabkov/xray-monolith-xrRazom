@@ -58,7 +58,7 @@
 		<text>Передати</text>
 	</string>
 	<string id="st_xrr_gift_received">
-		<text>%s передав вам предмет!</text>
+		<text>%s передав вам: %s</text>
 	</string>
 	<!-- Money transfer (MONEY_TRANSFER) -->
 	<string id="ui_xrr_money_amount">
@@ -69,6 +69,12 @@
 	</string>
 	<string id="st_xrr_send_money_title">
 		<text>Надіслати гроші гравцю %s</text>
+	</string>
+	<string id="st_xrr_send_items_title">
+		<text>Передати %s гравцю %s (у наявності: %s)</text>
+	</string>
+	<string id="st_xrr_send_no_target">
+		<text>%s більше немає поруч</text>
 	</string>
 	<string id="st_xrr_money_sent">
 		<text>Надіслано %s %s гравцю %s</text>

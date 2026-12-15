@@ -812,11 +812,12 @@ static void handle_host_game_saved(XrrDown& down)
 }
 
 // ITEM_INTENT GIVE (peer-to-peer gift)
-static void notify_gift_received(lua_State* L, const xr_string& sender_nick)
+static void notify_gift_received(lua_State* L, const xr_string& sender_nick, const xr_string& section)
 {
     if (!L) return;
     lua_pushlstring(L, sender_nick.c_str(), sender_nick.size());
-    if (!xrr_lua_call_safe(L, "OnPeerGiftReceived", 1))
+    lua_pushlstring(L, section.c_str(), section.size());
+    if (!xrr_lua_call_safe(L, "OnPeerGiftReceived", 2))
         Msg("![xrRazom][send-to] OnPeerGiftReceived Lua call failed (handler missing?)");
 }
 
@@ -888,7 +889,7 @@ static void host_give_item(XrrUp& up)
     {
         Msg("[xrRazom][send-to] received target=host from=%llu sec=%s id=%u (transferred)",
             sender_netid, snap.section.c_str(), snap.item_id);
-        notify_gift_received(up.L, sender_nick);
+        notify_gift_received(up.L, sender_nick, snap.section);
         return;
     }
 
@@ -913,7 +914,7 @@ static void peer_receive_gift(XrrDown& down)
     {
         Msg("[xrRazom][send-to] received from=%llu sec=%s",
             gift.sender_netid, gift.snap.section.c_str());
-        notify_gift_received(down.L, gift.sender_nick);
+        notify_gift_received(down.L, gift.sender_nick, gift.snap.section);
     }
 }
 

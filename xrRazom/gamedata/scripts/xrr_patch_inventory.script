@@ -69,8 +69,25 @@ local function refresh_money_slots()
     end
 end
 
-local function money_tip(text)
+local function tip(text)
     news_manager.send_tip(db.actor, text, nil, "nano", 8000)
+end
+
+-- Every item in the grid cell holding `id`, best condition first.
+local function cell_items_by_condition(inv, id, bag)
+    local container = inv.CC[bag]
+    local cell = container and container:GetCell_ID(id)
+    if not cell then return {} end
+
+    local items = {}
+    local function add(item_id)
+        local obj = level.object_by_id(item_id)
+        if obj then items[#items + 1] = obj end
+    end
+    add(cell.ID)
+    for child_id in pairs(cell.childs) do add(child_id) end
+    table.sort(items, function(a, b) return a:condition() > b:condition() end)
+    return items
 end
 
 function on_game_start()
@@ -100,7 +117,53 @@ function on_game_start()
         local slot = _slot_cache[i]
         if not slot then return end
         if not id or id == 0 or id == 65535 then return end
-        XrrPlayers():SendGiveItem(slot.netid, id)
+
+        local items = cell_items_by_condition(self, id, bag)
+        if #items <= 1 then
+            XrrPlayers():SendGiveItem(slot.netid, id)
+            return
+        end
+
+        self:xrr_EnsureItemsBox()
+        self._xrr_items_target = { slot = slot, id = id, bag = bag }
+        local box = self.xrr_items_box
+        box:InitMessageBox("msg_box_xrr_amount")
+        box:SetText(string.format(game.translate_string("st_xrr_send_items_title"),
+            ui_item.get_sec_name(items[1]:section()), slot.nick, tostring(#items)))
+        box:SetHost("1")
+        box:ShowDialog(true)
+    end
+
+    function UIInv:xrr_EnsureItemsBox()
+        if self.xrr_items_box then return end
+        self.xrr_items_box = CUIMessageBoxEx()
+        self:Register(self.xrr_items_box, "xrr_items_box")
+        self:AddCallback("xrr_items_box", ui_events.MESSAGE_BOX_YES_CLICKED, self.xrr_ItemsConfirm, self)
+    end
+
+    function UIInv:xrr_ItemsConfirm()
+        local target = self._xrr_items_target
+        self._xrr_items_target = nil
+        if not (target and db.actor) then return end
+
+        local amount = math.floor(tonumber(self.xrr_items_box:GetHost() or "") or 0)
+        if amount < 1 then return end
+
+        refresh_slot_cache()
+        local present = false
+        for _, listed in pairs(_slot_cache) do
+            if listed.netid == target.slot.netid then present = true break end
+        end
+        if not present then
+            tip(string.format(game.translate_string("st_xrr_send_no_target"), target.slot.nick))
+            return
+        end
+
+        -- Re-read: the stack can change while the box is open.
+        local items = cell_items_by_condition(self, target.id, target.bag)
+        for k = 1, math.min(amount, #items) do
+            XrrPlayers():SendGiveItem(target.slot.netid, items[k]:id())
+        end
     end
 
     local _orig_InitProperties = UIInv.InitProperties
@@ -155,7 +218,7 @@ function on_game_start()
     function UIInv:xrr_OnMoneyBtn()
         if not db.actor then return end
         if db.actor:money() == 0 then
-            money_tip(game.translate_string("st_xrr_money_none"))
+            tip(game.translate_string("st_xrr_money_none"))
             return
         end
         refresh_money_slots()
@@ -168,7 +231,7 @@ function on_game_start()
             params[i]  = { i }
         end
         if #names == 0 then
-            money_tip(game.translate_string("st_xrr_money_no_peers"))
+            tip(game.translate_string("st_xrr_money_no_peers"))
             return
         end
         -- item_props runs names through translate_string; unknown ids pass through.
@@ -181,7 +244,7 @@ function on_game_start()
         self._xrr_money_target = slot
 
         local box = self.xrr_money_box
-        box:InitMessageBox("msg_box_xrr_send_money")
+        box:InitMessageBox("msg_box_xrr_amount")
         box:SetText(string.format(game.translate_string("st_xrr_send_money_title"), slot.nick))
         box:ShowDialog(true)
     end
@@ -200,13 +263,13 @@ function on_game_start()
             if listed.netid == slot.netid then present = true break end
         end
         if not present then
-            money_tip(game.translate_string("st_xrr_money_no_target"))
+            tip(game.translate_string("st_xrr_money_no_target"))
             return
         end
 
         local have = db.actor:money()
         if have == 0 then
-            money_tip(game.translate_string("st_xrr_money_none"))
+            tip(game.translate_string("st_xrr_money_none"))
             return
         end
         if amount > have then amount = have end
@@ -215,10 +278,10 @@ function on_game_start()
         if sent and sent > 0 then
             -- The money readout only redraws on open.
             self:UpdateCharacter()
-            money_tip(string.format(game.translate_string("st_xrr_money_sent"),
+            tip(string.format(game.translate_string("st_xrr_money_sent"),
                 tostring(sent), xrr_currency.suffix(), slot.nick))
         else
-            money_tip(game.translate_string("st_xrr_money_no_target"))
+            tip(game.translate_string("st_xrr_money_no_target"))
         end
     end
 

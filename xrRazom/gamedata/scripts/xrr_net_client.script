@@ -76,12 +76,45 @@ function OnHostAutoStarted(mode, port)
     end)
 end
 
-function OnPeerGiftReceived(sender_nick)
+-- A stack arrives as one GIVE per item; each sender's burst becomes one tip.
+local GIFT_TIP_WINDOW_S = 0.5
+local _pending_gifts = {}
+
+local function flush_gift_tip(sender_nick)
+    local pending = _pending_gifts[sender_nick]
+    _pending_gifts[sender_nick] = nil
+    if pending and db.actor then
+        local names = {}
+        for _, section in ipairs(pending.order) do
+            local count = pending.counts[section]
+            local name = ui_item.get_sec_name(section)
+            names[#names + 1] = count > 1 and string.format("%s x%d", name, count) or name
+        end
+        local text = string.format(game.translate_string("st_xrr_gift_received"),
+            sender_nick, table.concat(names, ", "))
+        news_manager.send_tip(db.actor, text, nil, "nano", 8000)
+    end
+    return true
+end
+
+function OnPeerGiftReceived(sender_nick, section)
     if not db.actor then return end
     -- Empty nick = host-synthesized grant (a use-intent pickup): no tip.
     if not sender_nick or sender_nick == "" then return end
-    local text = string.format(game.translate_string("st_xrr_gift_received"), sender_nick)
-    news_manager.send_tip(db.actor, text, nil, "nano", 8000)
+
+    local pending = _pending_gifts[sender_nick]
+    if not pending then
+        pending = { order = {}, counts = {} }
+        _pending_gifts[sender_nick] = pending
+    end
+    if not pending.counts[section] then
+        pending.order[#pending.order + 1] = section
+    end
+    pending.counts[section] = (pending.counts[section] or 0) + 1
+
+    -- Create is a no-op while one is queued; Reset extends the window.
+    CreateTimeEvent("xrr_gift_tip", sender_nick, GIFT_TIP_WINDOW_S, flush_gift_tip, sender_nick)
+    ResetTimeEvent("xrr_gift_tip", sender_nick, GIFT_TIP_WINDOW_S)
 end
 
 -- The Tronex inventory only redraws the money readout on open.

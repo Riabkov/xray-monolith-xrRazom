@@ -49,12 +49,12 @@
 	        <texture>ui_button_ordinary</texture>
 	    </button_no>
 	</msg_box_xrr_direct_ip>
-	<!-- Money-transfer amount entry (xrr_patch_inventory). type="direct_ip" is
-	     the engine's only edit-box message box; the password row it insists on
-	     creating is hidden via height=0. message_text is MANDATORY for every
-	     template used with SetText (CUIMessageBox::SetText derefs it) — it
-	     carries "Send money to <nick>" set at runtime. -->
-	<msg_box_xrr_send_money type="direct_ip" x="240" y="256" width="541" height="255" stretch="1">
+	<!-- Amount entry for sending money or part of an item stack
+	     (xrr_patch_inventory). type="direct_ip" is the engine's only edit-box
+	     message box; the password row it insists on creating is hidden via
+	     height=0. message_text is MANDATORY for every template used with
+	     SetText (CUIMessageBox::SetText derefs it). -->
+	<msg_box_xrr_amount type="direct_ip" x="240" y="256" width="541" height="255" stretch="1">
 	    <texture>ui_inGame2_message_box</texture>
 	    <message_text x="49" y="28" width="461" height="60" complex_mode="1">
 		    <text r="240" g="240" b="240" align="c" vert_align="c" font="letterica18"></text>
@@ -84,5 +84,5 @@
 	        <text font="letterica18">Btn_Cancel</text>
 	        <texture>ui_button_ordinary</texture>
 	    </button_no>
-	</msg_box_xrr_send_money>
+	</msg_box_xrr_amount>
 </w>

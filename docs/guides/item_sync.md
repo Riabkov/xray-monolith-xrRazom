@@ -1164,6 +1164,12 @@ refused †. The money the trade UI moved at the click stays moved.
 
 ### Gifts
 
+A "Send To" on a stacked inventory cell opens an amount box (prefilled with 1) instead of sending
+(`xrr_Action_SendTo`, `xrr_patch_inventory.script`). Confirming re-reads the cell and sends that many
+of its items, best condition first, one `GIVE` each; the box counts items, so ammo goes by the box.
+The recipient merges a sender's burst into one tip naming the sections (`OnPeerGiftReceived`,
+`xrr_net_client.script`).
+
 A "Send To" gift moves the real item. The host's `GIVE` handler (`host_give_item`,
 `net/xrr_net_rpc.cpp`) transfers it from the giver's avatar to the recipient's, and that transfer
 updates both PeerDb records. If the giver's avatar does not hold the item, nothing is relayed and the
