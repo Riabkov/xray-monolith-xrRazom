@@ -2154,6 +2154,12 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR section, LPCSTR anm_name, bool 
 			m_item_pos = attach_offs;
 		}
 	}
+	else
+	{
+		// A hands-only motion that starts before the previous item motion ends must not animate that item.
+		delete_script_anim_item_model();
+		script_anim_lead_gun = false;
+	}
 
 	script_anim_offset[0] = offs;
 	script_anim_offset[1] = rrot;
@@ -2190,7 +2196,7 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR section, LPCSTR anm_name, bool 
 		if (!M2.valid())
 			M2 = script_anim_item_model->ID_Cycle_Safe("idle");
 
-		R_ASSERT3(M2.valid(), "model %s has no motion [idle] ", pSettings->r_string(m_sect_name, "item_visual"));
+		R_ASSERT3(M2.valid(), "item_visual has no motion [idle], script motion section", section);
 
 		u16 root_id = script_anim_item_model->dcast_PKinematics()->LL_GetBoneRoot();
 		CBoneInstance& root_binst = script_anim_item_model->dcast_PKinematics()->LL_GetBoneInstance(root_id);
