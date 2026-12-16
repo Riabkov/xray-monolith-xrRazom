@@ -85,7 +85,8 @@ local function cell_items_by_condition(inv, id, bag)
         if obj then items[#items + 1] = obj end
     end
     add(cell.ID)
-    for child_id in pairs(cell.childs) do add(child_id) end
+    -- childs stays nil until the cell first stacks.
+    for child_id in pairs(cell.childs or {}) do add(child_id) end
     table.sort(items, function(a, b) return a:condition() > b:condition() end)
     return items
 end
