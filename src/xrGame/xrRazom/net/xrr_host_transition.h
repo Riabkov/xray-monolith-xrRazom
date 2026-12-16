@@ -45,6 +45,8 @@ struct XrrHostTransition
     // No transition and no save load is replacing the world.
     bool settled() const { return m_phase == XrrTransitionPhase::Steady; }
 
+    bool save_loading() const { return m_phase == XrrTransitionPhase::SaveLoading; }
+
     // TRANSITION_PENDING fade notice and the connection whose accept raised it (Invalid =
     // the host's own). Peers set the latch too and never consume it.
     void mark_notice_sent(HSteamNetConnection raiser) { m_notice_sent = true; m_notice_raiser = raiser; }

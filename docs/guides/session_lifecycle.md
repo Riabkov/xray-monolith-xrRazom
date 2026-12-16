@@ -234,13 +234,17 @@ return; "Last save" sends `SendPeerLoadLastSaveRequest()` (see [Saves](#saves)).
 **Quit ends the session first.** `OnMessageQuitGame` / `OnMessageQuitWin` call `EndSession` (under
 `pcall`) before the base body, so the other side sees an application close, not a timeout.
 
-**Any other peer disconnect ends it too.** Every co-op exit leaves the live world (fresh rejoin,
-ChangeLevel, `SESSION_RESET`) or ends the session (the menu exits, a session loss, an accepted join
-trial) before its `disconnect`. A peer world still live at the top of `CLevel::net_Stop` is going down
-under a mod's bare `disconnect`, such as GAMMA's BusyHands "Return to Main Menu":
-`XrrNetManager::on_level_net_stop` ends the session there, while the level stands (`tests/peer_bare_disconnect.lua`). A console `quit`
-takes the same path. A same-level
-`load` never reaches `net_Stop`, so BusyHands' "load tempsave" on a peer is not covered.
+**Any other disconnect ends it too, on either side.** Every co-op exit leaves the live world (fresh
+rejoin, ChangeLevel on either side, `SESSION_RESET`) or ends the session (the menu exits, a session
+loss, an accepted join trial) before its `disconnect`, so it takes the world Down first. The one
+exception is a host save load, which keeps the world live until the unload; its
+`XrrHostTransition` phase is SaveLoading from the load gate on. Any other world not Down (live, or
+still entering) in `CLevel::net_Stop` is going down under a mod's bare `disconnect`, such as GAMMA's
+BusyHands "Return to Main Menu": `XrrNetManager::on_level_net_stop` ends the session there, while the
+level stands (`tests/peer_bare_disconnect.lua`). On the host that sends `SESSION_RESET`, so its peers
+leave as on a menu quit †. A console `quit` takes the same path. Not covered: a same-level `load`
+never reaches `net_Stop`, so BusyHands' "load tempsave" is not seen; and a host bare `disconnect`
+inside a save-loaded world before its first update is taken for the load.
 
 ## Connect: the HELLO checks
 

@@ -170,7 +170,7 @@ before that logs "attempt to kill dead object".
 | Peer leaves | `XrrNet():EndSession(); t.cmd("disconnect")` | P | See below. |
 | Peer joins | `XrrNet():Connect("127.0.0.1:27015")` | P, from the menu | The runner already does this on each menu opening. With a level loaded it starts a join trial instead: `IsConnected()` stays false and the world stays as it is until the host accepts (`tests/join_trial_keeps_world.lua`). |
 | Host ends hosting | `XrrNet():EndSession()` | H | No console command does this; the host continues solo. |
-| Host quits | `t.cmd("quit")` with a peer connected | H | Sends no reset. |
+| Host quits | `t.cmd("quit")` with a peer connected | H | Ends the session at the unload, so it sends `SESSION_RESET` †. |
 
 **Peer leaves.**
 - `EndSession` is sync: it sends the final reports and closes the link.
@@ -322,10 +322,13 @@ use it.
 - Peer avatar objects persist until the level unloads (UNCONFIRMED visible effect).
 
 **Host quits** with a peer connected.
-- The peer sees the link close and runs `end_session`, then `OnSessionLost`: it sets
-  `PendingError` = connection lost, then disconnects. `XrrPeering` stays true until the
-  world unloads (UNCONFIRMED: no test kills the host).
-- Detection delay UNCONFIRMED. Prefer `EndSession` before `quit`.
+- A `quit` or bare `disconnect` ends the host's session at the unload, which sends
+  `SESSION_RESET` as `EndSession` does † (the `host world unloading outside a co-op
+  transition` line).
+- A host that dies without unloading (a crash, a killed process): the peer sees the link
+  close and runs `end_session`, then `OnSessionLost`: it sets `PendingError` = connection
+  lost, then disconnects. `XrrPeering` stays true until the world unloads (UNCONFIRMED: no
+  test kills the host). Detection delay UNCONFIRMED.
 
 ## 8. Moving around, level change, save/load
 

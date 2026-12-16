@@ -4,6 +4,7 @@
 local PHASE  = "xrr_test_phase"    -- host -> peer: leave, back
 local RESULT = "xrr_test_result"   -- peer -> host: ok / fail
 local ENDED  = "peer world unloading outside a co-op transition"
+local LEAVING = "leaving with a bare disconnect"
 
 local function peer_nick()
     local players = XrrPlayers()
@@ -12,17 +13,23 @@ local function peer_nick()
     end
 end
 
+-- Only after the last `mark`: an earlier test in the same launch may have logged `needle`.
 -- flush() only asks the logger thread; the wait lets it write before the read.
-local function log_has(t, needle)
+local function log_has_after(t, mark, needle)
     flush()
     t.wait(1)
     local file = io.open(getFS():update_path("$logs$", "xray_" .. (os.getenv("USERNAME") or user_name()) .. ".log"), "r")
     if not file then return false end
+    local marked, found = false, false
     for line in file:lines() do
-        if line:find(needle, 1, true) then file:close() return true end
+        if line:find(mark, 1, true) then
+            marked, found = true, false
+        elseif marked and line:find(needle, 1, true) then
+            found = true
+        end
     end
     file:close()
-    return false
+    return found
 end
 
 return {
@@ -53,13 +60,13 @@ return {
         local players = XrrPlayers()
         t.wait_until(function() return players:GetPeerVar(PHASE) ~= "" end, 90, "a phase from the host")
         if players:GetPeerVar(PHASE) == "leave" then
-            t.log("leaving with a bare disconnect")
+            t.log(LEAVING)
             t.cmd("disconnect")
             t.wait(1e6)   -- this VM dies; the runner reconnects from the menu
         end
 
         t.wait_until(function() return players:GetPeerVar(PHASE) == "back" end, 120, "the host's go")
-        local ok = t.check(log_has(t, ENDED), "the unload ended the session", ENDED)
+        local ok = t.check(log_has_after(t, LEAVING, ENDED), "the unload ended the session", ENDED)
         players:SetPeerVar(RESULT, ok and "ok" or "fail")
         -- The var must reach the host before this machine quits.
         t.wait(3)

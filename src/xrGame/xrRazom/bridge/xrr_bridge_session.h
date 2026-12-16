@@ -12,7 +12,7 @@ struct lua_State;
 // the mirror predicates must keep gating UpdateCL until then.
 void xrr_on_level_objects_removed();
 
-// Call at the start of CLevel::net_Stop, before bReady drops: a peer world unloaded
+// Call in CLevel::net_Stop, before bReady drops: a co-op world unloaded
 // outside a co-op exit (a mod's bare "disconnect") ends the session here.
 void xrr_on_level_net_stop();
 
