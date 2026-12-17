@@ -65,6 +65,13 @@ function New-XrrStage {
     }
     Copy-XrrLicenses -Xrr $Xrr -DestDir $bin
 
+    # Engine runtime DLLs from src\lib (Streamline / DLSS for SSS 24). The DX11 exes
+    # hard-link sl.interposer.lib, so they do not start without sl.interposer.dll
+    # beside them; GAMMA happens to ship these, vanilla Anomaly does not.
+    $engineLib = Join-Path $Xrr.Root 'src\lib'
+    if (-not (Test-Path -LiteralPath $engineLib)) { throw "Engine runtime libraries missing: $engineLib" }
+    Copy-Item (Join-Path $engineLib '*') $bin -Recurse -Force
+
     if (-not (Test-Path -LiteralPath $Xrr.EngineGamedata)) { throw "Companion gamedata not found: $($Xrr.EngineGamedata)" }
     Copy-Item (Join-Path $Xrr.EngineGamedata '*') $companion -Recurse -Force
 
