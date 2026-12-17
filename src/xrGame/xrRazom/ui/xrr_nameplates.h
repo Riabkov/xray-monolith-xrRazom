@@ -2,14 +2,21 @@
 
 #include "../sync/xrr_voice.h"
 
-// The render path must read this atomic snapshot, never the setting: OnRender
-// runs concurrently with the alife secondary thread.
-void xrr_nameplates_set_show(bool on);
+// Shared ADS fade + upward lift for world-projected HUD overlays (nameplates
+// and ping tags). Update once per frame at the top of xrr_render_hud().
+struct XrrAdsOverlayEffect
+{
+    float alpha_scale; // 0..1 multiplier on marker opacity
+    float lift_px;     // upward screen-pixel shift to clear the reticle
+};
 
-// The talker markers the nameplate pass collected this frame. Call from the UI
-// render phase: a quad drawn in the world pass would land under ReShade and in the
-// scope's second viewport.
-void xrr_render_nameplate_voice();
+void                xrr_hud_update_aim_fade();
+XrrAdsOverlayEffect xrr_hud_ads_effect(float left, float top, float right, float bottom);
+
+// Draws teammate nameplates and their inline talker glyphs. Call from the UI
+// render phase (CHUDManager::RenderUI) so quads never land under ReShade or in
+// the scope's second viewport.
+void xrr_render_nameplates();
 
 // A texture id from the HUD texture description and its tint.
 struct XrrVoiceGlyph

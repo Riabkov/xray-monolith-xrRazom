@@ -12,7 +12,6 @@
 #include "xrRazom/mirror/xrr_mirror_registry.h"
 
 #include "Level.h"
-#include "Actor.h"
 #include "entity_alive.h"
 #include "ui_base.h"
 #include "UIGameCustom.h"
@@ -39,15 +38,6 @@ constexpr float ICON_SIZE_UI = 26.f;  // UI units
 constexpr float HEAD_OFFSET_Y = 0.45f;
 constexpr float BBOX_OFFSET_Y = 0.30f;
 constexpr float SPOT_OFFSET_Y = 0.30f;
-
-// A tag under the crosshair fades while aiming. Radii are fractions of the
-// screen height, measured from the screen centre.
-constexpr float AIM_FADE_ALPHA = 0.18f;
-constexpr float AIM_FADE_INNER = 0.06f;
-constexpr float AIM_FADE_OUTER = 0.14f;
-constexpr float AIM_FADE_TIME = 0.15f;  // seconds
-
-float s_aim_fade = 0.f;
 
 CUIStaticItem* s_icon_neutral = nullptr;
 CUIStaticItem* s_icon_hostile = nullptr;
@@ -124,35 +114,13 @@ bool project_point(const Fvector& world, float& out_x, float& out_y)
     return true;
 }
 
-float update_aim_fade()
-{
-    const bool aiming = g_actor && g_actor->IsZoomAimingMode();
-    const float step = Device.fTimeDelta / AIM_FADE_TIME;
-    s_aim_fade = aiming ? _min(1.f, s_aim_fade + step) : _max(0.f, s_aim_fade - step);
-    return s_aim_fade;
-}
-
-u32 tag_alpha(float px, float py, float aim_fade)
-{
-    const float dx = px - Device.dwWidth * 0.5f;
-    const float dy = py - Device.dwHeight * 0.5f;
-    const float dist = _sqrt(dx * dx + dy * dy) / float(Device.dwHeight);
-    float near_centre = 1.f - (dist - AIM_FADE_INNER) / (AIM_FADE_OUTER - AIM_FADE_INNER);
-    clamp(near_centre, 0.f, 1.f);
-    return iFloor(255.f * (1.f - (1.f - AIM_FADE_ALPHA) * aim_fade * near_centre));
-}
-
 } // namespace
 
 static void xrr_render_tags()
 {
     PROF_EVENT("xrr::tags");
     const xr_vector<XrrTag>& tags = xrr_tags();
-    if (tags.empty())
-    {
-        s_aim_fade = 0.f;
-        return;
-    }
+    if (tags.empty()) return;
 
     if (!xrr_host() && !xrr_peer()) return;
     if (!g_pGameLevel) return;
@@ -163,7 +131,10 @@ static void xrr_render_tags()
     const float line_h = pFont->GetHeight();
     const STRING_VALUE m_unit = CStringTable().translate("st_xrr_unit_m");
 
-    const float aim_fade = update_aim_fade();
+    const float to_ui_x = UI_BASE_WIDTH / float(Device.dwWidth);
+    const float to_ui_y = UI_BASE_HEIGHT / float(Device.dwHeight);
+    const float icon_w_px = ICON_SIZE_UI / to_ui_x;
+    const float icon_h_px = ICON_SIZE_UI / to_ui_y;
 
     for (auto it = tags.begin(); it != tags.end(); ++it)
     {
@@ -194,32 +165,43 @@ static void xrr_render_tags()
         float px = 0.f, py = 0.f;
         if (have_anchor && project_point(anchor, px, py))
         {
-            const float ui_x = px * (UI_BASE_WIDTH / float(Device.dwWidth));
-            const float ui_y = py * (UI_BASE_HEIGHT / float(Device.dwHeight));
-            const u32 alpha = tag_alpha(px, py, aim_fade);
+            string32 dist_buf;
+            const int dist = int(Device.vCameraPosition.distance_to(anchor));
+            xr_sprintf(dist_buf, "%d%s", dist, m_unit.c_str());
+
+            const float text_half_w = _max(pFont->SizeOf_(it->nick.c_str()), pFont->SizeOf_(dist_buf)) * 0.5f;
+            const float half_w = _max(text_half_w, icon_w_px * 0.5f);
+
+            // Measure ADS proximity against the un-lifted rect so sliding never oscillates.
+            const XrrAdsOverlayEffect ads = xrr_hud_ads_effect(
+                px - half_w, py - icon_h_px, px + half_w, py + 2.f + 2.f * line_h);
+            const u32 alpha = iFloor(255.f * ads.alpha_scale);
+            if (alpha == 0) continue;
+
+            const float y = py - ads.lift_px;
+            const float ui_x = px * to_ui_x;
+            const float ui_y = y * to_ui_y;
+
             CUIStaticItem* icon = get_icon(it->hostile != 0);
             icon->SetPos(ui_x - ICON_SIZE_UI * 0.5f, ui_y - ICON_SIZE_UI);
             icon->SetColor(subst_alpha(0xffffffff, alpha));
             icon->Render();
 
-            string32 dist_buf;
-            const int dist = int(Device.vCameraPosition.distance_to(anchor));
-            xr_sprintf(dist_buf, "%d%s", dist, m_unit.c_str());
-
             // CGameFont::Out is printf-style: nicknames go through "%s".
             pFont->SetAligment(CGameFont::alCenter);
             pFont->SetColor(subst_alpha(NICK_COLOR, alpha));
-            pFont->Out(px, py + 2.f, "%s", it->nick.c_str());
+            pFont->Out(px, y + 2.f, "%s", it->nick.c_str());
             pFont->SetColor(subst_alpha(DIST_COLOR, alpha));
-            pFont->Out(px, py + 2.f + line_h, "%s", dist_buf);
+            pFont->Out(px, y + 2.f + line_h, "%s", dist_buf);
         }
     }
 }
 
 void xrr_render_hud()
 {
+    xrr_hud_update_aim_fade();
     xrr_render_tags();
-    xrr_render_nameplate_voice();
+    xrr_render_nameplates();
     xrr_render_wounded();
     xrr_render_chat();
 }

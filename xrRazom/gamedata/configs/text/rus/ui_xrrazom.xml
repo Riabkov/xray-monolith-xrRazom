@@ -586,4 +586,16 @@
 	<string id="st_xrr_voice_no_such_player">
 		<text>Игрока с именем '%s' здесь нет</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_player_nameplate_distance">
+		<text>Дальность затухания имён (м)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_nameplate_distance_desc">
+		<text>Расстояние, на котором имена игроков полностью исчезают. 0 — без ограничения.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha">
+		<text>Непрозрачность меток в прицеле (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha_desc">
+		<text>Непрозрачность пингов и имён игроков рядом с прицелом при прицеливании. 0 — полностью скрывать, 100 — отключить затухание.</text>
+	</string>
 </string_table>

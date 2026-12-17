@@ -5,7 +5,6 @@
 #include "../net/xrr_net_health.h"
 #include "../sync/xrr_chat.h"
 #include "../sync/xrr_rename_sync.h"
-#include "../ui/xrr_nameplates.h"
 #include "../../../xrEngine/xr_ioconsole.h"
 
 Flags32  g_xrr_flags = { XRR_SET_HOST_STEAM | XRR_SET_ALLOW_PEER_SAVE_LOAD
@@ -22,6 +21,8 @@ int      g_xrr_max_players    = 3;
 int      g_xrr_teleport_radius = 30;
 int      g_xrr_gather_radius  = 10;
 int      g_xrr_tag_duration   = 60;
+int      g_xrr_nameplate_distance = 0;
+int      g_xrr_ads_overlay_alpha  = 15;
 string64 g_xrr_player_name    = "Player";
 int       g_xrr_voice_volume  = 100;
 int       g_xrr_voice_radio_volume = 80;
@@ -48,7 +49,6 @@ void xrr_settings_on_flag_changed(u32 mask)
     switch (mask)
     {
     case XRR_SET_SHOW_MARKS:      apply_map_spots(); break;
-    case XRR_SET_SHOW_NAMES:      xrr_nameplates_set_show(xrr_setting(mask)); break;
     case XRR_SET_SHOW_NET_HEALTH: xrr::nethealth::set_show(xrr_setting(mask)); break;
     case XRR_SET_CHAT_SOUND:      xrr_chat_set_sound(xrr_setting(mask)); break;
     case XRR_SET_FRIENDLY_FIRE:
@@ -64,7 +64,6 @@ void xrr_settings_on_flag_changed(u32 mask)
 
 void xrr_settings_apply_all()
 {
-    xrr_nameplates_set_show(xrr_setting(XRR_SET_SHOW_NAMES));
     xrr::nethealth::set_show(xrr_setting(XRR_SET_SHOW_NET_HEALTH));
     xrr_chat_set_sound(xrr_setting(XRR_SET_CHAT_SOUND));
 }

@@ -304,6 +304,8 @@ void xrr_register_console_commands()
     CMD3(CCC_XrrMask, "xrr_rescue", &g_xrr_flags, XRR_SET_RESCUE);
     CMD3(CCC_XrrMask, "xrr_rescue_medkit", &g_xrr_flags, XRR_SET_RESCUE_MEDKIT);
     CMD4(CCC_Integer, "xrr_tag_duration", &g_xrr_tag_duration, 5, 300);
+    CMD4(CCC_Integer, "xrr_nameplate_distance", &g_xrr_nameplate_distance, 0, 300);
+    CMD4(CCC_Integer, "xrr_ads_overlay_alpha", &g_xrr_ads_overlay_alpha, 0, 100);
     CMD3(CCC_XrrMask, "xrr_show_marks", &g_xrr_flags, XRR_SET_SHOW_MARKS);
     CMD3(CCC_XrrMask, "xrr_show_names", &g_xrr_flags, XRR_SET_SHOW_NAMES);
     CMD3(CCC_XrrMask, "xrr_show_players_hp", &g_xrr_flags, XRR_SET_SHOW_PLAYERS_HP);

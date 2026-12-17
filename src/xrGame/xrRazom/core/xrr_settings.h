@@ -46,6 +46,8 @@ extern int      g_xrr_max_players;
 extern int      g_xrr_teleport_radius;   // metres; 0 = whole level
 extern int      g_xrr_gather_radius;     // metres; group actions need the party this close
 extern int      g_xrr_tag_duration;      // seconds
+extern int      g_xrr_nameplate_distance; // metres; 0 = unlimited
+extern int      g_xrr_ads_overlay_alpha;  // percent, 0..100; pings and nameplates near reticle while ADS
 // 64 keeps the 63-char truncation identical to the rename sanitizer's cap and
 // to m_nickname_hello[64].
 extern string64 g_xrr_player_name;

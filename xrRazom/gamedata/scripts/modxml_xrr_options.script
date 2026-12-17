@@ -106,11 +106,15 @@ local function build_page()
                            curr = { get_console_cmd, 0, "xrr_player_name" } },
                 chk("show_marks",      "xrr_show_marks"),
                 chk("show_names",      "xrr_show_names"),
+                ob.track { id = "nameplate_distance", cmd = "xrr_nameplate_distance", step = 10,
+                           curr = { curr_num, "xrr_nameplate_distance" } },
                 chk("show_players_hp", "xrr_show_players_hp"),
                 chk("show_net_health", "xrr_show_net_health"),
                 -- Wire-carried, but it is the placer's own value: not a peer-locked session rule.
                 ob.track { id = "tag_duration", cmd = "xrr_tag_duration", step = 5,
                            curr = { curr_num, "xrr_tag_duration" } },
+                ob.track { id = "ads_overlay_alpha", cmd = "xrr_ads_overlay_alpha", step = 5,
+                           curr = { curr_num, "xrr_ads_overlay_alpha" } },
             }, },
             { id = "xrr_sound", sh = true, gr = {
                 slide("xrr_sound"),
@@ -178,6 +182,7 @@ local function build_page()
     }
 end
 
+local PLAYER_PATH  = "xrrazom/xrr_player"
 local SESSION_PATH = "xrrazom/xrr_session"
 
 -- Session rules are the host's: visible on a peer, not editable.
@@ -186,28 +191,39 @@ local function lock_session_panel(_, path)
     return XrrNet():IsConnected()
 end
 
--- The medkit rule means nothing while rescue is off. Reads the checkbox, not the
--- variable, so it follows an unapplied click.
+-- Dependent rows read the checkbox, not the variable, so they follow an unapplied click.
 local function sync_medkit_row(dlg)
     local rescue = dlg._Check[SESSION_PATH .. "/rescue"]
     local medkit = dlg._Check[SESSION_PATH .. "/rescue_medkit"]
     if rescue and medkit then medkit:Enable(rescue:GetCheck()) end
 end
 
+local function sync_nameplate_distance_row(dlg)
+    local show = dlg._Check[PLAYER_PATH .. "/show_names"]
+    local track = dlg._Track[PLAYER_PATH .. "/nameplate_distance"]
+    if show and track and track.ctrl then track.ctrl:Enable(show:GetCheck()) end
+end
+
 -- Must run after the lock installs: a locked panel stays fully disabled.
-local function install_medkit_row_dependency(cls)
+local function install_row_dependencies(cls)
     local reset, clicked = cls.Reset_opt, cls.Callback_Check
 
     cls.Reset_opt = function(self, curr_tree, path, flags)
         reset(self, curr_tree, path, flags)
         if path == SESSION_PATH and not lock_session_panel(nil, path) then
             sync_medkit_row(self)
+        elseif path == PLAYER_PATH then
+            sync_nameplate_distance_row(self)
         end
     end
 
     cls.Callback_Check = function(self, ctrl, path, opt, value)
         clicked(self, ctrl, path, opt, value)
-        if path == SESSION_PATH and opt == "rescue" then sync_medkit_row(self) end
+        if path == SESSION_PATH and opt == "rescue" then
+            sync_medkit_row(self)
+        elseif path == PLAYER_PATH and opt == "show_names" then
+            sync_nameplate_distance_row(self)
+        end
     end
 end
 
@@ -292,7 +308,7 @@ function on_xml_read()
 
     xrr_ui_option_lock.install(ui_options, "UIOptions", lock_session_panel,
                                "ui_xrr_session_host_owned")
-    install_medkit_row_dependency(ui_options.UIOptions)
+    install_row_dependencies(ui_options.UIOptions)
     install_selftest_button(ui_options.UIOptions)
     inject_keybinds()
 end

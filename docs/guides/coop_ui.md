@@ -320,6 +320,15 @@ timeout run in `xrr_tag_update`, from the net manager's per-frame tick. `xrr_ren
 The icons `ui_xrr_tag_neutral.dds` and `ui_xrr_tag_hostile.dds` are placeholders; real art is a straight
 file swap.
 
+**3D tags and player nameplates share one HUD pass and ADS clear-out (`ui/xrr_nameplates.cpp`, `ui/xrr_tag_render.cpp`).**
+Both draw from `xrr_render_hud` (`CHUDManager::RenderUI`), so quads never land under ReShade or in a PiP
+scope's second viewport. Player nameplates stack upward above the projected head (`nick [+ voice glyph]`
+over `distance`), while ping tags stay anchored directly on the target (icon above, text below). While aiming
+(`IsZoomAimingMode`), `xrr_hud_ads_effect` measures screen-centre proximity against the un-lifted marker rect
+(avoiding oscillation), smoothly slides markers near the reticle upward to clear the sight picture, and fades
+them (including voice glyphs) toward `xrr_ads_overlay_alpha` (0–100 %, default 15 %). Player nameplates also
+fade out over the outer 30 % of `xrr_nameplate_distance` (0–300 m, default 0 = unlimited).
+
 ## Party focus
 
 **Each player sees what the others are heading for.** A player's focus is their selected mark or

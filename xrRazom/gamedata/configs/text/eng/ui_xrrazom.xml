@@ -587,4 +587,16 @@
 	<string id="st_xrr_voice_no_such_player">
 		<text>No player named '%s' is here</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_player_nameplate_distance">
+		<text>Nameplate fade distance (m)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_nameplate_distance_desc">
+		<text>Distance at which player nameplates fade out completely. Set to 0 for unlimited range.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha">
+		<text>ADS marker opacity (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha_desc">
+		<text>Opacity of ping tags and player nameplates near the reticle while aiming down sights. Set to 0 to hide them completely, or 100 to disable fading.</text>
+	</string>
 </string_table>

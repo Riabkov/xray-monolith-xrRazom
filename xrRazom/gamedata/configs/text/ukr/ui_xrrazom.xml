@@ -586,4 +586,16 @@
 	<string id="st_xrr_voice_no_such_player">
 		<text>Гравця з ім'ям '%s' тут немає</text>
 	</string>
+	<string id="ui_mm_xrrazom_xrr_player_nameplate_distance">
+		<text>Дальність згасання імен (м)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_nameplate_distance_desc">
+		<text>Відстань, на якій імена гравців повністю зникають. 0 — без обмеження.</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha">
+		<text>Непрозорість міток у прицілі (%)</text>
+	</string>
+	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha_desc">
+		<text>Непрозорість пінгів та імен гравців біля перехрестя під час прицілювання. 0 — повністю приховувати, 100 — вимкнути згасання.</text>
+	</string>
 </string_table>
