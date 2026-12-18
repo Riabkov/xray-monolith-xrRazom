@@ -2,45 +2,14 @@
   xrRazom — STALKER Anomaly Co-op
   Разом нас багато. (Together we are many.)
 
-  Wounded / rescue: the state lives in C++; this file blocks input while the
-  local player is down and handles the rescue's Lua-side edges.
+  Wounded / rescue: the state and downed-input allowlist live in C++; this file
+  handles the rescue kUSE intercept and Lua-side edges.
 ]]
 
--- Movement, mouse-look, torch and NV deliberately stay live while wounded.
-local BLOCKED = {}
-
-local function build_blocklist()
-    local names = {
-        "kINVENTORY", "kARTEFACT", "kNEXT_SLOT", "kPREV_SLOT", "kUSE", "kDROP",
-        "kACTIVE_JOBS", "kCAM_1", "kCAM_2", "kCAM_3",
-        "kWPN_1", "kWPN_2", "kWPN_3", "kWPN_4", "kWPN_5", "kWPN_6",
-        "kQUICK_USE_1", "kQUICK_USE_2", "kQUICK_USE_3", "kQUICK_USE_4",
-    }
-    for _, name in ipairs(names) do
-        local bind = key_bindings[name]
-        if bind then BLOCKED[bind] = true end
-    end
-end
-
--- C++ owns the flag; key events are rare enough for a facade call each.
-local function is_wounded()
-    return XrrPlayers():IsLocalWounded()
-end
-
 local function on_before_key_press(dik, bind, dis, flags)
-    if is_wounded() then
-        if BLOCKED[bind] then flags.ret_value = false end
-        return
-    end
     -- Rescue hold: intercept kUSE only while aiming at a downed teammate in
     -- range (C++ validates); swallowing keeps ActorUse (talk/search) quiet.
     if bind == key_bindings.kUSE and XrrPlayers():RescueKeyDown() then
-        flags.ret_value = false
-    end
-end
-
-local function on_before_key_hold(dik, bind, dis, flags)
-    if is_wounded() and BLOCKED[bind] then
         flags.ret_value = false
     end
 end
@@ -65,10 +34,9 @@ end
 
 -- The engine calls these by name.
 
--- Local player went down: close anything the input blocks would strand open.
+-- Local player went down: close inventory, PDA, registered script UIs and any dialogue.
 function on_wounded_enter(cause)
-    hide_hud_inventory()
-    hide_hud_pda()
+    hide_hud_all()
     if db.actor and db.actor:is_talking() then
         db.actor:stop_talk()
     end
@@ -110,8 +78,6 @@ function on_rescue_granted(section)
 end
 
 function on_game_start()
-    build_blocklist()
     RegisterScriptCallback("on_before_key_press", on_before_key_press)
-    RegisterScriptCallback("on_before_key_hold", on_before_key_hold)
     RegisterScriptCallback("on_before_key_release", on_before_key_release)
 end

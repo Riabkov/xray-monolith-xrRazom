@@ -931,8 +931,8 @@ next change.
 
 **A player who would die is downed instead, and another player can revive them.** Each machine owns
 its own actor's wounded state and the rescue grant; everything remote is presentation. The state
-machine is `sync/xrr_wounded.cpp`; input blocks, news and the medkit consume are in
-`xrr_wounded.script`; the rescuer's first-person layer is `sync/xrr_wounded_view.cpp`; the hint, prompt
+machine and downed-input allowlist are in `sync/xrr_wounded.cpp`; news, closing open UIs, the `kUSE`
+rescue intercept and the medkit consume are in `xrr_wounded.script`; the rescuer's first-person layer is `sync/xrr_wounded_view.cpp`; the hint, prompt
 and ring are `ui/xrr_wounded_render.cpp`. The Lua surface is in [lua_api.md](lua_api.md#wounded--rescue).
 
 ### The flow
@@ -1001,9 +1001,16 @@ once health is above `ENTER_T`. The state is not in PeerDb; it is re-derived fro
 
 ### The downed player
 
-- The camera is third person. `xrr_wounded.script` swallows `kINVENTORY kARTEFACT kNEXT_SLOT
-  kPREV_SLOT kUSE kDROP kACTIVE_JOBS kCAM_1..3 kWPN_1..6 kQUICK_USE_1..4`; movement, mouse-look, torch,
-  night vision and crouch stay live. `on_wounded_enter` closes the inventory, the PDA and any dialogue.
+- The camera is third person. `xrr_wounded_input_blocked` (`sync/xrr_wounded.cpp`, called from
+  `CLevel::IR_OnKeyboardPress`, `IR_OnKeyboardHold`, `IR_OnKeyboardRelease` and `IR_OnMouseWheel`
+  in `Level_input.cpp`) gates downed input on an allowlist ahead of `level_input`, `eKey*` and
+  `eMouseWheel`, so unbound mod hotkeys and sibling `on_before_key_press` listeners cannot fire
+  while downed: movement, mouse-look, crouch, torch, night vision, system keys (`kQUIT`/Esc,
+  `kPAUSE`, `kCONSOLE`, `kSCREENSHOT`, `kQUICK_SAVE`, `kQUICK_LOAD`, plus `kEDITOR` above the gate)
+  and co-op keys (`kXRR_VOICE_PTT`, `kXRR_CHAT`, `kXRR_TAG`) stay live, while blocked releases
+  still reach engine key-ups so pre-down holds do not stick. `on_wounded_enter` calls
+  `hide_hud_all()` (closing inventory, PDA and registered script UIs that expose `GUI:Close()`)
+  and stops any dialogue.
 - On `m_xrr_wounded`, `CActor::g_cl_CheckControls` scales the accel by `XRR_WND_MOVE_SCALE` and skips
   the crouch factors, and `CanAccelerate` and `CanJump` return false. Crouch on top of the crawl scale
   would put the crawl under `g_cl_ValidateMState`'s 0.2 m/s still-gate, which clears `mcAnyMove`, so

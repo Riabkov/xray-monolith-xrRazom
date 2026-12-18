@@ -56,6 +56,7 @@ extern float g_fTimeFactor;
 void CLevel::IR_OnMouseWheel(int direction)
 {
 	if (g_bDisableAllInput) return;
+	if (xrr_wounded_input_blocked(0, kNOTBINDED)) return;  // xrRazom
 
 	/* avo: script callback */
 #ifdef MOUSE_INPUT_CALLBACKS
@@ -212,6 +213,7 @@ void CLevel::IR_OnKeyboardPress(int key)
 	}
 
 	if (_curr == kXRR_VOICE_PTT) xrr_voice_ptt(true);  // xrRazom
+	if (xrr_wounded_input_blocked(key, _curr)) return;  // xrRazom
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_press", funct))
@@ -620,8 +622,11 @@ void CLevel::IR_OnKeyboardRelease(int key)
 		return;
 	}
 
+	// xrRazom: suppress script release hooks while downed, but let engine key-ups clear held state.
+	const bool xrr_wnd_block = xrr_wounded_input_blocked(key, get_binded_action(key));
+
     ::luabind::functor<bool> funct;
-    if (ai().script_engine().functor("level_input.on_key_release", funct))
+    if (!xrr_wnd_block && ai().script_engine().functor("level_input.on_key_release", funct))
     {
         if (funct(key, get_binded_action(key), g_bDisableAllInput))
             return;
@@ -631,7 +636,7 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 #ifdef INPUT_CALLBACKS
 	/* avo: script callback */
-	if (g_actor) g_actor->callback(GameObject::eKeyRelease)(key);
+	if (!xrr_wnd_block && g_actor) g_actor->callback(GameObject::eKeyRelease)(key);
 	/* avo: end */
 #endif // INPUT_CALLBACKS
 
@@ -658,6 +663,8 @@ void CLevel::IR_OnKeyboardHold(int key)
 		CurrentGameUI()->IR_UIOnKeyboardHold(key);
 		return;
 	}
+
+	if (xrr_wounded_input_blocked(key, get_binded_action(key))) return;  // xrRazom
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_hold", funct))

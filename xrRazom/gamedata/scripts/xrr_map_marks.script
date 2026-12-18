@@ -10,7 +10,7 @@ local TAG_TRAVEL   = 0x4D4B0006
 local TAG_UNFOLLOW = 0x4D4B0007
 
 local pending_place -- level and position of the last empty-map right-click
-local GUI
+GUI = nil -- module-level so hide_hud_all() reaches GUI:Close()
 
 class "UIMapMarkDialog" (CUIScriptWnd)
 

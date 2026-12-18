@@ -78,6 +78,10 @@ float xrr_wounded_move_scale();
 // way IsTalking() pins a conversation. False for every other actor.
 bool xrr_wounded_rescue_locks_input(CActor* actor);
 
+// Non-allowlisted keys are swallowed while the local player is downed.
+// False whenever not locally downed.
+bool xrr_wounded_input_blocked(int key, int action);
+
 // The local actor or an avatar is downed: the AI's counterpart of a wounded stalker.
 bool xrr_is_player_downed(const CEntityAlive* entity);
 
