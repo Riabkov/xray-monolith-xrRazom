@@ -298,7 +298,7 @@ void CHUDManager::RenderUI()
 	{
 		CUI3dStatic::PrepareAtlas();
 		HitMarker.Render();
-		xrr_render_hud();	// xrRazom: co-op tags, wounded prompt and chat
+		xrr_render_hud();	// xrRazom: co-op tags, nameplates, wounded prompt and chat
 		m_hold_progress.Render();
 		if (pUIGame)
 		{

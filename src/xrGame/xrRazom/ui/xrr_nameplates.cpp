@@ -217,9 +217,13 @@ void xrr_render_nameplates()
         const float half_w = _max(nick_w, pFont->SizeOf_(dist_buf)) * 0.5f;
         const float base_bottom = py - HEAD_GAP_PX;
 
+        const XrrVoiceGlyph* glyph = nameplate_voice_glyph(kv.first);
+        const float glyph_left = px + nick_w * 0.5f + VOICE_GAP * line_h;
+        const float right = glyph ? _max(px + half_w, glyph_left + line_h) : (px + half_w);
+
         // Measure ADS proximity against the un-lifted rect so lifting never oscillates.
         const XrrAdsOverlayEffect ads = xrr_hud_ads_effect(
-            px - half_w, base_bottom - 2.f * line_h, px + half_w, py);
+            px - half_w, base_bottom - 2.f * line_h, right, py);
         const u32 alpha = iFloor(255.f * dist_scale * ads.alpha_scale);
         if (alpha == 0) continue;
 
@@ -234,11 +238,8 @@ void xrr_render_nameplates()
         pFont->SetColor(subst_alpha(DIST_COLOR, alpha));
         pFont->Out(px, dist_y, "%s", dist_buf);
 
-        if (const XrrVoiceGlyph* glyph = nameplate_voice_glyph(kv.first))
-        {
-            const float left = px + nick_w * 0.5f + VOICE_GAP * line_h;
-            draw_voice_glyph(left, nick_y, line_h, glyph, alpha);
-        }
+        if (glyph)
+            draw_voice_glyph(glyph_left, nick_y, line_h, glyph, alpha);
     }
 }
 

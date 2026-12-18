@@ -277,6 +277,6 @@ resolution.
 `CHUDManager::RenderUI`.
 
 **xrRazom: text-only overlays may draw from the level; anything with a quad draws in the UI phase.**
-`xrr_render_nameplates` (text) runs from `CLevel::OnRender`, through `xrr_render_world_overlays`.
-`xrr_render_tags` and `xrr_render_wounded` (text and quads) and `xrr_render_chat` run from
-`CHUDManager::RenderUI`, through `xrr_render_hud`.
+`xrr_render_net_health` (text) runs from `CLevel::OnRender`, through `xrr_render_world_overlays`.
+`xrr_render_tags`, `xrr_render_nameplates`, `xrr_render_wounded` (text and quads) and `xrr_render_chat`
+run from `CHUDManager::RenderUI`, through `xrr_render_hud`.

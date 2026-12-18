@@ -85,7 +85,7 @@ Hooks outside the module:
 | `xrr_dispatch_player_sync_up` / `_down` (`net/xrr_rpc_player_sync.cpp`) | `xrr_voice_handle_packet` |
 | `XrrRpcDispatcher::dispatch_pending` (`net/xrr_net_rpc.cpp`) | the budget-exempt voice pass ([Dispatch](#dispatch)) |
 | `CLevel::IR_OnKeyboardPress` / `IR_OnKeyboardRelease` (`Level_input.cpp`) | `xrr_voice_ptt(down)`, declared in `bridge/xrr_bridge_player.h` |
-| `xrr_render_nameplates` (`ui/xrr_nameplates.cpp`) | collects the nameplate markers; `xrr_render_hud` (`ui/xrr_tag_render.cpp`) draws them with `xrr_render_nameplate_voice` |
+| `xrr_render_nameplates` (`ui/xrr_nameplates.cpp`) | called from `xrr_render_hud` (`ui/xrr_tag_render.cpp`); draws the nameplate text and inline talker glyph |
 | `xrr_chat_send` (`sync/xrr_chat.cpp`) | `/mute` and `/unmute` |
 | `xrr_world_send_emission_psy` (host) and `handle_emission` (peer, also for `EMISSION_SYNC_WITH`), `net/xrr_rpc_world.cpp` | `xrr_voice_set_emission(is_psy, active)` ([Interference](#interference)) |
 | `xrr_script_register` (`net/xrr_net_script.cpp`) | `xrr_voice_icon_script_register` |
@@ -694,11 +694,11 @@ frame.
 - Slots exist only for players whose avatar exists here, and on the host the panel exists only once
   a peer does (`refresh_party`).
 
-**Nameplate marker:** `xrr_render_nameplates` collects, for each nameplate it draws, a square one
-text line high a quarter line left of the nick, showing the muted glyph for as long as that player
-is muted and the talk glyph otherwise. `xrr_render_nameplate_voice` draws the collected squares from
-`xrr_render_hud`, in the UI phase, so they do not land under ReShade or in a scope's second
-viewport. Nameplate rules apply: no marker with nameplates off or for a dead avatar.
+**Nameplate marker:** `xrr_render_nameplates` runs from `xrr_render_hud` in the UI phase (so quads do
+not land under ReShade or in a scope's second viewport) and draws, for each visible nameplate, a square
+one text line high a quarter line right of the nick with the same distance and ADS alpha/lift, showing
+the muted glyph for as long as that player is muted and the talk glyph otherwise. Nameplate rules apply:
+no marker with nameplates off or for a dead avatar.
 
 | Glyph | Texture id | Tint | Shown for |
 |---|---|---|---|

@@ -170,13 +170,11 @@ failing later with `attempt to call a nil value`, or a hang with no stack. Nothi
 cross-thread entry: `CScriptEngine` has no owner-thread check. Why Lua is not being made multicore is
 in [decisions.md](../mt/decisions.md).
 
-**xrRazom: a value the render path needs is pushed into an atomic from main-thread code.** For
-example, the nameplate toggle:
-1. The console variable changes on the main thread; `xrr_settings_on_flag_changed`
-   (`core/xrr_settings.cpp`) calls `xrr_nameplates_set_show`.
-2. That stores `s_show_names`, a `std::atomic<bool>` (`ui/xrr_nameplates.cpp`).
-3. `xrr_render_nameplates`, called from `CLevel::OnRender` through `xrr_render_world_overlays`, reads
-   only the atomic.
+**xrRazom: render-path code reads C++ state, never Lua.** Player-facing toggles live in C++ console
+variables (`core/xrr_settings.cpp`) read directly from the render path (for example,
+`xrr_render_nameplates` checks `xrr_setting(XRR_SET_SHOW_NAMES)` in `CHUDManager::RenderUI`), or in
+main-thread caches pushed from `FrameMove` (for example, `xrr::nethealth::set_show` for
+`xrr_render_net_health`). If a value is ever written from a worker thread, push it through an atomic.
 
 Do not "fix" a render-path Lua read with a mutex: the worker's Lua work would stall the render instead.
 
