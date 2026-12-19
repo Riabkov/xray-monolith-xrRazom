@@ -91,6 +91,10 @@ function Invoke-XrrCompile {
     if (-not (Test-Path -LiteralPath (Join-Path $Xrr.Root '3rd party\gns\include\steam\steam_api.h'))) {
         throw "Steamworks SDK not installed. Download it from https://partner.steamgames.com/downloads/list, then run .\tools\setup_steamworks.ps1 -Sdk <zip or folder>."
     }
+    $slLib = Join-Path $Xrr.Root 'src\3rd party\streamline-sdk-v2.11.1\lib\x64\sl.interposer.lib'
+    if (-not (Test-Path -LiteralPath $slLib) -or (Get-Item -LiteralPath $slLib).Length -lt 1024) {
+        throw "Streamline import library missing or still an LFS pointer: $slLib"
+    }
 
     foreach ($cfg in $Configs) {
         if (-not $XrrExeMap.Contains($cfg)) {

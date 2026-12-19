@@ -1,4 +1,4 @@
-<#
+﻿<#
     The GAMMA (MO2) environment: host deploy, modlist registration, peer flatten.
 
     Kept separate because none of it resembles a vanilla install. GAMMA runs
@@ -148,6 +148,7 @@ function Deploy-XrrGammaEnv {
         if (-not (Test-Path -LiteralPath $src)) { throw "Networking runtime missing from $($Xrr.XrrBinDir): $f" }
         Copy-Item $src $Env.Bin -Force
     }
+    Copy-XrrEngineRuntime -Xrr $Xrr -DestDir $Env.Bin
     Write-Host "  [$($Env.Name)] bin: $($Configs.Count) exe(s) + runtime" -ForegroundColor Gray
 
     # /E not /MIR - the loose gamedata also holds GAMMA's own base files.

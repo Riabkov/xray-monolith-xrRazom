@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Build and deploy xrRazom into the GAMMA (MO2) test environment.
 
@@ -188,6 +188,7 @@ if ($Zip) {
         if (-not (Test-Path -LiteralPath $src)) { throw "Networking runtime missing from $($xrr.XrrBinDir): $f" }
         Copy-Item $src $stgBin -Force
     }
+    Copy-XrrEngineRuntime -Xrr $xrr -DestDir $stgBin
     Copy-XrrLicenses -Xrr $xrr -DestDir $stgBin
 
     Copy-XrrRobocopy -Source $xrr.EngineGamedata -Dest $stgGd -What 'zip companion'

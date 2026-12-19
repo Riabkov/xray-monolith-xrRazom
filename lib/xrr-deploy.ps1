@@ -107,7 +107,7 @@ function Copy-XrrStageToInstall {
     foreach ($f in Get-ChildItem -LiteralPath $stageBin -File) {
         # The runtime DLLs are the ones a running game holds open, so they get
         # their own opt-out; the exes are replaced whatever happens.
-        if ($SkipRuntime -and $f.Name -in $XrrRuntimeFiles) { continue }
+        if ($SkipRuntime -and ($f.Name -in $XrrRuntimeFiles -or $f.Name -in $XrrEngineRuntimeFiles)) { continue }
         Copy-Item $f.FullName (Join-Path $Target.Bin $f.Name) -Force
     }
     Write-Host "  [$label] bin updated" -ForegroundColor Gray

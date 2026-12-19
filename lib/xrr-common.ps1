@@ -1,4 +1,4 @@
-<#
+﻿<#
     Shared foundation for the build and release orchestrators.
 
     Dot-source it, then call Initialize-XrrBuild with the repo root:
@@ -93,6 +93,9 @@ $XrrAllConfigs = @('DX8', 'DX8-AVX', 'DX9', 'DX9-AVX', 'DX10', 'DX10-AVX', 'DX11
 # The networking runtime every deployable needs beside the exes.
 $XrrRuntimeFiles = @('steam_api64.dll', 'steam_appid.txt', 'GameNetworkingSockets.dll')
 
+# Engine-bundled Streamline / DLSS runtime DLLs (src\lib\) required by DX11 exes.
+$XrrEngineRuntimeFiles = @('sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'sl.pcl.dll', 'sl.reflex.dll', 'nvngx_dlss.dll')
+
 # ── Configuration ────────────────────────────────────────────────────────────
 
 function Initialize-XrrBuild {
@@ -142,7 +145,8 @@ function Initialize-XrrBuild {
         Sln            = Join-Path $Root 'src\engine.sln'
         BuildOut       = Join-Path $Root '_build\_game\bin_dbg'
         Compressor     = Join-Path $Root 'compressor'
-        EngineGamedata = Join-Path $Root 'gamedata'
+        EngineGamedata   = Join-Path $Root 'gamedata'
+        EngineRuntimeDir = Join-Path $Root 'src\lib'
         XrrGamedata    = Join-Path $Root 'xrRazom\gamedata'
         ThirdPartyMods = $ThirdPartyMods
         XrrBinDir      = $XrrBinDir
@@ -236,6 +240,23 @@ function Copy-XrrBuiltExe {
     if ($Config -eq 'ProfiledDX11') {
         $pdb = [System.IO.Path]::ChangeExtension($src, '.pdb')
         if (Test-Path -LiteralPath $pdb) { Copy-Item $pdb $DestDir -Force }
+    }
+}
+
+function Copy-XrrEngineRuntime {
+    <#
+        Copy the Streamline / DLSS runtime DLLs (src\lib\) beside the exes.
+        sl.interposer.lib is hard-linked into DX11 builds, so non-GAMMA installs
+        cannot start DX11 without these DLLs in Anomaly\bin\.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][object] $Xrr,
+        [Parameter(Mandatory = $true)][string] $DestDir
+    )
+    foreach ($f in $XrrEngineRuntimeFiles) {
+        $src = Join-Path $Xrr.EngineRuntimeDir $f
+        if (-not (Test-Path -LiteralPath $src)) { throw "Engine runtime missing from $($Xrr.EngineRuntimeDir): $f" }
+        Copy-Item $src $DestDir -Force
     }
 }
 
