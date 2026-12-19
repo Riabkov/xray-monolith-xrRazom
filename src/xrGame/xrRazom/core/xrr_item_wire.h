@@ -72,4 +72,7 @@ enum InvFieldMask : u16
     INV_F_ATTACHED       = 0x1000,  // u8  — bone-attached to its owner (CAttachableItem).
                                     // Host → peer only, applied to a mirror NPC's item.
                                     // Read after FIXED, before SE_DATA.
+    INV_F_INSTANCE       = 0x2000,  // the item's whole instance record (CSE_InstanceRecord::write
+                                    // bytes), as a blob field; empty = no record. Read after
+                                    // ATTACHED, before SE_DATA.
 };

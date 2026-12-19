@@ -670,6 +670,32 @@ void xrr_on_item_upgrade_installed(u16 item_id)
         peer_on_item_upgrade(*peer, item_id);
 }
 
+// The whole record, like the upgrade list. Another machine's record is applied
+// through apply_to, which also lands here: on the host it is an avatar's item
+// (not voiced, the MUTATE forward carries it), on a peer an item it does not own.
+void xrr_on_item_instance_record_changed(u16 item_id)
+{
+    if (XrrHost* host = xrr_host())
+    {
+        if (host_voices_item(*host, item_id))
+            xrr_broadcast_item_state(item_id, INV_F_INSTANCE);
+    }
+    else if (XrrPeer* peer = xrr_peer())
+    {
+        CInventoryItem* itm = peer_own_item_to_voice(*peer, item_id);
+        if (!itm)
+        {
+            if (const u16 cont = peer_container_mutate_parent(*peer, item_id))
+                xrr_send_container_mutate(cont, item_id, INV_F_INSTANCE);
+            return;
+        }
+        XrrWriter writer;
+        begin_inv_mutate(writer, static_cast<u32>(item_id), INV_F_INSTANCE);
+        xrr_write_se_blob_field(writer, xrr_instance_record_bytes(itm->instance_record()));
+        xrr_send(*peer, XrrMsgType::ITEM_INTENT, writer.buf);
+    }
+}
+
 static void host_on_remaining_uses(XrrHost& host, u16 item_id)
 {
     if (host_voices_item(host, item_id))

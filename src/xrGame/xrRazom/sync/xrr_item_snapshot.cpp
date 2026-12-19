@@ -31,6 +31,30 @@ static CSE_ALifeInventoryItem* xrr_cse_inventory_item(u16 id)
     return abs ? abs->cast_inventory_item() : nullptr;
 }
 
+xr_vector<u8> xrr_instance_record_bytes(const CSE_InstanceRecord& record)
+{
+    if (record.empty()) return {};
+    NET_Packet packet;
+    packet.write_start();
+    record.write(packet);
+    xr_vector<u8> bytes;
+    bytes.assign(packet.B.data, packet.B.data + packet.B.count);
+    return bytes;
+}
+
+void xrr_instance_record_from_bytes(const xr_vector<u8>& bytes, CSE_InstanceRecord& record)
+{
+    if (bytes.empty())
+    {
+        record.clear();
+        return;
+    }
+    NET_Packet packet;
+    packet.construct(bytes.data(), u32(bytes.size()));
+    packet.r_pos = 0;
+    record.read(packet);
+}
+
 // Tested against the owner's list, not enabled(): enable(true) latches even when the
 // owner refuses the attach. A latched item is attached directly, since a CTorch's
 // enable(false) would also switch its light off.
@@ -271,6 +295,7 @@ void XrrItemSnapshot::write(XrrWriter& writer) const
     for (u8 i = 0; i < upg_count; ++i)
         writer.w_str(upgrades[i].c_str());
 
+    xrr_write_se_blob_field(writer, instance_record);
     xrr_write_se_blob_field(writer, se_data_blob);
 }
 
@@ -304,6 +329,7 @@ bool XrrItemSnapshot::read(XrrReader& rd)
         upgrades.emplace_back(upg.ptr, upg.len);
     }
 
+    if (!xrr_read_se_blob_field(rd, instance_record)) return false;
     if (!xrr_read_se_blob_field(rd, se_data_blob)) return false;
     return true;
 }
@@ -361,6 +387,8 @@ XrrItemSnapshot XrrItemSnapshot::from_item(CInventoryItem* itm, bool with_se_dat
 
     if (const CAttachmentOwner* owner = smart_cast<const CAttachmentOwner*>(go.H_Parent()))
         snapshot.attached = owner->attached(itm);
+
+    snapshot.instance_record = xrr_instance_record_bytes(itm->instance_record());
 
     if (with_se_data)
         snapshot.se_data_blob = xrr_capture_item_se_blob(static_cast<u16>(go.ID()));
@@ -470,6 +498,15 @@ void XrrItemSnapshot::apply_to(CInventoryItem* itm) const
         }
     }
 
+    // After the upgrades, which the generated section is built from; before the addons, which
+    // read it. set_instance_record queues the item's own rebuild and updates its server copy.
+    if (xrr_instance_record_bytes(itm->instance_record()) != instance_record)
+    {
+        CSE_InstanceRecord record;
+        xrr_instance_record_from_bytes(instance_record, record);
+        itm->set_instance_record(record);
+    }
+
     // After the upgrades, as net_Spawn orders them: install_upgrade_addon rebuilds m_scopes.
     if (CWeapon* wpn = smart_cast<CWeapon*>(&go))
         apply_weapon_addons(wpn, addon_state, scope_index, scope_section);
@@ -514,6 +551,7 @@ PeerInventoryItem xrr_peer_item_from_snapshot(u32 peer_item_id,
     it.remaining_uses = snap.remaining_uses;
     it.upgrades       = std::move(snap.upgrades);
     it.se_data_blob   = std::move(snap.se_data_blob);
+    it.instance_record = std::move(snap.instance_record);
     it.slot           = slot;
     it.place          = place;
     return it;
@@ -541,6 +579,7 @@ void PeerInventoryItem::write_entry(XrrWriter& writer) const
     writer.w_u8(upg_count);
     for (u8 i = 0; i < upg_count; ++i)
         writer.w_str(upgrades[i].c_str());
+    xrr_write_se_blob_field(writer, instance_record);
     xrr_write_se_blob_field(writer, se_data_blob);
 }
 
@@ -570,6 +609,7 @@ bool PeerInventoryItem::read_entry(XrrReader& rd)
         if (!rd.good()) break;
         upgrades.emplace_back(sv.ptr, sv.len);
     }
+    xrr_read_se_blob_field(rd, instance_record);
     xrr_read_se_blob_field(rd, se_data_blob);
     return rd.good();
 }
@@ -651,6 +691,8 @@ void XrrItemSnapshot::bake_into_cse(CSE_Abstract* se) const
         ii->m_upgrades.reserve(upgrades.size());
         for (const xr_string& upgrade : upgrades)
             ii->m_upgrades.push_back(shared_str(upgrade.c_str()));
+        // g_sv_Spawn builds the generated section from it before Load runs.
+        xrr_instance_record_from_bytes(instance_record, ii->m_instance);
     }
     if (CSE_ALifeItemAmmo* ammo = se->cast_item_ammo())
         ammo->a_elapsed = static_cast<u16>(ammo_count);

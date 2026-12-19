@@ -591,7 +591,7 @@ void xrr_test_state_cmd(pcstr args)
     static const struct { pcstr name; u16 bit; } fields[] = {
         { "condition", INV_F_CONDITION }, { "count", INV_F_COUNT }, { "ammo", INV_F_AMMO_ELAPSED },
         { "ammo_type", INV_F_AMMO_TYPE }, { "addons", INV_F_ADDON_STATE }, { "uses", INV_F_REMAINING_USES },
-        { "upgrades", INV_F_UPGRADES }, { "gl", INV_F_GL_GRENADES },
+        { "upgrades", INV_F_UPGRADES }, { "gl", INV_F_GL_GRENADES }, { "instance", INV_F_INSTANCE },
     };
     string512 text = "";
     if (args) xr_strcpy(text, args);
