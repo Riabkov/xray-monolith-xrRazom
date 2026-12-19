@@ -1,6 +1,6 @@
 # Release workflow
 
-Status: Slim builds work; a Full bundle has not been built yet †. `.github/workflows/xrr-release.yml` builds xrRazom on GitHub-hosted
+Status: works for dev builds, Slim and Full; rc and release have not been run †. `.github/workflows/xrr-release.yml` builds xrRazom on GitHub-hosted
 runners and publishes it as a release. It runs only when started by hand (Actions → Release → Run
 workflow); nothing builds on push or pull request.
 
@@ -84,4 +84,5 @@ A package whose MD5 does not match counts as missing: **assemble** passes every 
 
 ## Not verified
 
-Downloading the packages from the draft, and the Full bundle itself, have not run in CI †.
+A Full bundle has been built with `DX11-AVX` alone, not with all configurations, and no CI-built Full
+bundle has been installed and played †.
