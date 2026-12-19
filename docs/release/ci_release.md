@@ -1,6 +1,6 @@
 # Release workflow
 
-Status: implemented †, never run. `.github/workflows/xrr-release.yml` builds xrRazom on GitHub-hosted
+Status: Slim builds work; a Full bundle has not been built yet †. `.github/workflows/xrr-release.yml` builds xrRazom on GitHub-hosted
 runners and publishes it as a release. It runs only when started by hand (Actions → Release → Run
 workflow); nothing builds on push or pull request.
 
@@ -50,8 +50,9 @@ a bare release version always names committed code.
 ## Jobs
 
 1. **identity** (Linux): reads the version, picks the tag and release name, refuses rc/release off
-   `develop-mt`. It and **assemble** get write access only to list drafts, which the API shows to
-   writers alone.
+   `develop-mt`. For a Full bundle it also refuses to start the compile while a ModDB package is
+   missing from the `Mod Packages` draft. It and **assemble** get write access only to list drafts,
+   which the API shows to writers alone.
 2. **build** (Windows, VS 2026 image): one job per project configuration, `DX8..DX11` and
    `DX8-AVX..DX11-AVX`. The four renderers of one share every object but the renderer's, so a job
    builds them in turn. Uploads the exes and one zipped `.pdb` per exe.
@@ -70,10 +71,17 @@ a bare release version always names committed code.
   bundle needs nothing else.
 - **ModDB packages** (FDDA, the two UA archives): ModDB serves files only to a browser, so the Full
   bundle reads them from a draft release named `Mod Packages`, uploaded by hand with the exact file
-  names and MD5s in `tools\fetch_mods.ps1`. Drafts are visible only to collaborators.
+  names and MD5s in `tools\fetch_mods.ps1`. Drafts are visible only to collaborators. Never publish
+  this one. To add or replace a package:
+  `gh release upload mod-packages <file> --repo Riabkov/xray-monolith-xrRazom`.
+- **`xrr_ua_fixes.zip`**, on the same draft: our corrected `configs/text/ukr/*.xml` and the Agroprom
+  megaphone sounds, installed over the two UA archives. The corrected texts are gitignored, so after
+  editing one, rebuild this archive from every file that differs from the ModDB originals, under a new
+  name, and update its row in `tools\fetch_mods.ps1`; otherwise the Full bundle ships the old text.
+
+A package whose MD5 does not match counts as missing: **assemble** passes every `Bundle = 'Full'` mod to
+`fetch_mods.ps1 -Require`, which fails the job instead of packing the mod without its payload.
 
 ## Not verified
 
-The first run stopped at the compile: the build pinned Windows SDK 10.0.22621.0 and the runner
-image has only 10.0.26100.0, so local builds and CI now both pin 26100. Nothing past the compile has
-run yet †. The likely next failures: the define's quoting through MSBuild, and the deploy-key clone.
+Downloading the packages from the draft, and the Full bundle itself, have not run in CI †.

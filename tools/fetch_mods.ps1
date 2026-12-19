@@ -13,11 +13,14 @@
     A folder already holding gitignored files counts as present and is left alone;
     delete its payload to install it again. Files git tracks are never written.
 
+    A mod still waiting for a download is not an error unless -Require names its folder.
+
 .EXAMPLE
     .\tools\fetch_mods.ps1 -From $env:USERPROFILE\Downloads
 #>
 param(
-    [string] $From
+    [string] $From,
+    [string[]] $Require = @()
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -33,6 +36,7 @@ $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 #   Md5   ModDB's listed hash (DevTools: of the copy we used; its page is gone)
 #   Page  where to download it by hand; Get  a direct URL, for packages the script downloads itself
 #   Skip  wildcards, relative to the mod folder, of files not to take
+#   Optional  the mod installs without it, with a warning, unless -Require names the mod
 $packages = @(
     @{ Dir = 'DevTools'; File = 'Anomaly_DevTools_v1.3.5.zip'; Md5 = 'b2ed20e88c844f6d2a4518b47581f136'
        Page = 'https://www.moddb.com/mods/anomaly-devtools (gone; no other source is known)'
@@ -57,10 +61,17 @@ $packages = @(
        Page = 'https://www.moddb.com/mods/stalker-anomaly/addons/anomaly-ukrainian-voices'
        Parts = [ordered]@{ 'gamedata' = 'gamedata' }
        Skip = @('gamedata/configs/gameplay/character_desc_*.xml') }
+    @{ Dir = 'UA localization'; File = 'xrr_ua_fixes.zip'; Md5 = '5063f77792f4e41fd793c5e6517504c6'; Optional = $true
+       Page = 'the draft release "Mod Packages" (collaborators only)'
+       Parts = [ordered]@{ 'gamedata' = 'gamedata' } }
     @{ Dir = 'xAGNA'; File = 'xAGNA-1e2242073.zip'
        Get = 'https://github.com/chemzs-stalker/xAGNA/archive/1e224207369ddfd5e156f42855ac506d6612c8a3.zip'
        Parts = [ordered]@{ 'gamedata' = 'gamedata' } }
 )
+
+function Test-Payload([string] $Name) {
+    [bool](git -C $root ls-files --others --ignored --exclude-standard -- "3rd party mods/$Name/")
+}
 
 function Find-Package([hashtable] $Pkg) {
     if (-not $From) { return $null }
@@ -85,6 +96,7 @@ function Get-ContentRoot([string] $Dir) {
 function Install-Mod([string] $Name, [string] $Rel, [hashtable[]] $Mine, [string] $Tmp) {
     $archives = @()
     $wanted = @()
+    $skipped = @()
     foreach ($pkg in $Mine) {
         if ($pkg.ContainsKey('Get')) {
             New-Item -Path $Tmp -ItemType Directory -Force | Out-Null
@@ -94,9 +106,12 @@ function Install-Mod([string] $Name, [string] $Rel, [hashtable[]] $Mine, [string
         } else {
             $path = Find-Package $pkg
         }
-        if ($path) { $archives += @{ Pkg = $pkg; Path = $path } } else { $wanted += $pkg }
+        if ($path) { $archives += @{ Pkg = $pkg; Path = $path } }
+        elseif ($pkg.ContainsKey('Optional') -and $Name -notin $Require) { $skipped += $pkg }
+        else { $wanted += $pkg }
     }
     if ($wanted) { return $wanted }
+    foreach ($pkg in $skipped) { Write-Warning "$Name - installing without $($pkg.File), from $($pkg.Page)" }
 
     $tracked = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     git -C $root -c core.quotepath=off ls-files -- "$Rel/" | ForEach-Object { [void]$tracked.Add($_.Substring($Rel.Length + 1)) }
@@ -145,7 +160,7 @@ $present = 0; $failed = 0; $missing = @()
 foreach ($readme in Get-ChildItem (Join-Path $root '3rd party mods\*\README.md') | Sort-Object FullName) {
     $name = $readme.Directory.Name
     $rel = "3rd party mods/$name"
-    if (git -C $root ls-files --others --ignored --exclude-standard -- "$rel/") {
+    if (Test-Payload $name) {
         Write-Host "$name - present"
         $present++
         continue
@@ -176,4 +191,7 @@ if ($missing) {
 }
 Write-Host ''
 Write-Host "$present present, $(@($missing | ForEach-Object { $_.Dir } | Sort-Object -Unique).Count) waiting for a download, $failed failed" -ForegroundColor Green
-if ($failed) { exit 1 }
+# Tracked scripts keep a mod's gamedata\ in place without its payload, so packing would not notice.
+$absent = @($Require | Where-Object { -not (Test-Payload $_) })
+if ($absent) { Write-Host "Required but not installed: $($absent -join ', ')" -ForegroundColor Red }
+if ($failed -or $absent) { exit 1 }

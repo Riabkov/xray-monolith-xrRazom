@@ -17,9 +17,8 @@ Ukrainian voice-overs.
   trader / dialog / multiplayer / player voices and `scripts/mob_sound.script`
   (vanilla trader-monolog router, data-only delta — routes the UA scenario lines).
   - Carried over from the previous "Additional Ukrainian Voices" mod (the new
-    one lacks these, no path conflict): `sounds/mlr/` (Freedom-base loudspeaker)
-    and `sounds/characters_voice/scenario/agroprom/` (Agroprom commander
-    megaphone). The Monolith wish-granter calls are already in v1.2.2.
+    one lacks these, no path conflict):
+    `sounds/characters_voice/scenario/agroprom/` (Agroprom commander megaphone). The Monolith wish-granter calls are already in v1.2.2.
 - **Activation:** in-game, Options → Language → `ukr`. The Ukrainizator's own
   `configs/localization.ltx` (`language = ukr`) is not staged, so the pack does
   not force the language.
@@ -36,8 +35,11 @@ from their ModDB pages and extract into `gamedata/` to build with `-UA`: from th
 Ukrainizator zip only `Ukrainizator Anomaly v16-02-25\gamedata` (not the
 `UAH STALKER ANOMALY`, posters or `patch exp framework` folders), and the voice
 pack without its `character_desc_*.xml` copies (above). `tools\fetch_mods.ps1
--From <folder>` does both from the two downloaded packages; the sounds carried
-over from "Additional Ukrainian Voices" are not in either.
+-From <folder>` does both from the two downloaded packages. Our corrected texts
+and the carried-over Agroprom sounds are in neither: they come from
+`xrr_ua_fixes.zip` on the collaborators-only `Mod Packages` draft release
+(`docs/release/ci_release.md`), and without it the script installs the originals
+with a warning.
 
 **Tracked here:** this README, our patched `gamedata/scripts/ui_options.script`
 and our `gamedata/scripts/xrr_ua_voices.script` (everything else under

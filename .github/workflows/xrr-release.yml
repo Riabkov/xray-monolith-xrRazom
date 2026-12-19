@@ -89,6 +89,23 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "xrRazom $version$tag -> $release_tag" >> "$GITHUB_STEP_SUMMARY"
 
+      # The assemble job needs these, but only after a 40-minute compile.
+      - name: Check the ModDB packages are uploaded
+        if: inputs.bundle != 'Slim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          wanted=$(grep -oP "Dir = '(FDDA|UA localization)'; File = '\K[^']+" tools/fetch_mods.ps1)
+          uploaded=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft and .name == "Mod Packages") | .assets[] | select(.state == "uploaded") | .name')
+          missing=$(grep -Fvx -f <(echo "$uploaded") <<<"$wanted" || true)
+          if [ -n "$missing" ]; then
+            while read -r file; do echo "::error::draft release 'Mod Packages' has no $file"; done <<<"$missing"
+            exit 1
+          fi
+
   # One job per project configuration: the four renderers of one share every
   # object but the renderer's, so a job builds them in turn.
   build:
@@ -215,8 +232,17 @@ jobs:
 
       - name: Fetch the mods
         shell: powershell
+        env:
+          BUNDLE: ${{ inputs.bundle }}
         run: |
-          if (Test-Path _build\mod-packages) { .\tools\fetch_mods.ps1 -From _build\mod-packages } else { .\tools\fetch_mods.ps1 }
+          $ErrorActionPreference = 'Stop'
+          if ($env:BUNDLE -eq 'Slim') {
+            .\tools\fetch_mods.ps1
+          } else {
+            . .\lib\xrr-common.ps1
+            $required = @($XrrMods | Where-Object { $_.Bundle -eq 'Full' } | ForEach-Object { $_.Dir })
+            .\tools\fetch_mods.ps1 -From _build\mod-packages -Require $required
+          }
 
       - name: Assemble the bundles
         shell: powershell
