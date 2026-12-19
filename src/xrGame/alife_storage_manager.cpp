@@ -24,6 +24,7 @@
 #include "autosave_manager.h"
 #include "xrRazom/bridge/xrr_bridge_session.h"  // xrRazom
 #include "map_marks.h"
+#include "specific_character.h"
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 #include "pch_script.h"
@@ -237,6 +238,10 @@ bool CALifeStorageManager::load(LPCSTR save_name_no_check)
 	xr_free(source_data);
 
 	groups().on_after_game_load();
+
+	// Fill the profile cache now, under the loading screen: otherwise the first NPC created
+	// with a template profile parses every specific character mid-game (~300 ms with big packs).
+	CSpecificCharacter::PreloadAll();
 
 	VERIFY(graph().actor());
 

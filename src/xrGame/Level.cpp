@@ -83,6 +83,8 @@ u32 lvInterpSteps = 0;
 #ifdef SPAWN_ANTIFREEZE
 BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
+// Microseconds ProcessSpawnEvents may spend per frame; 0 spawns the whole queue at once (upstream)
+int spawn_antifreeze_budget = 3000;
 static HANDLE prefetch_thread_signal;
 // set by the prefetch thread when it has left, so the level can wait for it before freeing what it uses
 static HANDLE prefetch_thread_done = nullptr;
@@ -458,6 +460,9 @@ void CLevel::cl_Process_Event(u16 dest, u16 type, NET_Packet& P)
     {
 #ifdef DEBUG
         Msg("* WARNING: c_EVENT[%d] to [%d]: unknown dest", type, dest);
+#elif defined(SPAWN_ANTIFREEZE)
+        // xrRazom: an event for an object whose spawn still waits in the antifreeze queue is lost here
+        if (spawn_antifreeze_debug) Msg("* WARNING: c_EVENT[%d] to [%d]: unknown dest", type, dest);
 #endif
         return;
     }
@@ -548,6 +553,32 @@ bool CLevel::SpawnQueued(u16 id)
         if (E.id == id) return true;
     return std::find(prefetch_in_flight->begin(), prefetch_in_flight->end(), id) != prefetch_in_flight->end()
         || spawn_events_data->count(id) != 0;
+}
+
+bool CLevel::EventWaitsForSpawn(u16 dest, u16 type, NET_Packet& P)
+{
+    if (SpawnQueued(dest))
+        return true;
+
+    switch (type)
+    {
+    case GE_OWNERSHIP_TAKE:
+    case GE_OWNERSHIP_TAKE_MP_FORCED:
+    case GE_OWNERSHIP_REJECT:
+    case GE_TRADE_SELL:
+    case GE_TRADE_BUY:
+    case GE_DESTROY_REJECT:
+        {
+            if (P.B.count < sizeof(u16))
+                return false;
+            const u32 pos = P.r_tell();
+            const u16 item = P.r_u16();
+            P.r_seek(pos);
+            return SpawnQueued(item);
+        }
+    default:
+        return false;
+    }
 }
 
 int CLevel::GetSpawnEventPriority(const NET_Event& e) const
@@ -691,9 +722,20 @@ void CLevel::ProcessSpawnEvents()
             spawn_events_data_copy.swap(*spawn_events_data);
         }
 	}
+	// xrRazom: sorted after taking the queue, so a spawn the prefetch thread added meanwhile cannot run before its parent
+	std::stable_sort(events_to_process.begin(), events_to_process.end(), [this](const NET_Event& a, const NET_Event& b) { return SpawnEventCompare(a, b); });
 
-	for (const auto& E : events_to_process)
+	CTimer budget_timer;
+	budget_timer.Start();
+	const float budget_sec = float(spawn_antifreeze_budget) / 1000000.f;
+	bool over_budget = false;
+	bool spawned_any = false;
+	xr_vector<NET_Event> deferred;     // events the budget leaves for the next frame, in queue order
+	xr_vector<u16> deferred_ids;
+
+	for (auto it = events_to_process.begin(); it != events_to_process.end(); ++it)
 	{
+		const auto& E = *it;
 		auto data = make_intrusive<ProcessNetPacket>();
 		u16 ID, dest, type;
 		NET_Packet& P = data->P;
@@ -705,6 +747,17 @@ void CLevel::ProcessSpawnEvents()
 		u16 parent_id;
 		shared_str section;
 		u16 obj_id = GetSpawnInfo(P, parent_id, section);
+
+		// Over budget, only children of a parent already on the level spawn, so an NPC comes online with its inventory
+		if (!over_budget && parent_id == 0xffff && budget_sec > 0.f && spawned_any
+			&& budget_timer.GetElapsed_sec() >= budget_sec)
+			over_budget = true;
+		if (over_budget && (parent_id == 0xffff || !Objects.net_Find(parent_id)))
+		{
+			deferred.push_back(E);
+			deferred_ids.push_back(obj_id);
+			continue;
+		}
 
 		// Parent left the level while this spawn waited, so the item would drop where the parent stood
 		if (parent_id != 0xffff)
@@ -783,6 +836,22 @@ void CLevel::ProcessSpawnEvents()
 		u16 dummy16;
 		P.r_begin(dummy16);
 		cl_Process_Spawn(P);
+		spawned_any = true;
+	}
+
+	// The deferred events go back ahead of what arrived meanwhile, with their data so that
+	// SpawnQueued keeps seeing them.
+	if (!deferred.empty())
+	{
+		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] budget spent, %d spawns deferred", int(deferred.size()));
+		xrSRWLockGuard g(prefetch_lock);
+		for (u16 id : deferred_ids)
+		{
+			auto waiting = spawn_events_data_copy.find(id);
+			if (waiting != spawn_events_data_copy.end())
+				spawn_events_data->insert(*waiting);
+		}
+		spawn_events->queue.insert(spawn_events->queue.begin(), deferred.begin(), deferred.end());
 	}
 }
 #endif
@@ -793,6 +862,7 @@ void CLevel::ProcessGameEvents()
 
 	xr_vector<NET_Event> events_to_process;
 	xr_vector<prefetch_event> events_to_prefetch;
+	xr_vector<NET_Event> events_held;
 	{
 		xrSRWLockGuard g(prefetch_lock);
 		if (!game_events->queue.empty())
@@ -818,14 +888,14 @@ void CLevel::ProcessGameEvents()
 #ifdef SPAWN_ANTIFREEZE
 			if (spawn_antifreeze && g_bootComplete)
 			{
-				// Postpone M_EVENT for postponed spawns
-				//if (M_EVENT == ID && PostponedSpawn(dest))
-				//{
-				//	game_events->insert(P);
-				//	Msg("[ProcessGameEvents] postponed M_EVENT, object in prefetch queue: obj_id %d", dest);
-				//	it = game_events->queue.erase(it); // remove current event
-				//	continue;
-				//}
+				// Postpone M_EVENT for postponed spawns, in arrival order, until the spawn has run
+				if (M_EVENT == ID && EventWaitsForSpawn(dest, type, P))
+				{
+					if (spawn_antifreeze_debug) Msg("[ProcessGameEvents] M_EVENT %d to %d held for a queued spawn", type, dest);
+					events_held.push_back(*it);
+					it++;
+					continue;
+				}
 
 				// add to prefetch_events queue for postponed spawn
 				if (M_SPAWN == ID)
@@ -1018,6 +1088,12 @@ void CLevel::ProcessGameEvents()
 		prefetch_events->insert(prefetch_events->end(), events_to_prefetch.begin(), events_to_prefetch.end());
 		unpausePrefetchThreadSignal();
 	}
+	// Held events go back ahead of what arrived meanwhile
+	if (!events_held.empty())
+	{
+		xrSRWLockGuard g(prefetch_lock);
+		game_events->queue.insert(game_events->queue.begin(), events_held.begin(), events_held.end());
+	}
 #endif
 
 	if (OnServer() && GameID() != eGameIDSingle)
@@ -1128,11 +1204,9 @@ void CLevel::OnFrame()
 			xrSRWLockGuard g(prefetch_lock);
 			queueEmpty = spawn_events->queue.empty();
 		}
+		// xrRazom: ProcessSpawnEvents sorts what it takes; sorting here left a window for unsorted arrivals
 		if (!queueEmpty)
-		{
-			SortSpawnEventsQueue();
 			ProcessSpawnEvents();
-		}
 	}
 #endif
 

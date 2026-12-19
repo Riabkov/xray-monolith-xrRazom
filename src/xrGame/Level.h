@@ -275,6 +275,8 @@ public:
     bool PostponedSpawn(u16 id);
 	// xrRazom: an M_SPAWN for id waits anywhere in the antifreeze pipeline, the thread's batch included.
 	bool SpawnQueued(u16 id);
+	// The event's target, or the item an ownership event moves, still waits to spawn.
+	bool EventWaitsForSpawn(u16 dest, u16 type, NET_Packet& P);
 	void ProcessSpawnEvents();
 	static void ProcessPrefetchEvents(void* args);
 	void SortSpawnEventsQueue();

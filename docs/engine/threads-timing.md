@@ -431,6 +431,34 @@ prompt's key press, or `CGamePersistent::OnFrame` once no intro is pending), so 
 order. A load screen left registered across a reconnect is stopped by that `OnFrame` line in the
 new load's first frame, after `LoadBegin`, and the whole load then spawns under the antifreeze.
 
+**Engine feature: the antifreeze spawns on a per-frame budget.** The prefetch thread hands its whole
+batch back at once, and upstream's `CLevel::ProcessSpawnEvents` runs every `cl_Process_Spawn` in it in
+one frame, so a squad switching online (each member and its whole inventory) is one hitch. Here the
+budget is spent per family: the queue is sorted parentless first, and once `spawn_antifreeze_budget`
+microseconds are spent (checked only before a parentless spawn, at least one spawn a frame), the
+remaining parentless spawns and the children of parents not yet on the level wait for the next frame.
+A child whose parent is already on the level spawns now, whether the parent came online in this frame
+or long before (an item bought into the actor's inventory does not wait behind a squad's backlog). An
+object and its inventory therefore come online in the same frame, before either runs an update, as
+upstream guarantees: `xr_motivator`'s first update on a corpse runs `death_manager.decide_items_to_keep`
+over the inventory once, and an item spawned after it is never checked. The waiting spawns go back at
+the front of `spawn_events` with their `spawn_events_data` entries so `SpawnQueued` still sees them.
+`ProcessSpawnEvents` sorts the batch after taking it from the queue, not `OnFrame` before the call
+(upstream's `SortSpawnEventsQueue`, now unused): between the two the prefetch thread can append spawns,
+and an unsorted child ahead of its parent was dropped by the parent-left check.
+
+**Engine feature: an event waits for its object's spawn.** Upstream drops an `M_EVENT` whose target is
+not on the level at `cl_Process_Event`'s `unknown dest`; its own hold-back in `ProcessGameEvents` is
+commented out. With the budget a spawn can wait several frames, so `ProcessGameEvents` now holds an
+event while `EventWaitsForSpawn` sees its target, or the item of an ownership event (`GE_OWNERSHIP_TAKE`,
+`_MP_FORCED`, `GE_OWNERSHIP_REJECT`, `GE_TRADE_SELL`, `GE_TRADE_BUY`, `GE_DESTROY_REJECT`; the item id
+leads the payload), anywhere in the antifreeze pipeline (`SpawnQueued`). Held events go back at the front
+of `game_events` in arrival order and are delivered the frame after the spawn ran, since
+`ProcessGameEvents` runs before `ProcessSpawnEvents`. A spawn that is dropped instead (its object or parent
+went offline) leaves `SpawnQueued`, so the event is delivered and drops at `unknown dest` as before.
+`spawn_antifreeze_debug 1` logs each hold and, in release builds, the `unknown dest` line.
+`spawn_antifreeze_budget 0` drains the whole queue as upstream does; the setting can change mid-game. †
+
 **xrRazom: the peer's load screen outlives the load; frames and workers run behind it.**
 `xrr_should_hold_load()` (`net/xrr_net_level_change.cpp`) is the first statement of
 `CGamePersistent::game_loaded`. While it returns true, `m_intro_event` stays bound, so

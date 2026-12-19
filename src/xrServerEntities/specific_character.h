@@ -132,6 +132,10 @@ public:
 
 	virtual void Load(shared_str id);
 
+	// Loads every profile into the shared cache, so the first NPC with a template
+	// profile does not parse them all mid-game (CSE_ALifeTraderAbstract::specific_character).
+	static void PreloadAll();
+
 protected:
 	const SSpecificCharacterData* data() const
 	{
