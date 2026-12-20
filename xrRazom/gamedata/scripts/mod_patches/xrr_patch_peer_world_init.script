@@ -27,6 +27,9 @@ local NOPS = {
 -- on_game_start must sort before this file.
 local CALLBACKS = {
     { "grok_vehicles_spawner", "actor_on_first_update" },
+    -- Hideout Furniture save migration: keyed on m_data.hf_version (nil on a fresh peer
+    -- build), so it runs reinit_obj_data() and wipes hf_data on every placed fixture.
+    { "hf_version",            "actor_on_init" },
     -- New Storylines' story scanner: the host's copy runs it for the whole party
     -- (xrr_patch_new_storylines).
     { "operacia_monolith",     "actor_on_update" },
