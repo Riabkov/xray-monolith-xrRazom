@@ -214,6 +214,7 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 	if (_curr == kXRR_VOICE_PTT) xrr_voice_ptt(true);  // xrRazom
 	if (xrr_wounded_input_blocked(key, _curr)) return;  // xrRazom
+	if (xrr_emote_takes_key(_curr)) return;  // xrRazom
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_press", funct))

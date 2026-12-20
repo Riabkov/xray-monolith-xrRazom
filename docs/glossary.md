@@ -74,6 +74,10 @@ it out (`xrr_client_slots_clear`). See [the online drain](guides/world_sync_crea
 loads a save. The peer drops its world and rejoins fresh: a new cut, gear rebuilt from PeerDb. See
 [the host's save load](guides/session_lifecycle.md#the-hosts-save-load).
 
+**Emote** — A full-body gesture the player picks from the gesture wheel, seen by everyone and played in
+third person on the player's own screen. Players see it as "gesture"; the code says emote, because
+*gesture* there covers every phased clip. See [emotes](guides/player_sync.md#emotes).
+
 **Engine bridge** — the `bridge/xrr_bridge_<area>.h` headers, the only xrRazom headers engine files
 include, bar two declaration-only boot headers in `x_ray.cpp` and the avatar class in
 `object_factory_register.cpp`; `core/xrr_engine_bridge.h` includes them all for xrRazom's own files. It declares the free functions engine code calls

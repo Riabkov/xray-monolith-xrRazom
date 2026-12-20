@@ -659,6 +659,7 @@ and read the resulting meter for the vanilla bar.
 | `SendPeerAnimItem(motion, duration, sound, item)` | `string, float, string, string` | Same, with an item section shown in hands. |
 | `SendPeerAnimLoopItem(motion, duration, sound, item)` | `string, float, string, string` | Looping variant. |
 | `SendPeerGesture(base, edge)` | `string, number` | A phased gesture by motion base name. `edge`: `0` enter, `1` confirm, `2` exit; anything else is refused with a log line. |
+| `PlayEmote(base, sound)` | `string, string` | Internal: the gesture wheel's pick. Plays the gesture on the local player in third person and on their avatars; ignored where an emote may not start. `sound` may be `""`. |
 | `NoteVetoedUse(section)` | `string` | Internal: xrRazom's `CInventory__eat` wrap reports an item use that was refused, for the avatar's use animation. |
 
 ---

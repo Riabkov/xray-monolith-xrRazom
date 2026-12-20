@@ -29,7 +29,8 @@ Where files live:
 - [The channels](#the-channels)
 - [Join seeding](#join-seeding)
 - [How the avatar applies state](#how-the-avatar-applies-state) — movement and interpolation, flags and
-  stance, equipment, weapons and throws, gestures, the outfit change, phased gestures and the loot kneel
+  stance, equipment, weapons and throws, gestures, the outfit change, phased gestures and the loot kneel,
+  emotes
 - [A CActor is not the player](#a-cactor-is-not-the-player) — the guard idioms, literal player ids,
   a GAMMA triage rule
 - [The player's record](#the-players-record) — PeerDb, health and vitals, rank and reputation, the
@@ -383,8 +384,9 @@ unless it is a strapped weapon (render only;
 **The avatar's motions come from the OMFs in `modded_stalker_animations/`,** which load after the
 stalker bank and shadow its clips ([full-body gestures](../engine/animation.md#full-body-gestures)).
 xrRazom ships `xrr_proxy_player.omf` (the general set), `xrr_wounded.omf` (the crawl),
-`xrr_leer_rescue_anims.omf` (the rescue kneel), `xrr_leer_search_anims.omf` (the loot kneel) and
-`xrr_leer_outfit_anims.omf` (the outfit change). The hand-device torso machine is in
+`xrr_leer_rescue_anims.omf` (the rescue kneel), `xrr_leer_search_anims.omf` (the loot kneel),
+`xrr_leer_outfit_anims.omf` (the outfit change) and `xrr_leer_emote_anims.omf` (the emotes).
+The hand-device torso machine is in
 [animation](../engine/actor-and-avatar.md#animation).
 
 **xrMPE's aim clips are fidgets under vanilla names.** xrMPE's `stalker_animation_new.omf` files a
@@ -452,6 +454,30 @@ machine: `XrrPlayers():SendPeerGesture(base, edge)` sends the edge and applies i
   `GUI_on_hide` outside `Loot` sends it on cancel. Terminal is CONFIRM if something was looted, else
   EXIT.
 - ENTER is deduplicated within one frame, because a mutant use without a UI sends no terminal edge.
+
+### Emotes
+
+**An emote is a phased gesture the player picks from a wheel.** The `xrr_emote` bind (`kXRR_EMOTE`,
+unbound by default) opens `UIEmoteWheel` (`xrr_emotes.script`) while held. A pick calls
+`XrrPlayers():PlayEmote(base, sound)` → `xrr_emote_start` (`player/xrr_emote.cpp`), which applies ENTER to
+the own body, sends it, and plays the sound. The clips are Leer's, in `xrr_leer_emote_anims.omf`: eight
+single clips, and `xrr_leer_sit_squat` and `xrr_leer_fright` as families. It also holds
+`xrr_leer_sit_in/_idle/_out` and `xrr_leer_pull_up`, which no wheel entry uses.
+
+**The wheel opens** only in a session, alive, in first person, and not downed, rescuing, seated, talking,
+on a ladder, in freelook or under a scripted camera (`can_start`). It also opens during an emote, and
+another pick replaces the running one.
+
+**The view is third person for as long as the gesture runs.** `enter_view` switches to `eacFreeLook`, so
+the mouse orbits while the body keeps its heading, and the wheel zooms. `xrr_emote_frame` returns to first
+person when the local gesture no longer plays the emote, whatever ended it; `leave_view` restores the
+eye's yaw, because activating a camera copies the old one's, and plays the return effect. A downed or
+dead actor keeps the camera that state chose. `xrr_on_emote_view` tells Lua, which hides the mask overlay.
+
+**No input is locked.** Moving releases the gesture. Any other key is taken by `xrr_emote_takes_key`
+(`CLevel::IR_OnKeyboardPress`, ahead of the script callbacks) and sends EXIT: a loop plays its `_out`, and
+a single clip or a running `_out` stops. Movement, mouse look, chat, ping, voice, pause, console,
+screenshot and quick save or load keep working. The held item is hidden by render only, as for the loot kneel.
 
 ## A CActor is not the player
 
@@ -1291,7 +1317,8 @@ Wounded and rescue:
   checkbox is a double negative.
 - **A one-clip gesture gets no sequencer.** The NPC `cr_medical_*` bookends exist because an AI enters
   from any state; a fixed-length player gesture is one clip on the deadline channel. A clip family (the
-  loot kneel) gets one, on the machine that renders it.
+  loot kneel) gets one, on the machine that renders it. A single-clip [emote](#emotes) runs on the same
+  machine, because the own body must play it too and movement must end it on every body at once.
 - **One owner of "a hold is running,"** with no second deadline guarding it: a stuck lock is the worst
   failure this feature can have, and a second owner is how you get one.
 - **The hold lock is the talking gate** (`CActor::CanMove`), not "everything but F".
@@ -1322,6 +1349,8 @@ Loot kneel:
 ## Known gaps
 
 Behaviour:
+- **A joiner does not see a running gesture.** `send_full` carries no phased state, so a player who is
+  sitting or kneeling stands on the joiner's screen until their next gesture.
 - **A standing turn's legs step.** `make_Interpolation` never lerps `o_model` (the `r_model_yaw` lerp is
   commented out in `Actor_Network.cpp`), so the legs turn at packet cadence: about 22° per packet at
   60 ms, since a standing turn runs at 360°/s. A higher send rate does not fix it. The fix is a
@@ -1437,6 +1466,7 @@ Code:
 | Module | What it does |
 |---|---|
 | `player/xrr_player_sync.*` | `PLAYER_STATE` mask and tick, `send_full`, the equip poll and outfit gesture, the weapon view, flags, `PEER_PUSH`, `PLAYER_DIED`, the local phased gesture |
+| `player/xrr_emote.*` + `xrr_emotes.script` | Emotes: the start rules, the third-person view, the keys that end one; the wheel |
 | `net/xrr_rpc_player_sync.cpp` | Most receivers, the host relay, `finish_player_state`; the `WPN_STATE_EDGE` and `PEER_ANIM` senders |
 | `net/xrr_rpc_npc_hit.cpp`, `sync/xrr_grenade_send.cpp`, `net/xrr_item_intent_send.cpp` | Avatar hits, grenade throws, item intents |
 | `player/xrr_peer_avatar.*` | `CXrrPeerAvatar`: `apply_player_state`, `apply_equipped`, `apply_weapon_edge`, `apply_weapon_state`, `play_use_anim`, `Hit`, `Die` |

@@ -401,6 +401,7 @@ public:
 
 	IC CCameraBase* cam_Active() { return cameras[cam_active]; }
 	IC CCameraBase* cam_FirstEye() { return cameras[eacFirstEye]; }
+	IC CCameraBase* xrr_cam_free_look() { return cameras[eacFreeLook]; }	// xrRazom
 	//Swartz: actor shadow
 	IC EActorCameras active_cam() { return cam_active; } //KD: need to know which cam active outside actor methods
 	virtual void cam_Set(EActorCameras style); //Alundaio: made public

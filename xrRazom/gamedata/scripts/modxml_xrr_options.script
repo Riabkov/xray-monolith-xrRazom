@@ -283,6 +283,7 @@ local KB_GROUP = [[
 		<command id="kb_xrr_tag"						exe="xrr_tag"/>
 		<command id="kb_xrr_chat"						exe="xrr_chat"/>
 		<command id="kb_xrr_voice_ptt"					exe="xrr_voice_ptt"/>
+		<command id="kb_xrr_emote"						exe="xrr_emote"/>
 	</group>
 ]]
 

@@ -599,4 +599,38 @@
 	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha_desc">
 		<text>Opacity of ping tags and player nameplates near the reticle while aiming down sights. Set to 0 to hide them completely, or 100 to disable fading.</text>
 	</string>
+	<!-- Gesture wheel -->
+	<string id="kb_xrr_emote">
+		<text>Hold for the gesture wheel</text>
+	</string>
+	<string id="ui_xrr_emote_dance">
+		<text>Dance</text>
+	</string>
+	<string id="ui_xrr_emote_wave">
+		<text>Wave</text>
+	</string>
+	<string id="ui_xrr_emote_yes">
+		<text>Agree</text>
+	</string>
+	<string id="ui_xrr_emote_no">
+		<text>No</text>
+	</string>
+	<string id="ui_xrr_emote_backflip">
+		<text>Backflip</text>
+	</string>
+	<string id="ui_xrr_emote_good_job">
+		<text>Good job</text>
+	</string>
+	<string id="ui_xrr_emote_clapping">
+		<text>Clap</text>
+	</string>
+	<string id="ui_xrr_emote_facepalm">
+		<text>Facepalm</text>
+	</string>
+	<string id="ui_xrr_emote_sit">
+		<text>Sit</text>
+	</string>
+	<string id="ui_xrr_emote_fright">
+		<text>Fright</text>
+	</string>
 </string_table>

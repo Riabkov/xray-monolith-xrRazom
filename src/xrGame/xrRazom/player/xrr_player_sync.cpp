@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "xrr_player_sync.h"
+#include "xrr_emote.h"
 #include "entity_alive.h"
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../ai/xrr_ai_flags.h"
@@ -658,6 +659,7 @@ bool xrr_player_sync_send_full(u64 to_netid)
 
 void xrr_player_sync_reset()
 {
+    xrr_emote_reset();
     s_player_sync = XrrPlayerSyncState{};
     Msg("[xrRazom][player-sync] reset");
 }

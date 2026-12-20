@@ -9,6 +9,7 @@
 #include "../net/xrr_send.h"
 #include "../net/xrr_dispatch_ctx.h"
 #include "../net/xrr_rpc_player_sync.h"
+#include "../player/xrr_emote.h"
 #include "../player/xrr_prop.h"
 #include "../player/xrr_peer_avatar.h"
 #include "../ai/xrr_ai_flags.h"
@@ -244,6 +245,8 @@ void enter_wounded(CActor* actor, u8 cause)
     actor->m_xrr_wounded = true;
     // Ahead of the weapon block, which then holsters the weapon the exit restores.
     actor->use_HolderEx(nullptr, true);
+    // The next camera copies the active one's yaw: not an emote's orbit.
+    xrr_emote_reset();
     actor->cam_Set(eacLookAt);
     // The lethal clamp arms this itself, a slide past the threshold does not, and
     // going down at FLOOR_HP leaves no budget for the next burst.

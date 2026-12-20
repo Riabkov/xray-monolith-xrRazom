@@ -123,7 +123,8 @@ void key_binding_registrator::script_register(lua_State* L)
 			value("kCUSTOM25", int(kCUSTOM25)),
 			value("kSAFEMODE", int(kSAFEMODE)),
 			value("kFREELOOK", int(kFREELOOK)),
-			value("kCAM_AUTOAIM", int(kCAM_AUTOAIM))
+			value("kCAM_AUTOAIM", int(kCAM_AUTOAIM)),
+			value("kXRR_EMOTE", int(kXRR_EMOTE))	// xrRazom
 		],
 		class_<key_binding_registrator>("DIK_keys")
 		.enum_("dik_keys")

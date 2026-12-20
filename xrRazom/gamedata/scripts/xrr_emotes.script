@@ -1,0 +1,124 @@
+--[[
+  Gesture wheel: hold the xrr_emote bind, pick a gesture, release to close.
+  The gesture, its camera and everything that ends it are in C++ (player/xrr_emote.cpp).
+  Animations, icons and the original wheel are Leer's.
+]]
+
+-- clip is a phased family (<clip>_in / _idle / _out) or one clip; the key also names
+-- the wheel's XML nodes and the caption string.
+local EMOTES = {
+    dance    = { clip = "xrr_leer_dance" },
+    wave     = { clip = "xrr_leer_wave" },
+    yes      = { clip = "xrr_leer_yes" },
+    no       = { clip = "xrr_leer_no" },
+    backflip = { clip = "xrr_leer_backflip" },
+    good_job = { clip = "xrr_leer_good_job" },
+    clapping = { clip = "xrr_leer_clapping", sound = "xrr_emotes\\clapping" },
+    facepalm = { clip = "xrr_leer_facepalm" },
+    sit      = { clip = "xrr_leer_sit_squat" },
+    fright   = { clip = "xrr_leer_fright" },
+}
+
+-- A module global, so hide_hud_all() can close it.
+GUI = nil
+
+-- No Lua caller: the engine's kXRR_EMOTE bind handler calls this global by name.
+_G.xrr_open_emote_wheel = function()
+    GUI = GUI or UIEmoteWheel()
+    if not GUI:IsShown() then GUI:Open() end
+end
+
+local mask_hidden = false
+
+local function set_mask_hidden(hidden)
+    if hidden == mask_hidden then return end
+    mask_hidden = hidden
+    actor_effects.switch_helm()
+    actor_effects.Update_Mask(db.actor)
+end
+
+-- No Lua caller: xrr_emote.cpp calls it when the third-person view starts and ends.
+_G.xrr_on_emote_view = function(on)
+    -- The view also ends on a level unload, after the actor binder is gone.
+    if not db.actor then return end
+    set_mask_hidden(on and ui_options.get("video/player/mask_hud") or false)
+end
+
+local function close_on_unload()
+    if GUI and GUI:IsShown() then GUI:Close() end
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_net_destroy", close_on_unload)
+end
+
+class "UIEmoteWheel" (CUIScriptWnd)
+
+function UIEmoteWheel:__init() super()
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:AllowMovement(false)
+
+    self.xml = CScriptXmlInit()
+    self.xml:ParseFile("ui_xrr_emote_wheel.xml")
+
+    self.dialog = self.xml:InitStatic("wheel", self)
+    self.xml:InitStatic("wheel:background", self.dialog)
+
+    self.buttons = {}
+    for name in pairs(EMOTES) do
+        local icon = self.xml:InitStatic("wheel:icon_" .. name, self.dialog)
+        icon:SetStretchTexture(true)
+
+        local button = self.xml:Init3tButton("wheel:btn_" .. name, self.dialog)
+        self:Register(button, "btn_" .. name)
+        self:AddCallback("btn_" .. name, ui_events.BUTTON_CLICKED, function() self:Pick(name) end, self)
+        self.buttons[name] = button
+    end
+
+    self.hint = self.xml:InitTextWnd("wheel:hint", self.dialog)
+end
+
+function UIEmoteWheel:__finalize() end
+
+function UIEmoteWheel:Open()
+    self:ShowDialog(true)
+    Register_UI("UIEmoteWheel", "xrr_emotes")
+end
+
+function UIEmoteWheel:Close()
+    if not self:IsShown() then return end
+    self:HideDialog()
+    self:Show(false)
+    Unregister_UI("UIEmoteWheel")
+end
+
+function UIEmoteWheel:Pick(name)
+    self:Close()
+    XrrPlayers():PlayEmote(EMOTES[name].clip, EMOTES[name].sound or "")
+end
+
+function UIEmoteWheel:Update()
+    CUIScriptWnd.Update(self)
+
+    local hovered
+    for name, button in pairs(self.buttons) do
+        if button:IsCursorOverWindow() then hovered = name end
+    end
+    if hovered ~= self.hovered then
+        self.hovered = hovered
+        self.hint:SetText(hovered and game.translate_string("ui_xrr_emote_" .. hovered) or "")
+    end
+end
+
+function UIEmoteWheel:OnKeyboard(dik, action)
+    local res = CUIScriptWnd.OnKeyboard(self, dik, action)
+    if res then return res end
+
+    local bind = dik_to_bind(dik)
+    if (action == ui_events.WINDOW_KEY_RELEASED and bind == key_bindings.kXRR_EMOTE)
+        or (action == ui_events.WINDOW_KEY_PRESSED and bind == key_bindings.kQUIT) then
+        self:Close()
+        return true
+    end
+    return res
+end

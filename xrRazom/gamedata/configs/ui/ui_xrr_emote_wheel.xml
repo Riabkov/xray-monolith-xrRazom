@@ -1,0 +1,81 @@
+<w>
+	<wheel x="271" y="94" width="482" height="572" stretch="1">
+		<background x="0" y="0" width="482" height="572" stretch="1">
+			<texture>ui_xrr_emote_wheel</texture>
+		</background>
+
+		<icon_dance x="201" y="66" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_dance</texture>
+		</icon_dance>
+		<btn_dance x="201" y="66" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_dance_btn</texture>
+		</btn_dance>
+
+		<icon_wave x="292" y="101" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_wave</texture>
+		</icon_wave>
+		<btn_wave x="292" y="101" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_wave_btn</texture>
+		</btn_wave>
+
+		<icon_yes x="348" y="194" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_yes</texture>
+		</icon_yes>
+		<btn_yes x="348" y="194" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_yes_btn</texture>
+		</btn_yes>
+
+		<icon_no x="348" y="308" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_no</texture>
+		</icon_no>
+		<btn_no x="348" y="308" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_no_btn</texture>
+		</btn_no>
+
+		<icon_backflip x="292" y="401" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_backflip</texture>
+		</icon_backflip>
+		<btn_backflip x="292" y="401" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_backflip_btn</texture>
+		</btn_backflip>
+
+		<icon_good_job x="201" y="436" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_good_job</texture>
+		</icon_good_job>
+		<btn_good_job x="201" y="436" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_good_job_btn</texture>
+		</btn_good_job>
+
+		<icon_clapping x="110" y="401" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_clapping</texture>
+		</icon_clapping>
+		<btn_clapping x="110" y="401" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_clapping_btn</texture>
+		</btn_clapping>
+
+		<icon_facepalm x="54" y="308" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_facepalm</texture>
+		</icon_facepalm>
+		<btn_facepalm x="54" y="308" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_facepalm_btn</texture>
+		</btn_facepalm>
+
+		<icon_sit x="54" y="194" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_sit</texture>
+		</icon_sit>
+		<btn_sit x="54" y="194" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_sit_btn</texture>
+		</btn_sit>
+
+		<icon_fright x="110" y="101" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_fright</texture>
+		</icon_fright>
+		<btn_fright x="110" y="101" width="80" height="100" stretch="1">
+			<texture>ui_xrr_emote_fright_btn</texture>
+		</btn_fright>
+
+		<hint x="201" y="276" width="80" height="50" stretch="1">
+			<text complex_mode="1" r="200" g="200" b="200" align="c" vert_align="c" font="letterica18" />
+		</hint>
+	</wheel>
+</w>

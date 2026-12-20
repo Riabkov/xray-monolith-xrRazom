@@ -598,4 +598,38 @@
 	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha_desc">
 		<text>Непрозрачность пингов и имён игроков рядом с прицелом при прицеливании. 0 — полностью скрывать, 100 — отключить затухание.</text>
 	</string>
+	<!-- Gesture wheel -->
+	<string id="kb_xrr_emote">
+		<text>Колесо жестов (удерживать)</text>
+	</string>
+	<string id="ui_xrr_emote_dance">
+		<text>Танец</text>
+	</string>
+	<string id="ui_xrr_emote_wave">
+		<text>Помахать</text>
+	</string>
+	<string id="ui_xrr_emote_yes">
+		<text>Согласие</text>
+	</string>
+	<string id="ui_xrr_emote_no">
+		<text>Нет</text>
+	</string>
+	<string id="ui_xrr_emote_backflip">
+		<text>Сальто</text>
+	</string>
+	<string id="ui_xrr_emote_good_job">
+		<text>Отличная работа</text>
+	</string>
+	<string id="ui_xrr_emote_clapping">
+		<text>Похлопать</text>
+	</string>
+	<string id="ui_xrr_emote_facepalm">
+		<text>Фейспалм</text>
+	</string>
+	<string id="ui_xrr_emote_sit">
+		<text>Сесть</text>
+	</string>
+	<string id="ui_xrr_emote_fright">
+		<text>Испуг</text>
+	</string>
 </string_table>

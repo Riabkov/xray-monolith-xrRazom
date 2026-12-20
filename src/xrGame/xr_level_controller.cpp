@@ -121,6 +121,7 @@ _action actions[] = {
 	{"xrr_tag", kXRR_TAG, _sp},		// xrRazom co-op ping tag
 	{"xrr_chat", kXRR_CHAT, _sp},	// xrRazom co-op text chat
 	{"xrr_voice_ptt", kXRR_VOICE_PTT, _sp},	// xrRazom co-op voice talk / mute key
+	{"xrr_emote", kXRR_EMOTE, _sp},	// xrRazom co-op gesture wheel
 	{NULL, kLASTACTION, _both}
 };
 

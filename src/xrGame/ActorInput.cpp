@@ -194,6 +194,11 @@ void CActor::IR_OnKeyboardPress(int cmd)
 			xrr_chat_toggle_input();	// xrRazom
 			break;
 		}
+	case kXRR_EMOTE:
+		{
+			xrr_emote_keypress();	// xrRazom
+			break;
+		}
 
 	case kDETECTOR:
 		{
@@ -299,6 +304,11 @@ void CActor::IR_OnMouseWheel(int direction)
 	}
 
 	if (xrr_wounded_rescue_locks_input(this)) return;	// xrRazom: rescue hold — zoom, slot switch
+	if (xrr_emote_playing(this))	// xrRazom
+	{
+		cam_Active()->Move(direction > 0 ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT, 0.25f);
+		return;
+	}
 
 #ifdef CAR_NEW
     if (m_holder)

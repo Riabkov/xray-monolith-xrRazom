@@ -140,13 +140,14 @@ Everything is in **Settings → xrRazom Co-op**, on four pages.
 | Noise suppression | on | filters keyboard, fan and other background noise out of your microphone before it is sent |
 | Test microphone | — | a button: you hear your own microphone as the others would, and nothing is sent; press again to stop. While Settings are open, a changed microphone or volume applies at once, and cancelling undoes it. It stops when you leave Settings |
 
-The ping tag, chat and voice keys have no default binding. Bind them under **Settings → Control →
+The ping tag, chat, voice and gesture wheel keys have no default binding. Bind them under **Settings → Control →
 Keybinds**, group **xrRazom Co-op**; the voice key is **Co-op voice chat (talk / mute)**. In push to
 talk you hold it to talk; with an open microphone each press switches your microphone off and on,
 shown by a red microphone under the party panel while it is off. A muted microphone stays muted
 until the session ends or you switch to push to talk. In
 chat, `/mute <nick>` silences a player for you until the session ends and `/unmute <nick>` undoes
-it; neither is sent to anyone.
+it; neither is sent to anyone. Hold the gesture key and click a gesture to play it: the others see it,
+and you see yourself in third person. Moving or pressing almost any other key ends it.
 
 **Hosting**: used only when you host.
 

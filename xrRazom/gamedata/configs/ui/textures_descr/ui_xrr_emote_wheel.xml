@@ -1,0 +1,76 @@
+<w>
+	<!-- A button needs all its state ids; only _h shows, doubling the icon under the cursor. -->
+	<file name="ui\ui_xrr_emote_wheel">
+		<texture id="ui_xrr_emote_wheel" x="0" y="0" width="440" height="420" />
+
+		<texture id="ui_xrr_emote_dance" x="-10" y="600" width="175" height="175" />
+		<texture id="ui_xrr_emote_dance_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_dance_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_dance_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_dance_btn_h" x="-10" y="600" width="175" height="175" />
+		<texture id="ui_xrr_emote_dance_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_wave" x="143" y="600" width="175" height="175" />
+		<texture id="ui_xrr_emote_wave_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_wave_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_wave_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_wave_btn_h" x="143" y="600" width="175" height="175" />
+		<texture id="ui_xrr_emote_wave_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_yes" x="301" y="820" width="165" height="175" />
+		<texture id="ui_xrr_emote_yes_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_yes_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_yes_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_yes_btn_h" x="301" y="820" width="165" height="175" />
+		<texture id="ui_xrr_emote_yes_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_no" x="-10" y="820" width="165" height="175" />
+		<texture id="ui_xrr_emote_no_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_no_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_no_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_no_btn_h" x="-10" y="820" width="165" height="175" />
+		<texture id="ui_xrr_emote_no_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_backflip" x="151" y="820" width="151" height="175" />
+		<texture id="ui_xrr_emote_backflip_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_backflip_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_backflip_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_backflip_btn_h" x="151" y="820" width="151" height="175" />
+		<texture id="ui_xrr_emote_backflip_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_good_job" x="315" y="600" width="144" height="175" />
+		<texture id="ui_xrr_emote_good_job_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_good_job_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_good_job_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_good_job_btn_h" x="315" y="600" width="144" height="175" />
+		<texture id="ui_xrr_emote_good_job_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_clapping" x="465" y="600" width="155" height="175" />
+		<texture id="ui_xrr_emote_clapping_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_clapping_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_clapping_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_clapping_btn_h" x="465" y="600" width="155" height="175" />
+		<texture id="ui_xrr_emote_clapping_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_facepalm" x="620" y="600" width="145" height="175" />
+		<texture id="ui_xrr_emote_facepalm_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_facepalm_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_facepalm_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_facepalm_btn_h" x="620" y="600" width="145" height="175" />
+		<texture id="ui_xrr_emote_facepalm_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_sit" x="465" y="820" width="145" height="175" />
+		<texture id="ui_xrr_emote_sit_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_sit_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_sit_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_sit_btn_h" x="465" y="820" width="145" height="175" />
+		<texture id="ui_xrr_emote_sit_btn_t" x="1000" y="1000" width="10" height="10" />
+
+		<texture id="ui_xrr_emote_fright" x="598" y="820" width="165" height="175" />
+		<texture id="ui_xrr_emote_fright_btn" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_fright_btn_d" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_fright_btn_e" x="1000" y="1000" width="10" height="10" />
+		<texture id="ui_xrr_emote_fright_btn_h" x="598" y="820" width="165" height="175" />
+		<texture id="ui_xrr_emote_fright_btn_t" x="1000" y="1000" width="10" height="10" />
+	</file>
+</w>

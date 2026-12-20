@@ -8,6 +8,7 @@
 #include "../core/xrr_item_wire.h"
 #include "../player/xrr_player_manager.h"
 #include "../player/xrr_player_sync.h"
+#include "../player/xrr_emote.h"
 #include "../player/xrr_peer_avatar.h"
 #include "../player/xrr_peer_proxy.h"
 #include "Level.h"
@@ -719,6 +720,9 @@ static void lua_players_send_peer_gesture(XrrPlayersFacade*, pcstr base, u32 edg
     xrr_player_local_gesture_edge(base, xrr_phased_flags(XrrGestureEdge(edge)));
 }
 
+static void lua_players_play_emote(XrrPlayersFacade*, pcstr base, pcstr sound)
+{ xrr_emote_start(base, sound); }
+
 static void lua_players_note_vetoed_use(XrrPlayersFacade*, pcstr section)
 { xrr_player_note_vetoed_use(section); }
 
@@ -1293,6 +1297,7 @@ void xrr_script_register(lua_State* L)
             .def("SendPeerAnimItem",             &lua_players_send_peer_anim_item)
             .def("SendPeerAnimLoopItem",         &lua_players_send_peer_anim_loop_item)
             .def("SendPeerGesture",              &lua_players_send_peer_gesture)
+            .def("PlayEmote",                    &lua_players_play_emote)
             .def("NoteVetoedUse",                &lua_players_note_vetoed_use)
             .def("SetWornLight",                 &lua_players_set_worn_light)
             .def("SendCharacterSelect",          &lua_players_send_character_select)

@@ -598,4 +598,38 @@
 	<string id="ui_mm_xrrazom_xrr_player_ads_overlay_alpha_desc">
 		<text>Непрозорість пінгів та імен гравців біля перехрестя під час прицілювання. 0 — повністю приховувати, 100 — вимкнути згасання.</text>
 	</string>
+	<!-- Gesture wheel -->
+	<string id="kb_xrr_emote">
+		<text>Колесо жестів (утримувати)</text>
+	</string>
+	<string id="ui_xrr_emote_dance">
+		<text>Танець</text>
+	</string>
+	<string id="ui_xrr_emote_wave">
+		<text>Помахати</text>
+	</string>
+	<string id="ui_xrr_emote_yes">
+		<text>Згода</text>
+	</string>
+	<string id="ui_xrr_emote_no">
+		<text>Ні</text>
+	</string>
+	<string id="ui_xrr_emote_backflip">
+		<text>Сальто</text>
+	</string>
+	<string id="ui_xrr_emote_good_job">
+		<text>Гарна робота</text>
+	</string>
+	<string id="ui_xrr_emote_clapping">
+		<text>Поплескати</text>
+	</string>
+	<string id="ui_xrr_emote_facepalm">
+		<text>Фейспалм</text>
+	</string>
+	<string id="ui_xrr_emote_sit">
+		<text>Сісти</text>
+	</string>
+	<string id="ui_xrr_emote_fright">
+		<text>Страх</text>
+	</string>
 </string_table>

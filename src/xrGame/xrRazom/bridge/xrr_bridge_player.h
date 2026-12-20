@@ -36,6 +36,16 @@ void xrr_chat_toggle_input();
 // the mic mute in open mic. A no-op without a session or with voice off.
 void xrr_voice_ptt(bool down);
 
+// Emotes
+void xrr_emote_keypress();
+
+// The local player is emoting in third person. False for every other actor.
+bool xrr_emote_playing(const CActor* actor);
+
+// Call ahead of the script key callbacks. True = the press only ended the emote; keys
+// that must keep working (movement, chat, pause) and an open dialog's keys are not taken.
+bool xrr_emote_takes_key(int action);
+
 // Wounded / rescue-teammate
 // The xrr_wounded_* seams are inert unless armed: a session with ≥ 2 players and the
 // xrr_rescue rule on, or xrr_wounded_debug.

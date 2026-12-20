@@ -21,6 +21,7 @@
 #include "../core/xrr_id_space.h"
 #include "../core/xrr_lifetime.h"
 #include "../player/xrr_player_sync.h"
+#include "../player/xrr_emote.h"
 #include "../player/xrr_peer_proxy.h"
 #include "../mirror/xrr_mirror_helpers.h"
 #include "../sync/xrr_mcm_sync.h"
@@ -1156,6 +1157,7 @@ void XrrNetManager::run_host_frame_polls(XrrHost& host, lua_State* L)
     xrr_npc_lock_tick();
     xrr_host_trade_lock_tick(host);
     xrr_wounded_host_frame(host);
+    xrr_emote_frame();
     xrr_tag_update();
     xrr_map_focus_host_update(host);
     xrr_world_mdata_tick(host, L);
@@ -1199,6 +1201,7 @@ void XrrNetManager::run_peer_frame_polls(XrrPeer& peer, lua_State* L)
     xrr_peer_trade_lock_tick(peer);
     xrr_tick_trade_open();
     xrr_wounded_peer_frame(peer);
+    xrr_emote_frame();
     xrr_tag_update();
     xrr_map_focus_peer_update(peer);
     xrr_peer_pstor_tick(peer, L);

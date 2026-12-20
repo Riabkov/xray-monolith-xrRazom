@@ -19,6 +19,14 @@ public:
 
 	virtual float GetWorldYaw() { return -yaw; };
 	virtual float GetWorldPitch() { return pitch; };
+
+	// xrRazom: returns the old distance; the camera slides out from the target to the new one.
+	float xrr_swap_distance(float new_dist)
+	{
+		std::swap(dist, new_dist);
+		prev_d = 0.f;
+		return new_dist;
+	}
 protected:
 	void UpdateDistance(Fvector& point);
 };

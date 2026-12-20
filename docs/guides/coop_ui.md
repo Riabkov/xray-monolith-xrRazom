@@ -17,6 +17,7 @@ Where files live:
 - [Point spots and extra arrows](#point-spots-and-extra-arrows)
 - [Map marks](#map-marks)
 - [Ping tags](#ping-tags)
+- [Gesture wheel](#gesture-wheel)
 - [Party focus](#party-focus)
 - [PAW is off in co-op](#paw-is-off-in-co-op)
 - [Squad and stash marks](#squad-and-stash-marks)
@@ -328,6 +329,14 @@ over `distance`), while ping tags stay anchored directly on the target (icon abo
 (avoiding oscillation), smoothly slides markers near the reticle upward to clear the sight picture, and fades
 them (including voice glyphs) toward `xrr_ads_overlay_alpha` (0–100 %, default 15 %). Player nameplates also
 fade out over the outer 30 % of `xrr_nameplate_distance` (0–300 m, default 0 = unlimited).
+
+## Gesture wheel
+
+`UIEmoteWheel` (`xrr_emotes.script`, `ui_xrr_emote_wheel.xml`) is open while the `xrr_emote` key is held
+and closes on a pick, on release or on Esc. The engine opens it through the Lua global
+`xrr_open_emote_wheel`, after its own checks. A new gesture is a row in `EMOTES`, an `icon_` and a `btn_`
+node, its texture ids, and a `ui_xrr_emote_<key>` string in all three languages. What a pick does is in
+[player_sync.md](player_sync.md#emotes).
 
 ## Party focus
 
