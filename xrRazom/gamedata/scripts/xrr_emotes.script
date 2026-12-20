@@ -87,6 +87,8 @@ end
 
 function UIEmoteWheel:Close()
     if not self:IsShown() then return end
+    self.hovered = nil
+    self.hint:SetText("")
     self:HideDialog()
     self:Show(false)
     Unregister_UI("UIEmoteWheel")

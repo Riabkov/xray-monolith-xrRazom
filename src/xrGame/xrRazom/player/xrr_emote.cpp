@@ -19,6 +19,8 @@
 #include "UIGameCustom.h"
 #include "xr_level_controller.h"
 
+extern bool g_bDisableAllInput;
+
 static const float VIEW_DISTANCE   = 2.5f;
 static const float VIEW_YAW_OFFSET = 0.5f;
 static const float VIEW_PITCH      = 0.15f;
@@ -71,7 +73,7 @@ static void leave_view()
     CActor* actor = g_pGameLevel ? Actor() : nullptr;
     if (actor)
         free_look(actor)->xrr_swap_distance(s_view.old_distance);
-    // Going down or dying has already picked its own camera.
+    // Dying has already picked its own camera; going down restores first-person yaw first.
     if (actor && actor->active_cam() == eacFreeLook && actor->g_Alive())
     {
         // Activation copies the orbit's yaw, which would turn the player.
@@ -80,9 +82,12 @@ static void leave_view()
         actor->cam_Set(eacFirstEye);
         eye->Set(yaw, pitch, 0.f);
 
-        CPostprocessAnimator* effect = xr_new<CPostprocessAnimator>(RETURN_EFFECT_ID, false);
-        effect->Load(RETURN_EFFECT);
-        actor->Cameras().AddPPEffector(effect);
+        if (!xrr_wounded_local())
+        {
+            CPostprocessAnimator* effect = xr_new<CPostprocessAnimator>(RETURN_EFFECT_ID, false);
+            effect->Load(RETURN_EFFECT);
+            actor->Cameras().AddPPEffector(effect);
+        }
     }
     if (g_pGameLevel)
         notify_view(false);
@@ -144,6 +149,7 @@ void xrr_emote_keypress()
 bool xrr_emote_takes_key(int action)
 {
     if (!xrr_emote_playing(g_actor)) return false;
+    if (Device.Paused() || g_bDisableAllInput) return false;
     if (CurrentGameUI() && CurrentGameUI()->TopInputReceiver()) return false;
 
     switch (action)

@@ -524,7 +524,8 @@ static void player_sync_tick(Role& role)
 
     float body_yaw = derive_body_yaw(actor);
 
-    CCameraBase* cam = actor->cam_Active();
+    // Free-look orbits independently of the body; sending it twists the avatar's torso.
+    CCameraBase* cam = (actor->active_cam() == eacFreeLook) ? actor->cam_FirstEye() : actor->cam_Active();
     float torso_yaw = cam ? cam->yaw : body_yaw;
     float torso_pitch = cam ? cam->pitch : 0.f;
     float torso_roll = actor->Orientation().roll;  // lean
@@ -609,7 +610,7 @@ bool xrr_player_sync_send_full(u64 to_netid)
 
     ws.body_yaw = derive_body_yaw(actor);
 
-    CCameraBase* cam = actor->cam_Active();
+    CCameraBase* cam = (actor->active_cam() == eacFreeLook) ? actor->cam_FirstEye() : actor->cam_Active();
     ws.torso_yaw   = cam ? cam->yaw : ws.body_yaw;
     ws.torso_pitch = cam ? cam->pitch : 0.f;
     ws.torso_roll  = actor->Orientation().roll;
