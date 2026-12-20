@@ -277,7 +277,7 @@ when `PEER_LIVE` arrives (the peer waits for the next track).
 |---|---|---|
 | `sync/xrr_world_rows.*` | The cut: root filter, refresh, row writer, transport, the peer assembler and `xrr_peer_build_rows` | [the cut](world_sync_objects.md#the-cut), [the peer build](world_sync_objects.md#the-peer-build) |
 | `sync/xrr_creation_rows.*` | Runtime creations: the host record point and drain, the peer park and apply | [creation rows](world_sync_objects.md#runtime-creations-creation-rows) |
-| `sync/xrr_world_seed.*` | `WORLD_FIXTURE` dispatch, `SE_MUTATE`, the deferred blobs, the peer settle counter, the fixture and debris predicates | [fixture se data](world_sync_objects.md#fixture-se-data-se_mutate) |
+| `sync/xrr_world_seed.*` | `WORLD_FIXTURE` dispatch, `SE_MUTATE`, the deferred blobs, the fixture and debris predicates | [fixture se data](world_sync_objects.md#fixture-se-data-se_mutate) |
 | `sync/xrr_zone_state_sync.*` | `ZONE_STATE` on both sides | [anomaly zones](world_sync_objects.md#anomaly-zones) |
 | `sync/xrr_host_row.*` | One row on the wire: read, create, read-in-place, the claim wrapper | [the claim](world_sync_objects.md#the-claim) |
 | `sync/xrr_mirror_map.cpp` | `xrr_claim_host_id`, `xrr_adopt_host_id` | [the claim](world_sync_objects.md#the-claim) |

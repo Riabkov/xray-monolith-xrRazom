@@ -35,7 +35,7 @@ profiler; [threads-timing.md](threads-timing.md) covers which thread runs what i
 facts that make the window hard to avoid. In short:
 - A static `CObject` created while `Device.dwPrecacheFrame > 0` is never drawn, though `net_Find`
   returns it, it is flagged visible, and it has a visual and a correct position.
-- Engine lights born in that window stay dark even across `turn_off` / `turn_on`.
+- Engine lights are not affected: a lamp created in that window is lit and can be switched.
 - The switch manager runs uncapped during precache, so an entity in switch range is onlined inside the
   window anyway.
 
@@ -57,7 +57,7 @@ until precache ends. The gates in the tree:
   `sync/xrr_creation_rows.cpp` (waits until `dwPrecacheFrame == 0`).
 
 `Device.dwPrecacheFrame` is still 0 while the world is being built, so at the world-create seam a test
-for `> 0` passes too early. A gate there counts frames after precache instead.
+for `> 0` passes too early. Both gates above run only from the live tick, after `PreCache(60)` is armed.
 
 The symptom to recognise: the thing is there (it can be picked up, or an anomaly still damages) but
 it is not drawn. An anomaly zone heals only after an offline/online cycle, for example walking out of

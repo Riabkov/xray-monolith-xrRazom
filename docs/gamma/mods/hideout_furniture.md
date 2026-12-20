@@ -119,6 +119,11 @@ entity is lost). **S2 no longer holds**: the lamp's light data rides the row. **
 crate is a creation row the moment the host places it. **S4** is the `hf:place` verb. Read from code, not
 re-run in-game †.
 
+**The save migration is muted on the peer.** `hf_version.actor_on_init` compares `m_data.hf_version` with
+the mod's version. A peer's m_data is fresh, so it has none, and the migration's `reinit_obj_data` would
+reset `hf_data` to `{}` on every placed fixture: lamps go dark, and fuel and `is_world_obj` are lost. The
+rows already carry the host's migrated state, so `xrr_patch_peer_world_init` unregisters the callback.
+
 ## 5. Observed symptoms → root causes
 
 ### S1 — Peer CTD when host places a psy-lamp — **CONFIRMED**
