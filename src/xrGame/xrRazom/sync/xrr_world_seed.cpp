@@ -135,11 +135,7 @@ namespace
     struct PendingBlob { u16 id; xr_vector<u8> blob; };
     xr_vector<PendingBlob> s_pending_blobs;
 
-    // Non-item creation rows wait until the world has settled: a light whose CObject
-    // is born before that stays dark all session.
-    u32 s_postload_frames = 0;
-    constexpr u32 XRR_SEED_SETTLE_FRAMES = 120;   // ~2 s past precache
-    constexpr u32 XRR_SEED_RETRY_FRAMES  = 3000;
+    constexpr u32 XRR_SEED_RETRY_FRAMES = 3000;
 
     // Every received mutation waits here for its fixture; newest blob per id wins.
     struct PendingMutation { u16 id; shared_str section; xr_vector<u8> blob; u32 first_frame; };
@@ -386,12 +382,6 @@ void xrr::worldseed::peer_drop_pending()
     if (!s_pending_mutations.empty())
         Msg("[xrRazom][sestore] dropping %u pending mutations", u32(s_pending_mutations.size()));
     s_pending_mutations.clear();
-    s_postload_frames = 0;
-}
-
-bool xrr::worldseed::peer_settled()
-{
-    return s_postload_frames > XRR_SEED_SETTLE_FRAMES;
 }
 
 void xrr::worldseed::forget_pending_mutation(u16 id)
@@ -407,11 +397,6 @@ void xrr::worldseed::forget_pending_mutation(u16 id)
 
 void xrr::worldseed::peer_tick()
 {
-    if (g_pGameLevel && Device.dwPrecacheFrame == 0)
-        ++s_postload_frames;
-    else
-        s_postload_frames = 0;
-
     // Creations first, so a fixture landing this tick gets its queued mutation
     // applied the same tick.
     xrr::creationrows::peer_tick();

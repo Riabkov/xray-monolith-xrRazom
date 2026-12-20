@@ -126,7 +126,7 @@ chunks and 256 MB raw (`XRR_ROWS_MAX_CHUNKS`, `XRR_ROWS_MAX_RAW`); a duplicate c
 
 `BEGIN` also drops what was queued against the world it replaces: `peer_begin` calls
 `xrr::worldseed::peer_drop_pending`, which drops parked creation rows, pending se blobs and pending
-fixture mutations, and resets the settle counter.
+fixture mutations.
 
 A building boot whose `WORLD_CREATE` arrives without a verified cut **aborts to the menu** with a
 reason; so does a malformed `WORLD_CREATE` head (`xrr_await_world_cut` → `boot_abort_no_cut`). The peer
@@ -276,7 +276,6 @@ from `peer_tick`, only while the world is ready (an a-life, a level, no precache
 
 | The row's situation | What the peer does |
 |---|---|
-| A non-item while the world has not settled (`XRR_SEED_SETTLE_FRAMES`, 120 frames past precache, `peer_settled`) | Waits. A light whose client object is born before the settle stays dark all session |
 | Same id and same section already held | **Never overwritten**: the copy may be the peer's own newer prediction. A fixture's se blob still lands. Missing children are claimed, then registered, under an offline held root †. A parent mismatch is logged |
 | Parent not held | Waits while the parent's own entry is still parked, otherwise dropped. Nothing is lost: in the creature model, an absent parent is a creature the peer does not hold |
 | Parent online on the peer | Vanilla's spawn into an online parent: every row is claimed first (`spawns_online`), then each is spawned with one `Process_spawn` packet. Never registered first and onlined later: if the parent went offline in between, the engine asserts on the unknown child. A child whose own parent was refused or skipped is not spawned, logged `child row … not spawned` |
@@ -295,8 +294,7 @@ row once, so an entry leaves the park only when:
 **A long wait leaves a trace** † (`XrrParkWaitLog::due`, `sync/xrr_entity_release.cpp`, shared by every
 park below). An entry's clock starts at its first Wait; once the oldest waiting entry has waited 10 s,
 `peer_tick` logs one line, then one a minute while an entry still waits. Nothing is dropped for it:
-`[creation] id=… sec=… still waiting after N s on <cause> (M entries waiting)`. The cause is `the
-settle`, `the row of its parent id=…`, or what the claim waits on (`xrr_claim_wait_cause`): `the
+`[creation] id=… sec=… still waiting after N s on <cause> (M entries waiting)`. The cause is `the row of its parent id=…`, or what the claim waits on (`xrr_claim_wait_cause`): `the
 release of <section> at id=…`, `the old client object at id=…`, or `the claim of id=…, no occupant or
 client object left`.
 

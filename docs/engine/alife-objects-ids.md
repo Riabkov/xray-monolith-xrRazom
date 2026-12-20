@@ -574,8 +574,8 @@ make the window hard to avoid:
 - `dwPrecacheFrame` is still 0 while the world builds. `Device.PreCache(60)` is armed only afterwards,
   in `game_sv_single.cpp` and `Level_network_start_client.cpp`.
 
-xrRazom therefore holds a peer's non-item creation rows until a post-precache settle counter runs out
-(`XRR_SEED_SETTLE_FRAMES`, `sync/xrr_world_seed.cpp`).
+xrRazom therefore holds a peer's creation rows until `Device.dwPrecacheFrame == 0`
+(`world_ready()`, `sync/xrr_creation_rows.cpp`).
 
 ### The engine facts squads rest on
 

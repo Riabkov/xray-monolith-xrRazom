@@ -304,7 +304,7 @@ namespace
         u16           id;
         xr_vector<u8> payload;   // one ITEM_STATE body
     };
-    enum class WaitsOn : u8 { Settle, Parent, Claim };
+    enum class WaitsOn : u8 { Parent, Claim };
     struct ParkedEntry
     {
         u16            id;
@@ -575,14 +575,6 @@ namespace
             Msg("![xrRazom][creation] row id=%u unreadable — dropped", u32(rows[0].id));
             return Apply::Ended;
         }
-        // A light whose CObject is born before the settle stays dark all session. Items
-        // land at once, so a fact naming one finds it.
-        if (!smart_cast<CSE_ALifeItem*>(root) && !xrr::worldseed::peer_settled())
-        {
-            xrr_host_row_discard(root);
-            entry.waits_on = WaitsOn::Settle;
-            return Apply::Wait;
-        }
         const u16 id = static_cast<u16>(root->ID);
         const shared_str section = root->s_name;
         const u16 parent_of_row = static_cast<u16>(root->ID_Parent);
@@ -839,7 +831,6 @@ void xrr::creationrows::peer_tick()
     string256 cause;
     switch (oldest.waits_on)
     {
-    case WaitsOn::Settle: xr_strcpy(cause, "the settle"); break;
     case WaitsOn::Parent: xr_sprintf(cause, "the row of its parent id=%u", u32(oldest.waits_id)); break;
     case WaitsOn::Claim:  xrr_claim_wait_cause(oldest.waits_id, cause); break;
     }

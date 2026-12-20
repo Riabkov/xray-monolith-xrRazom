@@ -51,9 +51,6 @@ void forget_pending_blob(u16 id);
 // parked mutation must not land on the id's next tenant.
 void forget_pending_mutation(u16 id);
 
-// Peer: the world has been past precache long enough for a creation to light up.
-bool peer_settled();
-
 // Applies creation rows, flushes deferred blobs, drains mutations.
 void peer_tick();
 
