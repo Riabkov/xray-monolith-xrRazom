@@ -25,6 +25,11 @@ void XrrPhasedGesture::reset()
     m_ka      = nullptr;
 }
 
+bool XrrPhasedGesture::plays(pcstr base) const
+{
+    return active() && 0 == xr_strcmp(m_base.c_str(), base);
+}
+
 void XrrPhasedGesture::start(EPhase phase, const MotionID& motion)
 {
     m_phase   = phase;
@@ -67,26 +72,34 @@ void XrrPhasedGesture::on_edge(IKinematicsAnimated* ka, u16 owner_id, pcstr base
     const bool confirm = (flags & XRR_PEER_ANIM_CONFIRM) != 0;
     const bool exit    = (flags & XRR_PEER_ANIM_EXIT) != 0;
 
+    if (!base || !base[0])
+        return;
+
     if (confirm || exit)
     {
+        // The edge closes a gesture another one has already replaced.
+        if (!plays(base))
+            return;
         const EExit want = confirm ? eExitAction : eExitOut;
         if (m_phase == eIdle)
             start_out(want, mstate);
+        else if (want == eExitOut && (m_phase == eOut || m_pending == eExitOut))
+            release("exit");
         else if (m_phase == eIn && (want == eExitAction || m_pending == eExitNone))
             m_pending = want;
         return;
     }
 
     // ENTER. In IN it cancels a pending exit, so a close followed by the next open keeps the kneel.
-    if (m_phase == eIdle)
+    if (plays(base) && m_phase == eIdle)
         return;
-    if (m_phase == eIn)
+    if (plays(base) && m_phase == eIn)
     {
         m_pending = eExitNone;
         return;
     }
 
-    if (!ka || !base || !base[0])
+    if (!ka)
         return;
 
     string256 name;
@@ -94,9 +107,10 @@ void XrrPhasedGesture::on_edge(IKinematicsAnimated* ka, u16 owner_id, pcstr base
     const MotionID in = ka->ID_Cycle_Safe(name);
     xr_sprintf(name, "%s_idle", base);
     const MotionID idle = ka->ID_Cycle_Safe(name);
-    if (!idle.valid())
+    const MotionID single = idle.valid() ? MotionID() : ka->ID_Cycle_Safe(base);
+    if (!idle.valid() && !single.valid())
     {
-        Msg("![xrRazom][peer-anim] phased '%s' skipped on %u - no idle clip in its OMF set",
+        Msg("![xrRazom][peer-anim] phased '%s' skipped on %u - no idle or single clip in its OMF set",
             base, owner_id);
         reset();
         return;
@@ -118,8 +132,11 @@ void XrrPhasedGesture::on_edge(IKinematicsAnimated* ka, u16 owner_id, pcstr base
     m_owner_id   = owner_id;
     m_armed      = false;
 
+    // A single clip is nothing but its ending.
+    if (single.valid())
+        start(eOut, single);
     // The in clip starts standing: a crouched player goes straight to the kneel.
-    if (m_in.valid() && !(mstate & mcCrouch))
+    else if (m_in.valid() && !(mstate & mcCrouch))
         start(eIn, m_in);
     else
         start(eIdle, m_idle);

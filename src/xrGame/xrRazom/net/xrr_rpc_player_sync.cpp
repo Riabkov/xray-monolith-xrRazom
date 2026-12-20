@@ -986,9 +986,9 @@ void xrr_player_send_anim_cancel(XrrNetManager* mgr)
     send_peer_anim(mgr, "", 0x08u, 0.f, "", "");
 }
 
-void xrr_player_send_phased(XrrNetManager* mgr, pcstr base, XrrGestureEdge edge)
+void xrr_player_send_phased(XrrNetManager* mgr, pcstr base, XrrGestureEdge edge, pcstr sound)
 {
-    send_peer_anim(mgr, base, xrr_phased_flags(edge), 0.f, "", "");
+    send_peer_anim(mgr, base, xrr_phased_flags(edge), 0.f, sound, "");
 }
 
 // false = no live avatar for the sender.

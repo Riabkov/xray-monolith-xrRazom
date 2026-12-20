@@ -408,22 +408,26 @@ it (`Actor_Network.cpp`).
 
 **A phased gesture is a clip family the receiver sequences.** The sender sends only edges; the body
 runs every transition on the clip-end signal
-([full-body gestures](../engine/animation.md#full-body-gestures)). The loot kneel is the user.
+([full-body gestures](../engine/animation.md#full-body-gestures)). A base with no `_idle` but a clip of
+its own name is a single clip, played as an `OUT`. The loot kneel and the [emotes](#emotes) use it.
 `xrr_leer_search_anims.omf` holds `xrr_leer_search_in`, `_idle` (looped), `_action`, `_out` and
 `_action_out`, full-skeleton, at authored speed; a speed change goes in the OMF's `spd`. Its
 `root_stalker` is at identity, as in vanilla clips, so a re-export must keep the armature unrotated.
 
 **The wire** is `PEER_ANIM` with the base name as `motion`: `0x40` ENTER, `0x40|0x80` CONFIRM,
-`0x40|0x08` EXIT (`xrr_phased_flags`); duration, sound and item are unused. A lost EXIT leaves the body
-kneeling until its next move, death or gesture, never locked.
+`0x40|0x08` EXIT (`xrr_phased_flags`); duration and item are unused, and an emote's ENTER
+carries its sound. A lost EXIT leaves the body kneeling until its next move, death or gesture, never
+locked.
 
 **The receiver** (`XrrPhasedGesture`, `player/xrr_phased_gesture.*`) has phases `NONE`, `IN`, `IDLE`,
 `OUT` and one pending exit:
-1. ENTER from `NONE` or `OUT` resolves the clips (`ID_Cycle_Safe`; no `_idle` is skipped and logged) and
-   starts `IN`, or `IDLE` when `_in` is missing or the wire word has `mcCrouch`. ENTER during `IN`
-   clears a pending exit; during `IDLE` it is ignored.
+1. ENTER from `NONE` or `OUT`, or for another base, resolves the clips (`ID_Cycle_Safe`; a base with
+   neither `_idle` nor a single clip is skipped and logged) and starts `IN`, or `IDLE` when `_in` is
+   missing or the wire word has `mcCrouch`; a single clip starts `OUT`. For the same base, ENTER during
+   `IN` clears a pending exit and during `IDLE` is ignored.
 2. CONFIRM or EXIT from `IDLE` starts `OUT`; during `IN` it is the pending exit (CONFIRM wins). `IN`
-   ending starts the pending exit, or `IDLE`.
+   ending starts the pending exit, or `IDLE`. EXIT during `OUT`, or a second one during `IN`,
+   releases at once †. Either edge for a base that is not playing is ignored.
 3. Standing, CONFIRM plays `_action_out` and EXIT `_out`. Crouched, CONFIRM plays `_action` and
    releases into the crouch; EXIT releases at once.
 4. It releases when `OUT` ends, the visual changes (motion ids belong to the visual),

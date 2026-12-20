@@ -17,15 +17,19 @@ inline u8 xrr_phased_flags(XrrGestureEdge edge)
     return XRR_PEER_ANIM_PHASED;
 }
 
-// A full-body clip family <base>_in / _idle / _out / _action / _action_out. The sender
-// sends only edges; phases hand off here, on the clip-end signal, because a handoff
-// that lands after a stop-at-end clip ends replays it from frame 0.
+// A full-body clip family <base>_in / _idle / _out / _action / _action_out, or one
+// clip named <base>, which plays as an OUT. The sender sends only edges; phases hand
+// off here, on the clip-end signal, because a handoff that lands after a stop-at-end
+// clip ends replays it from frame 0.
 class XrrPhasedGesture
 {
 public:
     bool active() const { return m_phase != eNone; }
+    bool plays(pcstr base) const;
     void reset();
 
+    // EXIT during OUT, or a second one during IN, cuts it short; an EXIT or CONFIRM for
+    // another base is ignored.
     void on_edge(IKinematicsAnimated* ka, u16 owner_id, pcstr base, u8 flags, u32 mstate);
 
     // Once per g_SetAnimation, before the legs are chosen: advances the phase and
