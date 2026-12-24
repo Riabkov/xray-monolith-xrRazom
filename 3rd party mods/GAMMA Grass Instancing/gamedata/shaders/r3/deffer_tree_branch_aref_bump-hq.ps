@@ -5,6 +5,7 @@
 #include "common.h"
 #include "sload.h"
 #include "atmos_hud_mtl.h"
+#include "atmos_pflora_v2.h"
 
 #include "check_screenspace.h"
 #include "screenspace_mvectors.h"
@@ -72,6 +73,8 @@ float3 color_variation(float t)
 			discard;
 	#endif // !defined(MSAA_ALPHATEST_DX10_1)
 
+	float gl_tilt = 0.0f;
+
 	#ifdef SSFX_FLORAFIX
 		// FLORA FIXES & IMPROVEMENTS - SSS Update 18
 		float3 n_tex = S.normal;
@@ -85,6 +88,24 @@ float3 color_variation(float t)
 			{
 				nt = normalize(nt);
 				Ne = (dot(nt, I.position.xyz) > 0.0f) ? -nt : nt;
+				fake_n = false;
+			}
+		}
+		else
+		{
+			float3 n_geo = float3(I.M1.z, I.M2.z, I.M3.z);
+			if (dot(n_geo, n_geo) > 1e-8f)
+			{
+				n_geo = normalize(n_geo);
+				float3 up_v   = normalize(mul((float3x3)m_V, float3(0.0f, 1.0f, 0.0f)));
+				float3 n_base = atmos_v2_crown_dome(n_geo, up_v, I.sss_extra.w);
+				gl_tilt = atmos_v2_glint_tilt(n_base, up_v, I.sss_extra.w);
+				float3 t_ref  = float3(I.M1.x, I.M2.x, I.M3.x);
+				t_ref -= n_base * dot(t_ref, n_base);
+				float3 T_e  = (dot(t_ref, t_ref) > 1e-6f) ? normalize(t_ref) : normalize(cross(n_base, float3(0.0f, 0.0f, 1.0f)) + 1e-4f);
+				float3 B_e  = cross(n_base, T_e);
+				float2 nt_v2 = atmos_v2_self_norm_bump(n_tex.xy, rain_params.y);
+				Ne = normalize(n_base + T_e * nt_v2.x + B_e * nt_v2.y);
 				fake_n = false;
 			}
 		}
@@ -136,6 +157,8 @@ float3 color_variation(float t)
 		S.gloss = 1.0f - atmos_flora_wet_rough(1.0f - saturate(S.gloss));
 		atmos_encode_code(S.base.rgb, atmos_flora_code(S.thick, false));
 	}
+	else
+		S.base.rgb = atmos_encode_pflora_v2t(S.base.rgb, atmos_v2_est_transl(S.base.rgb), atmos_v2_glint_code(gl_tilt, I.tcdh.xy));
 
 	#ifndef EXTEND_F_DEFFER
 		O = pack_gbuffer(

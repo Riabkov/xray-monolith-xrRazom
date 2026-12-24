@@ -3,7 +3,12 @@
 #endif
 
 #include "common.h"
+#include "atmos_pflora_v2.h"
 #include "sload.h"
+#include "check_screenspace.h"
+#ifdef SSFX_FLORAFIX
+#include "settings_screenspace_FLORA.h"
+#endif
 #include "screenspace_mvectors.h"
 #include "hashed_alpha.h"
 #include "screenspace_materials.h"
@@ -93,19 +98,26 @@ f_deffer 	main	( p_flat I )
 # endif
 #endif
 
+D.rgb = atmos_encode_pflora_v2(D.rgb, false, atmos_v2_est_transl(D.rgb));
+float3 up_v  = normalize(mul((float3x3)m_V, float3(0.0f, 1.0f, 0.0f)));
+float3 n_out = atmos_v2_crown_dome(normalize((float3)I.N.xyz), up_v, 2.0f);
+float  g_out = def_gloss;
+#ifdef SSFX_FLORAFIX
+g_out = lerp(ssfx_florafixes_1.z, ssfx_florafixes_1.w, rain_params.y);
+#endif
 // 2. Standart output
-float4 Ne = float4(normalize((float3)I.N.xyz), h);
+float4 Ne = float4(n_out, max(h, 0.30f));
 
 #if !( defined(MSAA_ALPHATEST_DX10_1_ATOC) || defined(MSAA_ALPHATEST_DX10_1) )
 	O = pack_gbuffer(
 		Ne,
 		float4(I.position.xyz + Ne.xyz*def_virtualh/2.h, ms),
-		float4(D.rgb, def_gloss));
+		float4(D.rgb, g_out));
 #else
 	O = pack_gbuffer(
 		Ne,
 		float4(I.position.xyz + Ne.xyz*def_virtualh/2.h, ms),
-		float4(D.rgb, def_gloss),
+		float4(D.rgb, g_out),
 		mask );
 #endif
 

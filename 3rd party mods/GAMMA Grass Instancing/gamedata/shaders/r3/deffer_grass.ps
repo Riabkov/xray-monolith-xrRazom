@@ -5,9 +5,8 @@
 #include "common.h"
 #include "sload.h"
 #include "atmos_hud_mtl.h"
+#include "atmos_pflora_v2.h"
 #include "atmos_grass_blade.h"
-
-#define PBR_GRASS_NORMAL 0.4f
 
 #include "check_screenspace.h"
 #include "screenspace_mvectors.h"
@@ -86,35 +85,23 @@ f_deffer 	main	( p_bumped I, float4 pos2d : SV_Position )
 	
 	bool pbr = atmos_hud_pbr();
 	float3x3 blade_f = pbr ? atmos_grass_blade_frame_d(I.position.xyz, g_dp1, g_dp2, g_du1, g_du2) : (float3x3)0;
-	float tilt_f   = pbr ? atmos_grass_resolved(I.position.z) : 1.0f;
+	float tilt_f   = atmos_grass_resolved(I.position.z);
 	float3 blade_nm = S.normal;
 	float  rock_w   = pbr ? saturate((0.75f - S.sss) * 2.0f) : 0.0f;
 	bool   is_rock  = (rock_w > 0.5f);
 
-#ifdef SSFX_FLORAFIX	
-	// FLORA FIXES & IMPROVEMENTS - SSS Update 18
-	S.normal.xy *= lerp(pbr ? PBR_GRASS_NORMAL : max(10.0f * rain_params.y, 3.0f), 1.0f, rock_w);
-#endif
-
+	float3 Ne = float3(I.M1.z, I.M2.z, I.M3.z);
 	if (pbr)
+	{
 		S.normal.xy *= lerp(tilt_f, 1.0f, rock_w);
-
 #ifdef SSFX_FLORAFIX
-	// FLORA FIXES & IMPROVEMENTS - SSS Update 22
-	
-	// Fake UP Normal
-	float2  bx	= I.M2.xy;
-	if (dot(bx, bx) < 0.25f)
-		bx = float2(1.0f, 0.0f);
-	float3  fN	= mul(m_WV, float3(bx.x * S.normal.x - bx.y * S.normal.y, 1.0f, bx.y * S.normal.x + bx.x * S.normal.y));
-	fN			= normalize	(fN);
-#else
-	float3  fN = 0;
+		float2 bx = I.M2.xy;
+		if (dot(bx, bx) < 0.25f) bx = float2(1.0f, 0.0f);
+		float3 fN = normalize(mul(m_WV, float3(bx.x * S.normal.x - bx.y * S.normal.y, 1.0f, bx.y * S.normal.x + bx.x * S.normal.y)));
+		Ne += fN * rock_w;
 #endif
-
-	// Terrain Normal ( Engine feed the terrain normals )
-	float3  Ne	= float3(I.M1.z, I.M2.z, I.M3.z) + fN;
-	Ne			= normalize	(Ne); 
+		Ne = normalize(Ne);
+	}
 
 	float 	ms	= xmaterial;
 	if (!pbr)
@@ -140,7 +127,7 @@ f_deffer 	main	( p_bumped I, float4 pos2d : SV_Position )
 			ms 	= get_sun(lm);
 # endif
 #else
-	float 	h	= saturate(I.position.w * (pbr ? ATMOS_GRASS_HEMI_SCALE : 1.0f));
+	float 	h	= saturate(I.position.w);
 # ifdef USE_R2_STATIC_SUN
 		 	ms	= I.tcdh.w		;
 # endif
@@ -167,10 +154,59 @@ f_deffer 	main	( p_bumped I, float4 pos2d : SV_Position )
 		atmos_encode_code(S.base.rgb, enc_code);
 	}
 	else
-		S.gloss *= 1.0f - smoothstep(20.0f, 120.0f, abs(I.position.z));
+		S.base.rgb = atmos_encode_pflora_v2(S.base.rgb, true, atmos_v2_est_transl(S.base.rgb));
 
 	float  blade_w = tilt_f * (1.0f - rock_w);
-	float3 Nw      = pbr ? normalize(lerp(Ne, atmos_grass_blade_n(blade_f, blade_nm), blade_w)) : Ne;
+	float3 Nw;
+	if (pbr)
+	{
+		Nw = normalize(lerp(Ne, atmos_grass_blade_n(blade_f, blade_nm), blade_w));
+	}
+	else
+	{
+		float3 tn_raw = float3(I.M1.z, I.M2.z, I.M3.z);
+		float  tn2    = dot(tn_raw, tn_raw);
+		float3 tn_g   = (tn2 > 1e-8f) ? (tn_raw * rsqrt(tn2)) : normalize(mul((float3x3)m_V, float3(0.0f, 1.0f, 0.0f)));
+		float2 t_bx   = I.M2.xy;
+		if (dot(t_bx, t_bx) < 0.25f) t_bx = float2(1.0f, 0.0f);
+		t_bx          = normalize(t_bx);
+		float  phi, lean_r;
+		[branch] if (I.M3.y > 1.5f)
+		{
+			phi    = I.M3.x;
+			lean_r = I.M3.y - 2.0f;
+		}
+		else
+		{
+			phi    = atan2(t_bx.y, t_bx.x);
+			lean_r = 0.5f + 0.5f * sin(phi * 3.0f);
+		}
+		float2 k1     = float2(93.0f, 11.0f);
+		float2 k2     = float2(59.0f, 7.0f);
+		float2 fw     = sqrt(g_du1 * g_du1 + g_du2 * g_du2);
+		float2 f1     = fw * k1;
+		float2 f2     = fw * k2;
+		float  mip1   = exp(-0.18f * dot(f1, f1));
+		float  mip2   = exp(-0.18f * dot(f2, f2));
+		float  u1     = I.tcdh.x * k1.x + I.tcdh.y * k1.y + phi;
+		float  u2     = I.tcdh.x * k2.x - I.tcdh.y * k2.y + phi * 1.618f;
+		float  s1, c1, s2, c2;
+		sincos(u1, s1, c1);
+		sincos(u2, s2, c2);
+		float2 b_loc  = float2(s1 * (0.55f * mip1) + c2 * (0.45f * mip2),
+		                       c1 * (0.55f * mip1) + s2 * (0.45f * mip2));
+		float2 b_wld  = float2(t_bx.x * b_loc.x - t_bx.y * b_loc.y, t_bx.y * b_loc.x + t_bx.x * b_loc.y);
+		float  prop_s = lerp(1.0f, 0.25f, smoothstep(0.90f, 1.45f, I.sss_extra.w));
+		float2 bn_xy  = atmos_v2_self_norm_bump(blade_nm.xy, rain_params.y * 0.34f) * float2(0.621f, 0.2967f);
+		float2 b_nm   = float2(t_bx.x * bn_xy.x - t_bx.y * bn_xy.y, t_bx.y * bn_xy.x + t_bx.x * bn_xy.y);
+		float  tuft_d = 1.0f - smoothstep(60.0f, 160.0f, abs(I.position.z));
+		float  lean_w = tuft_d * 0.55f * (1.0f - blade_w);
+		float2 d_xz   = (b_wld * (0.324f * prop_s) + b_nm) * blade_w
+		              + t_bx * ((lean_r - 0.50f) * (0.18225f * prop_s) * lean_w);
+		float3 d_v    = mul((float3x3)m_WV, float3(d_xz.x, 0.0f, d_xz.y));
+		d_v          -= tn_g * dot(d_v, tn_g);
+		Nw            = normalize(tn_g + d_v);
+	}
 	
 #ifndef EXTEND_F_DEFFER
 	O = pack_gbuffer(

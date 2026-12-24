@@ -95,7 +95,8 @@ v2p_bumped main (v_detail v, uint instance_id : SV_InstanceID)
 	O.vel_curr = O.hpos;
 	O.vel_prev = mul(m_vp_prev, pos);
 
-  O.hpos.xy = ssfx_taa_jitter(O.hpos);
+  if (dot(abs(mul(m_V, float4(eye_position, 1.0f))), 1.0f) < 0.01f)
+    O.hpos.xy = ssfx_taa_jitter(O.hpos);
 
 #if defined(USE_R2_STATIC_SUN)
   O.tcdh.w = sun; // (,,,dir-occlusion)
