@@ -173,9 +173,9 @@ if (-not $packed.Count) {
 # Loose mods go under xrRazom's gamedata, so its files win a name clash.
 $gamedataDirs = @($mods | Where-Object { -not $_.Db } | ForEach-Object { $_.Gamedata }) + (Get-XrrFlatGamedata -Xrr $xrr)
 if ($MCM) {
-    $mcm = Join-Path $xrr.ThirdPartyMods "$XrrMcmDir\gamedata"
-    if (-not (Test-Path $mcm)) { throw "MCM requested but not found: $mcm" }
-    $gamedataDirs += $mcm
+    $mcmPath = Join-Path $xrr.ThirdPartyMods "$XrrMcmDir\gamedata"
+    if (-not (Test-Path $mcmPath)) { throw "MCM requested but not found: $mcmPath" }
+    $gamedataDirs += $mcmPath
 }
 
 $stagePath = if ($Stage) { $Stage } else { Join-Path $xrr.Root '_build\_stage' }
