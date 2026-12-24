@@ -64,17 +64,17 @@
         }
       },
       "GAMMA Grass Instancing": {
-        "name": { "en": "DX11 Grass Instancing shaders (SSS 24 + Atmospherics 2.69 Hashed Alpha)", "uk": "Шейдери інстансингу трави DX11 (SSS 24 + Atmospherics 2.69 Hashed Alpha)" },
+        "name": { "en": "Grass fix for GAMMA", "uk": "Виправлення трави для GAMMA" },
         "text": {
-          "en": "Fixes DX11 shader compilation errors (error X3018: invalid subscript 'tc' / 'misc') on Modded Exes 2026.12.19+ when GAMMA ships SSS 24 and Atmospherics 2.69 without grass instancing enabled. Contains Atmospherics 2.69 'Feature Grass Instancing Support - Hashed Alpha' (Hippobot), superseding SSS 24 'EX - Grass Instancing' (Ascii1457).\n\nUntick this option once GAMMA updates its own SSS 24 / Atmospherics packaging. Do NOT enable if you are still on SSS 23.",
-          "uk": "Виправляє помилки компіляції шейдерів DX11 (error X3018: invalid subscript 'tc' / 'misc') у Modded Exes 2026.12.19+, коли GAMMA постачає SSS 24 і Atmospherics 2.69 без увімкненого інстансингу трави. Містить Atmospherics 2.69 'Feature Grass Instancing Support - Hashed Alpha' (Hippobot), що замінює SSS 24 'EX - Grass Instancing' (Ascii1457).\n\nЗніміть позначку, щойно GAMMA оновить власне пакування SSS 24 / Atmospherics. НЕ вмикайте, якщо ви все ще на SSS 23."
+          "en": "Without it, GAMMA crashes while loading. Update GAMMA before installing xrRazom, and delete the shader cache in the Anomaly launcher before playing.",
+          "uk": "Без нього GAMMA вилітає під час завантаження. Оновіть GAMMA перед встановленням xrRazom і видаліть кеш шейдерів у лаунчері Anomaly перед грою."
         }
       }
     }
   },
   "gamma_addons": {
-    "step":  { "en": "GAMMA shaders", "uk": "Шейдери GAMMA" },
-    "group": { "en": "Optional DX11 compatibility fix (clear shader cache after changing)", "uk": "Необов'язкове виправлення сумісності DX11 (очистіть кеш шейдерів після зміни)" }
+    "step":  { "en": "Grass on GAMMA", "uk": "Трава в GAMMA" },
+    "group": { "en": "For an up-to-date GAMMA", "uk": "Для оновленої GAMMA" }
   },
   "finish": {
     "step":  { "en": "Last step", "uk": "Останній крок" },

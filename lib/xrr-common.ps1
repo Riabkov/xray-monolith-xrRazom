@@ -27,7 +27,8 @@
 #           archive loses to every loose file, so under MO2 any other mod would
 #           override it whatever its priority.
 #   Bundle  Slim = in every release bundle, Full = only in Full-Bundle,
-#           None = never released; a test-environment mod that only -Mod deploys
+#           None = in no bundle by tier; only -Mod deploys it. The exception is
+#           grass, which release.ps1 adds to both as a GAMMA-only option
 #   Fingerprint  $true when the mod ships mod_system_*.ltx, which reaches the
 #           merged pSettings the co-op config fingerprint hashes. Two bundles
 #           that disagree on such a mod cannot connect - that is why xrMPE is

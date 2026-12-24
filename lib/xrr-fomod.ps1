@@ -57,8 +57,8 @@ function New-XrrFomod {
 
         Options are the objects New-XrrStage laid out under options\, each also
         carrying NoGamma; their names and descriptions come from the strings
-        file, keyed by Name. With none (the Slim bundle) the install-type and
-        add-on pages are left out.
+        file, keyed by Name. GammaOnly ones get a page only the GAMMA answer
+        shows; a page with no options is left out.
 
         The engine page cannot force its boxes: MO2 pre-ticks one option of any
         must-select group. Leaving one unticked shows a warning page instead,
@@ -148,7 +148,7 @@ function New-XrrFomod {
                 '<files>'
                 "  <folder source=`"options\$([System.Security.SecurityElement]::Escape($o.Name))\$sub`" destination=`"$sub`"/>"
                 '</files>'
-                (& $type 'Optional'))
+                (& $type 'Recommended'))
             Get-XrrFomodPlugin -Item $item.Value -Inner $inner
         }
         $steps += Get-XrrFomodStep -Page $s.gamma_addons -GroupType 'SelectAny' -Visible @(

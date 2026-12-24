@@ -53,7 +53,7 @@ giving the mod the highest priority remain.
 
 ## Archive layout
 
-The root is a complete minimal install in both bundles. Full-only mods sit in
+The root is a complete minimal install in both bundles. Optional mods sit in
 `options\`, one tree each, because a FOMOD option needs its own source folder -
 MCM is no longer merged into `gamedata\`.
 
@@ -64,6 +64,7 @@ gamedata\                       xrRazom over the xrMPE animations (required)
 options\MCM\gamedata\                                            Full only
 options\FDDA\db\mods\10_fdda_gamedata.db0                        Full only
 options\UA localization\db\mods\11_ua_localization_gamedata.db0  Full only
+options\GAMMA Grass Instancing\gamedata\                         both, GAMMA only
 gamma\gamedata\                 Slim mods' GAMMA-only overlays    (G.A.M.M.A. answer)
 fomod\info.xml
 fomod\ModuleConfig.xml
@@ -91,12 +92,16 @@ contents of whichever `options\<name>\` it wants.
 4. **Add-ons** - checkboxes, ticked by default. On G.A.M.M.A. all three are
    not usable today: GAMMA ships its own MCM and FDDA, and the UA translation
    is not safe there yet.
-5. **Last step** - after the installer closes, enable the mod and send it to
+5. **Grass on GAMMA** - shown only on a G.A.M.M.A. answer: one checkbox, ticked
+   by default because GAMMA crashes without the grass shaders it leaves out (†).
+   They must match the Atmospherics release GAMMA installs, so a GAMMA update can
+   make the ticked box the cause of a crash; the folder's README has the pairing.
+6. **Last step** - after the installer closes, enable the mod and send it to
    the highest priority (right-click -> Send to... -> Highest priority).
 
-A Slim zip has no options, so it skips page 4, and page 3 too when no Slim mod
-has a `<Dir>\gamma\gamedata` overlay. Only Slim mods may carry one: the pattern
-keys on the GAMMA answer alone, not on an option's checkbox.
+A Slim zip has only the grass option, so it skips page 4. Only Slim mods may
+carry a `<Dir>\gamma\gamedata` overlay: the pattern keys on the GAMMA answer
+alone, not on an option's checkbox.
 
 Page 1 cannot hard-block. MO2 turns a must-select group with one option into a
 ticked, greyed item, and pre-ticks the first option of one with several, so the
