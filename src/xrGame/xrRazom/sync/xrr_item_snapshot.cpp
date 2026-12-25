@@ -377,14 +377,9 @@ void XrrItemSnapshot::apply_to(CInventoryItem* itm) const
     if (itm->GetCondition() != condition)
         itm->SetCondition(condition);
 
-    if (ammo_count > 0)
-    {
-        if (CWeaponAmmo* ammo = smart_cast<CWeaponAmmo*>(&go))
-        {
-            if (ammo->m_boxCurr != ammo_count)
-                ammo->m_boxCurr = ammo_count;
-        }
-    }
+    // 0 included: a script may empty a box and keep it.
+    if (CWeaponAmmo* ammo = smart_cast<CWeaponAmmo*>(&go))
+        ammo->m_boxCurr = ammo_count;
 
     // The fills below are normal-mode values, so a weapon in grenade mode leaves it
     // for them and is set back last. Only when something changes: each switch fires

@@ -104,20 +104,18 @@ design handles and a setter-wrap design cannot. Both are declared built-ins of
 
 `CScriptGameObject::AmmoSetCount` (`script_game_object3.cpp`) refuses a peer's write to a
 host-owned box (`xrr_script_ammo_write_refused`), sets `m_boxCurr`, and calls
-`xrr_on_item_ammo_set`, which acts on the host only (below). The channels that carry a peer's
-own box count are the reload bridge (`xrr_on_weapon_reload`, for the *current* box only), the drop
-bridge (empty husk), and item snapshots. `xrr_player_inventory_tick` is recovery-only, so on a
-peer a Lua `ammo_set_count` on its own box is never voiced: the host's PeerDb keeps the old
-count, and the **rejoin restore hands the peer the old count back** — duplicated rounds.
+`xrr_on_item_ammo_set`. That hook used to act on the host only, so a peer's Lua `ammo_set_count`
+on its own box was never voiced: the host's PeerDb kept the old count, and the rejoin restore
+handed the peer the old count back — duplicated rounds.
 
 Sites in this mod on the peer's own inventory: `fast_load_magazine`, `load_magazine`,
 `chamber_single_round`; Dynamic Reload Speeds' `reduce_ammo`; any vanilla-side script
-split. This is not Mags-specific — it is the `INV_F_CONDITION` bridge's missing sibling.
-**Half of this exists.** `AmmoSetCount` calls `xrr_on_item_ammo_set`
-(`net/xrr_item_intent_send.cpp`). It acts on the host only: it broadcasts the count of an item in a
-container, an NPC's ruck or the world, and leaves actor-held items to the player channel. A
-peer's write to its own box is still not voiced by it. Whether the player channel now carries that
-count to PeerDb was not checked; a peer rejoin after a Mags fast-load is the test.
+split. This is not Mags-specific — it is the `INV_F_CONDITION` bridge's sibling.
+**Both halves exist now** (`net/xrr_item_intent_send.cpp`). The host broadcasts the count of an item in
+a container, an NPC's ruck or the world. A peer sends the count of its own box as an `ITEM_INTENT`
+MUTATE, which updates PeerDb and the avatar's copy, zero included: a box that a script empties and
+keeps stays empty on the host (`XrrItemSnapshot::apply_to`). `peer_script_rounds.lua` covers the live
+copy. A peer rejoin after a Mags fast-load is not run in-game †.
 
 ### 3.3 Mod-specific, deferred: routed disassembly hands the attachment to the host
 
@@ -148,19 +146,19 @@ flagged; nothing in them reaches alife or another machine.
   [mags_redux.md](mags_redux.md) §6 gates are the test list; none has run.
 - **Magazine contents, pouches, speed loaders**: carried by the per-item m_data carrier
   (`mags_storage` declared by the patch; `pouches` and `speed_loaders` built-ins).
-- **Script ammo-box counts**: half built: the host voices container, ruck and world items
-  (`xrr_on_item_ammo_set`); a peer's own box is open (§3.2).
+- **Script ammo-box counts**: general, built: the host voices container, ruck and world items, a peer
+  its own boxes (`xrr_on_item_ammo_set`, §3.2).
 - **Disassembly attachment to the host**: mod-specific, deferred (§3.3).
 
 ## 5. Recommendation
 
 Test the existing patch against this build first — it is the one the tester actually runs.
-Open after that: the peer half of §3.2 (R2 is its test), then §3.3 if anyone hits it.
+Then R2, the rejoin check of §3.2, and §3.3 if anyone hits it.
 
 Additional gates for this build, on top of [mags_redux.md](mags_redux.md) §6:
 
 | # | Test | Pass |
 | --- | --- | --- |
 | R1 | Peer installs a pouch on its outfit and a loader on a shotgun; host saves; party reloads | both still attached after rejoin † |
-| R2 | Peer fast-loads a magazine from a 30-round box; host saves; party reloads | the box comes back with the reduced count (the peer half of §3.2 is open) |
+| R2 | Peer fast-loads a magazine from a 30-round box; host saves; party reloads | the box comes back with the reduced count † |
 | R3 | Peer drags a loaded magazine onto a weapon inside a corpse | Redux G4b, re-run here because `fast_load_magazine` now holds object refs |

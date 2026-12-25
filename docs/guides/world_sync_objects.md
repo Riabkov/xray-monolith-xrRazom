@@ -583,6 +583,8 @@ mirror-weapon stream; its se data is not (below).
   (`CScriptGameObject::SetAmmoElapsed`, the `cast_Weapon():SetAmmoElapsed` export and `AmmoSetCount`),
   never from `CWeapon::SetAmmoElapsed` itself, which reloads call constantly. It covers ground (on the
   world channel), box, corpse and NPC-ruck items. The host actor's own weapons ride the player channel.
+  A peer reports the rounds of its own weapons and boxes from here too, with the messages that a reload
+  sends: GAMMA loads a weapon from the inventory by moving rounds between a box and a magazine in Lua.
 
 **Parented `ITEM_SPAWN` into an offline holder** (`spawn_item_into_parent`, `sync/xrr_item_facts_peer.cpp`).
 The holder resolves through `resolve_fact_holder`; an offline holder is any CSE with `!m_bOnline`, except

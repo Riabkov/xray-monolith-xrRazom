@@ -841,10 +841,22 @@ void xrr_on_item_condition_set(u16 item_id, float new_condition, bool discrete)
         peer_on_item_condition(*peer, item_id, new_condition);
 }
 
+// GAMMA loads a weapon from the inventory this way: rounds leave the box and enter
+// the magazine, and no reload follows.
+static void peer_on_item_ammo_set(XrrPeer& peer, u16 item_id)
+{
+    CObject* obj = Level().Objects.net_Find(item_id);
+    if (CWeapon* weapon = smart_cast<CWeapon*>(obj))
+        peer_on_weapon_reload(peer, item_id, u16(weapon->GetAmmoElapsed()), weapon->GetAmmoType(), 0, 0);
+    else if (CWeaponAmmo* box = smart_cast<CWeaponAmmo*>(obj); box && peer_own_item_to_voice(peer, item_id))
+        send_inv_item_mutate_count(peer, item_id, box->m_boxCurr);
+}
+
 // Not the host's own items: player state rides the player channel, and reload
 // scripts write it once per round.
 void xrr_on_item_ammo_set(u16 item_id)
 {
+    if (XrrPeer* peer = xrr_peer()) peer_on_item_ammo_set(*peer, item_id);
     if (!xrr_host()) return;
 
     CObject* obj = Level().Objects.net_Find(item_id);
