@@ -413,7 +413,8 @@ local function peer_meet_condlists(npc, meet)
 
     local id = npc:id()
     local cached = peer_meet_cache[id]
-    if not (cached and cached.ms == ms and cached.ini == ini) then
+    -- rawequal: ini_file has no __eq, so == between two different ones throws.
+    if not (cached and cached.ms == ms and rawequal(cached.ini, ini)) then
         cached = {
             ms           = ms,
             ini          = ini,
